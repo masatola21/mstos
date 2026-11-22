@@ -1,0 +1,293 @@
+---
+import Layout from '../layouts/Layout.astro';
+import MobileStickyCta from '../components/MobileStickyCta.astro';
+
+const localFaq = [
+  {
+    q: '岐阜県大垣市や西濃エリアの会社へ直接訪問して相談・支援してもらえますか？',
+    a: 'はい、対応しております。有限会社MSTは岐阜県大垣市桧町に拠点を構えており、大垣市内および西濃地域（養老町・垂井町・関ケ原町・神戸町・輪之内町・安八町・揖斐川町・大野町・池田町・海津市）、岐阜市・羽島市・瑞穂市など岐阜県・東海エリアへの対面訪問や来社相談に対応しています。',
+  },
+  {
+    q: '大垣市外や遠方の事業所・支社を含めたオンライン相談も可能ですか？',
+    a: 'はい、可能です。大垣市・岐阜県内は「対面の現場確認 × オンライン定例」の併用ができ、県外・全国のお客様にはZoomやGoogle Meetを活用した完全オンラインで月次伴走・システム構築・保守を提供しています。',
+  },
+  {
+    q: '顧問契約や経営改善の相談をすると、高額なシステム開発を発注しないといけませんか？',
+    a: 'いいえ、そのようなことは一切ございません。MSTでは、課題整理・粗利改善・業務標準化を行う「顧問支援」と、必要な場合のみ行う「構築支援」を明確に区分しています。まずは現状の業務フローやGoogleスプレッドシート等で改善できる箇所から着手するため、無理な開発をお勧めすることはありません。',
+  },
+  {
+    q: '大垣市内のどのような業種からの相談が多いですか？',
+    a: '建設・設備・リフォームなどの工事業、清掃・メンテナンス業、製造・専門作業請負業、介護・福祉・生活支援事業、エステ・美容・整体などの店舗型サービス業など、「現場や人の稼働が売上の源泉となる中小企業・小規模事業者」から多くご相談をいただいています。',
+  },
+];
+
+const ogakiPageJsonLd = [
+  {
+    "@context": "https://schema.org",
+    "@type": "WebPage",
+    "name": "岐阜県大垣市の経営改善・業務DX・システム自動化支援｜有限会社MST",
+    "description": "岐阜県大垣市を拠点に、中小企業の粗利改善・業務標準化・IT/DX/生成AI活用・システム自動化を対面とオンラインで伴走支援。大垣市・西濃地域は訪問対応可、全国オンライン対応。",
+    "url": "https://corp.mstcorp.info/ogaki/",
+    "about": {
+      "@id": "https://corp.mstcorp.info/#organization"
+    }
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": localFaq.map((item) => ({
+      "@type": "Question",
+      "name": item.q,
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": item.a,
+      },
+    })),
+  },
+];
+
+const targetAreas = [
+  { label: '重点対面エリア', areas: '岐阜県大垣市（全域）' },
+  { label: '西濃地域（訪問対応）', areas: '海津市・養老町・垂井町・関ケ原町・神戸町・輪之内町・安八町・揖斐川町・大野町・池田町' },
+  { label: '岐阜・東海エリア（対面相談可）', areas: '岐阜市・羽島市・瑞穂市・本巣市・各務原市ほか岐阜県全域／愛知県（一宮市・名古屋市等）・三重県' },
+  { label: '全国エリア（オンライン）', areas: '北海道〜沖縄まで日本全国（Zoom・Google Meetによる月次伴走・システム構築対応）' },
+];
+---
+
+<Layout
+  title="岐阜県大垣市の経営改善・業務DX・システム自動化支援｜有限会社MST（全国対応）"
+  description="岐阜県大垣市桧町を拠点に、大垣市・西濃・岐阜エリアの対面訪問と全国オンライン対応で中小企業の経営仕組み化・粗利改善・業務標準化・生成AI・GAS/Webシステム自動化を支援する有限会社MST。"
+  keywords="岐阜県大垣市,大垣市 経営コンサル,大垣市 業務改善,大垣市 DX,大垣市 AI活用,大垣市 システム開発,西濃 経営顧問,有限会社MST"
+  breadcrumbs={[
+    { name: 'ホーム', url: '/' },
+    { name: '岐阜県大垣市・西濃エリアの支援', url: '/ogaki/' },
+  ]}
+  jsonLd={ogakiPageJsonLd}
+>
+  <!-- ヒーロー -->
+  <section class="bg-gradient-to-b from-brand-950 via-brand-900 to-slate-900 text-white py-16 sm:py-24 border-b border-brand-800">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="max-w-3xl space-y-5">
+        <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-brand-800/80 border border-brand-500/30 text-brand-200 text-xs font-semibold">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          <span>岐阜県大垣市拠点（2005年設立）× 全国オンライン対応</span>
+        </div>
+
+        <h1 class="text-3xl sm:text-5xl font-bold font-serif text-white leading-tight">
+          岐阜県大垣市・西濃エリアの<br />
+          経営改善・業務DX・システム自動化支援
+        </h1>
+
+        <p class="text-sm sm:text-base text-slate-200 leading-relaxed font-light">
+          有限会社MSTは、<strong class="font-semibold text-white">岐阜県大垣市桧町（2005年設立）</strong>に本社を構え、大垣市・西濃地域・岐阜県内での<strong class="font-semibold text-white">対面・訪問サポート</strong>と、<strong class="font-semibold text-white">日本全国へのオンライン支援</strong>の両面で中小企業の「経営の仕組み化 × 利益改善」に伴走しています。
+        </p>
+
+        <div class="pt-3 flex flex-col sm:flex-row gap-3.5">
+          <a
+            href="/diagnosis/"
+            class="px-7 py-4 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black rounded-xl text-sm text-center shadow-lg transition"
+          >
+            3分無料・経営ボトルネック診断を受ける →
+          </a>
+          <a
+            href="/contact/"
+            class="px-6 py-4 bg-white/10 hover:bg-white/20 text-white font-bold rounded-xl text-sm text-center border border-white/25 transition"
+          >
+            大垣市での対面・オンライン相談を予約
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 大垣市拠点の強み -->
+  <section class="py-16 sm:py-20 bg-white border-b border-sand-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="text-center max-w-3xl mx-auto space-y-3 mb-12">
+        <span class="text-xs font-bold text-brand-700 bg-brand-50 px-3 py-1 rounded-full border border-brand-200">
+          LOCAL ROOT × PRACTICAL EXECUTION
+        </span>
+        <h2 class="text-2xl sm:text-3xl font-bold font-serif text-slate-900">
+          大垣市の実業現場を知るパートナーが、戦略から実装まで伴走
+        </h2>
+        <p class="text-xs sm:text-sm text-gray-600 leading-relaxed">
+          遠方のコンサル会社とは異なり、大垣市内の事業所・現場に直接足を運んで実務を確認しながら、無理のない業務改善とIT化を進められます。
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div class="bg-sand-50 p-7 rounded-2xl border border-sand-300 space-y-3">
+          <div class="text-xs font-bold text-brand-700">STRENGTH 01｜地域密着の実業実績</div>
+          <h3 class="text-lg font-bold font-serif text-slate-900">大垣市内で2005年設立・自社事業を直営</h3>
+          <p class="text-xs sm:text-sm text-gray-600 leading-relaxed font-light">
+            介護保険外生活支援サービス「アシスタ大垣」の直営や店舗サロン運営など、大垣の地で実際に人・現場・集客を動かしてきた実務経験をもとに、机上の空論ではない解決策を提案します。
+          </p>
+        </div>
+
+        <div class="bg-sand-50 p-7 rounded-2xl border border-sand-300 space-y-3">
+          <div class="text-xs font-bold text-brand-700">STRENGTH 02｜対面 × オンラインの柔軟性</div>
+          <h3 class="text-lg font-bold font-serif text-slate-900">現場を見て整理し、オンラインで素早く伴走</h3>
+          <p class="text-xs sm:text-sm text-gray-600 leading-relaxed font-light">
+            初回ヒアリングや現場フローの棚卸しは大垣市・西濃エリアへ対面訪問（またはご来社）で丁寧に実施。日々のやり取りや月次確認はZoomやLINEも活用し、スピード感ある改善を実現します。
+          </p>
+        </div>
+
+        <div class="bg-sand-50 p-7 rounded-2xl border border-sand-300 space-y-3">
+          <div class="text-xs font-bold text-brand-700">STRENGTH 03｜助言だけで終わらない</div>
+          <h3 class="text-lg font-bold font-serif text-slate-900">粗利管理からGAS・専用アプリ実装まで内製</h3>
+          <p class="text-xs sm:text-sm text-gray-600 leading-relaxed font-light">
+            案件別の粗利改善・業務マニュアル化から、Googleスプレッドシート/GAS自動化、現場スタッフ向けWebアプリ・AI活用まで、社内で直接開発・定着まで支援します。
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 対応支援メニュー -->
+  <section class="py-16 sm:py-20 bg-sand-100 border-b border-sand-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="text-center max-w-3xl mx-auto space-y-3 mb-12">
+        <span class="text-xs font-bold text-brand-700 bg-white px-3 py-1 rounded-full border border-sand-300">
+          SOLUTIONS IN OGAKI
+        </span>
+        <h2 class="text-2xl sm:text-3xl font-bold font-serif text-slate-900">
+          大垣市・岐阜県内の中小企業向け 主要支援メニュー
+        </h2>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <a href="/services/strategy/" class="bg-white p-7 rounded-2xl border border-sand-300 hover:border-brand-600 hover:shadow-md transition space-y-2 block">
+          <div class="text-xs font-bold text-brand-700">01｜経営戦略・利益改善顧問</div>
+          <h3 class="text-lg font-bold font-serif text-slate-900">案件別粗利の可視化・社長依存からの脱却</h3>
+          <p class="text-xs sm:text-sm text-gray-600 leading-relaxed font-light">
+            建設・設備・清掃・請負業などの現場別採算や原価構造を整理し、「忙しいのに利益が残らない」状態から脱却する経営体制を構築します。
+          </p>
+        </a>
+
+        <a href="/services/it-dx/" class="bg-white p-7 rounded-2xl border border-sand-300 hover:border-brand-600 hover:shadow-md transition space-y-2 block">
+          <div class="text-xs font-bold text-brand-700">02｜業務改善・IT・DX・AI顧問</div>
+          <h3 class="text-lg font-bold font-serif text-slate-900">業務標準化と「身の丈に合った」DX・生成AI活用</h3>
+          <p class="text-xs sm:text-sm text-gray-600 leading-relaxed font-light">
+            過剰な高額ツール導入ではなく、現場スタッフが無理なく使い続けられる業務フロー整理・マニュアル化・生成AI活用を伴走定着させます。
+          </p>
+        </a>
+
+        <a href="/services/system/" class="bg-white p-7 rounded-2xl border border-sand-300 hover:border-brand-600 hover:shadow-md transition space-y-2 block">
+          <div class="text-xs font-bold text-brand-700">03｜システム構築・業務自動化</div>
+          <h3 class="text-lg font-bold font-serif text-slate-900">Excel二重入力の解消・GAS/専用Webアプリ開発</h3>
+          <p class="text-xs sm:text-sm text-gray-600 leading-relaxed font-light">
+            紙伝票や複数スプレッドシートの手作業・二重転記を自動化。見積・受注・現場報告・請求まで一気通貫で連携する仕組みを構築します。
+          </p>
+        </a>
+
+        <a href="/services/marketing/" class="bg-white p-7 rounded-2xl border border-sand-300 hover:border-brand-600 hover:shadow-md transition space-y-2 block">
+          <div class="text-xs font-bold text-brand-700">04｜マーケティング・集客導線構築</div>
+          <h3 class="text-lg font-bold font-serif text-slate-900">地域検索（SEO）× 公式LINEによる自社集客基盤</h3>
+          <p class="text-xs sm:text-sm text-gray-600 leading-relaxed font-light">
+            ポータル広告や紹介頼みを脱却し、大垣市・岐阜県の見込み客がWebやLINEから継続的に問い合わせ・来店する導線を設計・構築します。
+          </p>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- 対応エリア & 拠点情報 -->
+  <section class="py-16 sm:py-20 bg-white border-b border-sand-200">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+      <div class="text-center space-y-2">
+        <span class="text-xs font-bold text-brand-700 bg-brand-50 px-3 py-1 rounded-full border border-brand-200">
+          SERVICE AREA & OFFICE
+        </span>
+        <h2 class="text-2xl sm:text-3xl font-bold font-serif text-slate-900">
+          対応エリア・大垣拠点のご案内
+        </h2>
+        <p class="text-xs sm:text-sm text-gray-600">
+          地元・岐阜県大垣市での対面訪問支援と、日本全国のオンライン支援のどちらにも対応しています。
+        </p>
+      </div>
+
+      <div class="bg-sand-50 rounded-2xl border border-sand-300 overflow-hidden divide-y divide-sand-200 text-xs sm:text-sm">
+        {targetAreas.map((row) => (
+          <div class="grid grid-cols-1 sm:grid-cols-3 p-4 sm:p-5 gap-1 sm:gap-4">
+            <div class="font-bold text-slate-900">{row.label}</div>
+            <div class="sm:col-span-2 text-gray-700 leading-relaxed">{row.areas}</div>
+          </div>
+        ))}
+        <div class="grid grid-cols-1 sm:grid-cols-3 p-4 sm:p-5 gap-1 sm:gap-4 bg-white">
+          <div class="font-bold text-slate-900">本社所在地</div>
+          <div class="sm:col-span-2 text-gray-700">
+            〒503-0981 岐阜県大垣市桧町127番地（有限会社MST／代表：大橋 真人）
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 p-4 sm:p-5 gap-1 sm:gap-4 bg-white">
+          <div class="font-bold text-slate-900">連絡先・相談窓口</div>
+          <div class="sm:col-span-2 text-gray-700 space-y-1">
+            <div>E-mail: <a href="mailto:contact@mstcorp.info" class="text-brand-700 underline font-semibold">contact@mstcorp.info</a> / FAX: 0584-91-4897</div>
+            <div><a href="/contact/" class="text-brand-700 underline font-semibold">お問い合わせフォーム</a>・<a href="https://lin.ee/qWsuD6f" target="_blank" rel="noopener noreferrer" class="text-brand-700 underline font-semibold">公式LINE</a>・<a href="https://timerex.net/s/mstcorp/c3dd3eea" target="_blank" rel="noopener noreferrer" class="text-brand-700 underline font-semibold">オンライン面談予約</a></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 地域FAQ -->
+  <section class="py-16 sm:py-20 bg-sand-50 border-b border-sand-200">
+    <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="text-center space-y-2 mb-10">
+        <span class="text-xs font-bold text-brand-700 bg-white px-3 py-1 rounded-full border border-sand-300">
+          FAQ
+        </span>
+        <h2 class="text-2xl sm:text-3xl font-bold font-serif text-slate-900">
+          大垣市・岐阜県内のご相談に関するよくあるご質問
+        </h2>
+      </div>
+
+      <div class="space-y-4">
+        {localFaq.map((item) => (
+          <details class="group bg-white rounded-2xl border border-sand-300 p-5 [&_summary::-webkit-details-marker]:hidden">
+            <summary class="flex items-center justify-between cursor-pointer font-bold text-sm sm:text-base text-slate-900">
+              <span class="flex items-center gap-3">
+                <span class="w-6 h-6 rounded-md bg-brand-900 text-brand-300 text-xs flex items-center justify-center shrink-0 font-serif">Q</span>
+                <span>{item.q}</span>
+              </span>
+              <span class="transition group-open:rotate-180 text-brand-700 ml-2 shrink-0">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7"/></svg>
+              </span>
+            </summary>
+            <div class="mt-4 pt-3 border-t border-sand-200 text-xs sm:text-sm text-gray-600 leading-relaxed pl-9 font-light">
+              {item.a}
+            </div>
+          </details>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <!-- CTA -->
+  <section class="py-16 pb-28 sm:py-20 bg-brand-950 text-white text-center">
+    <div class="max-w-3xl mx-auto px-4 space-y-5">
+      <h2 class="text-2xl sm:text-3xl font-bold font-serif">
+        まずは無料診断または初回相談からお気軽にどうぞ
+      </h2>
+      <p class="text-xs sm:text-sm text-slate-300 font-light leading-relaxed">
+        大垣市・西濃エリアでの対面でのご相談も、オンラインでの短時間ヒアリングも初回無料で承っております。
+      </p>
+      <div class="pt-2 flex flex-col sm:flex-row justify-center gap-4">
+        <a
+          href="/diagnosis/"
+          class="px-8 py-4 bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 font-black rounded-xl text-sm shadow-lg"
+        >
+          3分無料・経営ボトルネック診断 →
+        </a>
+        <a
+          href="/contact/"
+          class="px-8 py-4 bg-white/10 hover:bg-white/20 text-white font-bold rounded-xl text-sm border border-white/25"
+        >
+          お問い合わせ・面談相談
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <MobileStickyCta />
+</Layout>

@@ -46,11 +46,54 @@ const implementationServices = [
     href: '/services/marketing/',
   },
 ];
+const servicesFaqJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "自社にどのような改善が必要か分かっていませんが、相談できますか？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "はい、全く問題ございません。初回無料相談にて、決算数字や現場の業務状況をお伺いし、優先的に解決すべき課題を整理いたします。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "顧問契約を結んだ場合、必ずシステム構築も発注しなければいけませんか？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "いいえ、強制することは一切ございません。業務整理・利益改善・効率化の設計までを担う「顧問支援」と、具体的な開発・設定を行う「構築支援」を明確に区分しております。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "すでに他社の基幹システムや会計ソフトを使っていますが、連携できますか？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "はい、可能です。既存のシステムを無理に入れ替えるのではなく、API連携、Webhook、GAS、データ連携バッチ等を用いて二重転記を解消します。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "岐阜県大垣市での対面訪問や、遠方（全国）でのオンライン対応は可能ですか？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "はい、有限会社MSTは岐阜県大垣市を拠点として大垣市・西濃・岐阜・東海エリアでの対面訪問や来社相談に対応しつつ、ZoomやGoogle Meetを活用したオンライン伴走により日本全国に対応しております。"
+      }
+    }
+  ]
+};
 ---
 
 <Layout
-  title="サービス一覧 | 有限会社MST - 経営の仕組み化 × 利益改善"
-  description="MSTの支援サービス一覧。経営課題の整理・戦略設計から、現場業務の自動化・システム実装まで。主軸サービス、主要サービス、関連サービス、専門商品の4区分でご案内。"
+  title="支援サービス一覧｜岐阜県大垣市の有限会社MST（全国対応）"
+  description="岐阜県大垣市拠点・全国オンライン対応の有限会社MSTの支援サービス一覧。経営戦略・利益改善顧問、業務改善・IT・DX・AI顧問、システム自動化構築、集客導線設計まで一貫支援。"
+  breadcrumbs={[
+    { name: 'ホーム', url: '/' },
+    { name: '支援サービス一覧', url: '/services/' },
+  ]}
+  jsonLd={servicesFaqJsonLd}
 >
   <!-- ページヘッダー -->
   <section class="bg-gradient-to-b from-brand-950 via-brand-900 to-slate-900 text-white py-16 sm:py-24 border-b border-brand-800">
@@ -484,7 +527,7 @@ const implementationServices = [
           <summary class="flex items-center justify-between cursor-pointer font-bold text-sm sm:text-base text-slate-900">
             <span class="flex items-center gap-3">
               <span class="w-6 h-6 rounded-md bg-brand-900 text-brand-300 text-xs flex items-center justify-center shrink-0 font-serif">Q</span>
-              <span>遠方（東海エリア以外）の企業でも対応してもらえますか？</span>
+              <span>岐阜県大垣市での対面訪問や、遠方（全国）でのオンライン対応は可能ですか？</span>
             </span>
             <span class="transition group-open:rotate-180 text-brand-700 ml-2 shrink-0">
               <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7"/></svg>
@@ -492,7 +535,10 @@ const implementationServices = [
           </summary>
           <div class="mt-4 pt-3 border-t border-sand-200 text-xs sm:text-sm text-gray-600 leading-relaxed space-y-2 pl-9 font-light">
             <p>
-              はい、全国対応しております。ZoomやGoogle Meetを活用したオンラインでの月次ミーティング、画面共有を通じたシステム構築・保守により、全国のクライアント様とスムーズに伴走しております（必要に応じた現地訪問もご相談可能です）。
+              はい、どちらにも対応しております。有限会社MSTは岐阜県大垣市に拠点を置いており、大垣市・西濃地域・岐阜・東海エリアでは対面訪問やご来社でのご相談に対応可能です。
+            </p>
+            <p>
+              また、遠方のお客様や多拠点企業様にはZoomやGoogle Meetを活用したオンライン月次ミーティングと画面共有でのシステム構築・保守により、日本全国へスムーズに伴走しております（<a href="/ogaki/" class="text-brand-700 underline font-semibold">大垣市・西濃エリアの対面支援詳細はこちら</a>）。
             </p>
           </div>
         </details>

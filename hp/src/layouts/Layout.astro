@@ -3,21 +3,97 @@ import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
 import '../styles/global.css';
 
+interface BreadcrumbItem {
+  name: string;
+  url: string;
+}
+
 interface Props {
   title?: string;
   description?: string;
+  keywords?: string;
   ogType?: string;
   noindex?: boolean;
+  breadcrumbs?: BreadcrumbItem[];
+  jsonLd?: Record<string, unknown> | Array<Record<string, unknown>>;
 }
 
 const {
-  title = '有限会社MST | 経営の仕組み化で、利益が残る会社へ。',
-  description = '中小企業・小規模事業者の成長と改善を、経営戦略とシステム実装の両面から支援する「経営の右腕」パートナー。利益改善顧問、業務自動化、AI経営OS導入、介護保険外サービス開業支援まで。',
+  title = '有限会社MST｜岐阜県大垣市の経営改善・業務DX・システム自動化支援（全国対応）',
+  description = '岐阜県大垣市を拠点に全国オンライン対応。中小企業の経営の仕組み化・粗利改善・業務標準化・生成AI活用・システム自動化を伴走支援する有限会社MST。大垣・西濃・岐阜エリアは対面相談も対応。',
+  keywords = '岐阜県大垣市,大垣市 経営コンサル,大垣市 業務改善,大垣市 DX支援,大垣市 システム開発,経営仕組み化,利益改善,有限会社MST',
   ogType = 'website',
   noindex = false,
+  breadcrumbs,
+  jsonLd,
 } = Astro.props;
 
 const canonicalURL = new URL(Astro.url.pathname, Astro.site || 'https://corp.mstcorp.info');
+
+const organizationSchema = {
+  "@context": "https://schema.org",
+  "@type": ["Corporation", "ProfessionalService", "LocalBusiness"],
+  "@id": "https://corp.mstcorp.info/#organization",
+  "name": "有限会社MST",
+  "alternateName": "MST Co., Ltd.",
+  "url": "https://corp.mstcorp.info",
+  "logo": "https://corp.mstcorp.info/og-image.png",
+  "image": "https://corp.mstcorp.info/og-image.png",
+  "email": "contact@mstcorp.info",
+  "telephone": "+81-584-71-7009",
+  "faxNumber": "+81-584-91-4897",
+  "address": {
+    "@type": "PostalAddress",
+    "streetAddress": "桧町127番地",
+    "addressLocality": "大垣市",
+    "addressRegion": "岐阜県",
+    "postalCode": "503-0981",
+    "addressCountry": "JP"
+  },
+  "geo": {
+    "@type": "GeoCoordinates",
+    "latitude": 35.3675,
+    "longitude": 136.5882
+  },
+  "areaServed": [
+    { "@type": "City", "name": "大垣市" },
+    { "@type": "AdministrativeArea", "name": "岐阜県" },
+    { "@type": "Place", "name": "西濃地域・東海エリア（岐阜・愛知・三重）" },
+    { "@type": "Country", "name": "日本全国（オンライン対応）" }
+  ],
+  "founder": {
+    "@type": "Person",
+    "name": "大橋 真人"
+  },
+  "foundingDate": "2005-06-16",
+  "knowsAbout": [
+    "経営戦略・利益改善コンサルティング",
+    "業務改善・業務標準化・DX支援",
+    "生成AI業務活用支援",
+    "GAS・Webシステム構築・業務自動化",
+    "マーケティング・集客導線設計",
+    "介護保険外サービス開業支援"
+  ],
+  "description": "岐阜県大垣市を拠点に、中小企業の経営仕組み化・利益改善・業務DX・生成AI活用・システム自動化を支援するパートナー（東海エリア対面訪問・全国オンライン対応）。",
+  "sameAs": [
+    "https://business.mstcorp.info/"
+  ]
+};
+
+const breadcrumbSchema = breadcrumbs && breadcrumbs.length > 0
+  ? {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      "itemListElement": breadcrumbs.map((item, idx) => ({
+        "@type": "ListItem",
+        "position": idx + 1,
+        "name": item.name,
+        "item": new URL(item.url, Astro.site || 'https://corp.mstcorp.info').toString(),
+      })),
+    }
+  : null;
+
+const extraSchemas = Array.isArray(jsonLd) ? jsonLd : jsonLd ? [jsonLd] : [];
 ---
 
 <!doctype html>
@@ -40,6 +116,9 @@ const canonicalURL = new URL(Astro.url.pathname, Astro.site || 'https://corp.mst
     <!-- SEO Meta Tags -->
     <title>{title}</title>
     <meta name="description" content={description} />
+    <meta name="keywords" content={keywords} />
+    <meta name="geo.region" content="JP-21" />
+    <meta name="geo.placename" content="岐阜県大垣市" />
     <link rel="canonical" href={canonicalURL} />
     <meta name="robots" content={noindex ? "noindex, follow" : "index, follow"} />
 
@@ -61,29 +140,13 @@ const canonicalURL = new URL(Astro.url.pathname, Astro.site || 'https://corp.mst
     <meta name="twitter:image" content="https://corp.mstcorp.info/og-image.png" />
 
     <!-- JSON-LD 構造化データ -->
-    <script type="application/ld+json" set:html={JSON.stringify({
-      "@context": "https://schema.org",
-      "@type": "Corporation",
-      "name": "有限会社MST",
-      "alternateName": "MST Co., Ltd.",
-      "url": "https://corp.mstcorp.info",
-      "logo": "https://corp.mstcorp.info/og-image.png",
-      "address": {
-        "@type": "PostalAddress",
-        "streetAddress": "桧町127番地",
-        "addressLocality": "大垣市",
-        "addressRegion": "岐阜県",
-        "postalCode": "503-0981",
-        "addressCountry": "JP"
-      },
-      "telephone": "+81-584-71-7009",
-      "founder": {
-        "@type": "Person",
-        "name": "大橋 真人"
-      },
-      "foundingDate": "2005-06-16",
-      "description": "中小企業の経営仕組み化・利益改善・業務DX・システム実装パートナー"
-    })} />
+    <script type="application/ld+json" set:html={JSON.stringify(organizationSchema)} />
+    {breadcrumbSchema && (
+      <script type="application/ld+json" set:html={JSON.stringify(breadcrumbSchema)} />
+    )}
+    {extraSchemas.map((schema) => (
+      <script type="application/ld+json" set:html={JSON.stringify(schema)} />
+    ))}
   </head>
   <body class="min-h-screen flex flex-col font-sans bg-sand-50 text-gray-900 antialiased selection:bg-brand-600 selection:text-white">
     <Header currentPath={Astro.url.pathname} />

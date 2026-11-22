@@ -3,8 +3,12 @@ import Layout from '../layouts/Layout.astro';
 ---
 
 <Layout
-  title="会社概要・代表挨拶 | 有限会社MST"
-  description="有限会社MSTの会社概要・代表挨拶。「経営の仕組み化 × 利益改善」を軸に、中小企業・小規模事業者の経営課題の整理、改善策の設計、現場で機能する仕組みの構築・運用改善まで支援する経営の右腕パートナー。"
+  title="会社概要・代表挨拶｜岐阜県大垣市の有限会社MST（全国対応）"
+  description="岐阜県大垣市桧町に本社を構える有限会社MSTの会社概要・代表挨拶。2005年設立。「経営の仕組み化 × 利益改善」を軸に、大垣市・西濃・岐阜エリアの対面支援と全国オンライン伴走を提供しています。"
+  breadcrumbs={[
+    { name: 'ホーム', url: '/' },
+    { name: '会社概要・代表挨拶', url: '/company/' },
+  ]}
 >
   <!-- ページヘッダー -->
   <section class="bg-gradient-to-b from-brand-950 via-brand-900 to-slate-900 text-white py-14 sm:py-20 border-b border-brand-800">
@@ -126,6 +130,18 @@ import Layout from '../layouts/Layout.astro';
             <dt class="font-bold text-slate-900">所在地</dt>
             <dd class="sm:col-span-2 text-gray-700 mt-1 sm:mt-0">
               〒503-0981 岐阜県大垣市桧町127番地
+            </dd>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 p-4 sm:p-6 bg-sand-50/50 items-center">
+            <dt class="font-bold text-slate-900">対応エリア</dt>
+            <dd class="sm:col-span-2 text-gray-700 mt-1 sm:mt-0">
+              <p>岐阜県大垣市・西濃地域・岐阜・東海エリア（対面訪問・来社相談対応）／日本全国（オンライン対応）</p>
+              <p class="mt-1">
+                <a href="/ogaki/" class="text-xs text-brand-700 underline font-semibold hover:text-brand-900">
+                  岐阜県大垣市・西濃エリアの対面支援詳細はこちら →
+                </a>
+              </p>
             </dd>
           </div>
 
