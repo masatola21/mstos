@@ -186,8 +186,11 @@ const steps = [
           data-slide-index={idx}
         >
           <img
-            src={slide.image}
+            src={idx === 0 ? slide.image : undefined}
+            data-src={idx > 0 ? slide.image : undefined}
             alt={slide.alt}
+            fetchpriority={idx === 0 ? 'high' : undefined}
+            decoding="async"
             class="hero-slide-img w-full h-full object-cover object-right lg:object-center filter contrast-105 brightness-95 transition-transform duration-[6000ms] ease-out"
           />
         </div>
@@ -284,6 +287,8 @@ const steps = [
               <img
                 src="/images/system-blueprint.jpg"
                 alt="パソコン画面での業務フロー設計図・システム自動化"
+                loading="lazy"
+                decoding="async"
                 class="w-full h-52 object-cover object-center group-hover:scale-105 transition-transform duration-500"
               />
               <div class="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/30 to-transparent"></div>
@@ -331,6 +336,8 @@ const steps = [
             <img
               src="/images/representative.webp"
               alt="有限会社MST 代表取締役 大橋真人"
+              loading="lazy"
+              decoding="async"
               class="w-9 h-9 rounded-full object-cover border border-amber-400/60 shadow shrink-0"
               width="36"
               height="36"
@@ -360,6 +367,8 @@ const steps = [
                 alt=""
                 width="28"
                 height="28"
+                loading="lazy"
+                decoding="async"
                 class="w-7 h-7 shrink-0"
               />
               <span>自社でも運用している、実際の画面を見る →</span>
@@ -492,13 +501,32 @@ const steps = [
       const total = slides.length;
       const intervalMs = 5000;
 
+      const hydrateSlideImage = (slideEl) => {
+        if (!slideEl) return;
+        const img = slideEl.querySelector('.hero-slide-img');
+        if (img && !img.getAttribute('src') && img.dataset && img.dataset.src) {
+          img.setAttribute('src', img.dataset.src);
+          img.removeAttribute('data-src');
+        }
+      };
+
       const firstImg = slides[0].querySelector('.hero-slide-img');
       if (firstImg) {
         firstImg.style.transform = 'scale(1.08)';
       }
 
+      // 初期表示完了後に2枚目以降のスライド画像を順次読み込み
+      window.addEventListener('load', () => {
+        setTimeout(() => {
+          hydrateSlideImage(slides[1]);
+        }, 1200);
+      }, { once: true });
+
       setInterval(() => {
         const nextIdx = (currentIdx + 1) % total;
+        const upcomingIdx = (nextIdx + 1) % total;
+        hydrateSlideImage(slides[nextIdx]);
+        hydrateSlideImage(slides[upcomingIdx]);
 
         slides[currentIdx].classList.remove('opacity-100', 'z-10', 'active-slide');
         slides[currentIdx].classList.add('opacity-0', 'z-0');
@@ -856,6 +884,8 @@ const steps = [
                 <img
                   src={s.image}
                   alt={s.imageAlt}
+                  loading="lazy"
+                  decoding="async"
                   class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                 />
                 <div class="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-transparent"></div>
@@ -1027,6 +1057,7 @@ const steps = [
                 alt={art.title}
                 class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                 loading="lazy"
+                decoding="async"
                 onerror="this.onerror=null; this.src='/images/hero-consulting.jpg';"
               />
               <div class="absolute inset-0 bg-gradient-to-t from-slate-950/40 via-transparent to-transparent pointer-events-none"></div>
@@ -1185,6 +1216,8 @@ const steps = [
             <img
               src="/images/representative.webp"
               alt="有限会社MST 代表取締役 大橋真人"
+              loading="lazy"
+              decoding="async"
               class="w-full h-full object-cover object-top"
               width="176"
               height="176"

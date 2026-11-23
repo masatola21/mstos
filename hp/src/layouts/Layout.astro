@@ -14,6 +14,7 @@ interface Props {
   keywords?: string;
   ogType?: string;
   noindex?: boolean;
+  preconnectOs?: boolean;
   breadcrumbs?: BreadcrumbItem[];
   jsonLd?: Record<string, unknown> | Array<Record<string, unknown>>;
 }
@@ -24,6 +25,7 @@ const {
   keywords = '岐阜県大垣市,大垣市 経営コンサル,大垣市 業務改善,大垣市 DX支援,大垣市 システム開発,経営仕組み化,利益改善,有限会社MST',
   ogType = 'website',
   noindex = false,
+  preconnectOs = false,
   breadcrumbs,
   jsonLd,
 } = Astro.props;
@@ -101,12 +103,33 @@ const extraSchemas = Array.isArray(jsonLd) ? jsonLd : jsonLd ? [jsonLd] : [];
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <link rel="preconnect" href="https://os.mstcorp.info" crossorigin />
-    <link rel="dns-prefetch" href="https://os.mstcorp.info" />
+    {preconnectOs && (
+      <>
+        <link rel="preconnect" href="https://os.mstcorp.info" crossorigin />
+        <link rel="dns-prefetch" href="https://os.mstcorp.info" />
+      </>
+    )}
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700;800&family=Shippori+Mincho:wght@500;600;700&display=swap" />
-    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link
+      rel="preload"
+      as="style"
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700;800&family=Shippori+Mincho:wght@500;600;700&display=swap"
+    />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700;800&family=Shippori+Mincho:wght@500;600;700&display=swap"
+      media="print"
+      onload="this.media='all'"
+    />
+    <noscript>
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700;800&family=Shippori+Mincho:wght@500;600;700&display=swap"
+      />
+    </noscript>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="alternate icon" type="image/png" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="generator" content={Astro.generator} />
 
