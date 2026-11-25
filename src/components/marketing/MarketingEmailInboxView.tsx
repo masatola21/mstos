@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Mail, MailOpen, Reply, Send, RefreshCw, Settings, Trash2, CheckCircle2, AlertTriangle, AlertCircle, Copy, ShieldCheck, Activity, Sparkles, Globe, HelpCircle, Info, X, FileText, Maximize2, Minimize2, Ban, ShieldAlert, CalendarCheck, ExternalLink, Video, Filter, Search } from 'lucide-react';
+import { Mail, MailOpen, Reply, Send, RefreshCw, Settings, Trash2, CheckCircle2, AlertTriangle, AlertCircle, Copy, ShieldCheck, Activity, Sparkles, Globe, HelpCircle, Info, X, FileText, Maximize2, Minimize2, Ban, ShieldAlert, CalendarCheck, ExternalLink, Video, Filter, Search, Paperclip, Download, Image as ImageIcon, AlignLeft } from 'lucide-react';
 import { getSupabase, getAuthHeaders } from '../../lib/supabaseClient';
 import { useSendDrawer } from '../../context/SendDrawerContext';
 import { useInboxRealtime } from '../../hooks/useInboxRealtime';
 import { syncTimeRexFromInboxHistory } from '../../services/calendarService';
 import { LinkifiedText } from '../common/LinkifiedText';
 import { extractQuickActionUrls, htmlToReadableTextPreservingLinks } from '../../utils/linkify';
+import { buildInboundEmailSrcDoc, hasRichEmailHtml } from '../../utils/inboundEmailHtml';
 import {
   newestReceivedAt,
   removeMessages,
@@ -26,6 +27,19 @@ import {
   matchesEntityFilter,
 } from '../../utils/entityFilter';
 
+type InboundEmailAttachment = {
+  id: string;
+  filename: string;
+  content_type: string;
+  content_disposition?: string;
+  content_id?: string | null;
+  size?: number;
+  preview_url?: string | null;
+  download_url?: string | null;
+  is_image?: boolean;
+  is_inline?: boolean;
+};
+
 // 一覧の状態は本文なし（軽量）。本文は text_body / html_body が入っているときだけ読み込み済み。
 type InboxMessage = {
   id: string;
@@ -34,6 +48,8 @@ type InboxMessage = {
   subject: string;
   text_body?: string;
   html_body?: string;
+  resolved_html_body?: string;
+  attachments?: InboundEmailAttachment[];
   received_at: string;
   backup_status?: 'sent' | 'failed' | 'skipped';
   backup_error?: string | null;
@@ -48,12 +64,19 @@ const hasBody = (m: InboxMessage) => m.text_body !== undefined || m.html_body !=
 const bodyTextOf = (m: InboxMessage) => {
   const plain = (m.text_body || '').trim();
   if (plain) return plain;
-  return htmlToReadableTextPreservingLinks(m.html_body || '');
+  return htmlToReadableTextPreservingLinks(m.resolved_html_body || m.html_body || '');
 };
+
+function formatAttachmentBytes(bytes?: number): string {
+  if (!bytes || bytes <= 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 // 一覧には本文を持たせない（Realtime通知などで本文付きの行が届いても取り除く）
 function toLightMessage(row: any): InboxMessage {
-  const { text_body: _text, html_body: _html, ...rest } = row || {};
+  const { text_body: _text, html_body: _html, resolved_html_body: _rhtml, attachments: _att, ...rest } = row || {};
   return rest as InboxMessage;
 }
 
@@ -108,15 +131,6 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
   const [ownerId, setOwnerId] = useState('');
   const [isBodyExpanded, setIsBodyExpanded] = useState(false);
   const [syncingTimeRex, setSyncingTimeRex] = useState(false);
-
-  useEffect(() => {
-    if (!isBodyExpanded) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsBodyExpanded(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isBodyExpanded]);
 
   // 画面遷移から戻ってきても設定が消えないよう localStorage を初期値として使用
   const [address, setAddress] = useState<string>(() => {
@@ -174,6 +188,21 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
   const [unreadOnlyFilter, setUnreadOnlyFilter] = useState(false);
   // 選択したメールの本文を読み込み中／失敗したときの状態
   const [bodyStatus, setBodyStatus] = useState<{ id: string; state: 'loading' | 'error' } | null>(null);
+  const [bodyViewMode, setBodyViewMode] = useState<'auto' | 'html' | 'text'>('auto');
+  const [previewImage, setPreviewImage] = useState<{ url: string; filename: string; attachment?: InboundEmailAttachment } | null>(null);
+  const [downloadingAttId, setDownloadingAttId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isBodyExpanded && !previewImage) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (previewImage) setPreviewImage(null);
+        else setIsBodyExpanded(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isBodyExpanded, previewImage]);
 
   // 差分取得の起点にするため、最新の一覧を ref でも保持
   const messagesRef = useRef<InboxMessage[]>([]);
@@ -316,8 +345,15 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
     return { name: name && name.toLowerCase() !== parsed.address.toLowerCase() ? name : '', address: parsed.address };
   };
 
-  // 1件ぶんの本文を取得する（一覧は軽量化のため本文を含まない）
-  const fetchMessageBody = async (id: string): Promise<{ text_body?: string; html_body?: string } | null> => {
+  // 1件ぶんの本文・画像・添付ファイルを取得する（一覧は軽量化のため本文を含まない）
+  const fetchMessageBody = async (
+    id: string,
+  ): Promise<{
+    text_body?: string;
+    html_body?: string;
+    resolved_html_body?: string;
+    attachments?: InboundEmailAttachment[];
+  } | null> => {
     try {
       const headers = await getAuthHeaders();
       const res = await fetch(`/api/inbox/email/messages/${encodeURIComponent(id)}`, { headers });
@@ -327,9 +363,34 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
       return {
         text_body: data.message.text_body ?? '',
         html_body: data.message.html_body ?? '',
+        resolved_html_body: data.message.resolved_html_body ?? data.message.html_body ?? '',
+        attachments: Array.isArray(data.message.attachments) ? data.message.attachments : [],
       };
     } catch {
       return null;
+    }
+  };
+
+  const handleDownloadAttachment = async (messageId: string, att: InboundEmailAttachment) => {
+    const url = att.download_url || `/api/inbox/email/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(att.id)}`;
+    setDownloadingAttId(att.id);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(url, { headers });
+      if (!res.ok) throw new Error('添付ファイルをダウンロードできませんでした。');
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objUrl;
+      a.download = att.filename || 'attachment';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(objUrl), 5000);
+    } catch (err: any) {
+      setError(err?.message || '添付ファイルをダウンロードできませんでした。');
+    } finally {
+      setDownloadingAttId(null);
     }
   };
 
@@ -459,8 +520,9 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
     }
   };
 
-  // メールを選択し、既読化＆本文が未取得なら読み込む
+  // メールを選択し、既読化＆本文・画像・添付ファイルが未取得なら読み込む
   const selectMessage = async (m: InboxMessage) => {
+    setBodyViewMode('auto');
     const alreadyRead = isEmailMessageRead(m, localReadIds);
     const optimistic = alreadyRead
       ? m
@@ -471,7 +533,7 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
       void updateReadState([m.id], true);
     }
 
-    if (hasBody(m)) {
+    if (hasBody(m) && m.attachments !== undefined) {
       setBodyStatus(null);
       return;
     }
@@ -1712,7 +1774,7 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
                 </div>
               </div>
               {hasBody(selected) && (() => {
-                const quickLinks = extractQuickActionUrls(selected.text_body, selected.html_body);
+                const quickLinks = extractQuickActionUrls(selected.text_body, selected.resolved_html_body || selected.html_body);
                 if (quickLinks.length === 0) return null;
                 return (
                   <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2">
@@ -1736,15 +1798,126 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
                   </div>
                 );
               })()}
-              <pre className="mt-4 flex-1 whitespace-pre-wrap break-words font-sans text-sm leading-relaxed text-slate-800 bg-slate-50 p-4 rounded-xl border border-slate-200">
-                {!hasBody(selected) && bodyStatus?.id === selected.id && bodyStatus.state === 'loading' ? (
-                  '本文を読み込み中...'
-                ) : !hasBody(selected) && bodyStatus?.id === selected.id && bodyStatus.state === 'error' ? (
-                  '本文を読み込めませんでした。もう一度メールを選択してください。'
-                ) : (
-                  <LinkifiedText text={bodyTextOf(selected) || '(本文なし)'} />
-                )}
-              </pre>
+              {hasBody(selected) && (selected.attachments || []).length > 0 && (
+                <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50/80 p-3 space-y-2.5">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                    <Paperclip className="w-3.5 h-3.5 text-purple-600" />
+                    <span>受信画像・添付ファイル（{(selected.attachments || []).length}件）</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {(selected.attachments || []).map((att) => (
+                      <div
+                        key={att.id}
+                        className="rounded-lg border border-slate-200 bg-white p-2 flex items-center gap-2.5 shadow-2xs"
+                      >
+                        {att.is_image && att.preview_url ? (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewImage({ url: att.preview_url!, filename: att.filename, attachment: att })}
+                            className="shrink-0 w-14 h-14 rounded-md overflow-hidden border border-slate-200 bg-slate-100 hover:opacity-90 transition cursor-pointer"
+                            title="クリックして画像を拡大表示"
+                          >
+                            <img src={att.preview_url} alt={att.filename} className="w-full h-full object-cover" />
+                          </button>
+                        ) : (
+                          <div className="shrink-0 w-10 h-10 rounded-md bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-500">
+                            {att.is_image ? <ImageIcon className="w-5 h-5" /> : <FileText className="w-5 h-5" />}
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-xs font-semibold text-slate-800" title={att.filename}>
+                            {att.filename}
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            {att.is_inline ? '本文内画像' : '添付'}
+                            {att.size ? ` · ${formatAttachmentBytes(att.size)}` : ''}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleDownloadAttachment(selected.id, att)}
+                          disabled={downloadingAttId === att.id}
+                          className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
+                          title="ファイルをダウンロード"
+                        >
+                          <Download className="w-3 h-3" />
+                          <span>保存</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {(() => {
+                const isLoading = !hasBody(selected) && bodyStatus?.id === selected.id && bodyStatus.state === 'loading';
+                const isError = !hasBody(selected) && bodyStatus?.id === selected.id && bodyStatus.state === 'error';
+                const htmlContent = selected.resolved_html_body || selected.html_body || '';
+                const hasHtml = hasRichEmailHtml(htmlContent);
+                const hasMeaningfulHtml = /<(?:img|table|a|h[1-6]|blockquote|ul|ol|p|br|strong|b)\b/i.test(htmlContent);
+                const effectiveMode = bodyViewMode === 'auto'
+                  ? (hasMeaningfulHtml || (hasHtml && !(selected.text_body || '').trim()) ? 'html' : 'text')
+                  : bodyViewMode;
+
+                if (isLoading) {
+                  return (
+                    <div className="mt-4 flex-1 text-sm text-slate-500 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                      本文・画像を読み込み中...
+                    </div>
+                  );
+                }
+                if (isError) {
+                  return (
+                    <div className="mt-4 flex-1 text-sm text-rose-600 bg-rose-50 p-4 rounded-xl border border-rose-200">
+                      本文を読み込めませんでした。もう一度メールを選択してください。
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="mt-4 flex-1 flex flex-col min-h-0">
+                    {hasHtml && (
+                      <div className="mb-2 flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setBodyViewMode('html')}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold border cursor-pointer transition ${
+                            effectiveMode === 'html'
+                              ? 'bg-purple-50 text-purple-700 border-purple-300'
+                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          <ImageIcon className="w-3 h-3" />
+                          <span>画像・HTML表示</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setBodyViewMode('text')}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold border cursor-pointer transition ${
+                            effectiveMode === 'text'
+                              ? 'bg-purple-50 text-purple-700 border-purple-300'
+                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          <AlignLeft className="w-3 h-3" />
+                          <span>テキスト表示</span>
+                        </button>
+                      </div>
+                    )}
+                    {effectiveMode === 'html' && hasHtml ? (
+                      <iframe
+                        sandbox="allow-popups allow-popups-to-escape-sandbox"
+                        srcDoc={buildInboundEmailSrcDoc(htmlContent)}
+                        title="受信メール本文"
+                        className="w-full flex-1 min-h-[420px] rounded-xl border border-slate-200 bg-white"
+                      />
+                    ) : (
+                      <pre className="flex-1 whitespace-pre-wrap break-words font-sans text-sm leading-relaxed text-slate-800 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                        <LinkifiedText text={bodyTextOf(selected) || '(本文なし)'} />
+                      </pre>
+                    )}
+                  </div>
+                );
+              })()}
             </>
           ) : (
             <div className="flex-1 flex items-center justify-center p-8 text-center text-sm text-slate-400">
@@ -1846,7 +2019,7 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
               </div>
               <div className="flex-1 min-h-0 overflow-auto p-6 bg-slate-50 space-y-4">
                 {hasBody(selected) && (() => {
-                  const quickLinks = extractQuickActionUrls(selected.text_body, selected.html_body);
+                  const quickLinks = extractQuickActionUrls(selected.text_body, selected.resolved_html_body || selected.html_body);
                   if (quickLinks.length === 0) return null;
                   return (
                     <div className="max-w-4xl mx-auto flex flex-wrap items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5">
@@ -1870,19 +2043,190 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
                     </div>
                   );
                 })()}
-                <pre className="whitespace-pre-wrap break-words font-sans text-sm leading-relaxed text-slate-900 bg-white p-6 rounded-xl border border-slate-200 max-w-4xl mx-auto shadow-2xs">
-                  {!hasBody(selected) && bodyStatus?.id === selected.id && bodyStatus.state === 'loading' ? (
-                    '本文を読み込み中...'
-                  ) : !hasBody(selected) && bodyStatus?.id === selected.id && bodyStatus.state === 'error' ? (
-                    '本文を読み込めませんでした。もう一度メールを選択してください。'
-                  ) : (
-                    <LinkifiedText text={bodyTextOf(selected) || '(本文なし)'} />
-                  )}
-                </pre>
+                {hasBody(selected) && (selected.attachments || []).length > 0 && (
+                  <div className="max-w-4xl mx-auto rounded-xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                      <Paperclip className="w-4 h-4 text-purple-600" />
+                      <span>受信画像・添付ファイル（{(selected.attachments || []).length}件）</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {(selected.attachments || []).map((att) => (
+                        <div
+                          key={att.id}
+                          className="rounded-lg border border-slate-200 bg-slate-50/60 p-2.5 flex items-center gap-3"
+                        >
+                          {att.is_image && att.preview_url ? (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewImage({ url: att.preview_url!, filename: att.filename, attachment: att })}
+                              className="shrink-0 w-16 h-16 rounded-md overflow-hidden border border-slate-200 bg-white hover:opacity-90 transition cursor-pointer"
+                              title="クリックして画像を拡大表示"
+                            >
+                              <img src={att.preview_url} alt={att.filename} className="w-full h-full object-cover" />
+                            </button>
+                          ) : (
+                            <div className="shrink-0 w-12 h-12 rounded-md bg-white border border-slate-200 flex items-center justify-center text-slate-500">
+                              {att.is_image ? <ImageIcon className="w-5 h-5" /> : <FileText className="w-5 h-5" />}
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-xs font-semibold text-slate-800" title={att.filename}>
+                              {att.filename}
+                            </div>
+                            <div className="text-[11px] text-slate-400">
+                              {att.is_inline ? '本文内画像' : '添付'}
+                              {att.size ? ` · ${formatAttachmentBytes(att.size)}` : ''}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => void handleDownloadAttachment(selected.id, att)}
+                              disabled={downloadingAttId === att.id}
+                              className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-200 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
+                            >
+                              <Download className="w-3 h-3" />
+                              <span>保存</span>
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {(() => {
+                  const isLoading = !hasBody(selected) && bodyStatus?.id === selected.id && bodyStatus.state === 'loading';
+                  const isError = !hasBody(selected) && bodyStatus?.id === selected.id && bodyStatus.state === 'error';
+                  const htmlContent = selected.resolved_html_body || selected.html_body || '';
+                  const hasHtml = hasRichEmailHtml(htmlContent);
+                  const hasMeaningfulHtml = /<(?:img|table|a|h[1-6]|blockquote|ul|ol|p|br|strong|b)\b/i.test(htmlContent);
+                  const effectiveMode = bodyViewMode === 'auto'
+                    ? (hasMeaningfulHtml || (hasHtml && !(selected.text_body || '').trim()) ? 'html' : 'text')
+                    : bodyViewMode;
+
+                  if (isLoading) {
+                    return (
+                      <div className="bg-white p-6 rounded-xl border border-slate-200 max-w-4xl mx-auto text-sm text-slate-500">
+                        本文・画像を読み込み中...
+                      </div>
+                    );
+                  }
+                  if (isError) {
+                    return (
+                      <div className="bg-rose-50 p-6 rounded-xl border border-rose-200 max-w-4xl mx-auto text-sm text-rose-600">
+                        本文を読み込めませんでした。もう一度メールを選択してください。
+                      </div>
+                    );
+                  }
+                  if (effectiveMode === 'html' && hasHtml) {
+                    return (
+                      <div className="max-w-4xl mx-auto space-y-2">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setBodyViewMode('html')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold border bg-purple-50 text-purple-700 border-purple-300 cursor-pointer"
+                          >
+                            <ImageIcon className="w-3.5 h-3.5" />
+                            <span>画像・HTML表示</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setBodyViewMode('text')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold border bg-white text-slate-600 border-slate-200 hover:bg-slate-50 cursor-pointer"
+                          >
+                            <AlignLeft className="w-3.5 h-3.5" />
+                            <span>テキスト表示</span>
+                          </button>
+                        </div>
+                        <iframe
+                          sandbox="allow-popups allow-popups-to-escape-sandbox"
+                          srcDoc={buildInboundEmailSrcDoc(htmlContent)}
+                          title="受信メール本文（全画面）"
+                          className="w-full min-h-[62vh] rounded-xl border border-slate-200 bg-white shadow-2xs"
+                        />
+                      </div>
+                    );
+                  }
+                  return (
+                    <div className="max-w-4xl mx-auto space-y-2">
+                      {hasHtml && (
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setBodyViewMode('html')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold border bg-white text-slate-600 border-slate-200 hover:bg-slate-50 cursor-pointer"
+                          >
+                            <ImageIcon className="w-3.5 h-3.5" />
+                            <span>画像・HTML表示</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setBodyViewMode('text')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold border bg-purple-50 text-purple-700 border-purple-300 cursor-pointer"
+                          >
+                            <AlignLeft className="w-3.5 h-3.5" />
+                            <span>テキスト表示</span>
+                          </button>
+                        </div>
+                      )}
+                      <pre className="whitespace-pre-wrap break-words font-sans text-sm leading-relaxed text-slate-900 bg-white p-6 rounded-xl border border-slate-200 shadow-2xs">
+                        <LinkifiedText text={bodyTextOf(selected) || '(本文なし)'} />
+                      </pre>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           </div>,
           document.body
+        )}
+
+      {/* 画像添付プレビュー（ライトボックス） */}
+      {previewImage &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="受信画像の拡大プレビュー"
+            className="fixed inset-0 z-[85] bg-slate-950/80 backdrop-blur-xs p-4 flex flex-col items-center justify-center"
+            onClick={() => setPreviewImage(null)}
+          >
+            <div
+              className="max-w-5xl w-full max-h-[90vh] bg-white rounded-2xl overflow-hidden shadow-2xl flex flex-col"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3 bg-slate-50">
+                <span className="text-xs font-bold text-slate-800 truncate">{previewImage.filename}</span>
+                <div className="flex items-center gap-2">
+                  {selected && previewImage.attachment && (
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadAttachment(selected.id, previewImage.attachment!)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>ダウンロード</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setPreviewImage(null)}
+                    className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-200 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+              <div className="p-4 bg-slate-900 flex-1 min-h-0 overflow-auto flex items-center justify-center">
+                <img
+                  src={previewImage.url}
+                  alt={previewImage.filename}
+                  className="max-w-full max-h-[75vh] object-contain rounded"
+                />
+              </div>
+            </div>
+          </div>,
+          document.body,
         )}
 
       {/* 受信拒否（迷惑メール）管理モーダル */}

@@ -12,6 +12,16 @@ import fs from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
 import { parseIcalendar } from './server/icalParser.js';
 import {
+  EMAIL_ATTACHMENTS_BUCKET,
+  downloadResendAttachmentBytes,
+  fetchResendReceivingAttachments,
+  ingestAndStoreInboundAttachments,
+  normalizeContentId,
+  resolveInboundEmailViewData,
+  sanitizeAttachmentFilename,
+  type DownloadedInboundAttachment,
+} from './server/inboundEmailAttachments.js';
+import {
   isTimeRexEmail,
   parseTimeRexEmail,
   diagnoseTimeRexParseFailure,
@@ -967,16 +977,35 @@ export function shouldForwardInboundEmail(options: {
   return { shouldForward: true };
 }
 
+function escapeBackupHtml(str: string): string {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 export async function executeEmailBackupForward(params: {
   ownerId?: string | null;
   messageId: string;
+  providerEmailId?: string;
   fromEmail: string;
   toEmails: string[];
   subject: string;
   textBody?: string;
   htmlBody?: string;
   receivedAt: string;
-  attachments?: Array<{ filename?: string; name?: string; content_type?: string; size?: number }>;
+  attachments?: Array<{
+    id?: string;
+    filename?: string;
+    name?: string;
+    content_type?: string;
+    content_id?: string | null;
+    size?: number;
+    content?: string;
+    download_url?: string | null;
+    storage_path?: string | null;
+  }>;
   backupForwardAddress: string;
 }): Promise<{ success: boolean; resendMessageId?: string; error?: string }> {
   const emailKey = process.env.RESEND_API_KEY || '';
@@ -994,9 +1023,78 @@ export async function executeEmailBackupForward(params: {
   const sender = await resolveEmailSender(params.ownerId);
   const cleanReplyTo = extractEmailAddress(params.fromEmail) || params.fromEmail;
 
+  // 添付ファイル・インライン画像の実体を用意（未取得ならStorageまたはResendから取得）
+  let rawAttachments = Array.isArray(params.attachments) ? params.attachments : [];
+  if (rawAttachments.length === 0 && params.providerEmailId && !params.providerEmailId.startsWith('sim-')) {
+    try {
+      rawAttachments = await fetchResendReceivingAttachments(params.providerEmailId, emailKey);
+    } catch {}
+  }
+
+  const forwardAttachments: Array<{
+    filename: string;
+    content: string;
+    content_type?: string;
+    content_id?: string;
+  }> = [];
+  let totalAttachmentBytes = 0;
+  const MAX_FORWARD_TOTAL_BYTES = 25 * 1024 * 1024;
+
+  for (const att of rawAttachments) {
+    const filename = att.filename || att.name || 'attachment';
+    let base64Content = typeof att.content === 'string' ? att.content : '';
+    let contentType = att.content_type || undefined;
+
+    if (!base64Content && att.storage_path && lineSupabase) {
+      try {
+        const { data: blobData } = await lineSupabase.storage
+          .from(EMAIL_ATTACHMENTS_BUCKET)
+          .download(att.storage_path);
+        if (blobData) {
+          const buf = Buffer.from(await blobData.arrayBuffer());
+          base64Content = buf.toString('base64');
+          contentType = contentType || blobData.type || undefined;
+        }
+      } catch {}
+    }
+
+    if (!base64Content && (att.download_url || (params.providerEmailId && att.id))) {
+      const bin = await downloadResendAttachmentBytes(
+        params.providerEmailId || '',
+        {
+          id: att.id || filename,
+          filename,
+          content_type: contentType || 'application/octet-stream',
+          content_id: att.content_id || null,
+          download_url: att.download_url || null,
+        },
+        emailKey,
+        10 * 1024 * 1024,
+      );
+      if (bin) {
+        base64Content = bin.buffer.toString('base64');
+        contentType = contentType || bin.contentType;
+      }
+    }
+
+    if (base64Content) {
+      const approxBytes = Math.floor((base64Content.length * 3) / 4);
+      if (totalAttachmentBytes + approxBytes <= MAX_FORWARD_TOTAL_BYTES) {
+        totalAttachmentBytes += approxBytes;
+        const cleanCid = normalizeContentId(att.content_id);
+        forwardAttachments.push({
+          filename,
+          content: base64Content,
+          ...(contentType ? { content_type: contentType } : {}),
+          ...(cleanCid ? { content_id: cleanCid } : {}),
+        });
+      }
+    }
+  }
+
   // 添付ファイル名の一覧
-  const attachmentNames = (params.attachments && params.attachments.length > 0)
-    ? params.attachments.map((a) => a.filename || a.name || '名称不明ファイル').join(', ')
+  const attachmentNames = rawAttachments.length > 0
+    ? rawAttachments.map((a) => a.filename || a.name || '名称不明ファイル').join(', ')
     : 'なし';
 
   const dateStr = params.receivedAt
@@ -1017,23 +1115,42 @@ export async function executeEmailBackupForward(params: {
   const fullText = headerBlock + rawBody;
   const forwardSubject = `【控え】${params.subject || '(件名なし)'}`;
 
+  const trimmedHtml = (params.htmlBody || '').trim();
+  const fullHtml = trimmedHtml
+    ? `<div style="font-family:sans-serif;font-size:12px;color:#334155;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:12px 14px;margin-bottom:16px;">
+        <div><strong>【受信メール控え】</strong></div>
+        <div>差出人: ${escapeBackupHtml(params.fromEmail)}</div>
+        <div>宛先: ${escapeBackupHtml(params.toEmails.join(', '))}</div>
+        <div>受信日時: ${escapeBackupHtml(dateStr)}</div>
+        <div>添付ファイル: ${escapeBackupHtml(attachmentNames)}</div>
+      </div>${trimmedHtml}`
+    : undefined;
+
   try {
+    const resendPayload: Record<string, unknown> = {
+      from: sender.fromString,
+      to: [params.backupForwardAddress.trim()],
+      subject: forwardSubject,
+      text: fullText,
+      reply_to: cleanReplyTo,
+      headers: {
+        'X-MST-Backup-Copy': '1',
+      },
+    };
+    if (fullHtml) {
+      resendPayload.html = fullHtml;
+    }
+    if (forwardAttachments.length > 0) {
+      resendPayload.attachments = forwardAttachments;
+    }
+
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${emailKey}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({
-        from: sender.fromString,
-        to: [params.backupForwardAddress.trim()],
-        subject: forwardSubject,
-        text: fullText,
-        reply_to: cleanReplyTo,
-        headers: {
-          'X-MST-Backup-Copy': '1',
-        },
-      }),
+      body: JSON.stringify(resendPayload),
     });
 
     const result = await response.json().catch(() => ({})) as { id?: string; message?: string };
@@ -4323,6 +4440,23 @@ app.post('/api/email/webhook', express.raw({ type: 'application/json', limit: '2
     const isNew = !existingMessage;
     let savedMessageId = existingMessage?.id;
 
+    // 添付ファイル・インライン画像の取り込みとStorage保存（失敗しても本文保存は必ず続行）
+    let ingestedAttachments: { storedMeta: any[]; downloaded: DownloadedInboundAttachment[] } = {
+      storedMeta: [],
+      downloaded: [],
+    };
+    try {
+      ingestedAttachments = await ingestAndStoreInboundAttachments({
+        supabase: lineSupabase,
+        ownerId: integration.owner_id,
+        providerEmailId: emailId,
+        apiKey,
+        inlineAttachments: message.attachments || event.data.attachments,
+      });
+    } catch (attErr: any) {
+      console.warn('[ResendWebhook] Non-fatal attachment ingest warning:', attErr?.message);
+    }
+
     if (isNew) {
       let insertPayload: any = {
         owner_id: integration.owner_id,
@@ -4330,10 +4464,11 @@ app.post('/api/email/webhook', express.raw({ type: 'application/json', limit: '2
         from_email: String(message.from || event.data.from || '').slice(0, 320),
         to_emails: recipients,
         subject: String(message.subject || event.data.subject || '').slice(0, 998),
-        text_body: String(message.text || '').slice(0, 100000),
-        html_body: String(message.html || '').slice(0, 100000),
+        text_body: String(message.text || '').slice(0, 200000),
+        html_body: String(message.html || '').slice(0, 1000000),
         received_at: message.created_at || event.data.created_at || new Date().toISOString(),
         backup_status: 'skipped',
+        attachments: ingestedAttachments.storedMeta,
       };
       let { data: inserted, error: insertError } = await lineSupabase
         .from('email_inbox_messages')
@@ -4341,17 +4476,30 @@ app.post('/api/email/webhook', express.raw({ type: 'application/json', limit: '2
         .select('id')
         .maybeSingle();
 
-      // DB側に backup_status カラムが未追加の場合、除外してフォールバック挿入
-      if (insertError && (insertError.message?.includes('backup_status') || insertError.code === 'PGRST204' || insertError.message?.includes('schema cache'))) {
-        console.warn('[ResendWebhook] column backup_status missing in email_inbox_messages, retrying without backup_status:', insertError.message);
-        delete insertPayload.backup_status;
-        const retry = await lineSupabase
-          .from('email_inbox_messages')
-          .insert(insertPayload)
-          .select('id')
-          .maybeSingle();
-        inserted = retry.data;
-        insertError = retry.error;
+      // DB側に attachments / backup_status カラムが未追加の場合、段階的に除外してフォールバック挿入
+      if (insertError && (insertError.code === 'PGRST204' || insertError.message?.includes('schema cache') || insertError.message?.includes('attachments') || insertError.message?.includes('backup_status'))) {
+        if ('attachments' in insertPayload) {
+          console.warn('[ResendWebhook] Retrying email_inbox_messages insert without attachments:', insertError.message);
+          delete insertPayload.attachments;
+          const retry1 = await lineSupabase
+            .from('email_inbox_messages')
+            .insert(insertPayload)
+            .select('id')
+            .maybeSingle();
+          inserted = retry1.data;
+          insertError = retry1.error;
+        }
+        if (insertError && 'backup_status' in insertPayload && (insertError.code === 'PGRST204' || insertError.message?.includes('schema cache') || insertError.message?.includes('backup_status'))) {
+          console.warn('[ResendWebhook] Retrying email_inbox_messages insert without backup_status:', insertError.message);
+          delete insertPayload.backup_status;
+          const retry2 = await lineSupabase
+            .from('email_inbox_messages')
+            .insert(insertPayload)
+            .select('id')
+            .maybeSingle();
+          inserted = retry2.data;
+          insertError = retry2.error;
+        }
       }
 
       // 重複キー（別リクエストで並行登録済み）の場合はエラーとせず既存IDを取得
@@ -4382,11 +4530,16 @@ app.post('/api/email/webhook', express.raw({ type: 'application/json', limit: '2
         from_email: String(message.from || event.data.from || '').slice(0, 320),
         to_emails: recipients,
         subject: String(message.subject || event.data.subject || '').slice(0, 998),
-        text_body: String(message.text || '').slice(0, 100000),
-        html_body: String(message.html || '').slice(0, 100000),
+        text_body: String(message.text || '').slice(0, 200000),
+        html_body: String(message.html || '').slice(0, 1000000),
         received_at: message.created_at || event.data.created_at || new Date().toISOString(),
+        attachments: ingestedAttachments.storedMeta,
       };
-      await lineSupabase.from('email_inbox_messages').upsert(updatePayload, { onConflict: 'owner_id,provider_email_id', ignoreDuplicates: true });
+      const upRes = await lineSupabase.from('email_inbox_messages').upsert(updatePayload, { onConflict: 'owner_id,provider_email_id', ignoreDuplicates: true });
+      if (upRes.error && (upRes.error.code === 'PGRST204' || upRes.error.message?.includes('attachments'))) {
+        delete updatePayload.attachments;
+        await lineSupabase.from('email_inbox_messages').upsert(updatePayload, { onConflict: 'owner_id,provider_email_id', ignoreDuplicates: true });
+      }
     }
 
     // 2-8-6: 新規行の場合のみバックアップ転送判定と実行（Webhookは常に200を返すよう非致命的に実行）
@@ -4408,13 +4561,16 @@ app.post('/api/email/webhook', express.raw({ type: 'application/json', limit: '2
           await executeEmailBackupForward({
             ownerId: integration.owner_id,
             messageId: savedMessageId,
+            providerEmailId: emailId,
             fromEmail: rawFrom,
             toEmails: recipients,
             subject: String(message.subject || event.data.subject || ''),
             textBody: String(message.text || ''),
             htmlBody: String(message.html || ''),
             receivedAt: message.created_at || event.data.created_at || new Date().toISOString(),
-            attachments: message.attachments || event.data.attachments,
+            attachments: ingestedAttachments.downloaded.length > 0
+              ? ingestedAttachments.downloaded
+              : (message.attachments || event.data.attachments),
             backupForwardAddress: integration.backup_forward_address,
           });
         } else {
@@ -10524,12 +10680,14 @@ app.post('/api/email/inbox/:id/retry-backup', requireAuth, async (req, res) => {
     const result = await executeEmailBackupForward({
       ownerId: user.id,
       messageId: msg.id,
+      providerEmailId: msg.provider_email_id,
       fromEmail: msg.from_email,
       toEmails: Array.isArray(msg.to_emails) ? msg.to_emails : [msg.to_emails].filter(Boolean),
       subject: msg.subject || '',
       textBody: msg.text_body,
       htmlBody: msg.html_body,
       receivedAt: msg.received_at,
+      attachments: Array.isArray((msg as any).attachments) ? (msg as any).attachments : undefined,
       backupForwardAddress: forwardAddress,
     });
 
@@ -10867,7 +11025,7 @@ app.get('/api/inbox/email/messages', requireAuth, async (req, res) => {
   }
 });
 
-// メール1件の本文を取得する（一覧は軽量化のため本文を含めず、選択時にここで取得し既読化する）
+// メール1件の本文・画像・添付ファイル情報を取得する（一覧は軽量化のため本文を含めず、選択時にここで取得し既読化する）
 app.get('/api/inbox/email/messages/:id', requireAuth, async (req, res) => {
   if (!lineSupabase) return res.status(503).json({ error: 'DB接続が設定されていません。' });
   const user = (req as any).user;
@@ -10875,12 +11033,22 @@ app.get('/api/inbox/email/messages/:id', requireAuth, async (req, res) => {
   if (!id) return res.status(400).json({ error: 'メールIDが指定されていません。' });
 
   try {
-    const result = await lineSupabase
+    let result = await lineSupabase
       .from('email_inbox_messages')
-      .select('id,text_body,html_body')
+      .select('id,owner_id,provider_email_id,text_body,html_body,attachments')
       .eq('id', id)
       .or(`owner_id.eq.${user.id},owner_id.is.null`)
       .maybeSingle();
+
+    if (result.error && (result.error.code === 'PGRST204' || result.error.message?.includes('attachments') || result.error.message?.includes('schema cache'))) {
+      result = await lineSupabase
+        .from('email_inbox_messages')
+        .select('id,owner_id,provider_email_id,text_body,html_body')
+        .eq('id', id)
+        .or(`owner_id.eq.${user.id},owner_id.is.null`)
+        .maybeSingle() as any;
+    }
+
     if (result.error) throw new Error(result.error.message);
     if (!result.data) return res.status(404).json({ error: 'メールが見つかりません。' });
 
@@ -10896,10 +11064,107 @@ app.get('/api/inbox/email/messages/:id', requireAuth, async (req, res) => {
       }
     }
 
-    return res.json({ success: true, message: result.data });
+    const apiKey = process.env.RESEND_API_KEY || '';
+    const viewData = await resolveInboundEmailViewData({
+      supabase: lineSupabase,
+      row: result.data as any,
+      apiKey,
+    });
+
+    return res.json({
+      success: true,
+      message: {
+        id: result.data.id,
+        text_body: result.data.text_body ?? '',
+        html_body: result.data.html_body ?? '',
+        resolved_html_body: viewData.resolved_html_body,
+        attachments: viewData.attachments,
+      },
+    });
   } catch (err: any) {
     console.error('Inbox email detail fetch failed:', err?.message || err);
     return res.status(500).json({ error: err?.message || 'メール本文を読み込めませんでした。' });
+  }
+});
+
+// 受信メールの添付ファイル・画像を安全にダウンロードする
+app.get('/api/inbox/email/messages/:id/attachments/:attachmentId', requireAuth, async (req, res) => {
+  if (!lineSupabase) return res.status(503).json({ error: 'DB接続が設定されていません。' });
+  const user = (req as any).user;
+  const id = String(req.params.id || '').trim();
+  const attachmentId = String(req.params.attachmentId || '').trim();
+  if (!id || !attachmentId) return res.status(400).json({ error: 'メールIDまたは添付IDが指定されていません。' });
+
+  try {
+    let result = await lineSupabase
+      .from('email_inbox_messages')
+      .select('id,owner_id,provider_email_id,attachments')
+      .eq('id', id)
+      .or(`owner_id.eq.${user.id},owner_id.is.null`)
+      .maybeSingle();
+
+    if (result.error && (result.error.code === 'PGRST204' || result.error.message?.includes('attachments') || result.error.message?.includes('schema cache'))) {
+      result = await lineSupabase
+        .from('email_inbox_messages')
+        .select('id,owner_id,provider_email_id')
+        .eq('id', id)
+        .or(`owner_id.eq.${user.id},owner_id.is.null`)
+        .maybeSingle() as any;
+    }
+
+    if (result.error) throw new Error(result.error.message);
+    if (!result.data) return res.status(404).json({ error: 'メールが見つかりません。' });
+
+    const apiKey = process.env.RESEND_API_KEY || '';
+    const storedList = Array.isArray((result.data as any).attachments) ? (result.data as any).attachments : [];
+    let target = storedList.find((a: any) => String(a?.id || '') === attachmentId);
+    const providerEmailId = String((result.data as any).provider_email_id || '').trim();
+
+    if (!target && providerEmailId && !providerEmailId.startsWith('sim-') && apiKey) {
+      const liveList = await fetchResendReceivingAttachments(providerEmailId, apiKey);
+      target = liveList.find((a) => a.id === attachmentId);
+    }
+
+    if (!target) {
+      return res.status(404).json({ error: '添付ファイルが見つかりません。' });
+    }
+
+    let fileBuffer: Buffer | null = null;
+    let contentType = String(target.content_type || 'application/octet-stream');
+
+    if (target.storage_path) {
+      const { data: blob } = await lineSupabase.storage
+        .from(EMAIL_ATTACHMENTS_BUCKET)
+        .download(target.storage_path);
+      if (blob) {
+        fileBuffer = Buffer.from(await blob.arrayBuffer());
+        if (blob.type) contentType = blob.type;
+      }
+    }
+
+    if (!fileBuffer && providerEmailId && apiKey) {
+      const bin = await downloadResendAttachmentBytes(providerEmailId, target, apiKey);
+      if (bin) {
+        fileBuffer = bin.buffer;
+        contentType = bin.contentType;
+      }
+    }
+
+    if (!fileBuffer) {
+      return res.status(404).json({ error: '添付ファイルデータを取得できませんでした。' });
+    }
+
+    const safeName = sanitizeAttachmentFilename(target.filename, contentType);
+    const encodedName = encodeURIComponent(String(target.filename || safeName));
+    const disposition = req.query.inline === '1' ? 'inline' : 'attachment';
+
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Disposition', `${disposition}; filename="${safeName}"; filename*=UTF-8''${encodedName}`);
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    return res.send(fileBuffer);
+  } catch (err: any) {
+    console.error('Inbox email attachment download failed:', err?.message || err);
+    return res.status(500).json({ error: err?.message || '添付ファイルをダウンロードできませんでした。' });
   }
 });
 

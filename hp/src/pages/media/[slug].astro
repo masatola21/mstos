@@ -15,20 +15,86 @@ interface Props {
 }
 
 const { article } = Astro.props;
+
+function toIsoDate(raw?: string, fallback?: string): string {
+  const target = (raw || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(target)) return target;
+  const dotted = target.match(/^(\d{4})\.(\d{1,2})\.(\d{1,2})$/);
+  if (dotted) {
+    return `${dotted[1]}-${dotted[2].padStart(2, '0')}-${dotted[3].padStart(2, '0')}`;
+  }
+  return fallback || '2026-10-29';
+}
+
+const siteOrigin = 'https://corp.mstcorp.info';
+const articleUrl = `${siteOrigin}/media/${article.slug}/`;
+const absoluteImage = new URL(article.heroImage || '/images/hero-consulting.jpg', siteOrigin).toString();
+const datePublished = toIsoDate(article.publishedAt);
+const dateModified = toIsoDate(article.updatedAt, datePublished);
+const relatedService = article.relatedService || {
+  name: '経営戦略・利益改善顧問',
+  href: '/services/strategy/',
+};
+
+const articleJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "Article",
+  "mainEntityOfPage": {
+    "@type": "WebPage",
+    "@id": articleUrl,
+  },
+  "headline": article.title,
+  "description": article.summary || article.description || article.title,
+  "image": [absoluteImage],
+  "articleSection": article.category,
+  "datePublished": datePublished,
+  "dateModified": dateModified,
+  "inLanguage": "ja",
+  "author": {
+    "@type": "Person",
+    "name": "大橋 真人",
+    "jobTitle": "代表取締役",
+    "worksFor": {
+      "@id": `${siteOrigin}/#organization`,
+    },
+  },
+  "publisher": {
+    "@id": `${siteOrigin}/#organization`,
+  },
+  "about": [
+    { "@type": "Thing", "name": article.category },
+    { "@type": "Place", "name": "岐阜県大垣市" },
+  ],
+};
 ---
 
 <Layout
   title={`${article.title} | 有限会社MST 自社メディア`}
-  description={article.summary}
+  description={article.summary || `${article.title}｜岐阜県大垣市の有限会社MSTがお届けする経営改善・業務DXの実務ノウハウ。`}
+  keywords={`${article.category},岐阜県大垣市,中小企業 経営改善,業務効率化,DX,有限会社MST`}
+  ogType="article"
+  breadcrumbs={[
+    { name: 'ホーム', url: '/' },
+    { name: 'お役立ち情報・自社メディア', url: '/media/' },
+    { name: article.title, url: `/media/${article.slug}/` },
+  ]}
+  jsonLd={articleJsonLd}
 >
   <!-- 記事ヘッダー -->
   <section class="bg-gradient-to-b from-brand-950 via-brand-900 to-slate-900 text-white py-14 sm:py-20 border-b border-brand-800">
     <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-4">
+      <nav aria-label="パンくずリスト" class="flex flex-wrap items-center gap-1.5 text-xs text-slate-300">
+        <a href="/" class="hover:text-white underline-offset-2 hover:underline">ホーム</a>
+        <span>/</span>
+        <a href="/media/" class="hover:text-white underline-offset-2 hover:underline">自社メディア</a>
+        <span>/</span>
+        <span class="text-brand-200 truncate max-w-[260px] sm:max-w-md">{article.title}</span>
+      </nav>
       <div class="flex items-center gap-3 text-xs">
         <span class="font-bold text-brand-300 bg-brand-800 px-3 py-1 rounded-full border border-brand-700">
           {article.category}
         </span>
-        <time class="text-slate-400">{article.publishedAt}</time>
+        <time datetime={datePublished} class="text-slate-400">{article.publishedAt}</time>
       </div>
       <h1 class="text-2xl sm:text-4xl font-bold font-serif text-white leading-snug">
         {article.title}
@@ -75,11 +141,11 @@ const { article } = Astro.props;
           <div>
             <span class="text-xs font-bold text-brand-700">おすすめの関連サービス</span>
             <div class="text-base font-bold text-slate-900 font-serif mt-0.5">
-              {article.relatedService.name}
+              {relatedService.name}
             </div>
           </div>
           <a
-            href={article.relatedService.href}
+            href={relatedService.href}
             class="shrink-0 px-6 py-2.5 bg-brand-900 hover:bg-brand-800 text-white font-bold rounded-lg text-xs transition"
           >
             サービス詳細を見る →

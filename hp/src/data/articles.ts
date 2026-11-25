@@ -7,6 +7,7 @@ export interface Article {
   category: '経営改善・利益改善' | '業務改善・業務効率化' | 'マーケティング・集客' | 'IT・DX・AI活用' | '新規事業・事業づくり' | string;
   categorySlug: 'management' | 'operations' | 'marketing' | 'it-dx' | 'new-business' | string;
   publishedAt: string;
+  updatedAt?: string;
   date?: string;
   summary: string;
   description?: string;
@@ -111,6 +112,7 @@ export async function getLiveArticles(): Promise<Article[]> {
         category,
         categorySlug,
         publishedAt,
+        updatedAt: typeof row.updated_at === 'string' ? row.updated_at : typeof row.created_at === 'string' ? row.created_at : undefined,
         date: publishedAt,
         summary,
         description: summary,
