@@ -18,6 +18,9 @@ import { MarketingBroadcastView } from './marketing/MarketingBroadcastView';
 import { CommunicationTemplateLibraryView } from './marketing/CommunicationTemplateLibraryView';
 import { CommunicationOutboxHistoryView } from './marketing/CommunicationOutboxHistoryView';
 import { DocumentPreviewModal } from './common/DocumentPreviewModal';
+import { EmailAttachmentsPicker } from './common/EmailAttachmentsPicker';
+import { insertOutboxRowsWithAttachmentFallback } from '../services/outboundEmailAttachmentService';
+import { formatAttachmentSize, type OutboundEmailAttachmentMeta } from '../utils/outboundEmailAttachments';
 import {
   buildEntityFilterOptions,
   matchesEntityFilter,
@@ -353,6 +356,8 @@ export const CommunicationSendCenter: React.FC<Props> = ({
   const [showDrawerSettings, setShowDrawerSettings] = useState(false);
   const [recipientEntityFilter, setRecipientEntityFilter] = useState('all');
   const [recipientSearch, setRecipientSearch] = useState('');
+  const [attachments, setAttachments] = useState<OutboundEmailAttachmentMeta[]>([]);
+  const [uploadingAttachments, setUploadingAttachments] = useState(false);
 
   useEffect(() => {
     if (!isComposerExpanded) return;
@@ -718,12 +723,13 @@ export const CommunicationSendCenter: React.FC<Props> = ({
           body.trim() ||
           directEmail.trim() ||
           directName.trim() ||
+          attachments.length > 0 ||
           (contactId && contactId !== initialContactId) ||
           (docId && docId !== initialDocumentId),
       );
       onDraftChange?.(isDirty);
     }
-  }, [subject, body, directEmail, directName, contactId, docId, variant, onDraftChange, initialContactId, initialDocumentId]);
+  }, [subject, body, directEmail, directName, attachments.length, contactId, docId, variant, onDraftChange, initialContactId, initialDocumentId]);
 
   useEffect(() => {
     if (hasCustomInitialContentRef.current) {
@@ -891,6 +897,10 @@ export const CommunicationSendCenter: React.FC<Props> = ({
       setError('会社に紐づく連絡先を選択してください。');
       return;
     }
+    if (uploadingAttachments) {
+      setError('添付ファイルのアップロード完了をお待ちください。');
+      return;
+    }
     setBusy(true);
     try {
       let targetContact: Contact | undefined = contact;
@@ -1008,7 +1018,12 @@ export const CommunicationSendCenter: React.FC<Props> = ({
           consent_basis: basis,
         };
       });
-      const { data: outboxRows, error: insertError } = await db.from('communication_outbox').insert(rows).select('id,channel');
+      const emailAttachmentsSnapshot = targets.includes('email') ? [...attachments] : [];
+      const { data: outboxRows, error: insertError } = await insertOutboxRowsWithAttachmentFallback(
+        rows,
+        emailAttachmentsSnapshot,
+        'id,channel',
+      );
       if (insertError) throw insertError;
       const outcomes = await Promise.all(
         (outboxRows || []).map(async (row: any) => {
@@ -1018,6 +1033,7 @@ export const CommunicationSendCenter: React.FC<Props> = ({
             body: JSON.stringify({
               outboxId: row.id,
               ...(kind === 'document' && row.channel === 'email' ? { documentDeliveryFormat } : {}),
+              ...(row.channel === 'email' && emailAttachmentsSnapshot.length > 0 ? { attachments: emailAttachmentsSnapshot } : {}),
             }),
           });
           const result = await response.json().catch(() => ({}));
@@ -1037,6 +1053,9 @@ export const CommunicationSendCenter: React.FC<Props> = ({
       setNotice(summary);
       setPreview(false);
       const allOk = outcomes.length > 0 && outcomes.every((x) => x.ok);
+      if (allOk && emailAttachmentsSnapshot.length > 0) {
+        setAttachments([]);
+      }
       if (autoCreatedContact && typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('mst:contacts-changed'));
       }
@@ -1883,11 +1902,25 @@ export const CommunicationSendCenter: React.FC<Props> = ({
                 </div>
               )}
 
+              {/* 任意添付ファイル（メール送信時） */}
+              {(channel === 'email' || channel === 'both') && (
+                <EmailAttachmentsPicker
+                  attachments={attachments}
+                  onChange={setAttachments}
+                  onUploadingChange={setUploadingAttachments}
+                  availableCustomerDocs={docs.filter((d) => !selectedCompanyId || d.company_id === selectedCompanyId)}
+                  excludedDocId={kind === 'document' && documentDeliveryFormat === 'pdf_attachment' ? doc?.id || null : null}
+                  compact
+                  isEmailAndLineBoth={channel === 'both'}
+                />
+              )}
+
               {/* ⑤ プレビュー・送信ボタン */}
               <div className="flex flex-wrap items-center gap-2.5 pt-1">
                 {!preview ? (
                   <button
                     type="button"
+                    disabled={uploadingAttachments}
                     onClick={() => {
                       setError('');
                       if (isDirectEmailMode) {
@@ -1913,20 +1946,20 @@ export const CommunicationSendCenter: React.FC<Props> = ({
                       }
                       setPreview(true);
                     }}
-                    className="inline-flex items-center gap-2 rounded-xl bg-purple-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-purple-700 shadow-xs shadow-purple-600/20 cursor-pointer"
+                    className="inline-flex items-center gap-2 rounded-xl bg-purple-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-purple-700 shadow-xs shadow-purple-600/20 cursor-pointer disabled:opacity-50"
                   >
                     <Eye className="h-4 w-4" />
-                    送信プレビューを確認
+                    {uploadingAttachments ? '添付アップロード中…' : '送信プレビューを確認'}
                   </button>
                 ) : (
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={busy || uploadingAttachments}
                     onClick={() => void send()}
-                    className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 shadow-xs shadow-emerald-600/20 cursor-pointer"
+                    className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 shadow-xs shadow-emerald-600/20 cursor-pointer disabled:opacity-50"
                   >
                     <Send className="h-4 w-4" />
-                    {busy ? '送信中…' : '確定して送信する'}
+                    {busy ? '送信中…' : uploadingAttachments ? '添付アップロード中…' : '確定して送信する'}
                   </button>
                 )}
                 <button
@@ -2608,6 +2641,19 @@ export const CommunicationSendCenter: React.FC<Props> = ({
 
               {(channel === 'email' || channel === 'both') && (
                 <div className="md:col-span-2">
+                  <EmailAttachmentsPicker
+                    attachments={attachments}
+                    onChange={setAttachments}
+                    onUploadingChange={setUploadingAttachments}
+                    availableCustomerDocs={docs.filter((d) => !selectedCompanyId || d.company_id === selectedCompanyId)}
+                    excludedDocId={kind === 'document' && documentDeliveryFormat === 'pdf_attachment' ? doc?.id || null : null}
+                    isEmailAndLineBoth={channel === 'both'}
+                  />
+                </div>
+              )}
+
+              {(channel === 'email' || channel === 'both') && (
+                <div className="md:col-span-2">
                   <button
                     type="button"
                     disabled={savingSenderSettings}
@@ -2636,6 +2682,7 @@ export const CommunicationSendCenter: React.FC<Props> = ({
               {!preview ? (
                 <button
                   type="button"
+                  disabled={uploadingAttachments}
                   onClick={() => {
                     setError('');
                     if (isDirectEmailMode) {
@@ -2657,20 +2704,20 @@ export const CommunicationSendCenter: React.FC<Props> = ({
                     }
                     setPreview(true);
                   }}
-                  className="inline-flex items-center gap-2 rounded-xl bg-purple-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-purple-700 shadow-xs shadow-purple-600/20 cursor-pointer"
+                  className="inline-flex items-center gap-2 rounded-xl bg-purple-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-purple-700 shadow-xs shadow-purple-600/20 cursor-pointer disabled:opacity-50"
                 >
                   <Eye className="h-4 w-4" />
-                  送信プレビューを確認
+                  {uploadingAttachments ? '添付アップロード中…' : '送信プレビューを確認'}
                 </button>
               ) : (
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || uploadingAttachments}
                   onClick={() => void send()}
-                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 shadow-xs shadow-emerald-600/20 cursor-pointer"
+                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 shadow-xs shadow-emerald-600/20 cursor-pointer disabled:opacity-50"
                 >
                   <Send className="h-4 w-4" />
-                  {busy ? '送信中…' : '確定して送信する'}
+                  {busy ? '送信中…' : uploadingAttachments ? '添付アップロード中…' : '確定して送信する'}
                 </button>
               )}
             </div>
@@ -2790,6 +2837,30 @@ export const CommunicationSendCenter: React.FC<Props> = ({
                             <Eye className="w-3.5 h-3.5" />
                             <span>書類プレビュー</span>
                           </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* ユーザー添付ファイル一覧 */}
+                    {attachments.length > 0 && (
+                      <div className="mt-2 rounded-lg border border-purple-200 bg-purple-50/70 px-3 py-2 text-xs text-slate-800 space-y-1.5">
+                        <div className="flex items-center gap-1.5 font-bold text-purple-950">
+                          <Paperclip className="h-3.5 w-3.5 text-purple-600 shrink-0" />
+                          <span>メール添付ファイル（{attachments.length}件）</span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {attachments.map((att) => (
+                            <span
+                              key={att.id}
+                              className="inline-flex items-center gap-1.5 rounded-md border border-purple-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-800"
+                            >
+                              <FileText className="w-3 h-3 text-purple-600 shrink-0" />
+                              <span className="truncate max-w-[200px]">{att.filename}</span>
+                              <span className="text-[10px] text-slate-400">
+                                {att.document_id ? 'PDF生成' : formatAttachmentSize(att.size)}
+                              </span>
+                            </span>
+                          ))}
                         </div>
                       </div>
                     )}

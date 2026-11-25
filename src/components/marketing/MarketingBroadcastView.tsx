@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Filter, Mail, MessageCircle, Search, X } from 'lucide-react';
+import { Filter, FileText, Mail, MessageCircle, Paperclip, Search, X } from 'lucide-react';
 import { getSupabase } from '../../lib/supabaseClient';
 import { LineMessagePreview } from '../LineMessagePreview';
 import { renderPlaceholders } from '../../utils/placeholders';
 import { PlaceholderAssist } from '../common/PlaceholderAssist';
+import { EmailAttachmentsPicker } from '../common/EmailAttachmentsPicker';
+import { insertOutboxRowsWithAttachmentFallback } from '../../services/outboundEmailAttachmentService';
+import { formatAttachmentSize, type OutboundEmailAttachmentMeta } from '../../utils/outboundEmailAttachments';
 import {
   buildEntityFilterOptions,
   matchesEntityFilter,
@@ -73,6 +76,8 @@ export const MarketingBroadcastView: React.FC<{initialChannel?:Channel}> = ({ini
   const [recipientEntityFilter,setRecipientEntityFilter]=useState<string>('all');
   const [recipientSearch,setRecipientSearch]=useState<string>('');
   const [outreachSearch,setOutreachSearch]=useState<string>('');
+  const [attachments,setAttachments]=useState<OutboundEmailAttachmentMeta[]>([]);
+  const [uploadingAttachments,setUploadingAttachments]=useState(false);
 
   const db=getSupabase();
   useEffect(() => {
@@ -257,6 +262,7 @@ export const MarketingBroadcastView: React.FC<{initialChannel?:Channel}> = ({ini
       if(!selectedLineTemplate||!isHttps(videoUrl)||!isHttps(videoPreviewUrl)){setError('テンプレート管理で動画とプレビュー画像をアップロードしたテンプレートを選択してください。');return}
       if(videoUrl.length>2000||videoPreviewUrl.length>2000){setError('動画URLとプレビュー画像URLは2000文字以内にしてください。');return}
     }else if(channel==='line'&&lineContentType==='text'&&!body.trim()){setError('配信本文を入力してください。');return}
+    if(channel==='email'&&uploadingAttachments){setError('添付ファイルのアップロード完了をお待ちください。');return}
     setBusy(true);
     try{
       const {data:sessionResult}=await db.auth.getSession();
@@ -264,6 +270,7 @@ export const MarketingBroadcastView: React.FC<{initialChannel?:Channel}> = ({ini
       if(!session?.access_token||!session.user){throw new Error('ログイン状態を確認できません。')}
       const broadcastId=crypto.randomUUID();
       const optOutSuffix = (channel==='email' && audienceMode==='prospect_outreach' && appendOptOutNotice) ? OPT_OUT_FOOTER : '';
+      const emailAttachmentsSnapshot = channel === 'email' ? [...attachments] : [];
       const rows=recipients.map(contact=>({
         channel,recipient_contact_id:contact.id,recipient_address:channel==='email'?contact.email:contact.line_user_id,
         subject:channel==='email'?fillForContact(subject.trim(),contact):null,
@@ -272,14 +279,14 @@ export const MarketingBroadcastView: React.FC<{initialChannel?:Channel}> = ({ini
         company_id:contact.company_id||null,source_type:audienceMode==='prospect_outreach'?'marketing_outreach':'marketing_broadcast',source_id:broadcastId,status:'queued',
         consent_confirmed_at:new Date().toISOString(),consent_basis:consentBasis.trim(),
       }));
-      const {data:outbox,error:insertError}=await db.from('communication_outbox').insert(rows).select('id,recipient_contact_id');
+      const {data:outbox,error:insertError}=await insertOutboxRowsWithAttachmentFallback(rows,emailAttachmentsSnapshot,'id,recipient_contact_id');
       if(insertError||!outbox)throw insertError||new Error('送信待ち記録を作成できませんでした。');
       let sent=0,failed=0;
       for(let offset=0;offset<outbox.length;offset+=4){
         const batch=outbox.slice(offset,offset+4);
         const results=await Promise.all(batch.map(async(row:any)=>{
           try{
-            const response=await fetch('/api/communications/send',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token},body:JSON.stringify({outboxId:row.id})});
+            const response=await fetch('/api/communications/send',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token},body:JSON.stringify({outboxId:row.id,...(emailAttachmentsSnapshot.length>0?{attachments:emailAttachmentsSnapshot}:{})})});
             const result=await response.json().catch(()=>({}));
             return response.ok&&result.status==='sent';
           }catch{return false}
@@ -287,7 +294,7 @@ export const MarketingBroadcastView: React.FC<{initialChannel?:Channel}> = ({ini
         sent+=results.filter(Boolean).length;failed+=results.length-results.filter(Boolean).length;
       }
       setNotice('配信を完了しました。送信済み '+sent+'件、失敗 '+failed+'件。個別結果と配信履歴は既存の送信記録に保存されています。');
-      setSelected([]);setPreview(false);await refreshRuns();
+      setSelected([]);if(failed===0)setAttachments([]);setPreview(false);await refreshRuns();
     }catch(e:any){setError(e?.message||'一斉配信に失敗しました。')}
     finally{setBusy(false)}
   };
@@ -546,11 +553,18 @@ export const MarketingBroadcastView: React.FC<{initialChannel?:Channel}> = ({ini
       {channel==='line'&&lineContentType==='flex'&&selectedLineTemplate&&<div className="mt-2"><LineMessagePreview type="flex" title={lineAltText||selectedLineTemplate.name} payload={selectedLineTemplate.payload||{altText:lineAltText,contents:lineFlexJson}} /></div>}
       {channel==='line'&&lineContentType==='image'&&selectedLineTemplate&&<div className="rounded-xl border border-slate-200 bg-white p-3"><img src={String(selectedLineTemplate.payload.originalContentUrl||'')} alt="LINE画像テンプレート" className="max-h-60 rounded object-contain mx-auto"/><p className="mt-2 text-center text-xs text-slate-600 font-medium">{selectedLineTemplate.name}</p></div>}
       {channel==='line'&&lineContentType==='video'&&selectedLineTemplate&&<div className="rounded-xl border border-slate-200 bg-white p-3"><video src={videoUrl} poster={videoPreviewUrl} controls className="max-h-60 rounded mx-auto"/><p className="mt-2 text-center text-xs text-slate-600 font-medium">テンプレート管理でアップロードしたLINE動画を使用します。</p></div>}
+      {channel==='email'&&(
+        <EmailAttachmentsPicker
+          attachments={attachments}
+          onChange={setAttachments}
+          onUploadingChange={setUploadingAttachments}
+        />
+      )}
       <label className="block text-xs font-bold text-slate-700">{audienceMode==='prospect_outreach'?'送信根拠・連絡先の取得元':'配信同意・送信根拠'}<input value={consentBasis} onChange={e=>setConsentBasis(e.target.value)} placeholder="例：配信登録フォームで同意取得済み" className="mt-1 block w-full rounded-xl border border-slate-200 bg-white p-2 text-xs text-slate-800 shadow-2xs" /></label>
 
       {!preview ? (
-        <button type="button" onClick={()=>setPreview(true)} className="rounded-xl bg-purple-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-purple-700 transition shadow-xs cursor-pointer">
-          配信プレビューを確認
+        <button type="button" disabled={uploadingAttachments} onClick={()=>setPreview(true)} className="rounded-xl bg-purple-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-purple-700 transition shadow-xs cursor-pointer disabled:opacity-50">
+          {uploadingAttachments?'添付アップロード中…':'配信プレビューを確認'}
         </button>
       ) : (
         <div className="space-y-3 rounded-2xl border-2 border-slate-300 bg-white p-5 shadow-sm">
@@ -561,8 +575,21 @@ export const MarketingBroadcastView: React.FC<{initialChannel?:Channel}> = ({ini
           <p className="text-xs text-slate-500">{selectedContacts.length?`送信先例：${selectedContacts.slice(0,5).map(x=>x.full_name||x.email||x.line_user_id).join('、')}${selectedContacts.length>5?' ほか':''}`:'宛先未選択のため、差し込み例（ご担当者・貴社）で表示しています。'}</p>
           {channel==='email' && (
             <div className="rounded-xl border border-slate-300 bg-white shadow-2xs overflow-hidden">
-              <div className="bg-slate-50 p-3 border-b border-slate-200">
+              <div className="bg-slate-50 p-3 border-b border-slate-200 space-y-2">
                 <p className="text-sm font-bold text-slate-900">件名: {fillForContact(subject,previewContact)}</p>
+                {attachments.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    <Paperclip className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                    <span className="font-semibold text-slate-700">添付:</span>
+                    {attachments.map((att) => (
+                      <span key={att.id} className="inline-flex items-center gap-1 rounded-md border border-purple-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-800">
+                        <FileText className="w-3 h-3 text-purple-600" />
+                        <span>{att.filename}</span>
+                        <span className="text-[10px] text-slate-400">{formatAttachmentSize(att.size)}</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
               <p className="whitespace-pre-wrap p-4 text-xs font-sans leading-relaxed text-slate-900">{fillForContact(body + (channel==='email' && audienceMode==='prospect_outreach' && appendOptOutNotice ? OPT_OUT_FOOTER : ''), previewContact)}</p>
             </div>
@@ -578,8 +605,8 @@ export const MarketingBroadcastView: React.FC<{initialChannel?:Channel}> = ({ini
             <button type="button" onClick={()=>setPreview(false)} className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer">
               ← 閉じて編集に戻る
             </button>
-            <button type="button" disabled={busy||!selectedContacts.length} onClick={()=>void send()} className="rounded-xl bg-emerald-600 px-6 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50 shadow-xs cursor-pointer">
-              {busy?'配信中…':selectedContacts.length?'この内容で配信を実行する':'宛先を選択してください'}
+            <button type="button" disabled={busy||uploadingAttachments||!selectedContacts.length} onClick={()=>void send()} className="rounded-xl bg-emerald-600 px-6 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50 shadow-xs cursor-pointer">
+              {busy?'配信中…':uploadingAttachments?'添付アップロード中…':selectedContacts.length?'この内容で配信を実行する':'宛先を選択してください'}
             </button>
           </div>
         </div>

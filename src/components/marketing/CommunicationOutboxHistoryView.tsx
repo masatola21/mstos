@@ -15,8 +15,10 @@ import {
   FileText,
   Trash2,
   Filter,
+  Download,
 } from 'lucide-react';
-import { getSupabase } from '../../lib/supabaseClient';
+import { getAuthHeaders, getSupabase } from '../../lib/supabaseClient';
+import { formatAttachmentSize, type OutboundEmailAttachmentMeta } from '../../utils/outboundEmailAttachments';
 import { DocumentPreviewModal } from '../common/DocumentPreviewModal';
 import {
   buildEntityFilterOptions,
@@ -33,6 +35,7 @@ export interface OutboxMessage {
   company_id?: string | null;
   deal_id?: string | null;
   document_id?: string | null;
+  attachments?: OutboundEmailAttachmentMeta[] | null;
   subject?: string | null;
   body_text?: string | null;
   body_html?: string | null;
@@ -204,6 +207,32 @@ export const CommunicationOutboxHistoryView: React.FC<Props> = () => {
     } catch (err: any) {
       setError(err?.message || '再送信に失敗しました。');
       await loadData();
+    }
+  };
+
+  const downloadOutboxAttachment = async (outboxId: string, att: OutboundEmailAttachmentMeta) => {
+    setError('');
+    try {
+      const authHeaders = await getAuthHeaders();
+      const res = await fetch(
+        `/api/communications/outbox/${encodeURIComponent(outboxId)}/attachments/${encodeURIComponent(att.id)}`,
+        { headers: { ...authHeaders } },
+      );
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || '添付ファイルのダウンロードに失敗しました。');
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = att.filename || 'attachment';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err: any) {
+      setError(err?.message || '添付ファイルのダウンロードに失敗しました。');
     }
   };
 
@@ -653,8 +682,8 @@ export const CommunicationOutboxHistoryView: React.FC<Props> = () => {
                               {sourceTypeLabels[msg.source_type] || msg.source_type}
                             </span>
                           )}
-                          {msg.document_id && (
-                            <span className="inline-flex items-center text-purple-600 shrink-0" title="書類添付あり">
+                          {(msg.document_id || (Array.isArray(msg.attachments) && msg.attachments.length > 0)) && (
+                            <span className="inline-flex items-center text-purple-600 shrink-0" title="添付あり">
                               <Paperclip className="w-3 h-3" />
                             </span>
                           )}
@@ -840,6 +869,41 @@ export const CommunicationOutboxHistoryView: React.FC<Props> = () => {
                         <span>書類プレビュー</span>
                       </button>
                     </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Outbound email attachments if any */}
+              {Array.isArray(selectedMessage.attachments) && selectedMessage.attachments.length > 0 && (
+                <div>
+                  <span className="text-slate-500 block font-semibold mb-1 text-xs">
+                    メール添付ファイル（{selectedMessage.attachments.length}件）
+                  </span>
+                  <div className="space-y-1.5">
+                    {selectedMessage.attachments.map((att) => (
+                      <div
+                        key={att.id}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Paperclip className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                          <span className="font-semibold text-slate-800 truncate">{att.filename}</span>
+                          {att.size > 0 && (
+                            <span className="text-[11px] text-slate-500 shrink-0">
+                              {formatAttachmentSize(att.size)}
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void downloadOutboxAttachment(selectedMessage.id, att)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 cursor-pointer shrink-0"
+                        >
+                          <Download className="w-3 h-3" />
+                          <span>保存</span>
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}

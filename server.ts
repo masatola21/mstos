@@ -22,6 +22,21 @@ import {
   type DownloadedInboundAttachment,
 } from './server/inboundEmailAttachments.js';
 import {
+  decodeValidatedBase64,
+  isOwnedStoragePath,
+  isValidUuidString,
+  resolveOutboundEmailAttachments,
+} from './server/outboundEmailAttachments.js';
+import {
+  BLOCKED_EMAIL_ATTACHMENT_EXTENSIONS,
+  MAX_OUTBOUND_JSON_FALLBACK_BYTES,
+  OUTBOUND_EMAIL_ATTACHMENTS_BUCKET,
+  buildAsciiStorageObjectKey,
+  extractFileExtension,
+  inferOutboundMimeType,
+  sanitizeOutboundFilename,
+} from './src/utils/outboundEmailAttachments.js';
+import {
   isTimeRexEmail,
   parseTimeRexEmail,
   diagnoseTimeRexParseFailure,
@@ -7836,6 +7851,59 @@ app.post('/api/marketing/test-send', requireAuth, async (req, res) => {
   }
 });
 
+app.post('/api/email/attachments/upload', requireAuth, async (req, res) => {
+  if (!lineSupabase) return res.status(503).json({ error: 'DB接続が設定されていません。' });
+  const user = (req as any).user;
+  const rawFilename = typeof req.body?.filename === 'string' ? req.body.filename : '';
+  const rawContentType = typeof req.body?.contentType === 'string' ? req.body.contentType : '';
+  const rawBase64 = typeof req.body?.contentBase64 === 'string' ? req.body.contentBase64 : '';
+
+  const safeFilename = sanitizeOutboundFilename(rawFilename, 'attachment');
+  const ext = extractFileExtension(safeFilename);
+  if (ext && BLOCKED_EMAIL_ATTACHMENT_EXTENSIONS.has(ext)) {
+    return res.status(400).json({ error: `セキュリティ上の理由により「.${ext}」ファイルは添付できません。` });
+  }
+
+  const fileBuffer = decodeValidatedBase64(rawBase64, MAX_OUTBOUND_JSON_FALLBACK_BYTES);
+  if (!fileBuffer) {
+    return res.status(400).json({ error: 'ファイルデータが空、またはこの経路の上限（3MB）を超えています。' });
+  }
+
+  const contentType = inferOutboundMimeType(rawContentType, safeFilename);
+  const attachmentId = crypto.randomUUID();
+  const storagePath = buildAsciiStorageObjectKey(user.id, attachmentId, safeFilename);
+
+  try {
+    let uploadRes = await lineSupabase.storage
+      .from(OUTBOUND_EMAIL_ATTACHMENTS_BUCKET)
+      .upload(storagePath, fileBuffer, { contentType, upsert: false });
+
+    if (uploadRes.error && /bucket.*not.*found|not found/i.test(uploadRes.error.message || '')) {
+      await lineSupabase.storage
+        .createBucket(OUTBOUND_EMAIL_ATTACHMENTS_BUCKET, { public: false, fileSizeLimit: 20971520 })
+        .catch(() => null);
+      uploadRes = await lineSupabase.storage
+        .from(OUTBOUND_EMAIL_ATTACHMENTS_BUCKET)
+        .upload(storagePath, fileBuffer, { contentType, upsert: false });
+    }
+
+    if (uploadRes.error) {
+      return res.status(500).json({ error: uploadRes.error.message || '添付ファイルの保存に失敗しました。' });
+    }
+
+    return res.json({
+      id: attachmentId,
+      filename: safeFilename,
+      content_type: contentType,
+      size: fileBuffer.length,
+      storage_path: storagePath,
+      bucket: OUTBOUND_EMAIL_ATTACHMENTS_BUCKET,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || '添付ファイルのアップロードに失敗しました。' });
+  }
+});
+
 app.post('/api/communications/send', async (req, res) => {
   if (!lineSupabase) return res.status(503).json({ error: '送信サーバーのSupabase設定がありません。' });
 
@@ -7901,7 +7969,7 @@ app.post('/api/communications/send', async (req, res) => {
 
       const documentDeliveryFormat: 'web_link' | 'pdf_attachment' =
         req.body?.documentDeliveryFormat === 'pdf_attachment' ? 'pdf_attachment' : 'web_link';
-      let attachments: Array<{ filename: string; content: string }> | undefined = undefined;
+      const attachments: Array<{ filename: string; content: string; content_type?: string }> = [];
       let embeddedHtmlSection = '';
 
       // 重要書類送信（source_type === 'customer_document'）時:
@@ -7930,12 +7998,11 @@ app.post('/api/communications/send', async (req, res) => {
                 docCompanyName = comp?.company_name || '';
               }
               const pdfBuffer = await generateDocumentPdf(docData, docCompanyName);
-              attachments = [
-                {
-                  filename: `${safeTitle}.pdf`,
-                  content: pdfBuffer.toString('base64'),
-                },
-              ];
+              attachments.push({
+                filename: `${safeTitle}.pdf`,
+                content: pdfBuffer.toString('base64'),
+                content_type: 'application/pdf',
+              });
             } else {
               const reqProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim() || 'https';
               const reqHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
@@ -7980,6 +8047,24 @@ app.post('/api/communications/send', async (req, res) => {
         }
       }
 
+      // ユーザー任意の添付ファイル（PCアップロード・作成済み書類PDF）を解決して添付
+      const rawUserAttachments =
+        Array.isArray(req.body?.attachments) && req.body.attachments.length > 0
+          ? req.body.attachments
+          : Array.isArray((row as any).attachments)
+          ? (row as any).attachments
+          : [];
+      if (rawUserAttachments.length > 0) {
+        const resolvedUserAttachments = await resolveOutboundEmailAttachments({
+          attachments: rawUserAttachments,
+          ownerId: authData.user.id,
+          supabase: lineSupabase,
+          generateDocumentPdf,
+          alreadyIncludedDocId: documentDeliveryFormat === 'pdf_attachment' ? row.document_id : null,
+        });
+        attachments.push(...resolvedUserAttachments);
+      }
+
       const emailPayload = prepareEmailPayloadContent(String(row.body_text || ''), {
         senderEmail: fromEmail,
         unsubscribeUrl,
@@ -7996,7 +8081,7 @@ app.post('/api/communications/send', async (req, res) => {
           subject: row.subject || '',
           text: emailPayload.text,
           html: emailPayload.html,
-          ...(attachments && attachments.length > 0 ? { attachments } : {}),
+          ...(attachments.length > 0 ? { attachments } : {}),
           ...(unsubscribeUrl ? { headers: { 'List-Unsubscribe': `<${unsubscribeUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}),
           ...(replyTo ? { reply_to: replyTo } : {}),
         }),
@@ -11164,6 +11249,84 @@ app.get('/api/inbox/email/messages/:id/attachments/:attachmentId', requireAuth, 
     return res.send(fileBuffer);
   } catch (err: any) {
     console.error('Inbox email attachment download failed:', err?.message || err);
+    return res.status(500).json({ error: err?.message || '添付ファイルをダウンロードできませんでした。' });
+  }
+});
+
+// 送信履歴の添付ファイルを安全にダウンロードする
+app.get('/api/communications/outbox/:id/attachments/:attachmentId', requireAuth, async (req, res) => {
+  if (!lineSupabase) return res.status(503).json({ error: 'DB接続が設定されていません。' });
+  const user = (req as any).user;
+  const outboxId = String(req.params.id || '').trim();
+  const attachmentId = String(req.params.attachmentId || '').trim();
+  if (!isValidUuidString(outboxId) || !attachmentId) {
+    return res.status(400).json({ error: '送信記録IDまたは添付IDが不正です。' });
+  }
+
+  try {
+    const { data: row, error } = await lineSupabase
+      .from('communication_outbox')
+      .select('id,owner_id,attachments')
+      .eq('id', outboxId)
+      .eq('owner_id', user.id)
+      .maybeSingle();
+
+    if (error) throw new Error(error.message);
+    if (!row) return res.status(404).json({ error: '送信記録が見つかりません。' });
+
+    const list = Array.isArray((row as any).attachments) ? (row as any).attachments : [];
+    const target = list.find((a: any) => String(a?.id || '') === attachmentId);
+    if (!target) return res.status(404).json({ error: '添付ファイルが見つかりません。' });
+
+    let fileBuffer: Buffer | null = null;
+    let contentType = inferOutboundMimeType(target.content_type, target.filename);
+    const displayFilename = sanitizeOutboundFilename(target.filename, 'attachment');
+
+    if (target.document_id && isValidUuidString(target.document_id)) {
+      const { data: docData } = await lineSupabase
+        .from('customer_documents')
+        .select('id,owner_id,title,document_type,body_html,company_id,created_at')
+        .eq('id', target.document_id)
+        .eq('owner_id', user.id)
+        .maybeSingle();
+      if (docData) {
+        let docCompanyName = '';
+        if (docData.company_id) {
+          const { data: comp } = await lineSupabase
+            .from('companies')
+            .select('company_name')
+            .eq('id', docData.company_id)
+            .maybeSingle();
+          docCompanyName = comp?.company_name || '';
+        }
+        fileBuffer = await generateDocumentPdf(docData, docCompanyName);
+        contentType = 'application/pdf';
+      }
+    } else if (target.storage_path) {
+      if (!isOwnedStoragePath(target.storage_path, user.id)) {
+        return res.status(403).json({ error: '添付ファイルへのアクセス権限がありません。' });
+      }
+      const bucket = target.bucket === 'mst-marketing-assets' ? 'mst-marketing-assets' : OUTBOUND_EMAIL_ATTACHMENTS_BUCKET;
+      const { data: blob } = await lineSupabase.storage.from(bucket).download(target.storage_path);
+      if (blob) {
+        fileBuffer = Buffer.from(await blob.arrayBuffer());
+      }
+    }
+
+    if (!fileBuffer) {
+      return res.status(404).json({ error: '添付ファイルの実体が見つかりませんでした。' });
+    }
+
+    const asciiFallback = sanitizeAttachmentFilename(displayFilename, contentType);
+    res.setHeader('Content-Type', contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(displayFilename)}`,
+    );
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    return res.send(fileBuffer);
+  } catch (err: any) {
+    console.error('Outbound email attachment download failed:', err?.message || err);
     return res.status(500).json({ error: err?.message || '添付ファイルをダウンロードできませんでした。' });
   }
 });
