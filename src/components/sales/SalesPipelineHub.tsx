@@ -2,6 +2,7 @@ import React from 'react';
 import { Sparkles, Briefcase, UserCheck, Inbox, ArrowRight, FileText, Receipt, CheckCircle2, ChevronRight } from 'lucide-react';
 import { TableManager } from '../TableManager';
 import { TableKey } from '../../types/database';
+import { preloadTabChunk } from '../../utils/tabPreloader';
 
 interface SalesPipelineHubProps {
   activeTab: 'leads' | 'deals' | 'customers';
@@ -94,6 +95,7 @@ export const SalesPipelineHub: React.FC<SalesPipelineHubProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigateTab && onNavigateTab('customer_operations')}
+                onMouseEnter={() => preloadTabChunk('customer_operations')}
                 className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-purple-700 transition cursor-pointer shadow-2xs"
               >
                 <Receipt className="h-3.5 w-3.5 text-purple-600" />
@@ -103,6 +105,7 @@ export const SalesPipelineHub: React.FC<SalesPipelineHubProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigateTab && onNavigateTab('document_templates')}
+                onMouseEnter={() => preloadTabChunk('document_templates')}
                 className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-purple-700 transition cursor-pointer shadow-2xs"
               >
                 <FileText className="h-3.5 w-3.5 text-indigo-600" />

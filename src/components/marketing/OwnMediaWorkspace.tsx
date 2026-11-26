@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { getSupabase, getAuthHeaders } from '../../lib/supabaseClient';
+import { getSupabase, getAuthHeaders, getSessionUserFast } from '../../lib/supabaseClient';
 import { Plus, Save, Trash2, Sparkles, RefreshCw, Globe, ExternalLink, Send, CheckCircle2, AlertCircle, Wrench, FileText, ArrowRight, Code2, Zap, Layers, Pencil, TrendingUp, BarChart2, Edit3, ChevronRight, Upload, Key, FileSpreadsheet, HelpCircle, X } from 'lucide-react';
 import { MEDIA_TEMPLATE_ARTICLES } from '../../data/mediaTemplateArticles';
 import { HpProductListingManager } from './HpProductListingManager';
@@ -150,15 +150,15 @@ export const OwnMediaWorkspace: React.FC<{
       setLoading(false);
       return;
     }
-    const { data: auth, error: ae } = await db.auth.getUser();
-    if (ae || !auth.user) {
+    const user = await getSessionUserFast(db);
+    if (!user) {
       setError('ログイン状態を確認できません。');
       setLoading(false);
       return;
     }
-    setUserId(auth.user.id);
+    setUserId(user.id);
     const [saved] = await Promise.all([
-      db.from('mst_ai_acquisition_records').select('*').eq('user_id', auth.user.id).in('record_type', kinds).order('updated_at', { ascending: false }),
+      db.from('mst_ai_acquisition_records').select('*').eq('user_id', user.id).in('record_type', kinds).order('updated_at', { ascending: false }),
     ]);
     const { data, error: e } = saved;
     if (e) {

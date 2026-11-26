@@ -40,6 +40,25 @@ import {
   buildEntityFilterOptions,
   matchesEntityFilter,
 } from '../../utils/entityFilter';
+import { getViewCache, setViewCache } from '../../utils/viewDataCache';
+
+interface UnifiedInboxCacheSnapshot {
+  counts: {
+    lineTotal: number;
+    lineUnread: number;
+    lineAwaitingReply: number;
+    emailTotal: number;
+    emailUnread: number;
+    formsTotal: number;
+    formsReceived: number;
+  };
+  submissions: SubmissionItem[];
+  formsMetaEntries: Array<[string, FormMeta]>;
+  customerCompanyIds: string[];
+  reportVersions: Record<string, number>;
+}
+
+const UNIFIED_INBOX_CACHE_KEY = 'unified_inbox_hub';
 
 export type InboxChannel = 'line' | 'email' | 'forms';
 
@@ -93,6 +112,12 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
 }) => {
   const db = getSupabase();
   const { openSendDrawer } = useSendDrawer();
+  const initialCacheRef = useRef<UnifiedInboxCacheSnapshot | null>(null);
+  if (initialCacheRef.current === null) {
+    initialCacheRef.current = getViewCache<UnifiedInboxCacheSnapshot>(UNIFIED_INBOX_CACHE_KEY);
+  }
+  const initialCache = initialCacheRef.current;
+
   const [activeChannel, setActiveChannel] = useState<InboxChannel>(() => {
     if (initialChannel && initialChannel !== 'forms') return initialChannel;
     try {
@@ -118,20 +143,27 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
   };
 
   // Badge counters
-  const [counts, setCounts] = useState({
-    lineTotal: 0,
-    lineUnread: 0,
-    lineAwaitingReply: 0,
-    emailTotal: 0,
-    emailUnread: 0,
-    formsTotal: 0,
-    formsReceived: 0,
-  });
+  const [counts, setCounts] = useState(() =>
+    initialCache?.counts || {
+      lineTotal: 0,
+      lineUnread: 0,
+      lineAwaitingReply: 0,
+      emailTotal: 0,
+      emailUnread: 0,
+      formsTotal: 0,
+      formsReceived: 0,
+    },
+  );
+  const latestCountsRef = useRef(counts);
 
   // Forms & Submissions state
-  const [submissions, setSubmissions] = useState<SubmissionItem[]>([]);
-  const [formsMeta, setFormsMeta] = useState<Map<string, FormMeta>>(new Map());
-  const [customerCompanyIds, setCustomerCompanyIds] = useState<Set<string>>(new Set());
+  const [submissions, setSubmissions] = useState<SubmissionItem[]>(() => initialCache?.submissions || []);
+  const [formsMeta, setFormsMeta] = useState<Map<string, FormMeta>>(() =>
+    initialCache?.formsMetaEntries ? new Map(initialCache.formsMetaEntries) : new Map(),
+  );
+  const [customerCompanyIds, setCustomerCompanyIds] = useState<Set<string>>(() =>
+    initialCache?.customerCompanyIds ? new Set(initialCache.customerCompanyIds) : new Set(),
+  );
   const [customerStageFilter, setCustomerStageFilter] = useState<'all' | 'leads' | 'customers'>('all');
   const [formFilterStatus, setFormFilterStatus] = useState<string>('all');
   const [formTypeCategory, setFormTypeCategory] = useState<'all' | 'diagnosis' | 'inquiry'>(initialFormTypeFilter || 'all');
@@ -175,7 +207,7 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
     }
     setReportingIds((prev) => prev.filter((id) => id !== subId));
   };
-  const [reportVersions, setReportVersions] = useState<Record<string, number>>({});
+  const [reportVersions, setReportVersions] = useState<Record<string, number>>(() => initialCache?.reportVersions || {});
   const [meetingSub, setMeetingSub] = useState<SubmissionItem | null>(null);
   const [selectedSubmissionIds, setSelectedSubmissionIds] = useState<string[]>([]);
   const [deletingSubmissions, setDeletingSubmissions] = useState(false);
@@ -245,18 +277,24 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
         formsTotal: (subTotalRes.count as number | null) || 0,
         formsReceived: (subReceivedRes.count as number | null) || 0,
       };
-      // 数字が変わっていなければ再描画しない
-      setCounts((prev) =>
-        prev.lineTotal === next.lineTotal &&
-        prev.lineUnread === next.lineUnread &&
-        prev.lineAwaitingReply === next.lineAwaitingReply &&
-        prev.emailTotal === next.emailTotal &&
-        prev.emailUnread === next.emailUnread &&
-        prev.formsTotal === next.formsTotal &&
-        prev.formsReceived === next.formsReceived
-          ? prev
-          : next
-      );
+      latestCountsRef.current = next;
+      setCounts((prev) => {
+        const updated =
+          prev.lineTotal === next.lineTotal &&
+          prev.lineUnread === next.lineUnread &&
+          prev.lineAwaitingReply === next.lineAwaitingReply &&
+          prev.emailTotal === next.emailTotal &&
+          prev.emailUnread === next.emailUnread &&
+          prev.formsTotal === next.formsTotal &&
+          prev.formsReceived === next.formsReceived
+            ? prev
+            : next;
+        const existing = getViewCache<UnifiedInboxCacheSnapshot>(UNIFIED_INBOX_CACHE_KEY);
+        if (existing) {
+          setViewCache(UNIFIED_INBOX_CACHE_KEY, { ...existing, counts: updated });
+        }
+        return updated;
+      });
     } catch {
       // quiet fallback
     }
@@ -277,10 +315,16 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
         db.from('customers').select('company_id'),
       ]);
 
+      let nextSubmissions = submissions;
+      let nextReportVersions = reportVersions;
+      let nextFormsEntries: Array<[string, FormMeta]> = Array.from(formsMeta.entries());
+      let nextCustomerIds: string[] = Array.from(customerCompanyIds);
+
       if (subRes.error) {
         if (!silent) setSubmissionError(`回答一覧を取得できませんでした: ${subRes.error.message}`);
       } else {
         const loaded = (subRes.data || []) as SubmissionItem[];
+        nextSubmissions = loaded;
         setSubmissions(loaded);
 
         // 診断レポートが作成済みの回答を調べる（ボタンを「作成済み」に切り替えるため）
@@ -299,9 +343,11 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
             (reportRes.data || []).forEach((row: any) => {
               versions[String(row.diagnosis_id)] = Number(row.version) || 1;
             });
+            nextReportVersions = versions;
             setReportVersions(versions);
           }
         } else {
+          nextReportVersions = {};
           setReportVersions({});
         }
       }
@@ -311,12 +357,23 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
         formRes.data.forEach((f: any) => {
           map.set(f.id, f as FormMeta);
         });
+        nextFormsEntries = Array.from(map.entries());
         setFormsMeta(map);
       }
 
       if (custRes.data) {
-        setCustomerCompanyIds(new Set(custRes.data.map((c: any) => c.company_id).filter(Boolean)));
+        nextCustomerIds = custRes.data.map((c: any) => c.company_id).filter(Boolean);
+        setCustomerCompanyIds(new Set(nextCustomerIds));
       }
+
+      const latestSnapshot = getViewCache<UnifiedInboxCacheSnapshot>(UNIFIED_INBOX_CACHE_KEY);
+      setViewCache<UnifiedInboxCacheSnapshot>(UNIFIED_INBOX_CACHE_KEY, {
+        counts: latestSnapshot?.counts || latestCountsRef.current,
+        submissions: nextSubmissions,
+        formsMetaEntries: nextFormsEntries,
+        customerCompanyIds: nextCustomerIds,
+        reportVersions: nextReportVersions,
+      });
     } catch (err: any) {
       if (!silent) setSubmissionError(err.message || 'データ取得エラー');
     } finally {
@@ -326,7 +383,7 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
 
   useEffect(() => {
     void loadCounts();
-    void loadSubmissions();
+    void loadSubmissions({ silent: Boolean(initialCache) });
   }, []);
 
   const didMountChannelRef = useRef(false);

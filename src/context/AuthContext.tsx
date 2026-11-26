@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { User, Session } from '@supabase/supabase-js';
 import { getSupabase, getSupabaseConfig, SupabaseConfigInfo } from '../lib/supabaseClient';
 import { clearPersistedWorkspaceRoute } from '../utils/workspaceRoutePersistence';
+import { clearViewCache, setViewCacheUserScope } from '../utils/viewDataCache';
 
 export interface SignInResult {
   error?: string;
@@ -51,6 +52,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (error) {
         console.warn('Supabase getSession error:', error.message);
       }
+      setViewCacheUserScope(session?.user?.id ?? null);
       setSession(session);
       setUser(session?.user ?? null);
       setIsLoading(false);
@@ -59,6 +61,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // 認証リスナー
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       if (!isMounted) return;
+      setViewCacheUserScope(session?.user?.id ?? null);
       setSession((prev) =>
         prev?.access_token === session?.access_token && prev?.user?.id === session?.user?.id
           ? prev
@@ -184,6 +187,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await supabase.auth.signOut();
     }
     clearPersistedWorkspaceRoute();
+    clearViewCache();
+    setViewCacheUserScope(null);
     setSession(null);
     setUser(null);
   };

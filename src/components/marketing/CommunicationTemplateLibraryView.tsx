@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Plus, Save, Trash2, X, Sparkles, Filter, Copy, Mail, Smartphone } from 'lucide-react';
-import { getSupabase } from '../../lib/supabaseClient';
+import { getSupabase, getSessionUserFast } from '../../lib/supabaseClient';
 import { LineMessagePreview } from '../LineMessagePreview';
 import { InlineDeleteButton } from '../InlineDeleteButton';
 import { renderPlaceholders, PLACEHOLDER_SAMPLE_VALUES } from '../../utils/placeholders';
@@ -159,12 +159,12 @@ export const CommunicationTemplateLibraryView: React.FC = () => {
       return;
     }
     setLoading(true);
-    const [{ data: userData }, emailResult, lineResult] = await Promise.all([
-      db.auth.getUser(),
+    const [currentUser, emailResult, lineResult] = await Promise.all([
+      getSessionUserFast(db),
       db.from('communication_templates').select('*').order('updated_at', { ascending: false }),
       db.from('line_auto_reply_templates').select('*').order('updated_at', { ascending: false }),
     ]);
-    setOwnerId(userData.user?.id || '');
+    setOwnerId(currentUser?.id || '');
     if (emailResult.error) {
       setError('メールテンプレートを読み込めません。');
     } else {

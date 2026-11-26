@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { getSupabase } from '../lib/supabaseClient';
+import { getSupabase, getSessionUserFast } from '../lib/supabaseClient';
 import { CalendarDays, CheckCircle2, Copy, Loader2, Mail, MessageCircle, Save } from 'lucide-react';
 import { LinkifiedText } from './common/LinkifiedText';
 
@@ -117,11 +117,10 @@ export const DealInvitationPanel: React.FC = () => {
     }
     setSavingUrl(true); setError(''); setNotice('');
     try {
-      const { data: authData, error: authError } = await supabase.auth.getUser();
-      if (authError) throw authError;
-      if (!authData.user) throw new Error('ログイン状態を確認できません。');
+      const user = await getSessionUserFast(supabase);
+      if (!user) throw new Error('ログイン状態を確認できません。');
       const { error: saveError } = await supabase.from('sales_workspace_settings').upsert({
-        owner_id: authData.user.id,
+        owner_id: user.id,
         booking_page_url: bookingUrl.trim() || null,
       }, { onConflict: 'owner_id' });
       if (saveError) throw saveError;

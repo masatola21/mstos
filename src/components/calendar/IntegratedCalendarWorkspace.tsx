@@ -29,6 +29,7 @@ import {
   Mail
 } from 'lucide-react';
 import { getSupabase, getAuthHeaders } from '../../lib/supabaseClient';
+import { getViewCache, setViewCache } from '../../utils/viewDataCache';
 import type { CalendarItem, CustomCalendarEvent, CalendarEventCategory } from '../../types/calendar';
 import type { ManagedInvoice, ManagedContract } from '../../types/matrix';
 import type { TaskItem } from '../../types';
@@ -108,6 +109,16 @@ const CATEGORY_CONFIG: Record<CalendarEventCategory, { label: string; badgeBg: s
 
 type ViewMode = 'month' | 'week' | 'agenda';
 
+interface CalendarCacheSnapshot {
+  companies: Array<{ id: string; company_name: string }>;
+  deals: any[];
+  leads: any[];
+  engagements: any[];
+  supportMeetings: any[];
+}
+
+const CALENDAR_CACHE_KEY = 'integrated_calendar_sources';
+
 export const IntegratedCalendarWorkspace: React.FC<Props> = ({
   invoices = [],
   contracts = [],
@@ -115,6 +126,12 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
   onNavigateTab,
   onOpenCustomerWorkspace,
 }) => {
+  const initialCacheRef = React.useRef<CalendarCacheSnapshot | null>(null);
+  if (initialCacheRef.current === null) {
+    initialCacheRef.current = getViewCache<CalendarCacheSnapshot>(CALENDAR_CACHE_KEY);
+  }
+  const initialCache = initialCacheRef.current;
+
   const [currentYear, setCurrentYear] = useState(() => new Date().getFullYear());
   const [currentMonth, setCurrentMonth] = useState(() => new Date().getMonth()); // 0-indexed
   const [viewMode, setViewMode] = useState<ViewMode>('month');
@@ -123,11 +140,11 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
   
   // Database data
   const [loading, setLoading] = useState(false);
-  const [companies, setCompanies] = useState<Array<{ id: string; company_name: string }>>([]);
-  const [deals, setDeals] = useState<any[]>([]);
-  const [leads, setLeads] = useState<any[]>([]);
-  const [engagements, setEngagements] = useState<any[]>([]);
-  const [supportMeetings, setSupportMeetings] = useState<any[]>([]);
+  const [companies, setCompanies] = useState<Array<{ id: string; company_name: string }>>(() => initialCache?.companies || []);
+  const [deals, setDeals] = useState<any[]>(() => initialCache?.deals || []);
+  const [leads, setLeads] = useState<any[]>(() => initialCache?.leads || []);
+  const [engagements, setEngagements] = useState<any[]>(() => initialCache?.engagements || []);
+  const [supportMeetings, setSupportMeetings] = useState<any[]>(() => initialCache?.supportMeetings || []);
   const [customEvents, setCustomEvents] = useState<CustomCalendarEvent[]>(() => loadCustomCalendarEvents());
   
   // Google Calendar Sync States
@@ -159,10 +176,10 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
   const [editingCustomEventId, setEditingCustomEventId] = useState<string | null>(null);
 
   // Load all external events from Supabase
-  const fetchData = async () => {
+  const executeFetchData = async (silent = false) => {
     const supabase = getSupabase();
     if (!supabase) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const [compRes, dealRes, leadRes, engRes, meetingRes] = await Promise.all([
         supabase.from('companies').select('id,company_name').order('company_name'),
@@ -172,11 +189,25 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
         supabase.from('customer_service_meetings').select('*').order('occurred_at', { ascending: false }),
       ]);
 
+      const nextCompanies = compRes.data || companies;
+      const nextDeals = dealRes.data || deals;
+      const nextLeads = leadRes.data || leads;
+      const nextEngagements = engRes.data || engagements;
+      const nextSupportMeetings = meetingRes.data || supportMeetings;
+
       if (compRes.data) setCompanies(compRes.data);
       if (dealRes.data) setDeals(dealRes.data);
       if (leadRes.data) setLeads(leadRes.data);
       if (engRes.data) setEngagements(engRes.data);
       if (meetingRes.data) setSupportMeetings(meetingRes.data);
+
+      setViewCache<CalendarCacheSnapshot>(CALENDAR_CACHE_KEY, {
+        companies: nextCompanies,
+        deals: nextDeals,
+        leads: nextLeads,
+        engagements: nextEngagements,
+        supportMeetings: nextSupportMeetings,
+      });
     } catch (err) {
       console.warn('Failed to fetch calendar sources from Supabase:', err);
     } finally {
@@ -184,8 +215,10 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
     }
   };
 
+  const fetchData = () => executeFetchData(false);
+
   useEffect(() => {
-    void fetchData();
+    void executeFetchData(Boolean(initialCache));
   }, []);
 
   useEffect(() => {

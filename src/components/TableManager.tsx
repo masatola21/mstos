@@ -10,6 +10,7 @@ import { getStatusBadgeClass } from '../utils/statusBadges';
 import { getDealFlowSteps, getLeadFlowSteps, PipelineFlowStep } from '../utils/crmPipelineFlow';
 import { Customer } from '../types/database';
 import { formatJapaneseDate, formatJapaneseDateTime } from '../utils/date';
+import { getViewCache, setViewCache } from '../utils/viewDataCache';
 import { 
   Search, 
   Plus, 
@@ -113,9 +114,12 @@ export const TableManager: React.FC<TableManagerProps> = ({
   onOpenCustomerWorkspace,
 }) => {
   const config = TABLE_CONFIGS[currentTable];
+  const tableCacheKey = `table:${currentTable}`;
+  const loadSeqRef = React.useRef(0);
+  const initialCachedRows = getViewCache<any[]>(tableCacheKey);
 
-  const [data, setData] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<any[]>(() => initialCachedRows || []);
+  const [loading, setLoading] = useState(() => !initialCachedRows);
   const [error, setError] = useState<DataFetchError | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -254,17 +258,25 @@ export const TableManager: React.FC<TableManagerProps> = ({
     setIsDetailOpen(true);
   };
 
-  const loadData = async () => {
-    setLoading(true);
+  const executeLoadData = async (opts?: { silent?: boolean; table?: TableKey }) => {
+    const targetTable = opts?.table || currentTable;
+    const seq = ++loadSeqRef.current;
+    const silent = Boolean(opts?.silent);
+    if (!silent) {
+      setLoading(true);
+    }
     setError(null);
     try {
-      const { data: tableData, error: fetchErr } = await fetchTableData(currentTable);
+      const { data: tableData, error: fetchErr } = await fetchTableData(targetTable);
+      if (seq !== loadSeqRef.current) return;
       if (fetchErr) {
-        setError(fetchErr);
-        setData([]);
+        if (!silent) {
+          setError(fetchErr);
+          setData([]);
+        }
       } else {
         let sorted = tableData;
-        if (currentTable === 'products') {
+        if (targetTable === 'products') {
           try {
             const savedOrderStr = localStorage.getItem('crm_products_sort_order');
             if (savedOrderStr) {
@@ -281,17 +293,25 @@ export const TableManager: React.FC<TableManagerProps> = ({
           }
         }
         setData(sorted);
+        setViewCache(`table:${targetTable}`, sorted);
       }
     } catch (err: any) {
-      setError({
-        type: 'UNKNOWN',
-        message: err.message || 'データの取得に失敗しました。',
-      });
-      setData([]);
+      if (seq !== loadSeqRef.current) return;
+      if (!silent) {
+        setError({
+          type: 'UNKNOWN',
+          message: err.message || 'データの取得に失敗しました。',
+        });
+        setData([]);
+      }
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) {
+        setLoading(false);
+      }
     }
   };
+
+  const loadData = () => executeLoadData({ silent: false, table: currentTable });
 
   const handleProductReorder = (draggedId: string, targetId: string) => {
     if (draggedId === targetId) return;
@@ -303,6 +323,7 @@ export const TableManager: React.FC<TableManagerProps> = ({
     const [removed] = next.splice(oldIndex, 1);
     next.splice(newIndex, 0, removed);
     setData(next);
+    setViewCache(`table:${currentTable}`, next);
 
     const newOrderIds = next.map((item) => String(item.id));
     localStorage.setItem('crm_products_sort_order', JSON.stringify(newOrderIds));
@@ -334,7 +355,15 @@ export const TableManager: React.FC<TableManagerProps> = ({
     setIsFormOpen(false);
     setSelectedIds([]);
     setRowActionError(null);
-    loadData();
+    const cached = getViewCache<any[]>(`table:${currentTable}`);
+    if (cached) {
+      setData(cached);
+      setLoading(false);
+      void executeLoadData({ silent: true, table: currentTable });
+    } else {
+      setData([]);
+      void executeLoadData({ silent: false, table: currentTable });
+    }
   }, [currentTable]);
 
   // フィルタリング & 検索
@@ -431,7 +460,11 @@ export const TableManager: React.FC<TableManagerProps> = ({
       setRowActionError(result.error.message || '削除に失敗しました。');
       return;
     }
-    setData((current) => current.filter((item) => String(item.id) !== String(record.id)));
+    setData((current) => {
+      const next = current.filter((item) => String(item.id) !== String(record.id));
+      setViewCache(`table:${currentTable}`, next);
+      return next;
+    });
     setSelectedIds((prev) => prev.filter((id) => id !== String(record.id)));
     setSuccessBanner(
       cascadeOptions?.deleteLinkedCrm
@@ -440,7 +473,7 @@ export const TableManager: React.FC<TableManagerProps> = ({
           ? `「${label}」を関連付け解除の上、完全削除しました。`
           : `「${label}」を削除しました。`,
     );
-    await loadData();
+    await executeLoadData({ silent: true, table: currentTable });
     window.setTimeout(() => setSuccessBanner(null), 5000);
   };
 
@@ -498,7 +531,11 @@ export const TableManager: React.FC<TableManagerProps> = ({
     const failed = result.failedCount ?? 0;
     const deletedIds = result.deletedIds ?? [];
 
-    setData((current) => current.filter((item) => !deletedIds.includes(String(item.id))));
+    setData((current) => {
+      const next = current.filter((item) => !deletedIds.includes(String(item.id)));
+      setViewCache(`table:${currentTable}`, next);
+      return next;
+    });
     setSelectedIds((prev) => prev.filter((id) => !deletedIds.includes(id)));
 
     if (count > 0 && failed > 0) {
@@ -518,7 +555,7 @@ export const TableManager: React.FC<TableManagerProps> = ({
     }
 
     // 必ず最新一覧をDBから再取得して整合性を担保
-    await loadData();
+    await executeLoadData({ silent: true, table: currentTable });
 
     window.setTimeout(() => setSuccessBanner(null), 6000);
   };

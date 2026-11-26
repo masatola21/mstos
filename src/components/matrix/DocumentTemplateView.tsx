@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { getSupabase, getAuthHeaders } from '../../lib/supabaseClient';
+import { getSupabase, getAuthHeaders, getSessionUserFast } from '../../lib/supabaseClient';
 import { todayJst } from '../../utils/date';
 import { 
   FileText, 
@@ -1668,9 +1668,8 @@ export const DocumentTemplateView: React.FC<DocumentTemplateViewProps> = ({
   const blockers = isProposalDoc ? approvalBlockers(variableValues, paymentMode, { dealId, roadmapConfirmed: roadmapOk }) : [];
 
   const currentUserLabel = async (): Promise<string> => {
-    const supabase = getSupabase();
-    const { data } = supabase ? await supabase.auth.getUser() : { data: { user: null } as any };
-    return String(data?.user?.email || '');
+    const user = await getSessionUserFast(getSupabase());
+    return String(user?.email || '');
   };
 
   const saveProposalDraft = async (target: 'drafting' | 'approved'): Promise<string | null> => {

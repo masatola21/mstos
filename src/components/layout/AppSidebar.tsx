@@ -31,6 +31,7 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { UnifiedNavTab } from '../UnifiedNavbar';
+import { preloadTabChunk } from '../../utils/tabPreloader';
 
 export interface NavItemConfig {
   id: UnifiedNavTab | string;
@@ -203,6 +204,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           <div
             className="flex items-center gap-3 cursor-pointer group"
             onClick={() => handleItemClick('mst_dashboard')}
+            onMouseEnter={() => preloadTabChunk('mst_dashboard')}
           >
             <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-purple-700 to-indigo-600 flex items-center justify-center text-white font-black text-sm tracking-wider shadow-sm group-hover:scale-105 transition-transform">
               MST
@@ -238,6 +240,8 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
             <button
               type="button"
               onClick={() => handleItemClick('mst_dashboard')}
+              onMouseEnter={() => preloadTabChunk('mst_dashboard')}
+              onFocus={() => preloadTabChunk('mst_dashboard')}
               className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                 isTabActive('mst_dashboard')
                   ? 'bg-blue-50 text-blue-700 font-bold border border-blue-200/80 shadow-xs'
@@ -251,6 +255,8 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
             <button
               type="button"
               onClick={() => handleItemClick('unified_calendar')}
+              onMouseEnter={() => preloadTabChunk('unified_calendar')}
+              onFocus={() => preloadTabChunk('unified_calendar')}
               className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                 isTabActive('unified_calendar')
                   ? 'bg-purple-50 text-purple-700 font-bold border border-purple-200/80 shadow-xs'
@@ -264,6 +270,8 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
             <button
               type="button"
               onClick={() => handleItemClick('inbox_hub')}
+              onMouseEnter={() => preloadTabChunk('inbox_hub')}
+              onFocus={() => preloadTabChunk('inbox_hub')}
               className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                 isTabActive('inbox_hub')
                   ? 'bg-purple-50 text-purple-700 font-bold border border-purple-200/80 shadow-xs'
@@ -284,6 +292,8 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
             <button
               type="button"
               onClick={() => handleItemClick('ai_tasks')}
+              onMouseEnter={() => preloadTabChunk('ai_tasks')}
+              onFocus={() => preloadTabChunk('ai_tasks')}
               className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                 isTabActive('ai_tasks')
                   ? 'bg-purple-50 text-purple-700 font-bold border border-purple-200/80 shadow-xs'
@@ -336,6 +346,8 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                           key={item.id}
                           type="button"
                           onClick={() => handleItemClick(item.id)}
+                          onMouseEnter={() => preloadTabChunk(item.id)}
+                          onFocus={() => preloadTabChunk(item.id)}
                           className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all cursor-pointer ${
                             active
                               ? 'bg-purple-50 text-purple-700 font-bold border border-purple-200/70 shadow-xs'
@@ -363,6 +375,8 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                   <button
                     type="button"
                     onClick={() => handleItemClick('communication_send')}
+                    onMouseEnter={() => preloadTabChunk('communication_send')}
+                    onFocus={() => preloadTabChunk('communication_send')}
                     className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
                       isTabActive('communication_send')
                         ? 'bg-teal-600 text-white font-bold border-teal-700 shadow-xs'

@@ -27,6 +27,14 @@ import { getAuthHeaders, getSupabase } from '../lib/supabaseClient';
 import { RecordFormModal } from './RecordFormModal';
 import { InlineDeleteButton } from './InlineDeleteButton';
 import { UNIFIED_TAG_MASTER, TAG_CATEGORIES, MasterTag } from '../constants/tagMaster';
+import { getViewCache, setViewCache } from '../utils/viewDataCache';
+
+interface ContactsLineCacheSnapshot {
+  people: PersonRow[];
+  tags: LineTag[];
+}
+
+const CONTACTS_LINE_CACHE_KEY = 'contacts_line_hub';
 
 export interface LineTag {
   id: string;
@@ -84,8 +92,14 @@ export const ContactsLineHub: React.FC<Props> = ({
   onOpenLineInbox,
   onOpenEmailSend,
 }) => {
-  const [people, setPeople] = useState<PersonRow[]>([]);
-  const [tags, setTags] = useState<LineTag[]>([]);
+  const initialCacheRef = React.useRef<ContactsLineCacheSnapshot | null>(null);
+  if (initialCacheRef.current === null) {
+    initialCacheRef.current = getViewCache<ContactsLineCacheSnapshot>(CONTACTS_LINE_CACHE_KEY);
+  }
+  const initialCache = initialCacheRef.current;
+
+  const [people, setPeople] = useState<PersonRow[]>(() => initialCache?.people || []);
+  const [tags, setTags] = useState<LineTag[]>(() => initialCache?.tags || []);
   const [selectedPeople, setSelectedPeople] = useState<string[]>([]);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [search, setSearch] = useState('');
@@ -98,7 +112,7 @@ export const ContactsLineHub: React.FC<Props> = ({
   const [pickerSearch, setPickerSearch] = useState('');
   const [pickerCategory, setPickerCategory] = useState<string>('all');
   const [pickerCustomTagName, setPickerCustomTagName] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !initialCache);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -113,15 +127,17 @@ export const ContactsLineHub: React.FC<Props> = ({
     }
   }, [initialFilter]);
 
-  const load = useCallback(async () => {
+  const executeLoad = useCallback(async (silent = false) => {
     const supabase = getSupabase();
     if (!supabase) {
-      setError('Supabaseに接続できません。接続設定を確認してください。');
+      if (!silent) setError('Supabaseに接続できません。接続設定を確認してください。');
       setLoading(false);
       return;
     }
 
-    setLoading(true);
+    if (!silent) {
+      setLoading(true);
+    }
     setError('');
     try {
       const [contactResult, friendResult, tagResult, assignmentResult] = await Promise.all([
@@ -206,20 +222,29 @@ export const ContactsLineHub: React.FC<Props> = ({
         lineFriends: [friend],
       }));
 
-      setPeople([...contactPeople, ...lineOnlyPeople]);
+      const nextPeople = [...contactPeople, ...lineOnlyPeople];
+      setPeople(nextPeople);
       setTags(tagList);
+      setViewCache<ContactsLineCacheSnapshot>(CONTACTS_LINE_CACHE_KEY, {
+        people: nextPeople,
+        tags: tagList,
+      });
     } catch (loadError) {
-      setError(
-        loadError instanceof Error ? loadError.message : '連絡先・LINE情報を読み込めませんでした。'
-      );
+      if (!silent) {
+        setError(
+          loadError instanceof Error ? loadError.message : '連絡先・LINE情報を読み込めませんでした。'
+        );
+      }
     } finally {
       setLoading(false);
     }
   }, []);
 
+  const load = useCallback(() => executeLoad(false), [executeLoad]);
+
   useEffect(() => {
-    void load();
-  }, [load]);
+    void executeLoad(Boolean(initialCache));
+  }, [executeLoad]);
 
   const tagCounts = useMemo(() => {
     const counts = new Map<string, number>();

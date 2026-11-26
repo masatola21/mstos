@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { TaskItem } from '../../types';
-import { getSupabase, getAuthHeaders } from '../../lib/supabaseClient';
+import { getSupabase, getAuthHeaders, getSessionUserFast } from '../../lib/supabaseClient';
+import { getViewCache, setViewCache } from '../../utils/viewDataCache';
 import { InlineDeleteButton } from '../InlineDeleteButton';
 import { ArrowRight, BarChart3, Megaphone, Plus, RefreshCw, Save, Sparkles, Trash2 } from 'lucide-react';
 import { OwnMediaWorkspace } from './OwnMediaWorkspace';
@@ -175,12 +176,27 @@ const cleanAiDraftPayload = (recordType: RecordType, rawPayload: unknown, segmen
   return cleaned;
 };
 
+interface AcquisitionOpsCacheSnapshot {
+  records: AcquisitionRecord[];
+  products: Product[];
+  segments: AudienceSegment[];
+  userId: string;
+}
+
+const ACQUISITION_OPS_CACHE_KEY = 'ai_acquisition_ops';
+
 export const AIAcquisitionOperationsView: React.FC<{
   initialTab?: ViewTab | string;
   onSendPresidentSummary?: (summary: string) => void;
   onCreateTask?: (task: Omit<TaskItem, 'id' | 'createdAt' | 'updatedAt'>) => void;
   onNavigateTab?: (tab: string, options?: any) => void;
 }> = ({ initialTab = 'strategy', onSendPresidentSummary, onCreateTask, onNavigateTab }) => {
+  const initialCacheRef = useRef<AcquisitionOpsCacheSnapshot | null>(null);
+  if (initialCacheRef.current === null) {
+    initialCacheRef.current = getViewCache<AcquisitionOpsCacheSnapshot>(ACQUISITION_OPS_CACHE_KEY);
+  }
+  const initialCache = initialCacheRef.current;
+
   const [activeTab, setActiveTab] = useState<ViewTab>(() => {
     if (initialTab && tabs.some((t) => t.id === initialTab)) {
       return initialTab as ViewTab;
@@ -197,11 +213,11 @@ export const AIAcquisitionOperationsView: React.FC<{
       setActiveTab(initialTab as ViewTab);
     }
   }, [initialTab]);
-  const [records, setRecords] = useState<AcquisitionRecord[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [segments, setSegments] = useState<AudienceSegment[]>([]);
-  const [userId, setUserId] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [records, setRecords] = useState<AcquisitionRecord[]>(() => initialCache?.records || []);
+  const [products, setProducts] = useState<Product[]>(() => initialCache?.products || []);
+  const [segments, setSegments] = useState<AudienceSegment[]>(() => initialCache?.segments || []);
+  const [userId, setUserId] = useState(() => initialCache?.userId || '');
+  const [loading, setLoading] = useState(() => !initialCache);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [editing, setEditing] = useState<AcquisitionRecord | null>(null);
@@ -222,29 +238,51 @@ export const AIAcquisitionOperationsView: React.FC<{
   const [externalReview, setExternalReview] = useState('');
   const [pendingToolDrafts, setPendingToolDrafts] = useState<Array<{ record_type: RecordType; title: string; payload: Record<string, string> }>>([]);
 
-  const load = async () => {
+  const executeLoad = async (silent = false) => {
     const db = getSupabase();
-    if (!db) { setError('Supabaseに接続してください。集客運用の保存にはDB接続が必要です。'); setLoading(false); return; }
-    setLoading(true); setError('');
-    const { data: auth, error: authError } = await db.auth.getUser();
-    if (authError || !auth.user) { setError('ログイン状態を確認できません。'); setLoading(false); return; }
-    setUserId(auth.user.id);
+    if (!db) {
+      if (!silent) setError('Supabaseに接続してください。集客運用の保存にはDB接続が必要です。');
+      setLoading(false);
+      return;
+    }
+    if (!silent) setLoading(true);
+    setError('');
+    const currentUser = await getSessionUserFast(db);
+    if (!currentUser) {
+      if (!silent) setError('ログイン状態を確認できません。');
+      setLoading(false);
+      return;
+    }
+    setUserId(currentUser.id);
     const [savedRecords, savedProducts, savedSegments] = await Promise.all([
-      db.from('mst_ai_acquisition_records').select('*').eq('user_id', auth.user.id).order('updated_at', { ascending: false }),
+      db.from('mst_ai_acquisition_records').select('*').eq('user_id', currentUser.id).order('updated_at', { ascending: false }),
       db.from('products').select('id,product_name').order('product_name'),
       db.from('crm_segments').select('id,name,entity_type,conditions').order('name'),
     ]);
     if (savedRecords.error) {
-      setError(savedRecords.error.message.includes('mst_ai_acquisition_records') ? '集客運用テーブルが未適用です。supabase/migrations/20261020100000_ai_acquisition_operations.sql を適用してください。' : `集客データを読み込めませんでした: ${savedRecords.error.message}`);
-      setLoading(false); return;
+      if (!silent) {
+        setError(savedRecords.error.message.includes('mst_ai_acquisition_records') ? '集客運用テーブルが未適用です。supabase/migrations/20261020100000_ai_acquisition_operations.sql を適用してください。' : `集客データを読み込めませんでした: ${savedRecords.error.message}`);
+      }
+      setLoading(false);
+      return;
     }
-    setRecords(((savedRecords.data || []) as AcquisitionRecord[]).filter((record) => !(['media', 'article', 'seo', 'rewrite', 'attribution', 'funnel_hub_config'] as string[]).includes(record.record_type)));
-    if (!savedProducts.error) setProducts((savedProducts.data || []) as Product[]);
-    if (!savedSegments.error) setSegments(((savedSegments.data || []) as AudienceSegment[]).filter((segment) => Boolean(segment.conditions?.field?.trim())));
+    const nextRecords = ((savedRecords.data || []) as AcquisitionRecord[]).filter((record) => !(['media', 'article', 'seo', 'rewrite', 'attribution', 'funnel_hub_config'] as string[]).includes(record.record_type));
+    const nextProducts = !savedProducts.error ? ((savedProducts.data || []) as Product[]) : products;
+    const nextSegments = !savedSegments.error ? (((savedSegments.data || []) as AudienceSegment[]).filter((segment) => Boolean(segment.conditions?.field?.trim()))) : segments;
+    setRecords(nextRecords);
+    if (!savedProducts.error) setProducts(nextProducts);
+    if (!savedSegments.error) setSegments(nextSegments);
+    setViewCache<AcquisitionOpsCacheSnapshot>(ACQUISITION_OPS_CACHE_KEY, {
+      records: nextRecords,
+      products: nextProducts,
+      segments: nextSegments,
+      userId: currentUser.id,
+    });
 
     setLoading(false);
   };
-  useEffect(() => { void load(); }, []);
+  const load = () => executeLoad(false);
+  useEffect(() => { void executeLoad(Boolean(initialCache)); }, []);
   useEffect(() => () => { aiAbortController.current?.abort(); aiAbortController.current = null; aiRequestVersion.current += 1; }, []);
 
   const cancelAIRequest = () => { aiAbortController.current?.abort(); aiAbortController.current = null; aiRequestVersion.current += 1; setAiGenerating(false); };
@@ -261,7 +299,16 @@ export const AIAcquisitionOperationsView: React.FC<{
     const { error: saveError } = await db.from('mst_ai_acquisition_records').upsert(row, { onConflict: 'user_id,id' });
     setSaving(false);
     if (saveError) { setError(`保存できませんでした: ${saveError.message}`); return; }
-    setRecords((previous) => [{ ...row, created_at: editing?.created_at || new Date().toISOString() } as AcquisitionRecord, ...previous.filter((item) => item.id !== id)]);
+    setRecords((previous) => {
+      const next = [{ ...row, created_at: editing?.created_at || new Date().toISOString() } as AcquisitionRecord, ...previous.filter((item) => item.id !== id)];
+      setViewCache<AcquisitionOpsCacheSnapshot>(ACQUISITION_OPS_CACHE_KEY, {
+        records: next,
+        products,
+        segments,
+        userId,
+      });
+      return next;
+    });
     setNotice(`${typeLabels[type]}を保存しました。`); setEditing(null); setIsFormOpen(false); setTitle(''); setProductId(''); setPayload(emptyPayload()); setPendingToolDrafts([]);
   };
   const askAIForDraft = async () => {

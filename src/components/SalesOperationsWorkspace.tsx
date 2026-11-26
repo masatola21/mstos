@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { getSupabase } from '../lib/supabaseClient';
+import { getViewCache, setViewCache } from '../utils/viewDataCache';
 import { InlineDeleteButton } from './InlineDeleteButton';
 import { ManagedContract, ManagedInvoice } from '../types/matrix';
 import { FileText, Plus, RefreshCw, Receipt, Wrench, Trash2, Calendar, Sparkles, CheckCircle2, AlertCircle, X, ChevronRight, ChevronDown, Send, Search, Download, History, Mail, MessageSquare, Building2, User, ExternalLink, Eye, Pencil } from 'lucide-react';
@@ -122,20 +123,41 @@ const defaultInvoiceDueDate = (date = new Date()) => getEndOfNextMonthDate(date)
 
 interface Props { tab: WorkspaceTab; initialOpsTab?: (typeof opsTabs)[number]['key']; initialSupportSection?: 'overview' | 'meetings' | 'tasks' | 'delivery'; companyId?: string; leadId?: string; dealId?: string; onClearCompanyFilter?: () => void; onOperationalRecordsChange?: (contracts: ManagedContract[], invoices: ManagedInvoice[]) => void; onMilestoneReached?: (event: { engagementId: string; milestoneId: string; milestoneTitle: string; companyId?: string; companyName?: string }) => void; onContractSigned?: (event: { id: string; title: string; companyId?: string; companyName?: string; amount?: number }) => void; onInvoiceOverdue?: (event: { id: string; title: string; invoiceNumber?: string; companyId?: string; companyName?: string; amount?: number; dueDate?: string }) => void; onDeleteContract?: (id: string) => Promise<void>; onDeleteInvoice?: (id: string) => Promise<void>; invoices?: ManagedInvoice[]; tasks?: TaskItem[]; onCreateTask?: (task: Omit<TaskItem, 'id' | 'createdAt' | 'updatedAt'>) => void; onUpdateTask?: (task: TaskItem) => void; onDeleteTask?: (id: string) => Promise<void> | void; onOpenInvoiceDocuments?: (companyId: string, documentId?: string) => void; onNavigateTab?: (tab: string) => void; onEditDocument?: (doc: RecordRow) => void; onCreateNewDocument?: () => void; }
 
+interface SalesOpsCacheSnapshot {
+  segments?: Segment[];
+  documents?: RecordRow[];
+  companies?: RecordRow[];
+  contacts?: DocumentContactRef[];
+  docOutboxLogs?: DocumentOutboxLog[];
+  catalogProducts?: RecordRow[];
+  deals?: RecordRow[];
+  savedContracts?: RecordRow[];
+  records?: RecordRow[];
+}
+
 export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, initialOpsTab, initialSupportSection, companyId, leadId, dealId, onClearCompanyFilter, onOperationalRecordsChange, onMilestoneReached, onContractSigned, onInvoiceOverdue, onDeleteContract, onDeleteInvoice, invoices = [], tasks = [], onCreateTask, onUpdateTask, onDeleteTask, onOpenInvoiceDocuments, onNavigateTab, onEditDocument, onCreateNewDocument }) => {
-  const [segments, setSegments] = useState<Segment[]>([]);
-  const [documents, setDocuments] = useState<RecordRow[]>([]);
-  const [companies, setCompanies] = useState<RecordRow[]>([]);
-  const [catalogProducts, setCatalogProducts] = useState<RecordRow[]>([]);
-  const [deals, setDeals] = useState<RecordRow[]>([]);
-  const [savedContracts, setSavedContracts] = useState<RecordRow[]>([]);
+  const initialOpsTabValue: (typeof opsTabs)[number]['key'] = initialOpsTab || 'contracts';
+  const buildScopeKey = (opsTabVal: string) =>
+    `sales_ops:${tab}:${opsTabVal}:${companyId || ''}:${leadId || ''}:${dealId || ''}`;
+  const initialCacheRef = useRef<SalesOpsCacheSnapshot | null>(null);
+  if (initialCacheRef.current === null) {
+    initialCacheRef.current = getViewCache<SalesOpsCacheSnapshot>(buildScopeKey(initialOpsTabValue));
+  }
+  const initialCache = initialCacheRef.current;
+
+  const [segments, setSegments] = useState<Segment[]>(() => initialCache?.segments || []);
+  const [documents, setDocuments] = useState<RecordRow[]>(() => initialCache?.documents || []);
+  const [companies, setCompanies] = useState<RecordRow[]>(() => initialCache?.companies || []);
+  const [catalogProducts, setCatalogProducts] = useState<RecordRow[]>(() => initialCache?.catalogProducts || []);
+  const [deals, setDeals] = useState<RecordRow[]>(() => initialCache?.deals || []);
+  const [savedContracts, setSavedContracts] = useState<RecordRow[]>(() => initialCache?.savedContracts || []);
   const [recordProductId, setRecordProductId] = useState('');
   const [recordDealId, setRecordDealId] = useState('');
   const [recordContractId, setRecordContractId] = useState('');
   const [previewModalDoc, setPreviewModalDoc] = useState<RecordRow | null>(null);
   const [pendingDeleteDocumentId, setPendingDeleteDocumentId] = useState('');
-  const [records, setRecords] = useState<RecordRow[]>([]);
-  const [activeOpsTab, setActiveOpsTab] = useState<(typeof opsTabs)[number]['key']>(initialOpsTab || 'contracts');
+  const [records, setRecords] = useState<RecordRow[]>(() => initialCache?.records || []);
+  const [activeOpsTab, setActiveOpsTab] = useState<(typeof opsTabs)[number]['key']>(initialOpsTabValue);
 
   useEffect(() => {
     if (initialOpsTab) setActiveOpsTab(initialOpsTab);
@@ -173,8 +195,8 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, initialOpsTab, 
   const [isMergingDuplicates, setIsMergingDuplicates] = useState(false);
 
   // ─── 書類管理（顧客別・検索・ステータス・隅の送信状況）State ───
-  const [contacts, setContacts] = useState<DocumentContactRef[]>([]);
-  const [docOutboxLogs, setDocOutboxLogs] = useState<DocumentOutboxLog[]>([]);
+  const [contacts, setContacts] = useState<DocumentContactRef[]>(() => initialCache?.contacts || []);
+  const [docOutboxLogs, setDocOutboxLogs] = useState<DocumentOutboxLog[]>(() => initialCache?.docOutboxLogs || []);
   const [docSearchQuery, setDocSearchQuery] = useState('');
   const [docStatusFilter, setDocStatusFilter] = useState<DocumentStatusFilter>('all');
   const [docTypeFilter, setDocTypeFilter] = useState<'all' | EffectiveDocumentType>('all');
@@ -268,15 +290,24 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, initialOpsTab, 
     return () => { cancelled = true; };
   }, [formOpen, activeOpsTab, dealId]);
 
-  const load = async () => {
+  const loadSeqRef = useRef(0);
+
+  const executeLoad = async (opts?: { silent?: boolean }) => {
     const supabase = getSupabase();
     if (!supabase) { setError('Supabaseに接続してください。'); return; }
-    setLoading(true); setError('');
+    const scopeKey = buildScopeKey(activeOpsTab);
+    const seq = ++loadSeqRef.current;
+    const silent = Boolean(opts?.silent);
+    if (!silent) setLoading(true);
+    setError('');
     try {
       if (tab === 'segments') {
         const { data, error: queryError } = await supabase.from('crm_segments').select('*').order('created_at', { ascending: false });
+        if (seq !== loadSeqRef.current) return;
         if (queryError) throw queryError;
-        setSegments((data || []) as Segment[]);
+        const nextSegments = (data || []) as Segment[];
+        setSegments(nextSegments);
+        setViewCache<SalesOpsCacheSnapshot>(scopeKey, { segments: nextSegments });
       } else if (tab === 'documents') {
         let documentsQuery = supabase.from('customer_documents').select('*').order('created_at', { ascending: false }).limit(300);
         if (leadId) documentsQuery = documentsQuery.or(`lead_id.eq.${leadId},and(lead_id.is.null,deal_id.is.null,company_id.eq.${companyId})`);
@@ -293,13 +324,25 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, initialOpsTab, 
             .order('created_at', { ascending: false })
             .limit(500),
         ]);
+        if (seq !== loadSeqRef.current) return;
         if (docs.error) throw docs.error;
-        if (!companyResult.error) setCompanies(companyResult.data || []);
-        if (!contactResult.error) setContacts((contactResult.data || []) as DocumentContactRef[]);
-        if (!outboxResult.error) setDocOutboxLogs((outboxResult.data || []) as DocumentOutboxLog[]);
-        setDocuments(docs.data || []);
+        const nextCompanies = !companyResult.error ? (companyResult.data || []) : companies;
+        const nextContacts = !contactResult.error ? ((contactResult.data || []) as DocumentContactRef[]) : contacts;
+        const nextOutbox = !outboxResult.error ? ((outboxResult.data || []) as DocumentOutboxLog[]) : docOutboxLogs;
+        const nextDocs = docs.data || [];
+        if (!companyResult.error) setCompanies(nextCompanies);
+        if (!contactResult.error) setContacts(nextContacts);
+        if (!outboxResult.error) setDocOutboxLogs(nextOutbox);
+        setDocuments(nextDocs);
+        setViewCache<SalesOpsCacheSnapshot>(scopeKey, {
+          documents: nextDocs,
+          companies: nextCompanies,
+          contacts: nextContacts,
+          docOutboxLogs: nextOutbox,
+        });
       } else {
         const reconciled = await reconcilePendingWonDeals(supabase, { companyId: companyId || undefined, limit: 20 });
+        if (seq !== loadSeqRef.current) return;
         if (reconciled.completedCount > 0) {
           setNotice((prev) => prev || `未連携だった成約商談（${reconciled.completedCount}件）の契約・請求・顧問構築支援データを自動反映しました。`);
         }
@@ -314,6 +357,7 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, initialOpsTab, 
           supabase.from('deals').select('id,company_id,product_id,proposal_plan_name,total_amount,proposal_status').order('created_at', { ascending: false }),
           supabase.from('customer_documents').select('id,title,document_type,status,company_id,deal_id,lead_id,created_at,updated_at').order('created_at', { ascending: false }).limit(200),
         ]);
+        if (seq !== loadSeqRef.current) return;
         if (recordsResult.error) throw recordsResult.error;
         if (companyResult.error) throw companyResult.error;
         if (contractsResult.error) throw contractsResult.error;
@@ -323,23 +367,57 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, initialOpsTab, 
         const dedupedRecords = dedupeRecordsById(recordsResult.data || []);
         const dedupedContracts = dedupeRecordsById(contractsResult.data || []);
         const dedupedInvoices = dedupeRecordsById(invoicesResult.data || []);
-        setRecords(dedupedRecords); setCompanies(companyResult.data || []);
-        setCatalogProducts(productsResult.data || []); setDeals(dealsResult.data || []); setSavedContracts(dedupedContracts);
-        setDocuments(documentsResult.data || []);
+        const nextCompanies = companyResult.data || [];
+        const nextProducts = productsResult.data || [];
+        const nextDeals = dealsResult.data || [];
+        const nextDocs = documentsResult.data || [];
+        setRecords(dedupedRecords); setCompanies(nextCompanies);
+        setCatalogProducts(nextProducts); setDeals(nextDeals); setSavedContracts(dedupedContracts);
+        setDocuments(nextDocs);
+        setViewCache<SalesOpsCacheSnapshot>(scopeKey, {
+          records: dedupedRecords,
+          companies: nextCompanies,
+          catalogProducts: nextProducts,
+          deals: nextDeals,
+          savedContracts: dedupedContracts,
+          documents: nextDocs,
+        });
         const asTime = (value:string|null|undefined) => value ? (Date.parse(value)||Date.now()) : Date.now();
         onOperationalRecordsChange?.(
           dedupedContracts.map((row:any)=>({id:row.legacy_id||row.id,title:row.title,type:row.contract_type,productId:row.product_id||undefined,companyId:row.company_id||undefined,counterpartyName:row.counterparty_name||'',status:row.status,startDate:row.start_date||undefined,endDate:row.end_date||undefined,amount:Number(row.amount||0),notes:row.notes||undefined,createdAt:asTime(row.created_at),updatedAt:asTime(row.updated_at)})) as ManagedContract[],
           dedupedInvoices.map((row:any)=>({id:row.legacy_id||row.id,invoiceNumber:row.invoice_number,title:row.title,productId:row.product_id||undefined,companyId:row.company_id||undefined,recipientName:row.recipient_name||'',amount:Number(row.amount||0),taxAmount:row.tax_amount==null?undefined:Number(row.tax_amount),status:row.status,issueDate:row.issue_date||'',dueDate:row.due_date||'',paidDate:row.paid_at||undefined,notes:row.notes||undefined,createdAt:asTime(row.created_at),updatedAt:asTime(row.updated_at)})) as ManagedInvoice[]
         );
       }
-    } catch (e: any) { setError(e?.message || 'データを読み込めませんでした。'); }
-    finally { setLoading(false); }
+    } catch (e: any) {
+      if (seq === loadSeqRef.current && !silent) setError(e?.message || 'データを読み込めませんでした。');
+    } finally {
+      if (seq === loadSeqRef.current) setLoading(false);
+    }
   };
 
-  useEffect(() => { void load(); }, [tab, activeOpsTab, companyId, leadId, dealId]);
+  const load = () => executeLoad({ silent: false });
+
+  useEffect(() => {
+    const cached = getViewCache<SalesOpsCacheSnapshot>(buildScopeKey(activeOpsTab));
+    if (cached) {
+      if (cached.segments) setSegments(cached.segments);
+      if (cached.documents) setDocuments(cached.documents);
+      if (cached.companies) setCompanies(cached.companies);
+      if (cached.contacts) setContacts(cached.contacts);
+      if (cached.docOutboxLogs) setDocOutboxLogs(cached.docOutboxLogs);
+      if (cached.catalogProducts) setCatalogProducts(cached.catalogProducts);
+      if (cached.deals) setDeals(cached.deals);
+      if (cached.savedContracts) setSavedContracts(cached.savedContracts);
+      if (cached.records) setRecords(cached.records);
+      setLoading(false);
+      void executeLoad({ silent: true });
+    } else {
+      void executeLoad({ silent: false });
+    }
+  }, [tab, activeOpsTab, companyId, leadId, dealId]);
   // 送信センターで書類を送ったり、商談パイプラインやデータ管理でレコード・契約・請求を削除した際に一覧を読み直す
   useEffect(() => {
-    const reload = () => { void load(); };
+    const reload = () => { void executeLoad({ silent: true }); };
     window.addEventListener('mst:documents-changed', reload);
     window.addEventListener('mst:crm-data-changed', reload);
     return () => {

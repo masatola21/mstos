@@ -210,3 +210,22 @@ export async function getAuthHeaders(): Promise<Record<string, string>> {
   }
 }
 
+/**
+ * 画面切替時などに不要なAuth API往復を避けるため、まずローカルセッションのユーザーを返し、
+ * 未取得時のみ getUser() にフォールバックする。
+ */
+export async function getSessionUserFast(client: SupabaseClient | null = getSupabase()) {
+  if (!client) return null;
+  try {
+    const { data: sessionData } = await client.auth.getSession();
+    if (sessionData?.session?.user) {
+      return sessionData.session.user;
+    }
+    const { data: userData } = await client.auth.getUser();
+    return userData?.user ?? null;
+  } catch {
+    return null;
+  }
+}
+
+

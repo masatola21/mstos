@@ -3,6 +3,7 @@ import { DiagnosisFormsWorkspace } from './DiagnosisFormsWorkspace';
 import { FormattedReportView } from './common/FormattedReportView';
 import { getSupabase, getAuthHeaders } from '../lib/supabaseClient';
 import { Diagnosis, DiagnosisStatus, Company, Lead, AiReport } from '../types/database';
+import { getViewCache, setViewCache } from '../utils/viewDataCache';
 import { 
   fetchDiagnosesList, 
   fetchDiagnosisById, 
@@ -92,9 +93,23 @@ const DIAGNOSIS_TYPE_LABELS: Record<string, string> = {
   quick: 'クイック簡易診断'
 };
 
+interface DiagnosisRecordsCacheSnapshot {
+  diagnoses: Diagnosis[];
+  companies: Company[];
+  leads: Lead[];
+}
+
+const DIAGNOSIS_RECORDS_CACHE_KEY = 'diagnosis_records_view';
+
 const DiagnosisRecordsView: React.FC<DiagnosisManagerProps> = ({ onOpenRls, initialLeadId, initialCompanyId, initialDiagnosisId }) => {
-  const [diagnoses, setDiagnoses] = useState<Diagnosis[]>([]);
-  const [loading, setLoading] = useState(true);
+  const initialCacheRef = useRef<DiagnosisRecordsCacheSnapshot | null>(null);
+  if (initialCacheRef.current === null) {
+    initialCacheRef.current = getViewCache<DiagnosisRecordsCacheSnapshot>(DIAGNOSIS_RECORDS_CACHE_KEY);
+  }
+  const initialCache = initialCacheRef.current;
+
+  const [diagnoses, setDiagnoses] = useState<Diagnosis[]>(() => initialCache?.diagnoses || []);
+  const [loading, setLoading] = useState(() => !initialCache);
   const [error, setError] = useState<DataFetchError | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
@@ -107,11 +122,11 @@ const DiagnosisRecordsView: React.FC<DiagnosisManagerProps> = ({ onOpenRls, init
   const [detailLoading, setDetailLoading] = useState(false);
 
   // Master data for select
-  const [companies, setCompanies] = useState<Company[]>([]);
-  const [leads, setLeads] = useState<Lead[]>([]);
+  const [companies, setCompanies] = useState<Company[]>(() => initialCache?.companies || []);
+  const [leads, setLeads] = useState<Lead[]>(() => initialCache?.leads || []);
 
-  const loadData = async () => {
-    setLoading(true);
+  const executeLoadData = async (silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const [diagRes, compRes, leadRes] = await Promise.all([
@@ -120,25 +135,37 @@ const DiagnosisRecordsView: React.FC<DiagnosisManagerProps> = ({ onOpenRls, init
         fetchLeadsList(),
       ]);
 
+      const nextDiagnoses = diagRes.error ? diagnoses : diagRes.data;
       if (diagRes.error) {
-        setError(diagRes.error);
+        if (!silent) setError(diagRes.error);
       } else {
         setDiagnoses(diagRes.data);
       }
       setCompanies(compRes);
       setLeads(leadRes);
+      if (!diagRes.error) {
+        setViewCache<DiagnosisRecordsCacheSnapshot>(DIAGNOSIS_RECORDS_CACHE_KEY, {
+          diagnoses: nextDiagnoses,
+          companies: compRes,
+          leads: leadRes,
+        });
+      }
     } catch (err: any) {
-      setError({
-        type: 'UNKNOWN',
-        message: err.message || '診断データの読み込みに失敗しました。'
-      });
+      if (!silent) {
+        setError({
+          type: 'UNKNOWN',
+          message: err.message || '診断データの読み込みに失敗しました。'
+        });
+      }
     } finally {
       setLoading(false);
     }
   };
 
+  const loadData = () => executeLoadData(false);
+
   useEffect(() => {
-    loadData();
+    void executeLoadData(Boolean(initialCache));
   }, []);
 
   // 詳細・回答モーダルを開く

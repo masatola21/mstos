@@ -4,9 +4,9 @@ import { UnifiedNavbar, UnifiedNavTab } from './components/UnifiedNavbar';
 import { AppShell } from './components/layout/AppShell';
 import type { InboxAlertSummary } from './components/layout/AppHeader';
 import { useVisiblePolling } from './hooks/useInboxRealtime';
-const Dashboard = React.lazy(() => import('./components/Dashboard').then((m) => ({ default: m.Dashboard })));
-const TableManager = React.lazy(() => import('./components/TableManager').then((m) => ({ default: m.TableManager })));
-const DiagnosisManager = React.lazy(() => import('./components/DiagnosisManager').then((m) => ({ default: m.DiagnosisManager })));
+const Dashboard = React.lazy(() => tabLoaders.Dashboard().then((m) => ({ default: m.Dashboard })));
+const TableManager = React.lazy(() => tabLoaders.TableManager().then((m) => ({ default: m.TableManager })));
+const DiagnosisManager = React.lazy(() => tabLoaders.DiagnosisManager().then((m) => ({ default: m.DiagnosisManager })));
 const PublicIntakeForm = React.lazy(() => import('./components/PublicIntakeForm').then((m) => ({ default: m.PublicIntakeForm })));
 const PublicDocumentApplyView = React.lazy(() => import('./components/PublicDocumentApplyView').then((m) => ({ default: m.PublicDocumentApplyView })));
 const AuthScreen = React.lazy(() => import('./components/AuthScreen').then((m) => ({ default: m.AuthScreen })));
@@ -18,12 +18,13 @@ import { getSupabase, getAuthHeaders } from './lib/supabaseClient';
 import { deleteTableRecord } from './services/dataService';
 import { ensureCustomerRegisteredFromPaidInvoice } from './services/paidInvoiceCustomerSync';
 import { Loader2, AlertCircle, RefreshCw, RotateCcw, FolderOpen, FilePlus2, Inbox, Send } from 'lucide-react';
+import { preloadTabChunk, scheduleCoreWorkspacePreload, tabLoaders } from './utils/tabPreloader';
 
 // AI President Views and Modals
-const ChatView = React.lazy(() => import('./components/ai-president/ChatView').then((m) => ({ default: m.ChatView })));
-const KnowledgeHubView = React.lazy(() => import('./components/ai-president/KnowledgeHubView').then((m) => ({ default: m.KnowledgeHubView })));
+const ChatView = React.lazy(() => tabLoaders.ChatView().then((m) => ({ default: m.ChatView })));
+const KnowledgeHubView = React.lazy(() => tabLoaders.KnowledgeHubView().then((m) => ({ default: m.KnowledgeHubView })));
 const ProjectsView = React.lazy(() => import('./components/ai-president/ProjectsView').then((m) => ({ default: m.ProjectsView })));
-const TasksView = React.lazy(() => import('./components/ai-president/TasksView').then((m) => ({ default: m.TasksView })));
+const TasksView = React.lazy(() => tabLoaders.TasksView().then((m) => ({ default: m.TasksView })));
 const PresetsView = React.lazy(() => import('./components/ai-president/PresetsView').then((m) => ({ default: m.PresetsView })));
 const CharacterEditor = React.lazy(() => import('./components/ai-president/CharacterEditor').then((m) => ({ default: m.CharacterEditor })));
 const UserProfileEditor = React.lazy(() => import('./components/ai-president/UserProfileEditor').then((m) => ({ default: m.UserProfileEditor })));
@@ -33,21 +34,21 @@ const PricingSettingsModal = React.lazy(() => import('./components/ai-president/
 
 // Matrix & Universal Product Views
 const ProductHubView = React.lazy(() => import('./components/matrix/ProductHubView').then((m) => ({ default: m.ProductHubView })));
-const CategoryHubView = React.lazy(() => import('./components/matrix/CategoryHubView').then((m) => ({ default: m.CategoryHubView })));
+const CategoryHubView = React.lazy(() => tabLoaders.CategoryHubView().then((m) => ({ default: m.CategoryHubView })));
 const CustomListManager = React.lazy(() => import('./components/matrix/CustomListManager').then((m) => ({ default: m.CustomListManager })));
-const SalesOperationsWorkspace = React.lazy(() => import('./components/SalesOperationsWorkspace').then((m) => ({ default: m.SalesOperationsWorkspace })));
-const CommunicationSendCenter = React.lazy(() => import('./components/CommunicationSendCenter').then((m) => ({ default: m.CommunicationSendCenter })));
+const SalesOperationsWorkspace = React.lazy(() => tabLoaders.SalesOperationsWorkspace().then((m) => ({ default: m.SalesOperationsWorkspace })));
+const CommunicationSendCenter = React.lazy(() => tabLoaders.CommunicationSendCenter().then((m) => ({ default: m.CommunicationSendCenter })));
 const AutomationView = React.lazy(() => import('./components/matrix/AutomationView').then((m) => ({ default: m.AutomationView })));
-const DocumentTemplateView = React.lazy(() => import('./components/matrix/DocumentTemplateView').then((m) => ({ default: m.DocumentTemplateView })));
-const MarketingAutomationPrototypeView = React.lazy(() => import('./components/marketing/MarketingAutomationPrototypeView').then((m) => ({ default: m.MarketingAutomationPrototypeView })));
-const AIAcquisitionOperationsView = React.lazy(() => import('./components/marketing/AIAcquisitionOperationsView').then((m) => ({ default: m.AIAcquisitionOperationsView })));
-const MarketingLeadListHub = React.lazy(() => import('./components/marketing/MarketingLeadListHub').then((m) => ({ default: m.MarketingLeadListHub })));
-const SalesPipelineHub = React.lazy(() => import('./components/sales/SalesPipelineHub').then((m) => ({ default: m.SalesPipelineHub })));
-const ProductProjectHub = React.lazy(() => import('./components/matrix/ProductProjectHub').then((m) => ({ default: m.ProductProjectHub })));
-const AiPresetsAutomationsHub = React.lazy(() => import('./components/matrix/AiPresetsAutomationsHub').then((m) => ({ default: m.AiPresetsAutomationsHub })));
+const DocumentTemplateView = React.lazy(() => tabLoaders.DocumentTemplateView().then((m) => ({ default: m.DocumentTemplateView })));
+const MarketingAutomationPrototypeView = React.lazy(() => tabLoaders.MarketingAutomationPrototypeView().then((m) => ({ default: m.MarketingAutomationPrototypeView })));
+const AIAcquisitionOperationsView = React.lazy(() => tabLoaders.AIAcquisitionOperationsView().then((m) => ({ default: m.AIAcquisitionOperationsView })));
+const MarketingLeadListHub = React.lazy(() => tabLoaders.MarketingLeadListHub().then((m) => ({ default: m.MarketingLeadListHub })));
+const SalesPipelineHub = React.lazy(() => tabLoaders.SalesPipelineHub().then((m) => ({ default: m.SalesPipelineHub })));
+const ProductProjectHub = React.lazy(() => tabLoaders.ProductProjectHub().then((m) => ({ default: m.ProductProjectHub })));
+const AiPresetsAutomationsHub = React.lazy(() => tabLoaders.AiPresetsAutomationsHub().then((m) => ({ default: m.AiPresetsAutomationsHub })));
 const ContactsLineHub = React.lazy(() => import('./components/ContactsLineHub').then((m) => ({ default: m.ContactsLineHub })));
-const IntegratedCalendarWorkspace = React.lazy(() => import('./components/calendar/IntegratedCalendarWorkspace').then((m) => ({ default: m.IntegratedCalendarWorkspace })));
-const UnifiedInboxView = React.lazy(() => import('./components/inbox/UnifiedInboxView').then((m) => ({ default: m.UnifiedInboxView })));
+const IntegratedCalendarWorkspace = React.lazy(() => tabLoaders.IntegratedCalendarWorkspace().then((m) => ({ default: m.IntegratedCalendarWorkspace })));
+const UnifiedInboxView = React.lazy(() => tabLoaders.UnifiedInboxView().then((m) => ({ default: m.UnifiedInboxView })));
 const QuickPresidentDrawer = React.lazy(() => import('./components/matrix/QuickPresidentDrawer').then((m) => ({ default: m.QuickPresidentDrawer })));
 import { SendDrawerProvider, useSendDrawer } from './context/SendDrawerContext';
 import { getPageAssistantProfile } from './utils/pageAssistantProfiles';
@@ -320,6 +321,7 @@ function AppContent() {
     }
   ) => {
     const targetTab = normalizeWorkspaceTab(String(tab)) || (tab as UnifiedNavTab);
+    preloadTabChunk(targetTab);
     if (targetTab === 'communication_send' && currentTab !== 'communication_send') {
       setSendOriginContext({
         tab: currentTab,
@@ -2934,6 +2936,12 @@ function AppContent() {
         pollingTimer = null;
       }
     };
+  }, [user?.id, workspaceReady]);
+
+  useEffect(() => {
+    if (user && workspaceReady) {
+      scheduleCoreWorkspacePreload();
+    }
   }, [user?.id, workspaceReady]);
 
   if (isLoading || (user && !workspaceReady)) {

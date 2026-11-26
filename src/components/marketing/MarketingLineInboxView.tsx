@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Bell, CheckCircle2, FileText, Mail, Maximize2, Minimize2 } from 'lucide-react';
-import { getAuthHeaders, getSupabase } from '../../lib/supabaseClient';
+import { getAuthHeaders, getSupabase, getSessionUserFast } from '../../lib/supabaseClient';
+import { getViewCache, setViewCache } from '../../utils/viewDataCache';
 import { InlineDeleteButton } from '../InlineDeleteButton';
 import { LineMessagePreview } from '../LineMessagePreview';
 import { LinkifiedText } from '../common/LinkifiedText';
@@ -51,6 +52,19 @@ export interface MarketingLineInboxViewProps {
   onAwaitingReplyCountChange?: (awaitingReplyCount: number) => void;
 }
 
+type LineInboxCacheSnapshot = {
+  ownerId: string;
+  messages: InboxMessage[];
+  friends: Record<string, LineFriend>;
+  contactsByLineUser: Record<string, string>;
+  rules: ReplyRule[];
+  templates: ReplyTemplate[];
+  tags: Tag[];
+  integration: ChannelIntegration | null;
+};
+
+const LINE_INBOX_CACHE_KEY = 'line_inbox_snapshot';
+
 export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
   initialLineUserId,
   chatOnly = false,
@@ -61,11 +75,17 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
 }) => {
   const db=getSupabase();
   const { openSendDrawer } = useSendDrawer();
-  const [messages,setMessages]=useState<InboxMessage[]>([]);
-  const [friends,setFriends]=useState<Record<string,LineFriend>>({});
-  const [contactsByLineUser,setContactsByLineUser]=useState<Record<string,string>>({});
-  const [rules,setRules]=useState<ReplyRule[]>([]);
-  const [templates,setTemplates]=useState<ReplyTemplate[]>([]);
+  const initialCacheRef = useRef<LineInboxCacheSnapshot | null>(null);
+  if (initialCacheRef.current === null) {
+    initialCacheRef.current = getViewCache<LineInboxCacheSnapshot>(LINE_INBOX_CACHE_KEY);
+  }
+  const initialCache = initialCacheRef.current;
+
+  const [messages,setMessages]=useState<InboxMessage[]>(() => initialCache?.messages || []);
+  const [friends,setFriends]=useState<Record<string,LineFriend>>(() => initialCache?.friends || {});
+  const [contactsByLineUser,setContactsByLineUser]=useState<Record<string,string>>(() => initialCache?.contactsByLineUser || {});
+  const [rules,setRules]=useState<ReplyRule[]>(() => initialCache?.rules || []);
+  const [templates,setTemplates]=useState<ReplyTemplate[]>(() => initialCache?.templates || []);
   const [activeView,setActiveView]=useState<'inbox'|'templates'>('inbox');
   const [templateName,setTemplateName]=useState('');
   const [editingTemplateId,setEditingTemplateId]=useState('');
@@ -82,9 +102,9 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
   const [selectedTemplateId,setSelectedTemplateId]=useState('');
   const [replyType,setReplyType]=useState<'text'|'image'|'flex'|'video'>('text');
   const [replyPayload,setReplyPayload]=useState<Record<string,unknown>>({});
-  const [tags,setTags]=useState<Tag[]>([]);
-  const [integration,setIntegration]=useState<ChannelIntegration|null>(null);
-  const [ownerId,setOwnerId]=useState('');
+  const [tags,setTags]=useState<Tag[]>(() => initialCache?.tags || []);
+  const [integration,setIntegration]=useState<ChannelIntegration|null>(() => initialCache?.integration ?? null);
+  const [ownerId,setOwnerId]=useState(() => initialCache?.ownerId || '');
   const [botUserId,setBotUserId]=useState('');
   const [matchText,setMatchText]=useState('');
   const [replyText,setReplyText]=useState('');
@@ -202,9 +222,9 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
   const load=async()=>{
     if(!db)return;
     setError('');
-    const {data:auth}=await db.auth.getUser();
-    if(!auth.user){setError('ログインしてください。');return}
-    setOwnerId(auth.user.id);
+    const currentUser = await getSessionUserFast(db);
+    if(!currentUser){setError('ログインしてください。');return}
+    setOwnerId(currentUser.id);
     const headersPromise = getAuthHeaders().catch(() => ({}));
     const [m,r,t,i,templateResult,fResult,contactsRes,dismissedRes]=await Promise.all([
       db.from('line_inbox_messages').select('*').order('received_at',{ascending:false}).limit(500),
@@ -224,24 +244,33 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
     if(missing){setError('受信箱・自動返信用のDBマイグレーションが未適用です。supabase/migrations/20261019130000_line_inbox_autoreply.sql、20261020140000_line_auto_reply_rich_messages.sql、20261020150000_line_auto_reply_templates.sql を適用してください。');return}
     const failed=[m,r,t,i,templateResult].find(x=>x.error)?.error;
     if(failed){setError(failed.message);return}
-    setMessages(prev=>replaceMessagesIfChanged(prev,(m.data||[]) as InboxMessage[],LINE_LIST_KEYS));
+    const nextMessages = replaceMessagesIfChanged(messagesRef.current,(m.data||[]) as InboxMessage[],LINE_LIST_KEYS);
+    setMessages(nextMessages);
     hasLoadedRef.current = true;
-    setRules((r.data||[]) as ReplyRule[]);
-    setTemplates((templateResult.data||[]) as ReplyTemplate[]);
-    setTags((t.data||[]) as Tag[]);
-    setIntegration((i.data||null) as ChannelIntegration|null);
+    const nextRules = (r.data||[]) as ReplyRule[];
+    const nextTemplates = (templateResult.data||[]) as ReplyTemplate[];
+    const nextTags = (t.data||[]) as Tag[];
+    const nextIntegration = (i.data||null) as ChannelIntegration|null;
+    setRules(nextRules);
+    setTemplates(nextTemplates);
+    setTags(nextTags);
+    setIntegration(nextIntegration);
+    let nextFriends: Record<string, LineFriend> = friends;
     if(fResult?.data){
       const map:Record<string,LineFriend>={};
       for(const item of fResult.data as LineFriend[]){
         if(item.line_user_id) map[item.line_user_id]=item;
       }
+      nextFriends = map;
       setFriends(map);
     }
+    let nextContactsByLineUser: Record<string, string> = contactsByLineUser;
     if(contactsRes?.data){
       const cMap:Record<string,string>={};
       for(const c of contactsRes.data as {id:string;line_user_id:string}[]){
         if(c.line_user_id) cMap[c.line_user_id]=c.id;
       }
+      nextContactsByLineUser = cMap;
       setContactsByLineUser(cMap);
     }
     if (dismissedRes?.dismissedMap && typeof dismissedRes.dismissedMap === 'object') {
@@ -251,11 +280,21 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
       setDismissedAwaitingMap(mergedMap);
       saveDismissedLineAwaitingMap(mergedMap);
     }
+    setViewCache<LineInboxCacheSnapshot>(LINE_INBOX_CACHE_KEY, {
+      ownerId: currentUser.id,
+      messages: nextMessages,
+      friends: nextFriends,
+      contactsByLineUser: nextContactsByLineUser,
+      rules: nextRules,
+      templates: nextTemplates,
+      tags: nextTags,
+      integration: nextIntegration,
+    });
   };
 
   // 差分取得の起点（最新の受信日時）を求めるため、最新の一覧を ref でも保持
-  const messagesRef = useRef<InboxMessage[]>([]);
-  const hasLoadedRef = useRef(false);
+  const messagesRef = useRef<InboxMessage[]>(messages);
+  const hasLoadedRef = useRef(Boolean(initialCache));
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);

@@ -7,6 +7,7 @@ import { todayJst } from '../utils/date';
 import type { TaskItem, Priority } from '../types';
 import type { ManagedContract, ManagedInvoice } from '../types/matrix';
 import { dedupeRecordsById } from '../utils/operationsDedup';
+import { getViewCache, setViewCache } from '../utils/viewDataCache';
 import {
   buildMonthlyRevenueBuckets,
   formatYearMonthLabel,
@@ -102,6 +103,34 @@ export interface PriorityActionItem {
   onToggleComplete: () => void;
 }
 
+interface DashboardCacheSnapshot {
+  counts: Record<TableKey, number>;
+  dealsList: any[];
+  leadsList: any[];
+  prospectsList: any[];
+  companiesEntries: Array<[string, string]>;
+  awaitingLineChats: Array<{
+    lineUserId: string;
+    displayName: string;
+    lastInboundBody: string;
+    lastInboundAt: string;
+    unreadCount: number;
+  }>;
+  inboxEmailUnread: number;
+  pipelineSummary: {
+    amount: number;
+    count: number;
+    wonAmount: number;
+    wonCount: number;
+    totalDeals: number;
+  };
+  inflowBreakdown: Array<{ source: string; count: number; percentage: number }>;
+  diagnosisStats: { total: number; byStatus: Record<DiagnosisStatus, number> };
+  supabaseInvoices: ManagedInvoice[] | null;
+}
+
+const DASHBOARD_CACHE_KEY = 'dashboard_snapshot';
+
 export const Dashboard: React.FC<DashboardProps> = ({
   onNavigateTab,
   onOpenCreate,
@@ -116,47 +145,64 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onOpenSendCenter,
 }) => {
   const todayStr = useMemo(() => todayJst(), []);
+  const initialCacheRef = React.useRef<DashboardCacheSnapshot | null>(null);
+  if (initialCacheRef.current === null) {
+    initialCacheRef.current = getViewCache<DashboardCacheSnapshot>(DASHBOARD_CACHE_KEY);
+  }
+  const initialCache = initialCacheRef.current;
 
-  const [counts, setCounts] = useState<Record<TableKey, number>>({
-    companies: 0,
-    contacts: 0,
-    prospects: 0,
-    leads: 0,
-    products: 0,
-    deals: 0,
-    customers: 0,
-  });
+  const [counts, setCounts] = useState<Record<TableKey, number>>(() =>
+    initialCache?.counts || {
+      companies: 0,
+      contacts: 0,
+      prospects: 0,
+      leads: 0,
+      products: 0,
+      deals: 0,
+      customers: 0,
+    },
+  );
 
-  const [dealsList, setDealsList] = useState<any[]>([]);
-  const [leadsList, setLeadsList] = useState<any[]>([]);
-  const [prospectsList, setProspectsList] = useState<any[]>([]);
-  const [companiesMap, setCompaniesMap] = useState<Map<string, string>>(new Map());
+  const [dealsList, setDealsList] = useState<any[]>(() => initialCache?.dealsList || []);
+  const [leadsList, setLeadsList] = useState<any[]>(() => initialCache?.leadsList || []);
+  const [prospectsList, setProspectsList] = useState<any[]>(() => initialCache?.prospectsList || []);
+  const [companiesMap, setCompaniesMap] = useState<Map<string, string>>(() =>
+    initialCache?.companiesEntries ? new Map(initialCache.companiesEntries) : new Map(),
+  );
   const [awaitingLineChats, setAwaitingLineChats] = useState<Array<{
     lineUserId: string;
     displayName: string;
     lastInboundBody: string;
     lastInboundAt: string;
     unreadCount: number;
-  }>>([]);
-  const [inboxEmailUnread, setInboxEmailUnread] = useState(0);
+  }>>(() => initialCache?.awaitingLineChats || []);
+  const [inboxEmailUnread, setInboxEmailUnread] = useState(() => initialCache?.inboxEmailUnread || 0);
 
-  const [pipelineSummary, setPipelineSummary] = useState({ 
-    amount: 0, 
-    count: 0,
-    wonAmount: 0,
-    wonCount: 0,
-    totalDeals: 0
-  });
+  const [pipelineSummary, setPipelineSummary] = useState(() =>
+    initialCache?.pipelineSummary || {
+      amount: 0,
+      count: 0,
+      wonAmount: 0,
+      wonCount: 0,
+      totalDeals: 0,
+    },
+  );
 
-  const [inflowBreakdown, setInflowBreakdown] = useState<Array<{ source: string; count: number; percentage: number }>>([]);
-  const [diagnosisStats, setDiagnosisStats] = useState<{ total: number; byStatus: Record<DiagnosisStatus, number> }>({
-    total: 0,
-    byStatus: { received: 0, completed: 0, generating: 0, reported: 0 }
-  });
+  const [inflowBreakdown, setInflowBreakdown] = useState<Array<{ source: string; count: number; percentage: number }>>(() =>
+    initialCache?.inflowBreakdown || [],
+  );
+  const [diagnosisStats, setDiagnosisStats] = useState<{ total: number; byStatus: Record<DiagnosisStatus, number> }>(() =>
+    initialCache?.diagnosisStats || {
+      total: 0,
+      byStatus: { received: 0, completed: 0, generating: 0, reported: 0 },
+    },
+  );
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !initialCache);
   const [fetchError, setFetchError] = useState<DataFetchError | null>(null);
-  const [supabaseInvoices, setSupabaseInvoices] = useState<ManagedInvoice[] | null>(null);
+  const [supabaseInvoices, setSupabaseInvoices] = useState<ManagedInvoice[] | null>(() =>
+    initialCache?.supabaseInvoices ?? null,
+  );
   const [revenueAnchorMonth, setRevenueAnchorMonth] = useState<string>(() => todayStr.slice(0, 7));
   const [revenueMonthRange, setRevenueMonthRange] = useState<6 | 12>(6);
   const [expandedRevenueMonth, setExpandedRevenueMonth] = useState<string>(() => todayStr.slice(0, 7));
@@ -282,27 +328,77 @@ export const Dashboard: React.FC<DashboardProps> = ({
     }
   };
 
-  const loadData = async () => {
-    setLoading(true);
+  const executeLoadData = async (opts?: { silent?: boolean }) => {
+    const silent = Boolean(opts?.silent);
+    if (!silent) {
+      setLoading(true);
+    }
     setFetchError(null);
-    loadAutomationControls();
+    void loadAutomationControls();
     try {
       const supabase = getSupabase();
 
-      const [tableRes, diagRes, companiesData] = await Promise.all([
+      const [
+        tableRes,
+        diagRes,
+        companiesData,
+        dealsRes,
+        leadsRes,
+        prospectsRes,
+        invoicesRes,
+        inboxSummaryPayload,
+      ] = await Promise.all([
         fetchTableCounts(),
         fetchDiagnosisCounts(),
         fetchCompaniesList(),
+        supabase
+          ? supabase
+              .from('deals')
+              .select('id, company_id, lead_id, product_id, deal_name, proposal_plan_name, total_amount, amount, proposal_status, stage, status, close_date, meeting_date, next_followup_at, memo, created_at, updated_at')
+              .order('created_at', { ascending: false })
+              .limit(100)
+          : Promise.resolve({ data: null }),
+        supabase
+          ? supabase
+              .from('leads')
+              .select('id, company_id, contact_id, line_user_id, source, service_type, inquiry_type, status, priority_channel, meeting_date, meeting_start_time, next_action_at, notes, created_at')
+              .order('created_at', { ascending: false })
+              .limit(200)
+          : Promise.resolve({ data: null }),
+        supabase
+          ? supabase
+              .from('prospects')
+              .select('id, company_id, approach_method, status, email, contact_person, target_flag, last_contacted_at, created_at')
+              .order('created_at', { ascending: false })
+              .limit(100)
+          : Promise.resolve({ data: null }),
+        supabase
+          ? supabase
+              .from('customer_invoices')
+              .select('*')
+              .order('created_at', { ascending: false })
+              .limit(500)
+          : Promise.resolve({ data: null }),
+        supabase
+          ? getAuthHeaders()
+              .then((authHeaders) => fetch('/api/inbox/summary', { headers: authHeaders }))
+              .then((res) => (res.ok ? res.json() : null))
+              .catch(() => null)
+          : Promise.resolve(null),
       ]);
 
+      let nextCounts = counts;
       if (tableRes.error) {
         setFetchError(tableRes.error);
       } else {
+        nextCounts = tableRes.counts;
         setCounts(tableRes.counts);
       }
 
+      let nextDiagStats = diagnosisStats;
       if (diagRes) {
-        setDiagnosisStats({ total: diagRes.total, byStatus: diagRes.byStatus });
+        nextDiagStats = { total: diagRes.total, byStatus: diagRes.byStatus };
+        setDiagnosisStats(nextDiagStats);
       }
 
       const compMap = new Map<string, string>();
@@ -311,149 +407,147 @@ export const Dashboard: React.FC<DashboardProps> = ({
       });
       setCompaniesMap(compMap);
 
-      // 商談データの取得（詳細カラム付き・全社パイプライン集計）
-      if (supabase) {
-        const { data: dealsData } = await supabase
-          .from('deals')
-          .select('id, company_id, lead_id, product_id, deal_name, proposal_plan_name, total_amount, amount, proposal_status, stage, status, close_date, meeting_date, next_followup_at, memo, created_at, updated_at')
-          .order('created_at', { ascending: false })
-          .limit(100);
+      let nextDealsList = dealsList;
+      let nextPipelineSummary = pipelineSummary;
+      const dealsData = dealsRes?.data;
+      if (dealsData) {
+        const enriched = dealsData.map((d: any) => ({
+          ...d,
+          companyName: compMap.get(String(d.company_id)) || d.company_id || '未設定',
+        }));
+        nextDealsList = enriched;
+        setDealsList(enriched);
 
-        if (dealsData) {
-          const enriched = dealsData.map((d: any) => ({
-            ...d,
-            companyName: compMap.get(String(d.company_id)) || d.company_id || '未設定',
-          }));
-          setDealsList(enriched);
+        let amount = 0;
+        let count = 0;
+        let wonAmount = 0;
+        let wonCount = 0;
+        const totalDeals = dealsData.length;
 
-          // パイプライン集計
-          let amount = 0;
-          let count = 0;
-          let wonAmount = 0;
-          let wonCount = 0;
-          let totalDeals = dealsData.length;
-
-          dealsData.forEach((deal: any) => {
-            const val = Number(deal.total_amount ?? deal.amount ?? 0) || 0;
-            const status = deal.proposal_status || deal.stage || '';
-            if (status === '受注') {
-              wonAmount += val;
-              wonCount += 1;
-            } else if (status !== '失注') {
-              amount += val;
-              count += 1;
-            }
-          });
-
-          setPipelineSummary({ amount, count, wonAmount, wonCount, totalDeals });
-        }
-
-        // リードデータの取得
-        const { data: leadsData } = await supabase
-          .from('leads')
-          .select('id, company_id, contact_id, line_user_id, source, service_type, inquiry_type, status, priority_channel, meeting_date, meeting_start_time, next_action_at, notes, created_at')
-          .order('created_at', { ascending: false })
-          .limit(200);
-
-        if (leadsData) {
-          const enrichedLeads = leadsData.map((l: any) => ({
-            ...l,
-            companyName: compMap.get(String(l.company_id)) || '反響新規（会社未紐付け）',
-          }));
-          setLeadsList(enrichedLeads);
-
-          // 流入経路集計
-          const sourceMap = new Map<string, number>();
-          leadsData.forEach((lead: any) => {
-            const rawSource = lead.source?.trim() || lead.service_type?.trim() || '自社HP / 直接反響';
-            sourceMap.set(rawSource, (sourceMap.get(rawSource) || 0) + 1);
-          });
-          const total = leadsData.length;
-          const sorted = Array.from(sourceMap.entries())
-            .map(([source, cnt]) => ({
-              source,
-              count: cnt,
-              percentage: Math.round((cnt / (total || 1)) * 100),
-            }))
-            .sort((a, b) => b.count - a.count);
-          setInflowBreakdown(sorted);
-        }
-
-        // 見込み企業（prospects）データの取得
-        const { data: prospectsData } = await supabase
-          .from('prospects')
-          .select('id, company_id, approach_method, status, email, contact_person, target_flag, last_contacted_at, created_at')
-          .order('created_at', { ascending: false })
-          .limit(100);
-
-        if (prospectsData) {
-          const enrichedProspects = prospectsData.map((p: any) => ({
-            ...p,
-            companyName: compMap.get(String(p.company_id)) || '見込み企業（会社未設定）',
-          }));
-          setProspectsList(enrichedProspects);
-        }
-
-        // 請求データ（入金ベース月別売上集計・回収管理用）
-        const { data: invoicesData } = await supabase
-          .from('customer_invoices')
-          .select('*')
-          .order('created_at', { ascending: false })
-          .limit(500);
-
-        if (invoicesData) {
-          const asTime = (value: string | null | undefined) => (value ? Date.parse(value) || Date.now() : Date.now());
-          const mappedInvoices: ManagedInvoice[] = dedupeRecordsById(invoicesData).map((row: any) => ({
-            id: String(row.legacy_id || row.id),
-            invoiceNumber: String(row.invoice_number || ''),
-            title: String(row.title || '請求書'),
-            productId: row.product_id || undefined,
-            companyId: row.company_id || undefined,
-            recipientName: String(row.recipient_name || (row.company_id ? compMap.get(String(row.company_id)) : '') || ''),
-            amount: Number(row.amount || 0),
-            taxAmount: row.tax_amount == null ? undefined : Number(row.tax_amount),
-            status: (row.status || 'draft') as ManagedInvoice['status'],
-            issueDate: row.issue_date || '',
-            dueDate: row.due_date || '',
-            paidDate: row.paid_at || undefined,
-            notes: row.notes || undefined,
-            createdAt: asTime(row.created_at),
-            updatedAt: asTime(row.updated_at),
-          }));
-          setSupabaseInvoices(mappedInvoices);
-        }
-
-        // LINE要返信・メール未読サマリーの取得（「⚡ 反響即応」に集約表示）
-        try {
-          const authHeaders = await getAuthHeaders();
-          const summaryRes = await fetch('/api/inbox/summary', { headers: authHeaders });
-          if (summaryRes.ok) {
-            const summaryData = await summaryRes.json();
-            if (Array.isArray(summaryData.awaitingConversations)) {
-              setAwaitingLineChats(summaryData.awaitingConversations);
-            }
-            if (typeof summaryData.emailUnread === 'number') {
-              setInboxEmailUnread(summaryData.emailUnread);
-            }
+        dealsData.forEach((deal: any) => {
+          const val = Number(deal.total_amount ?? deal.amount ?? 0) || 0;
+          const status = deal.proposal_status || deal.stage || '';
+          if (status === '受注') {
+            wonAmount += val;
+            wonCount += 1;
+          } else if (status !== '失注') {
+            amount += val;
+            count += 1;
           }
-        } catch {
-          // non-blocking
+        });
+
+        nextPipelineSummary = { amount, count, wonAmount, wonCount, totalDeals };
+        setPipelineSummary(nextPipelineSummary);
+      }
+
+      let nextLeadsList = leadsList;
+      let nextInflowBreakdown = inflowBreakdown;
+      const leadsData = leadsRes?.data;
+      if (leadsData) {
+        const enrichedLeads = leadsData.map((l: any) => ({
+          ...l,
+          companyName: compMap.get(String(l.company_id)) || '反響新規（会社未紐付け）',
+        }));
+        nextLeadsList = enrichedLeads;
+        setLeadsList(enrichedLeads);
+
+        const sourceMap = new Map<string, number>();
+        leadsData.forEach((lead: any) => {
+          const rawSource = lead.source?.trim() || lead.service_type?.trim() || '自社HP / 直接反響';
+          sourceMap.set(rawSource, (sourceMap.get(rawSource) || 0) + 1);
+        });
+        const total = leadsData.length;
+        const sorted = Array.from(sourceMap.entries())
+          .map(([source, cnt]) => ({
+            source,
+            count: cnt,
+            percentage: Math.round((cnt / (total || 1)) * 100),
+          }))
+          .sort((a, b) => b.count - a.count);
+        nextInflowBreakdown = sorted;
+        setInflowBreakdown(sorted);
+      }
+
+      let nextProspectsList = prospectsList;
+      const prospectsData = prospectsRes?.data;
+      if (prospectsData) {
+        const enrichedProspects = prospectsData.map((p: any) => ({
+          ...p,
+          companyName: compMap.get(String(p.company_id)) || '見込み企業（会社未設定）',
+        }));
+        nextProspectsList = enrichedProspects;
+        setProspectsList(enrichedProspects);
+      }
+
+      let nextSupabaseInvoices = supabaseInvoices;
+      const invoicesData = invoicesRes?.data;
+      if (invoicesData) {
+        const asTime = (value: string | null | undefined) => (value ? Date.parse(value) || Date.now() : Date.now());
+        const mappedInvoices: ManagedInvoice[] = dedupeRecordsById(invoicesData).map((row: any) => ({
+          id: String(row.legacy_id || row.id),
+          invoiceNumber: String(row.invoice_number || ''),
+          title: String(row.title || '請求書'),
+          productId: row.product_id || undefined,
+          companyId: row.company_id || undefined,
+          recipientName: String(row.recipient_name || (row.company_id ? compMap.get(String(row.company_id)) : '') || ''),
+          amount: Number(row.amount || 0),
+          taxAmount: row.tax_amount == null ? undefined : Number(row.tax_amount),
+          status: (row.status || 'draft') as ManagedInvoice['status'],
+          issueDate: row.issue_date || '',
+          dueDate: row.due_date || '',
+          paidDate: row.paid_at || undefined,
+          notes: row.notes || undefined,
+          createdAt: asTime(row.created_at),
+          updatedAt: asTime(row.updated_at),
+        }));
+        nextSupabaseInvoices = mappedInvoices;
+        setSupabaseInvoices(mappedInvoices);
+      }
+
+      let nextAwaitingLine = awaitingLineChats;
+      let nextEmailUnread = inboxEmailUnread;
+      if (inboxSummaryPayload) {
+        if (Array.isArray(inboxSummaryPayload.awaitingConversations)) {
+          nextAwaitingLine = inboxSummaryPayload.awaitingConversations;
+          setAwaitingLineChats(nextAwaitingLine);
+        }
+        if (typeof inboxSummaryPayload.emailUnread === 'number') {
+          nextEmailUnread = inboxSummaryPayload.emailUnread;
+          setInboxEmailUnread(nextEmailUnread);
         }
       }
-    } catch (err: any) {
-      setFetchError({
-        type: 'UNKNOWN',
-        message: err.message || 'データ読み込み中にエラーが発生しました。'
+
+      setViewCache<DashboardCacheSnapshot>(DASHBOARD_CACHE_KEY, {
+        counts: nextCounts,
+        dealsList: nextDealsList,
+        leadsList: nextLeadsList,
+        prospectsList: nextProspectsList,
+        companiesEntries: Array.from(compMap.entries()),
+        awaitingLineChats: nextAwaitingLine,
+        inboxEmailUnread: nextEmailUnread,
+        pipelineSummary: nextPipelineSummary,
+        inflowBreakdown: nextInflowBreakdown,
+        diagnosisStats: nextDiagStats,
+        supabaseInvoices: nextSupabaseInvoices,
       });
+    } catch (err: any) {
+      if (!silent) {
+        setFetchError({
+          type: 'UNKNOWN',
+          message: err.message || 'データ読み込み中にエラーが発生しました。',
+        });
+      }
     } finally {
       setLoading(false);
     }
   };
 
+  const loadData = () => executeLoadData({ silent: false });
+
   useEffect(() => {
-    loadData();
+    void executeLoadData({ silent: Boolean(initialCache) });
     const handleCrmChanged = () => {
-      void loadData();
+      void executeLoadData({ silent: true });
     };
     window.addEventListener('mst:crm-data-changed', handleCrmChanged);
     return () => {

@@ -10,7 +10,7 @@ import {
 } from '../utils/salesOutreachTemplates';
 import { EmailHtmlPreviewCard } from './common/EmailHtmlPreviewCard';
 import { Eye, Save, Send, Users, SendHorizonal, FileText, Library, Mail, MessageSquare, Paperclip, CheckCircle2, X, Inbox, ArrowLeft, AlertTriangle, Maximize2, Minimize2, Eraser, ChevronDown, ChevronUp, Settings2, Filter, Search } from 'lucide-react';
-import { getSupabase } from '../lib/supabaseClient';
+import { getSupabase, getSessionUserFast } from '../lib/supabaseClient';
 import { LineMessagePreview } from './LineMessagePreview';
 import { renderPlaceholders } from '../utils/placeholders';
 import { PlaceholderAssist } from './common/PlaceholderAssist';
@@ -792,12 +792,12 @@ export const CommunicationSendCenter: React.FC<Props> = ({
 
   const save = async () => {
     if (!db) return;
-    const { data } = await db.auth.getUser();
-    if (!data.user) {
+    const user = await getSessionUserFast(db);
+    if (!user) {
       setError('ログインしてください。');
       return;
     }
-    const row = { owner_id: data.user.id, template_key: templateKey, category: kind, channel: templateChannel, subject, body_text: body };
+    const row = { owner_id: user.id, template_key: templateKey, category: kind, channel: templateChannel, subject, body_text: body };
     const { data: saved, error: e } = await db.from('communication_templates').upsert(row, { onConflict: 'owner_id,template_key' }).select('*').single();
     if (e) setError(e.message);
     else {
@@ -810,12 +810,8 @@ export const CommunicationSendCenter: React.FC<Props> = ({
 
   const saveSenderSettings = async () => {
     if (!db) return;
-    const { data, error: authError } = await db.auth.getUser();
-    if (authError) {
-      setError(authError.message);
-      return;
-    }
-    if (!data.user) {
+    const user = await getSessionUserFast(db);
+    if (!user) {
       setError('ログインしてください。');
       return;
     }
@@ -832,7 +828,7 @@ export const CommunicationSendCenter: React.FC<Props> = ({
     setNotice('');
     try {
       const { error: e } = await db.from('email_send_settings').upsert(
-        { owner_id: data.user.id, sender_name: senderName, sender_email: senderEmail, reply_to_email: replyTo || null, updated_at: new Date().toISOString() },
+        { owner_id: user.id, sender_name: senderName, sender_email: senderEmail, reply_to_email: replyTo || null, updated_at: new Date().toISOString() },
         { onConflict: 'owner_id' },
       );
       if (e) throw e;

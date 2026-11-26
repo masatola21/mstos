@@ -1,4 +1,4 @@
-import { getSupabase } from '../lib/supabaseClient';
+import { getSupabase, getSessionUserFast } from '../lib/supabaseClient';
 
 export type AssetType = 'draft' | 'website' | 'landing_page' | 'image' | 'video' | 'document' | 'other';
 export type AssetStatus = 'draft' | 'review' | 'approved' | 'published' | 'archived';
@@ -150,8 +150,8 @@ export async function fetchMarketingAssets(userId?: string): Promise<{
   }
 
   try {
-    const { data: auth } = await db.auth.getUser();
-    const effectiveUserId = userId || auth.user?.id;
+    const authUser = userId ? null : await getSessionUserFast(db);
+    const effectiveUserId = userId || authUser?.id;
     if (!effectiveUserId) {
       return {
         assets: localItems,
@@ -243,9 +243,9 @@ export async function createMarketingAsset(
   let canUseDb = false;
   let effectiveUserId = userId || '';
   if (db) {
-    const { data: auth } = await db.auth.getUser();
-    if (auth.user) {
-      effectiveUserId = auth.user.id;
+    const authUser = await getSessionUserFast(db);
+    if (authUser) {
+      effectiveUserId = authUser.id;
       canUseDb = true;
     }
   }

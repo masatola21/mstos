@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { getSupabase } from '../lib/supabaseClient';
+import { getSupabase, getSessionUserFast } from '../lib/supabaseClient';
 import { BookmarkPlus, Loader2 } from 'lucide-react';
 
 export type ProposalPlanTemplate = {
@@ -60,11 +60,10 @@ export const ProposalPlanTemplatePicker: React.FC<Props> = ({
     }
     setSaving(true); setError('');
     try {
-      const { data: authData, error: authError } = await supabase.auth.getUser();
-      if (authError) throw authError;
-      if (!authData.user) throw new Error('ログイン状態を確認できません。');
+      const user = await getSessionUserFast(supabase);
+      if (!user) throw new Error('ログイン状態を確認できません。');
       const payload = {
-        owner_id: authData.user.id,
+        owner_id: user.id,
         product_id: productId,
         name: name.trim(),
         description: description.trim() || null,

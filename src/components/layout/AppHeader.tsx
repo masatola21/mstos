@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { UnifiedNavTab } from '../UnifiedNavbar';
+import { preloadTabChunk } from '../../utils/tabPreloader';
 
 export interface InboxAlertSummary {
   lineUnread: number;
@@ -148,6 +149,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             type="text"
             readOnly
             onClick={() => onSelectTab('mst_dashboard')}
+            onMouseEnter={() => preloadTabChunk('mst_dashboard')}
+            onFocus={() => preloadTabChunk('mst_dashboard')}
             placeholder="全体検索・移動（顧客、商談、書類、タスク...）"
             className="w-full pl-9 pr-12 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 placeholder-slate-400 hover:bg-white focus:bg-white focus:border-purple-500 transition-colors cursor-pointer"
           />
@@ -163,6 +166,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         <button
           type="button"
           onClick={() => onSelectTab('inbox_hub')}
+          onMouseEnter={() => preloadTabChunk('inbox_hub')}
+          onFocus={() => preloadTabChunk('inbox_hub')}
           className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
             currentTab === 'inbox_hub'
               ? 'bg-purple-50 text-purple-700 border-purple-200 font-bold'
@@ -189,6 +194,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         <button
           type="button"
           onClick={() => onSelectTab('communication_send')}
+          onMouseEnter={() => preloadTabChunk('communication_send')}
+          onFocus={() => preloadTabChunk('communication_send')}
           className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
             currentTab === 'communication_send' || currentTab === 'deal_invitations' || currentTab === 'customer_meeting_invitations'
               ? 'bg-teal-600 text-white border-teal-700 font-bold shadow-xs'
@@ -212,6 +219,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
               if (onOpenInboxChannel) onOpenInboxChannel('line');
               else onSelectTab('inbox_hub');
             }}
+            onMouseEnter={() => preloadTabChunk('inbox_hub')}
+            onFocus={() => preloadTabChunk('inbox_hub')}
             className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-rose-50 text-rose-800 border border-rose-300 hover:bg-rose-100 transition-colors cursor-pointer"
             title={`LINEで手動返信待ちのお客様が ${inboxAlertSummary!.lineAwaitingReply} 名います（クリックして開く）`}
           >
@@ -224,6 +233,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         <button
           type="button"
           onClick={() => onSelectTab('unified_calendar')}
+          onMouseEnter={() => preloadTabChunk('unified_calendar')}
+          onFocus={() => preloadTabChunk('unified_calendar')}
           className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
             currentTab === 'unified_calendar'
               ? 'bg-purple-50 text-purple-700 border-purple-200 font-bold'
