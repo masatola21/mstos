@@ -1,5 +1,17 @@
 {
   "trailingSlash": true,
+  "redirects": [
+    {
+      "source": "/care-package",
+      "destination": "/services/care-package/",
+      "permanent": true
+    },
+    {
+      "source": "/care-package/",
+      "destination": "/services/care-package/",
+      "permanent": true
+    }
+  ],
   "headers": [
     {
       "source": "/images/(.*)",

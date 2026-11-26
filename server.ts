@@ -255,7 +255,22 @@ async function getKillSwitchStatus(target: 'all' | 'ai' | 'send' | 'billing' = '
   }
 }
 
-// 4. API認証ミドルウェア
+// 4. API認証ミドルウェア（直近30秒の検証済みJWTをメモリキャッシュし連続API呼び出しのAuth往復を削減）
+const AUTH_TOKEN_CACHE_TTL_MS = 30_000;
+const AUTH_TOKEN_CACHE_MAX = 200;
+const authTokenCache = new Map<string, { user: any; expiresAt: number }>();
+
+function parseJwtExpMs(token: string): number {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return 0;
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    return typeof payload?.exp === 'number' ? payload.exp * 1000 : 0;
+  } catch {
+    return 0;
+  }
+}
+
 async function requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
   if (!lineSupabase) {
     return res.status(503).json({ error: '認証サーバー（Supabase）が設定されていません。' });
@@ -265,9 +280,26 @@ async function requireAuth(req: express.Request, res: express.Response, next: ex
   if (!token) {
     return res.status(401).json({ error: '認証が必要です（ログインしてください）。' });
   }
+  const now = Date.now();
+  const cached = authTokenCache.get(token);
+  if (cached && now < cached.expiresAt) {
+    (req as any).user = cached.user;
+    return next();
+  }
+  if (cached) authTokenCache.delete(token);
+
   const { data: authData, error: authError } = await lineSupabase.auth.getUser(token);
   if (authError || !authData?.user) {
     return res.status(401).json({ error: '無効な認証トークンです。再度ログインしてください。' });
+  }
+  const jwtExpMs = parseJwtExpMs(token);
+  const cacheUntil = jwtExpMs > now ? Math.min(now + AUTH_TOKEN_CACHE_TTL_MS, jwtExpMs - 1000) : now + AUTH_TOKEN_CACHE_TTL_MS;
+  if (cacheUntil > now) {
+    if (authTokenCache.size >= AUTH_TOKEN_CACHE_MAX) {
+      const oldestKey = authTokenCache.keys().next().value;
+      if (oldestKey) authTokenCache.delete(oldestKey);
+    }
+    authTokenCache.set(token, { user: authData.user, expiresAt: cacheUntil });
   }
   (req as any).user = authData.user;
   next();
@@ -11010,40 +11042,7 @@ app.get('/api/inbox/email/messages', requireAuth, async (req, res) => {
       return res.json({ success: true, count: countRes.count || 0, unreadCount });
     }
 
-    let inboundAddress = 'contact@mstcorp.info';
-    let backupForwardAddress = 'mst.shikumikaizen@gmail.com';
-    let backupForwardEnabled = false;
-
-    // 1. 設定情報の取得（カラム欠落・未登録時はフォールバック）
-    if (!messagesOnly) {
-      const settingsRes = await lineSupabase
-        .from('email_channel_integrations')
-        .select('inbound_address, backup_forward_address, backup_forward_enabled')
-        .eq('owner_id', user.id)
-        .maybeSingle();
-
-      if (settingsRes.error || !settingsRes.data) {
-        if (settingsRes.error) {
-          console.warn('[inbox/email/messages] Schema column query warning, falling back:', settingsRes.error.message);
-        }
-        const simpleRes = await lineSupabase
-          .from('email_channel_integrations')
-          .select('inbound_address')
-          .eq('owner_id', user.id)
-          .maybeSingle();
-        inboundAddress = simpleRes.data?.inbound_address || settingsRes.data?.inbound_address || 'contact@mstcorp.info';
-        const fb = await getEmailBackupForwardSettings(user.id);
-        backupForwardAddress = fb.address;
-        backupForwardEnabled = fb.enabled;
-      } else {
-        inboundAddress = settingsRes.data.inbound_address || 'contact@mstcorp.info';
-        backupForwardAddress = settingsRes.data.backup_forward_address || 'mst.shikumikaizen@gmail.com';
-        backupForwardEnabled = Boolean(settingsRes.data.backup_forward_enabled);
-      }
-    }
-
-    // 2. メッセージ一覧の取得（カラム未適用DBでも確実に取得）
-    let messages: any[] = [];
+    // 1 & 2. 設定情報とメッセージ一覧を並列取得（カラム欠落・未登録時はフォールバック）
     const baseCols = isLight
       ? 'id,from_email,to_emails,subject,received_at'
       : 'id,from_email,to_emails,subject,text_body,html_body,received_at';
@@ -11058,40 +11057,66 @@ app.get('/api/inbox/email/messages', requireAuth, async (req, res) => {
     const backupOnlyCols = `${baseCols},backup_status,backup_error`;
     const readOnlyCols = `${baseCols},is_read,read_at`;
 
-    const fullRes = await queryMessagesWithCols(fullCols, true);
-    if (!fullRes.error && fullRes.data) {
-      messages = fullRes.data;
-    } else {
-      const backupRes = await queryMessagesWithCols(backupOnlyCols, true);
-      if (!backupRes.error && backupRes.data) {
-        messages = backupRes.data;
-      } else {
-        const readRes = await queryMessagesWithCols(readOnlyCols, true);
-        if (!readRes.error && readRes.data) {
-          messages = readRes.data.map((m: any) => ({
-            ...m,
-            backup_status: 'skipped',
-            backup_error: null,
-          }));
-        } else {
-          const baseRes = await queryMessagesWithCols(baseCols, true);
-          if (!baseRes.error && baseRes.data) {
-            messages = baseRes.data.map((m: any) => ({
-              ...m,
-              backup_status: 'skipped',
-              backup_error: null,
-            }));
-          } else {
-            const fallbackRes = await queryMessagesWithCols(baseCols, false);
-            messages = (fallbackRes.data || []).map((m: any) => ({
-              ...m,
-              backup_status: 'skipped',
-              backup_error: null,
-            }));
-          }
-        }
+    const loadSettingsPromise = (async () => {
+      if (messagesOnly) {
+        return {
+          inboundAddress: 'contact@mstcorp.info',
+          backupForwardAddress: 'mst.shikumikaizen@gmail.com',
+          backupForwardEnabled: false,
+        };
       }
-    }
+      const settingsRes = await lineSupabase!
+        .from('email_channel_integrations')
+        .select('inbound_address, backup_forward_address, backup_forward_enabled')
+        .eq('owner_id', user.id)
+        .maybeSingle();
+
+      if (settingsRes.error || !settingsRes.data) {
+        if (settingsRes.error) {
+          console.warn('[inbox/email/messages] Schema column query warning, falling back:', settingsRes.error.message);
+        }
+        const simpleRes = await lineSupabase!
+          .from('email_channel_integrations')
+          .select('inbound_address')
+          .eq('owner_id', user.id)
+          .maybeSingle();
+        const fb = await getEmailBackupForwardSettings(user.id);
+        return {
+          inboundAddress: simpleRes.data?.inbound_address || settingsRes.data?.inbound_address || 'contact@mstcorp.info',
+          backupForwardAddress: fb.address,
+          backupForwardEnabled: fb.enabled,
+        };
+      }
+      return {
+        inboundAddress: settingsRes.data.inbound_address || 'contact@mstcorp.info',
+        backupForwardAddress: settingsRes.data.backup_forward_address || 'mst.shikumikaizen@gmail.com',
+        backupForwardEnabled: Boolean(settingsRes.data.backup_forward_enabled),
+      };
+    })();
+
+    const loadMessagesPromise = (async (): Promise<any[]> => {
+      const fullRes = await queryMessagesWithCols(fullCols, true);
+      if (!fullRes.error && fullRes.data) return fullRes.data;
+
+      const backupRes = await queryMessagesWithCols(backupOnlyCols, true);
+      if (!backupRes.error && backupRes.data) return backupRes.data;
+
+      const readRes = await queryMessagesWithCols(readOnlyCols, true);
+      if (!readRes.error && readRes.data) {
+        return readRes.data.map((m: any) => ({ ...m, backup_status: 'skipped', backup_error: null }));
+      }
+
+      const baseRes = await queryMessagesWithCols(baseCols, true);
+      if (!baseRes.error && baseRes.data) {
+        return baseRes.data.map((m: any) => ({ ...m, backup_status: 'skipped', backup_error: null }));
+      }
+
+      const fallbackRes = await queryMessagesWithCols(baseCols, false);
+      return (fallbackRes.data || []).map((m: any) => ({ ...m, backup_status: 'skipped', backup_error: null }));
+    })();
+
+    const [settings, messages] = await Promise.all([loadSettingsPromise, loadMessagesPromise]);
+    const { inboundAddress, backupForwardAddress, backupForwardEnabled } = settings;
 
     if (messagesOnly) {
       return res.json({ success: true, messages });
@@ -11138,15 +11163,13 @@ app.get('/api/inbox/email/messages/:id', requireAuth, async (req, res) => {
     if (!result.data) return res.status(404).json({ error: 'メールが見つかりません。' });
 
     if (req.query.markRead !== '0') {
-      try {
-        await lineSupabase
+      void Promise.resolve(
+        lineSupabase
           .from('email_inbox_messages')
           .update({ is_read: true, read_at: new Date().toISOString() })
           .eq('id', id)
-          .or(`owner_id.eq.${user.id},owner_id.is.null`);
-      } catch {
-        // is_read カラム未適用でも本文返却は継続する
-      }
+          .or(`owner_id.eq.${user.id},owner_id.is.null`),
+      ).catch(() => {});
     }
 
     const apiKey = process.env.RESEND_API_KEY || '';

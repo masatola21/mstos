@@ -118,7 +118,19 @@ export default function MaterialForm() {
       } else if (typeParam === 'both') {
         setSelectedKeys(['management-guide', 'care-package-overview']);
       }
-      const sourceParam = params.get('source');
+      let sourceParam = params.get('source');
+      if (!sourceParam) {
+        try {
+          const rawSrc = sessionStorage.getItem('mst_track_source');
+          if (rawSrc) {
+            const parsed = JSON.parse(rawSrc);
+            if (parsed?.value && (!parsed.path || parsed.path === window.location.pathname) && (!parsed.ts || Date.now() - parsed.ts < 600000)) {
+              sourceParam = String(parsed.value);
+            }
+            sessionStorage.removeItem('mst_track_source');
+          }
+        } catch {}
+      }
       if (sourceParam) setSource(sourceParam);
 
       void fetchMaterials();

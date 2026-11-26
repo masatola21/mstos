@@ -41,7 +41,19 @@ export default function DiagnosisForm() {
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
-      const s = params.get('source');
+      let s = params.get('source');
+      if (!s) {
+        try {
+          const rawSrc = sessionStorage.getItem('mst_track_source');
+          if (rawSrc) {
+            const parsed = JSON.parse(rawSrc);
+            if (parsed?.value && (!parsed.path || parsed.path === window.location.pathname) && (!parsed.ts || Date.now() - parsed.ts < 600000)) {
+              s = String(parsed.value);
+            }
+            sessionStorage.removeItem('mst_track_source');
+          }
+        } catch {}
+      }
       if (s) setSource(s);
       // APIサーバーのコールドスタート・TLS接続を事前ウォームアップして送信時間を短縮
       fetch(resolveApiEndpoint('/health'), { method: 'GET', mode: 'cors' }).catch(() => {});

@@ -926,7 +926,8 @@ const steps = [
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
               </a>
               <a
-                href={`/contact/?service=${s.num}`}
+                href="/contact/"
+                data-track-service={s.num}
                 class="text-xs font-bold text-slate-950 bg-white hover:bg-amber-300 px-3 py-1.5 rounded-lg transition duration-200 shadow-sm"
               >
                 相談する
@@ -964,7 +965,7 @@ const steps = [
               <svg class="w-4 h-4 group-hover:translate-x-1 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
             </a>
             <a
-              href="/care-package/"
+              href="/services/care-package/"
               class="py-4 px-5 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold rounded-xl text-center transition border border-white/20 flex items-center justify-center"
             >
               サイト内概要

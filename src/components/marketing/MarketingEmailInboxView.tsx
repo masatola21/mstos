@@ -57,6 +57,32 @@ type InboxMessage = {
   read_at?: string | null;
 };
 
+type CachedEmailBody = {
+  text_body?: string;
+  html_body?: string;
+  resolved_html_body?: string;
+  attachments?: InboundEmailAttachment[];
+};
+
+type ContactMetaItem = {
+  contactId: string;
+  companyId: string | null;
+  companyName: string | null;
+  lineUserId: string | null;
+};
+
+// タブ切り替え時に即座に前回の一覧・本文を再表示するためのインメモリキャッシュ
+let cachedInboxSnapshot: {
+  ownerId: string;
+  messages: InboxMessage[];
+  contactNames: Record<string, string>;
+  contactMetaByEmail: Record<string, ContactMetaItem>;
+  inAddress: string;
+  fwdAddress: string;
+  fwdEnabled: boolean;
+  bodyMap: Record<string, CachedEmailBody>;
+} | null = null;
+
 // 画面表示に影響しうる項目。これらが変わらなければ一覧を再描画しない。
 const EMAIL_LIST_KEYS = ['subject', 'from_email', 'backup_status', 'backup_error', 'is_read'] as const satisfies readonly (keyof InboxMessage)[];
 
@@ -166,7 +192,7 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
     return { address: savedIn, backupAddress: savedFwd, backupEnabled: savedEn };
   });
 
-  const [messages, setMessages] = useState<InboxMessage[]>([]);
+  const [messages, setMessages] = useState<InboxMessage[]>(() => cachedInboxSnapshot?.messages || []);
   const [selected, setSelected] = useState<InboxMessage | null>(null);
   const [busy, setBusy] = useState(false);
   const [testingForward, setTestingForward] = useState(false);
@@ -174,10 +200,10 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [showConfig, setShowConfig] = useState(false);
-  const [contactNames, setContactNames] = useState<Record<string, string>>({});
-  const [contactMetaByEmail, setContactMetaByEmail] = useState<
-    Record<string, { contactId: string; companyId: string | null; companyName: string | null; lineUserId: string | null }>
-  >({});
+  const [contactNames, setContactNames] = useState<Record<string, string>>(() => cachedInboxSnapshot?.contactNames || {});
+  const [contactMetaByEmail, setContactMetaByEmail] = useState<Record<string, ContactMetaItem>>(
+    () => cachedInboxSnapshot?.contactMetaByEmail || {},
+  );
   const [entityFilter, setEntityFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
@@ -192,6 +218,12 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
   const [previewImage, setPreviewImage] = useState<{ url: string; filename: string; attachment?: InboundEmailAttachment } | null>(null);
   const [downloadingAttId, setDownloadingAttId] = useState<string | null>(null);
 
+  // 取得済み本文のメモリキャッシュと重複リクエスト防止
+  const bodyCacheRef = useRef<Map<string, CachedEmailBody>>(
+    new Map(Object.entries(cachedInboxSnapshot?.bodyMap || {})),
+  );
+  const inFlightBodyRef = useRef<Map<string, Promise<CachedEmailBody | null>>>(new Map());
+
   useEffect(() => {
     if (!isBodyExpanded && !previewImage) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -205,11 +237,14 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
   }, [isBodyExpanded, previewImage]);
 
   // 差分取得の起点にするため、最新の一覧を ref でも保持
-  const messagesRef = useRef<InboxMessage[]>([]);
-  const hasLoadedRef = useRef(false);
+  const messagesRef = useRef<InboxMessage[]>(cachedInboxSnapshot?.messages || []);
+  const hasLoadedRef = useRef(Boolean(cachedInboxSnapshot));
   useEffect(() => {
     messagesRef.current = messages;
-  }, [messages]);
+    if (cachedInboxSnapshot && ownerId && cachedInboxSnapshot.ownerId === ownerId) {
+      cachedInboxSnapshot.messages = messages;
+    }
+  }, [messages, ownerId]);
 
   // メール受信診断・MXレコード判定状態
   const [diagnostics, setDiagnostics] = useState<any | null>(null);
@@ -345,30 +380,50 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
     return { name: name && name.toLowerCase() !== parsed.address.toLowerCase() ? name : '', address: parsed.address };
   };
 
-  // 1件ぶんの本文・画像・添付ファイルを取得する（一覧は軽量化のため本文を含まない）
+  // 1件ぶんの本文・画像・添付ファイルを取得する（キャッシュ・重複排除・先読み対応）
   const fetchMessageBody = async (
     id: string,
-  ): Promise<{
-    text_body?: string;
-    html_body?: string;
-    resolved_html_body?: string;
-    attachments?: InboundEmailAttachment[];
-  } | null> => {
-    try {
-      const headers = await getAuthHeaders();
-      const res = await fetch(`/api/inbox/email/messages/${encodeURIComponent(id)}`, { headers });
-      if (!res.ok) return null;
-      const data = await res.json();
-      if (!data?.success || !data.message) return null;
-      return {
-        text_body: data.message.text_body ?? '',
-        html_body: data.message.html_body ?? '',
-        resolved_html_body: data.message.resolved_html_body ?? data.message.html_body ?? '',
-        attachments: Array.isArray(data.message.attachments) ? data.message.attachments : [],
-      };
-    } catch {
-      return null;
-    }
+    opts?: { markRead?: boolean },
+  ): Promise<CachedEmailBody | null> => {
+    const cached = bodyCacheRef.current.get(id);
+    if (cached) return cached;
+
+    const existingPromise = inFlightBodyRef.current.get(id);
+    if (existingPromise) return existingPromise;
+
+    const task = (async (): Promise<CachedEmailBody | null> => {
+      try {
+        const headers = await getAuthHeaders();
+        const qs = opts?.markRead === false ? '?markRead=0' : '';
+        const res = await fetch(`/api/inbox/email/messages/${encodeURIComponent(id)}${qs}`, { headers });
+        if (!res.ok) return null;
+        const data = await res.json();
+        if (!data?.success || !data.message) return null;
+        const detail: CachedEmailBody = {
+          text_body: data.message.text_body ?? '',
+          html_body: data.message.html_body ?? '',
+          resolved_html_body: data.message.resolved_html_body ?? data.message.html_body ?? '',
+          attachments: Array.isArray(data.message.attachments) ? data.message.attachments : [],
+        };
+        bodyCacheRef.current.set(id, detail);
+        if (cachedInboxSnapshot) {
+          cachedInboxSnapshot.bodyMap[id] = detail;
+        }
+        return detail;
+      } catch {
+        return null;
+      } finally {
+        inFlightBodyRef.current.delete(id);
+      }
+    })();
+
+    inFlightBodyRef.current.set(id, task);
+    return task;
+  };
+
+  const prefetchMessageBody = (id: string) => {
+    if (!id || bodyCacheRef.current.has(id) || inFlightBodyRef.current.has(id)) return;
+    void fetchMessageBody(id, { markRead: false });
   };
 
   const handleDownloadAttachment = async (messageId: string, att: InboundEmailAttachment) => {
@@ -523,17 +578,20 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
   // メールを選択し、既読化＆本文・画像・添付ファイルが未取得なら読み込む
   const selectMessage = async (m: InboxMessage) => {
     setBodyViewMode('auto');
+    const cachedBody = bodyCacheRef.current.get(m.id);
     const alreadyRead = isEmailMessageRead(m, localReadIds);
-    const optimistic = alreadyRead
-      ? m
-      : { ...m, is_read: true, read_at: m.read_at || new Date().toISOString() };
+    const optimistic: InboxMessage = {
+      ...m,
+      ...(cachedBody || {}),
+      ...(alreadyRead ? {} : { is_read: true, read_at: m.read_at || new Date().toISOString() }),
+    };
     setSelected(optimistic);
 
     if (!alreadyRead) {
       void updateReadState([m.id], true);
     }
 
-    if (hasBody(m) && m.attachments !== undefined) {
+    if ((hasBody(m) && m.attachments !== undefined) || cachedBody) {
       setBodyStatus(null);
       return;
     }
@@ -569,12 +627,39 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
 
   const load = async () => {
     if (!db) return;
-    const { data: auth } = await db.auth.getUser();
-    if (!auth.user) {
+    // ローカルセッションを優先参照（getUserのネットワーク往復を回避）
+    const { data: sessionData } = await db.auth.getSession();
+    let activeUser = sessionData.session?.user || null;
+    let accessToken = sessionData.session?.access_token || '';
+    if (!activeUser) {
+      const { data: auth } = await db.auth.getUser();
+      activeUser = auth.user;
+      if (activeUser) {
+        const refreshed = await db.auth.getSession();
+        accessToken = refreshed.data.session?.access_token || '';
+      }
+    }
+    if (!activeUser) {
       setError('ログインしてください。');
       return;
     }
-    setOwnerId(auth.user.id);
+    const uid = activeUser.id;
+    setOwnerId(uid);
+
+    if (cachedInboxSnapshot && cachedInboxSnapshot.ownerId !== uid) {
+      cachedInboxSnapshot = null;
+      bodyCacheRef.current.clear();
+    }
+
+    const headers: Record<string, string> = accessToken
+      ? { Authorization: `Bearer ${accessToken}` }
+      : await getAuthHeaders();
+
+    // メッセージ一覧と連絡先・会社マスタを同時に並列開始し、一覧は到着次第すぐ表示する
+    const contactsPromise = Promise.all([
+      db.from('contacts').select('id,full_name,email,company_id,line_user_id').limit(5000),
+      db.from('companies').select('id,company_name').limit(2000),
+    ]);
 
     let inAddress = '';
     let fwdAddress = 'mst.shikumikaizen@gmail.com';
@@ -583,7 +668,6 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
     let apiLoaded = false;
 
     try {
-      const headers = await getAuthHeaders();
       const res = await fetch('/api/inbox/email/messages?light=1', { headers });
       if (res.ok) {
         const apiData = await res.json();
@@ -600,7 +684,7 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
     if (loadedMessages.length === 0 && inAddress === '') {
       try {
         const [settings, inbox] = await Promise.all([
-          db.from('email_channel_integrations').select('inbound_address').eq('owner_id', auth.user.id).maybeSingle(),
+          db.from('email_channel_integrations').select('inbound_address').eq('owner_id', uid).maybeSingle(),
           db.from('email_inbox_messages').select('id, from_email, to_emails, subject, received_at').order('received_at', { ascending: false }).limit(500),
         ]);
         inAddress = settings.data?.inbound_address || 'contact@mstcorp.info';
@@ -645,11 +729,15 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
     // 選択中メッセージのステータス同期（読み込み済みの本文は保持する）
     setSelected((prev) => mergeSelected(prev, loadedMessages));
 
-    // 送信者の名前・会社情報を連絡先と同時取得
-    const [contactsRes, companiesRes] = await Promise.all([
-      db.from('contacts').select('id,full_name,email,company_id,line_user_id').limit(5000),
-      db.from('companies').select('id,company_name').limit(2000),
-    ]);
+    // 上位3件の本文を裏で先読み（未読のまま保持し、クリック時に即表示する）
+    if (loadedMessages.length > 0) {
+      setTimeout(() => {
+        loadedMessages.slice(0, 3).forEach((m) => prefetchMessageBody(m.id));
+      }, 120);
+    }
+
+    // 並行実行していた連絡先・会社情報の到着を反映
+    const [contactsRes, companiesRes] = await contactsPromise;
 
     const companyNamesById: Record<string, string> = {};
     (companiesRes.data || []).forEach((comp: any) => {
@@ -659,7 +747,7 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
     });
 
     const names: Record<string, string> = {};
-    const metaMap: Record<string, { contactId: string; companyId: string | null; companyName: string | null; lineUserId: string | null }> = {};
+    const metaMap: Record<string, ContactMetaItem> = {};
     (contactsRes.data || []).forEach((c: any) => {
       const cleanEmail = c.email ? String(c.email).trim().toLowerCase() : '';
       if (!cleanEmail) return;
@@ -675,6 +763,21 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
 
     setContactNames(names);
     setContactMetaByEmail(metaMap);
+
+    const nextBodyMap: Record<string, CachedEmailBody> = {};
+    bodyCacheRef.current.forEach((v, k) => {
+      nextBodyMap[k] = v;
+    });
+    cachedInboxSnapshot = {
+      ownerId: uid,
+      messages: loadedMessages,
+      contactNames: names,
+      contactMetaByEmail: metaMap,
+      inAddress: resolvedIn,
+      fwdAddress: resolvedFwd,
+      fwdEnabled: finalFwdEnabled,
+      bodyMap: nextBodyMap,
+    };
   };
 
   // メッセージのみの同期（入力中の設定を崩さずに新着を取得）。
@@ -804,6 +907,10 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || 'メールを削除できませんでした。');
       const deleted = new Set<string>((result.deletedIds || []).map(String));
+      deleted.forEach((id) => {
+        bodyCacheRef.current.delete(id);
+        if (cachedInboxSnapshot) delete cachedInboxSnapshot.bodyMap[id];
+      });
       setMessages((prev) => prev.filter((m) => !deleted.has(m.id)));
       setCheckedIds((prev) => prev.filter((id) => !deleted.has(id)));
       setSelected((current) => (current && deleted.has(current.id) ? null : current));
@@ -832,6 +939,11 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || '受信メールの全削除に失敗しました。');
       const count = typeof result.deletedCount === 'number' ? result.deletedCount : messages.length;
+      bodyCacheRef.current.clear();
+      if (cachedInboxSnapshot) {
+        cachedInboxSnapshot.messages = [];
+        cachedInboxSnapshot.bodyMap = {};
+      }
       setMessages([]);
       setCheckedIds([]);
       setSelected(null);
@@ -1550,7 +1662,12 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
                       setCheckedIds((prev) => (e.target.checked ? [...prev, m.id] : prev.filter((id) => id !== m.id)))
                     }
                   />
-                  <button onClick={() => void selectMessage(m)} className="block min-w-0 flex-1 text-left cursor-pointer">
+                  <button
+                    onClick={() => void selectMessage(m)}
+                    onMouseEnter={() => prefetchMessageBody(m.id)}
+                    onFocus={() => prefetchMessageBody(m.id)}
+                    className="block min-w-0 flex-1 text-left cursor-pointer"
+                  >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
                         {!isRead && (

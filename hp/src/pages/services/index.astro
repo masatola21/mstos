@@ -202,7 +202,8 @@ const servicesFaqJsonLd = {
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
               </a>
               <a
-                href={`/contact/?service=${s.id}`}
+                href="/contact/"
+                data-track-service={s.id}
                 class="text-xs font-bold text-brand-900 bg-white px-3.5 py-1.5 rounded-lg border border-sand-300 hover:bg-brand-50 transition"
               >
                 相談する
@@ -261,7 +262,8 @@ const servicesFaqJsonLd = {
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
               </a>
               <a
-                href={`/contact/?service=${s.id}`}
+                href="/contact/"
+                data-track-service={s.id}
                 class="text-xs font-bold text-slate-700 hover:text-brand-900 underline"
               >
                 構築を相談する →
@@ -303,7 +305,8 @@ const servicesFaqJsonLd = {
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
             </a>
             <a
-              href="/contact/?service=new-business"
+              href="/contact/"
+              data-track-service="new-business"
               class="text-xs font-bold text-slate-700 hover:text-brand-900 underline"
             >
               相談する →

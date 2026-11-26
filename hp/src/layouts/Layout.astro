@@ -177,5 +177,28 @@ const extraSchemas = Array.isArray(jsonLd) ? jsonLd : jsonLd ? [jsonLd] : [];
       <slot />
     </main>
     <Footer />
+    <script is:inline>
+      (function () {
+        function handleTrack(e) {
+          var target = e.target && e.target.closest ? e.target.closest('a[data-track-source], a[data-track-service]') : null;
+          if (!target) return;
+          try {
+            var src = target.getAttribute('data-track-source');
+            var svc = target.getAttribute('data-track-service');
+            var href = target.getAttribute('href') || '/';
+            var pathname = new URL(href, window.location.origin).pathname;
+            var now = Date.now();
+            if (src) {
+              sessionStorage.setItem('mst_track_source', JSON.stringify({ value: src, path: pathname, ts: now }));
+            }
+            if (svc) {
+              sessionStorage.setItem('mst_track_service', JSON.stringify({ value: svc, path: pathname, ts: now }));
+            }
+          } catch (_) {}
+        }
+        document.addEventListener('click', handleTrack, true);
+        document.addEventListener('auxclick', handleTrack, true);
+      })();
+    </script>
   </body>
 </html>

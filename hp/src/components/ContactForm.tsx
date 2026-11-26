@@ -34,14 +34,39 @@ export default function ContactForm() {
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
-      const serviceParam = params.get('service');
+      let serviceParam = params.get('service');
+      let sourceParam = params.get('source');
+
+      try {
+        const now = Date.now();
+        if (!serviceParam) {
+          const rawSvc = sessionStorage.getItem('mst_track_service');
+          if (rawSvc) {
+            const parsed = JSON.parse(rawSvc);
+            if (parsed?.value && (!parsed.path || parsed.path === window.location.pathname) && (!parsed.ts || now - parsed.ts < 600000)) {
+              serviceParam = String(parsed.value);
+            }
+            sessionStorage.removeItem('mst_track_service');
+          }
+        }
+        if (!sourceParam) {
+          const rawSrc = sessionStorage.getItem('mst_track_source');
+          if (rawSrc) {
+            const parsed = JSON.parse(rawSrc);
+            if (parsed?.value && (!parsed.path || parsed.path === window.location.pathname) && (!parsed.ts || now - parsed.ts < 600000)) {
+              sourceParam = String(parsed.value);
+            }
+            sessionStorage.removeItem('mst_track_source');
+          }
+        }
+      } catch {}
+
       if (serviceParam && SERVICE_MAP[serviceParam]) {
         setFormData((prev) => ({
           ...prev,
           service_interest: SERVICE_MAP[serviceParam],
         }));
       }
-      const sourceParam = params.get('source');
       if (sourceParam) {
         setSource(sourceParam);
       }

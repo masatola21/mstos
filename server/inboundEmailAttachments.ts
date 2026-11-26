@@ -3,6 +3,32 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 export const EMAIL_ATTACHMENTS_BUCKET = 'mst-email-attachments';
 const MAX_DOWNLOAD_BYTES = 15 * 1024 * 1024; // 15MB per attachment
 const MAX_INLINE_DATA_URI_BYTES = 4 * 1024 * 1024; // 4MB per image data URI fallback
+const RESEND_LIST_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const RESEND_LIST_CACHE_MAX = 500;
+const RESEND_FETCH_TIMEOUT_MS = 3500;
+
+const resendAttachmentsCache = new Map<string, { items: any[]; expiresAt: number }>();
+
+function getCachedResendList(emailId: string): any[] | null {
+  const entry = resendAttachmentsCache.get(emailId);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    resendAttachmentsCache.delete(emailId);
+    return null;
+  }
+  return entry.items;
+}
+
+function setCachedResendList(emailId: string, items: any[]) {
+  if (resendAttachmentsCache.size >= RESEND_LIST_CACHE_MAX) {
+    const oldestKey = resendAttachmentsCache.keys().next().value;
+    if (oldestKey) resendAttachmentsCache.delete(oldestKey);
+  }
+  resendAttachmentsCache.set(emailId, {
+    items,
+    expiresAt: Date.now() + RESEND_LIST_CACHE_TTL_MS,
+  });
+}
 
 export interface InboundEmailAttachmentMeta {
   id: string;
@@ -279,23 +305,30 @@ export async function fetchResendReceivingAttachments(
 ): Promise<DownloadedInboundAttachment[]> {
   let apiItems: any[] = [];
   if (emailId && !emailId.startsWith('sim-') && apiKey) {
-    try {
-      const resp = await fetch(
-        `https://api.resend.com/emails/receiving/${encodeURIComponent(emailId)}/attachments`,
-        {
-          headers: { Authorization: `Bearer ${apiKey}` },
-        },
-      );
-      if (resp.ok) {
-        const json = (await resp.json().catch(() => ({}))) as any;
-        apiItems = Array.isArray(json?.data)
-          ? json.data
-          : Array.isArray(json)
-          ? json
-          : [];
+    const cached = getCachedResendList(emailId);
+    if (cached !== null) {
+      apiItems = cached;
+    } else {
+      try {
+        const resp = await fetch(
+          `https://api.resend.com/emails/receiving/${encodeURIComponent(emailId)}/attachments`,
+          {
+            headers: { Authorization: `Bearer ${apiKey}` },
+            signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(RESEND_FETCH_TIMEOUT_MS) : undefined,
+          },
+        );
+        if (resp.ok) {
+          const json = (await resp.json().catch(() => ({}))) as any;
+          apiItems = Array.isArray(json?.data)
+            ? json.data
+            : Array.isArray(json)
+            ? json
+            : [];
+          setCachedResendList(emailId, apiItems);
+        }
+      } catch (err: any) {
+        console.warn('[InboundAttachments] Resend attachments list fetch warning:', err?.message);
       }
-    } catch (err: any) {
-      console.warn('[InboundAttachments] Resend attachments list fetch warning:', err?.message);
     }
   }
   return mergeResendAttachmentLists(inlineMeta, apiItems);
@@ -325,6 +358,7 @@ export async function downloadResendAttachmentBytes(
         `https://api.resend.com/emails/receiving/${encodeURIComponent(emailId)}/attachments/${encodeURIComponent(att.id)}`,
         {
           headers: { Authorization: `Bearer ${apiKey}` },
+          signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(RESEND_FETCH_TIMEOUT_MS) : undefined,
         },
       );
       if (metaRes.ok) {
@@ -345,7 +379,9 @@ export async function downloadResendAttachmentBytes(
   if (!downloadUrl) return null;
 
   try {
-    const fileRes = await fetch(downloadUrl);
+    const fileRes = await fetch(downloadUrl, {
+      signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(RESEND_FETCH_TIMEOUT_MS) : undefined,
+    });
     if (!fileRes.ok) return null;
     const contentLengthHeader = Number(fileRes.headers.get('content-length') || 0);
     if (contentLengthHeader > maxBytes) return null;
@@ -510,55 +546,55 @@ export async function resolveInboundEmailViewData(params: {
     }
   }
 
-  const resolvedAttachments: InboundEmailAttachmentMeta[] = [];
+  const resolvedAttachments: InboundEmailAttachmentMeta[] = await Promise.all(
+    items.map(async (att) => {
+      let previewUrl: string | null = null;
+      const isImage = isImageAttachment(att.content_type, att.filename);
+      const mime = inferMimeType(att.content_type, att.filename);
 
-  for (const att of items) {
-    let previewUrl: string | null = null;
-    const isImage = isImageAttachment(att.content_type, att.filename);
-    const mime = inferMimeType(att.content_type, att.filename);
+      // 1. Storage に保存済みの場合は 1時間有効の署名付き URL を発行
+      if (att.storage_path) {
+        try {
+          const { data: signed } = await params.supabase.storage
+            .from(EMAIL_ATTACHMENTS_BUCKET)
+            .createSignedUrl(att.storage_path, 3600);
+          if (signed?.signedUrl) {
+            previewUrl = signed.signedUrl;
+          }
+        } catch {}
+      }
 
-    // 1. Storage に保存済みの場合は 1時間有効の署名付き URL を発行
-    if (att.storage_path) {
-      try {
-        const { data: signed } = await params.supabase.storage
-          .from(EMAIL_ATTACHMENTS_BUCKET)
-          .createSignedUrl(att.storage_path, 3600);
-        if (signed?.signedUrl) {
-          previewUrl = signed.signedUrl;
-        }
-      } catch {}
-    }
-
-    // 2. 画像かつ署名付きURLが取得できない場合は、Resendからバイナリ取得して data: URI 化（即時表示＋過去メール対応）
-    if (!previewUrl && isImage) {
-      const bin = await downloadResendAttachmentBytes(
-        providerEmailId,
-        att,
-        params.apiKey,
-        MAX_INLINE_DATA_URI_BYTES,
-      );
-      if (bin) {
-        const safeMime = inferMimeType(bin.contentType, att.filename);
-        if (safeMime.startsWith('image/')) {
-          previewUrl = `data:${safeMime};base64,${bin.buffer.toString('base64')}`;
+      // 2. 画像かつ署名付きURLが取得できない場合は、Resendからバイナリ取得して data: URI 化（即時表示＋過去メール対応）
+      if (!previewUrl && isImage) {
+        const bin = await downloadResendAttachmentBytes(
+          providerEmailId,
+          att,
+          params.apiKey,
+          MAX_INLINE_DATA_URI_BYTES,
+        );
+        if (bin) {
+          const safeMime = inferMimeType(bin.contentType, att.filename);
+          if (safeMime.startsWith('image/')) {
+            previewUrl = `data:${safeMime};base64,${bin.buffer.toString('base64')}`;
+          }
         }
       }
-    }
 
-    resolvedAttachments.push({
-      id: att.id,
-      filename: att.filename,
-      content_type: mime,
-      content_disposition: att.content_disposition,
-      content_id: att.content_id || null,
-      size: att.size,
-      storage_path: att.storage_path || null,
-      preview_url: previewUrl,
-      download_url: `/api/inbox/email/messages/${encodeURIComponent(params.row.id)}/attachments/${encodeURIComponent(att.id)}`,
-      is_image: isImage,
-      is_inline: att.is_inline,
-    });
-  }
+      return {
+        id: att.id,
+        filename: att.filename,
+        content_type: mime,
+        content_disposition: att.content_disposition,
+        content_id: att.content_id || null,
+        size: att.size,
+        storage_path: att.storage_path || null,
+        preview_url: previewUrl,
+        download_url: `/api/inbox/email/messages/${encodeURIComponent(params.row.id)}/attachments/${encodeURIComponent(att.id)}`,
+        is_image: isImage,
+        is_inline: att.is_inline,
+      };
+    }),
+  );
 
   const resolvedHtml = replaceCidImagesInHtml(
     rawHtml,

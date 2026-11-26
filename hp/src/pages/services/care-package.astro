@@ -41,11 +41,55 @@ import Layout from '../../layouts/Layout.astro';
           </svg>
         </a>
         <a
-          href="/contact/?service=care-package"
+          href="/contact/"
+          data-track-service="care-package"
           class="px-6 py-4 bg-white/10 hover:bg-white/20 text-white font-semibold rounded-xl text-sm transition border border-white/20"
         >
           MSTに直接開業の相談をする
         </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- なぜ今、介護保険外サービスなのか -->
+  <section class="py-16 sm:py-24 bg-white border-b border-sand-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="max-w-3xl mx-auto text-center space-y-3 mb-12">
+        <span class="text-xs font-bold text-brand-700 bg-brand-50 px-3 py-1 rounded-full border border-brand-200">
+          MARKET OPPORTUNITY
+        </span>
+        <h2 class="text-2xl sm:text-4xl font-bold font-serif text-slate-900">
+          介護保険ではカバーできない「日常の困りごと」が激増
+        </h2>
+        <p class="text-sm text-gray-600 leading-relaxed">
+          公的介護保険の枠組みでは「本人の部屋以外の掃除」「草むしり」「ペットの世話」「外出の付き添い」「電球交換」などの生活支援は対象外です。少子高齢化と単身高齢者の急増に伴い、自費でも助けてほしいという需要が全国で爆発しています。
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+        <div class="p-6 bg-sand-50 rounded-2xl border border-sand-300">
+          <div class="text-brand-700 font-serif font-bold text-2xl mb-2">01</div>
+          <h3 class="text-base font-bold text-slate-900 mb-2">資格不要で開業可能</h3>
+          <p class="text-xs text-gray-600 leading-relaxed">
+            介護保険事業のような指定申請や許認可、介護福祉士等の有資格者の配置義務が不要。異業種からの参入や個人事業主でも即スタートできます。
+          </p>
+        </div>
+
+        <div class="p-6 bg-sand-50 rounded-2xl border border-sand-300">
+          <div class="text-brand-700 font-serif font-bold text-2xl mb-2">02</div>
+          <h3 class="text-base font-bold text-slate-900 mb-2">価格設定の自由・高利益率</h3>
+          <p class="text-xs text-gray-600 leading-relaxed">
+            公的報酬単価の縛りがなく、地域相場やサービス内容に合わせて適正価格を自由に設定可能。高利益率なビジネスモデルを設計できます。
+          </p>
+        </div>
+
+        <div class="p-6 bg-sand-50 rounded-2xl border border-sand-300">
+          <div class="text-brand-700 font-serif font-bold text-2xl mb-2">03</div>
+          <h3 class="text-base font-bold text-slate-900 mb-2">地域密着のリピート構造</h3>
+          <p class="text-xs text-gray-600 leading-relaxed">
+            一度信頼を得た高齢者・ご家族からは、月額定期や毎週の依頼など継続リピートが発生しやすく、安定した収益基盤となります。
+          </p>
+        </div>
       </div>
     </div>
   </section>
@@ -169,7 +213,8 @@ import Layout from '../../layouts/Layout.astro';
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
         </a>
         <a
-          href="/contact/?service=care-package"
+          href="/contact/"
+          data-track-service="care-package"
           class="w-full sm:w-auto px-8 py-4 bg-white/10 hover:bg-white/20 text-white font-bold rounded-xl text-sm transition border border-white/20 text-center"
         >
           MSTに直接相談する（無料）
@@ -179,7 +224,8 @@ import Layout from '../../layouts/Layout.astro';
       <div class="mt-8 pt-6 border-t border-slate-800 max-w-xl mx-auto flex flex-col sm:flex-row items-center justify-center gap-3">
         <span class="text-xs text-amber-300 font-bold">自社に合うか事前に確かめたい方へ</span>
         <a
-          href="/diagnosis/?source=care-package"
+          href="/diagnosis/"
+          data-track-source="care-package"
           class="inline-flex items-center gap-2 px-5 py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black rounded-xl text-xs transition shadow-md hover:scale-105"
         >
           <span>📊 3分ボトルネック無料診断を受ける →</span>

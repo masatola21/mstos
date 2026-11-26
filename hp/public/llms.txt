@@ -33,7 +33,6 @@
 - [マーケティング戦略・集客導線構築](https://corp.mstcorp.info/services/marketing/): 認知から問い合わせ・商談・成約までの仕組み化と紹介依存からの脱却
 - [新規事業・事業づくり支援](https://corp.mstcorp.info/services/new-business/): 直営事業の現場知見をもとにした新規事業の立ち上げと仕組み化
 - [介護保険外サービス開業支援](https://corp.mstcorp.info/services/care-package/): 直営「アシスタ大垣」の運営ノウハウを体系化した開業パッケージ支援
-- [介護保険外サービス開業支援のご案内](https://corp.mstcorp.info/care-package/): パッケージ内容・対象事業者向け詳細案内
 - [介護保険外サービス開業パッケージ専用LP](https://business.mstcorp.info/): 関連事業ページ
 
 ## 無料診断・資料請求・お問い合わせ
