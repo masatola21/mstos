@@ -27,7 +27,7 @@ export const HP_TEMPLATE_PRODUCTS: HpTemplateProduct[] = [
       statusLabel: '現在提供中',
       desc: '生活支援・介護保険外サービスを提供する際に必要な利用規約、免責事項、重要事項説明書、事故対応マニュアルの実務テンプレート一式。',
       price: '開業パッケージにて提供中',
-      href: '/services/care-package',
+      href: '/services/care-package/',
       sortOrder: '1',
     },
   },

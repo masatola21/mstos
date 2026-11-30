@@ -24,7 +24,7 @@ export const MEDIA_TEMPLATE_ARTICLES: MediaTemplateArticle[] = [
       "bgGradient": "from-blue-900 to-slate-900",
       "icon": "trending-up",
       "relatedServiceName": "経営戦略・利益改善顧問",
-      "relatedServiceHref": "/services/strategy",
+      "relatedServiceHref": "/services/strategy/",
       "isTemplate": "true"
     }
   },
@@ -41,7 +41,7 @@ export const MEDIA_TEMPLATE_ARTICLES: MediaTemplateArticle[] = [
       "bgGradient": "from-slate-800 to-slate-950",
       "icon": "users",
       "relatedServiceName": "業務改善・IT・DX・AI顧問",
-      "relatedServiceHref": "/services/it-dx",
+      "relatedServiceHref": "/services/it-dx/",
       "isTemplate": "true"
     }
   },
@@ -58,7 +58,7 @@ export const MEDIA_TEMPLATE_ARTICLES: MediaTemplateArticle[] = [
       "bgGradient": "from-brand-900 to-slate-900",
       "icon": "cpu",
       "relatedServiceName": "システム構築・業務自動化",
-      "relatedServiceHref": "/services/system",
+      "relatedServiceHref": "/services/system/",
       "isTemplate": "true"
     }
   },
@@ -75,7 +75,7 @@ export const MEDIA_TEMPLATE_ARTICLES: MediaTemplateArticle[] = [
       "bgGradient": "from-emerald-950 to-slate-900",
       "icon": "message-square",
       "relatedServiceName": "マーケティング・集客導線構築",
-      "relatedServiceHref": "/services/marketing",
+      "relatedServiceHref": "/services/marketing/",
       "isTemplate": "true"
     }
   },
@@ -92,7 +92,7 @@ export const MEDIA_TEMPLATE_ARTICLES: MediaTemplateArticle[] = [
       "bgGradient": "from-amber-950 to-slate-900",
       "icon": "compass",
       "relatedServiceName": "介護保険外サービス開業パッケージ",
-      "relatedServiceHref": "/services/care-package",
+      "relatedServiceHref": "/services/care-package/",
       "isTemplate": "true"
     }
   }

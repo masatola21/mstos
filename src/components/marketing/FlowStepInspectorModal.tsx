@@ -263,7 +263,7 @@ export const FlowStepInspectorModal: React.FC<FlowStepInspectorModalProps> = ({
       urls.push({
         type: 'care',
         label: '介護保険外サービス開業パッケージ資料・申込フォーム',
-        url: 'https://corp.mstcorp.info/care-package',
+        url: 'https://corp.mstcorp.info/services/care-package/',
       });
     }
     return urls;

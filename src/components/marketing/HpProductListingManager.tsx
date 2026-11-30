@@ -284,7 +284,7 @@ export const HpProductListingManager: React.FC<{
                 className={inputCls}
                 value={draft.href}
                 onChange={(e) => update({ href: e.target.value })}
-                placeholder="https://... または /services/care-package（空欄なら「公開時にLINE等でお知らせ」と表示）"
+                placeholder="https://... または /services/care-package/（空欄なら「公開時にLINE等でお知らせ」と表示）"
               />
             </label>
           </div>

@@ -55,8 +55,12 @@ function normalizeInternalHref(href: string): string {
   if (!href.startsWith('/')) return href;
   const [pathAndQuery, hash = ''] = href.split('#');
   const [pathname, query = ''] = pathAndQuery.split('?');
-  if (!pathname || pathname === '/' || pathname.endsWith('/') || /\.[a-z0-9]+$/i.test(pathname)) {
-    return href;
+  const resolvedPath =
+    pathname === '/care-package' || pathname === '/care-package/'
+      ? '/services/care-package/'
+      : pathname;
+  if (!resolvedPath || resolvedPath === '/' || resolvedPath.endsWith('/') || /\.[a-z0-9]+$/i.test(resolvedPath)) {
+    return `${resolvedPath}${query ? `?${query}` : ''}${hash ? `#${hash}` : ''}`;
   }
-  return `${pathname}/${query ? `?${query}` : ''}${hash ? `#${hash}` : ''}`;
+  return `${resolvedPath}/${query ? `?${query}` : ''}${hash ? `#${hash}` : ''}`;
 }
