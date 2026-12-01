@@ -73,17 +73,17 @@ export const MigrationAlertBanner: React.FC<{
           </div>
           <div>
             <h3 className="font-semibold text-amber-100 flex items-center gap-2">
-              素材保管DBが未適用です
+              資料・成果物保管庫DBが未適用です
               <span className="rounded bg-amber-500/20 px-2 py-0.5 text-[11px] font-normal text-amber-300">
-                ローカル保管モード稼働中
+                ローカル移行待ち
               </span>
             </h3>
             <p className="mt-1 text-xs text-amber-200/90 leading-relaxed">
-              Supabaseにテーブル <code className="rounded bg-slate-950 px-1.5 py-0.5 text-amber-300">mst_marketing_assets</code> とStorageバケットが未作成のため、現在はブラウザ内（ローカル）に一時保存されています。
+              Supabaseにテーブル <code className="rounded bg-slate-950 px-1.5 py-0.5 text-amber-300">public.materials</code> と非公開バケット <code className="rounded bg-slate-950 px-1.5 py-0.5 text-amber-300">library-materials</code> が未作成のため、クラウド保管・移行機能を利用できません。
               <br />
               <span className="text-amber-300 font-medium">
                 {MIGRATION_FILE_NAME}
-              </span> をSupabaseのSQL Editorで適用すると、永続保存とファイル共有が有効化されます。
+              </span> をSupabaseのSQL Editorで適用すると、永続保存と7日署名付きリンク共有が有効化されます。
             </p>
           </div>
         </div>

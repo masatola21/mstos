@@ -221,8 +221,17 @@ export const TabMarketingAssetManager: React.FC<TabMarketingAssetManagerProps> =
         userId
       );
 
-      setAssets((prev) => [res.asset, ...prev.filter((a) => a.id !== res.asset.id)]);
-      setNotice(res.message || '素材を保存しました。');
+      if (!res.savedToDb || !res.asset) {
+        if (res.isDbMissing) {
+          setIsDbReady(false);
+        }
+        setError(res.message || 'クラウド保管庫への保存に失敗しました。');
+        return;
+      }
+
+      const savedAsset = res.asset;
+      setAssets((prev) => [savedAsset, ...prev.filter((a) => a.id !== savedAsset.id)]);
+      setNotice(res.message || '素材をクラウド保管しました。');
       // フォームリセット
       setAssetTitle('');
       setExternalUrl('');

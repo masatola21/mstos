@@ -43,10 +43,47 @@ ALTER TABLE IF EXISTS public.products ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS public.deals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS public.customers ENABLE ROW LEVEL SECURITY;
 
--- 2. 接続テスト用の不要な anon ポリシーの削除（実際に作成済みのテストポリシーを含む）
+-- 2. 不要な public / anon ポリシーおよび権限の削除（接続テスト用・旧マイグレーション由来を含む）
+REVOKE ALL ON public.companies, public.prospects, public.leads, public.products, public.deals, public.customers FROM anon;
+
 DROP POLICY IF EXISTS "anon_select_companies_for_test" ON public.companies;
 DROP POLICY IF EXISTS "Allow anon read companies" ON public.companies;
 DROP POLICY IF EXISTS "Anon can select companies" ON public.companies;
+DROP POLICY IF EXISTS "Allow read companies" ON public.companies;
+DROP POLICY IF EXISTS "Allow insert companies" ON public.companies;
+DROP POLICY IF EXISTS "Allow update companies" ON public.companies;
+DROP POLICY IF EXISTS "Allow delete companies" ON public.companies;
+DROP POLICY IF EXISTS "Allow anon delete companies" ON public.companies;
+
+DROP POLICY IF EXISTS "Allow read prospects" ON public.prospects;
+DROP POLICY IF EXISTS "Allow insert prospects" ON public.prospects;
+DROP POLICY IF EXISTS "Allow update prospects" ON public.prospects;
+DROP POLICY IF EXISTS "Allow delete prospects" ON public.prospects;
+DROP POLICY IF EXISTS "Allow anon delete prospects" ON public.prospects;
+
+DROP POLICY IF EXISTS "Allow read leads" ON public.leads;
+DROP POLICY IF EXISTS "Allow insert leads" ON public.leads;
+DROP POLICY IF EXISTS "Allow update leads" ON public.leads;
+DROP POLICY IF EXISTS "Allow delete leads" ON public.leads;
+DROP POLICY IF EXISTS "Allow anon delete leads" ON public.leads;
+
+DROP POLICY IF EXISTS "Allow read products" ON public.products;
+DROP POLICY IF EXISTS "Allow insert products" ON public.products;
+DROP POLICY IF EXISTS "Allow update products" ON public.products;
+DROP POLICY IF EXISTS "Allow delete products" ON public.products;
+DROP POLICY IF EXISTS "Allow anon delete products" ON public.products;
+
+DROP POLICY IF EXISTS "Allow read deals" ON public.deals;
+DROP POLICY IF EXISTS "Allow insert deals" ON public.deals;
+DROP POLICY IF EXISTS "Allow update deals" ON public.deals;
+DROP POLICY IF EXISTS "Allow delete deals" ON public.deals;
+DROP POLICY IF EXISTS "Allow anon delete deals" ON public.deals;
+
+DROP POLICY IF EXISTS "Allow read customers" ON public.customers;
+DROP POLICY IF EXISTS "Allow insert customers" ON public.customers;
+DROP POLICY IF EXISTS "Allow update customers" ON public.customers;
+DROP POLICY IF EXISTS "Allow delete customers" ON public.customers;
+DROP POLICY IF EXISTS "Allow anon delete customers" ON public.customers;
 
 -- 3. companies（会社マスタ）ポリシー
 DROP POLICY IF EXISTS "Allow authenticated read companies" ON public.companies;
@@ -61,6 +98,10 @@ DROP POLICY IF EXISTS "Allow authenticated update companies" ON public.companies
 CREATE POLICY "Allow authenticated update companies"
   ON public.companies FOR UPDATE TO authenticated USING (true) WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Allow authenticated delete companies" ON public.companies;
+CREATE POLICY "Allow authenticated delete companies"
+  ON public.companies FOR DELETE TO authenticated USING (true);
+
 -- 4. prospects（見込み企業）ポリシー
 DROP POLICY IF EXISTS "Allow authenticated read prospects" ON public.prospects;
 CREATE POLICY "Allow authenticated read prospects"
@@ -73,6 +114,10 @@ CREATE POLICY "Allow authenticated insert prospects"
 DROP POLICY IF EXISTS "Allow authenticated update prospects" ON public.prospects;
 CREATE POLICY "Allow authenticated update prospects"
   ON public.prospects FOR UPDATE TO authenticated USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow authenticated delete prospects" ON public.prospects;
+CREATE POLICY "Allow authenticated delete prospects"
+  ON public.prospects FOR DELETE TO authenticated USING (true);
 
 -- 5. leads（リード）ポリシー
 DROP POLICY IF EXISTS "Allow authenticated read leads" ON public.leads;
@@ -87,6 +132,10 @@ DROP POLICY IF EXISTS "Allow authenticated update leads" ON public.leads;
 CREATE POLICY "Allow authenticated update leads"
   ON public.leads FOR UPDATE TO authenticated USING (true) WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Allow authenticated delete leads" ON public.leads;
+CREATE POLICY "Allow authenticated delete leads"
+  ON public.leads FOR DELETE TO authenticated USING (true);
+
 -- 6. products（商品マスタ）ポリシー
 DROP POLICY IF EXISTS "Allow authenticated read products" ON public.products;
 CREATE POLICY "Allow authenticated read products"
@@ -99,6 +148,10 @@ CREATE POLICY "Allow authenticated insert products"
 DROP POLICY IF EXISTS "Allow authenticated update products" ON public.products;
 CREATE POLICY "Allow authenticated update products"
   ON public.products FOR UPDATE TO authenticated USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow authenticated delete products" ON public.products;
+CREATE POLICY "Allow authenticated delete products"
+  ON public.products FOR DELETE TO authenticated USING (true);
 
 -- 7. deals（商談）ポリシー
 DROP POLICY IF EXISTS "Allow authenticated read deals" ON public.deals;
@@ -113,6 +166,10 @@ DROP POLICY IF EXISTS "Allow authenticated update deals" ON public.deals;
 CREATE POLICY "Allow authenticated update deals"
   ON public.deals FOR UPDATE TO authenticated USING (true) WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Allow authenticated delete deals" ON public.deals;
+CREATE POLICY "Allow authenticated delete deals"
+  ON public.deals FOR DELETE TO authenticated USING (true);
+
 -- 8. customers（顧客）ポリシー
 DROP POLICY IF EXISTS "Allow authenticated read customers" ON public.customers;
 CREATE POLICY "Allow authenticated read customers"
@@ -125,6 +182,10 @@ CREATE POLICY "Allow authenticated insert customers"
 DROP POLICY IF EXISTS "Allow authenticated update customers" ON public.customers;
 CREATE POLICY "Allow authenticated update customers"
   ON public.customers FOR UPDATE TO authenticated USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow authenticated delete customers" ON public.customers;
+CREATE POLICY "Allow authenticated delete customers"
+  ON public.customers FOR DELETE TO authenticated USING (true);
 `;
 
   const handleCopy = () => {

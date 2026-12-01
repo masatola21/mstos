@@ -3,12 +3,10 @@ import {
   Download,
   ExternalLink,
   Film,
-  Filter,
   Globe,
   Image as ImageIcon,
   FileText,
   Link2,
-  Plus,
   Search,
   Trash2,
   Upload,
@@ -17,33 +15,34 @@ import {
   ChevronDown,
   ChevronUp,
   X,
-  Video,
   FileUp,
-  Zap,
   RefreshCw,
   Copy,
   Check,
-  Save,
   LayoutGrid,
   List,
-  Eye,
-  FileCheck,
-  ShieldCheck,
-  Briefcase
+  Briefcase,
+  Cloud,
+  HardDrive,
+  AlertTriangle,
+  ArrowRightLeft,
 } from 'lucide-react';
 import {
   AssetStatus,
   AssetType,
-  ASSET_STATUSES,
   ASSET_TYPES,
   createMarketingAsset,
   deleteMarketingAsset,
   fetchMarketingAssets,
+  getAssetShareUrl,
   getAssetViewUrl,
   MarketingAsset,
-  updateMarketingAssetStatus,
+  MAX_MATERIAL_FILE_BYTES,
+  migrateLocalAssetsToSupabase,
+  type MigrationProgress,
+  type MigrationResult,
 } from '../../services/marketingAssetService';
-import { getAuthHeaders } from '../../lib/supabaseClient';
+import { MigrationAlertBanner } from './MigrationAlertBanner';
 
 type MarketingRecord = {
   id: string;
@@ -58,7 +57,8 @@ type MarketingRecord = {
 
 type Product = { id: string; product_name: string };
 
-const inputClass = 'mt-1 block w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-purple-500 focus:ring-1 focus:ring-purple-500 focus:outline-none';
+const inputClass =
+  'mt-1 block w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-purple-500 focus:ring-1 focus:ring-purple-500 focus:outline-none';
 
 function detectAssetTypeFromFile(fileName: string): AssetType {
   const ext = fileName.split('.').pop()?.toLowerCase() || '';
@@ -84,24 +84,35 @@ function cleanFileNameToTitle(fileName: string): string {
   return fileName.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ').trim();
 }
 
+function formatByteSize(bytes?: number | null): string {
+  const n = Number(bytes || 0);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export const MarketingAssetLibrary: React.FC<{
   records: MarketingRecord[];
   products: Product[];
   onOpenRecord: (record: any) => void;
   userId?: string;
-}> = ({ records, products, onOpenRecord, userId }) => {
-  const strategies = useMemo(() => records.filter((r) => r.record_type === 'strategy'), [records]);
-  const operationalRecords = useMemo(
-    () => records.filter((r) => ['content', 'social', 'video', 'ad', 'media', 'funnel'].includes(r.record_type)),
-    [records]
-  );
-
+}> = ({ products, userId }) => {
   const [assets, setAssets] = useState<MarketingAsset[]>([]);
+  const [pendingLocalAssets, setPendingLocalAssets] = useState<MarketingAsset[]>([]);
   const [loading, setLoading] = useState(true);
   const [isDbReady, setIsDbReady] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+
+  // 移行ステート
+  const [migrating, setMigrating] = useState(false);
+  const [migrationProgress, setMigrationProgress] = useState<MigrationProgress | null>(null);
+  const [migrationResult, setMigrationResult] = useState<MigrationResult | null>(null);
+
+  // 削除確認モーダル用
+  const [confirmDeleteAsset, setConfirmDeleteAsset] = useState<MarketingAsset | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   // 表示モード（グリッド vs リスト）
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -131,15 +142,22 @@ export const MarketingAssetLibrary: React.FC<{
   const [productId, setProductId] = useState('');
   const [notes, setNotes] = useState('');
 
-  /* 広告開始時に、コンテンツ作成の用途『広告』として再実装する */
   const copyAssetLink = async (asset: MarketingAsset) => {
+    setError('');
     try {
-      const url = asset.external_url || (await getAssetViewUrl(asset));
-      if (url) {
-        await navigator.clipboard.writeText(url);
-        setCopiedId(asset.id);
-        setTimeout(() => setCopiedId(null), 2500);
+      const result = await getAssetShareUrl(asset);
+      if (!result.url) {
+        setError(result.error || '共有リンクを取得できませんでした。');
+        return;
       }
+      await navigator.clipboard.writeText(result.url);
+      setCopiedId(asset.id);
+      if (result.expiresInSeconds) {
+        setNotice(`「${asset.title}」の7日間有効な署名付きURLをコピーしました。`);
+      } else {
+        setNotice(`「${asset.title}」の共有リンクをコピーしました。`);
+      }
+      setTimeout(() => setCopiedId(null), 2500);
     } catch {
       setError('URLのコピーに失敗しました。');
     }
@@ -150,6 +168,7 @@ export const MarketingAssetLibrary: React.FC<{
     setError('');
     const res = await fetchMarketingAssets(userId);
     setAssets(res.assets);
+    setPendingLocalAssets(res.pendingLocalAssets);
     setIsDbReady(res.isDbReady);
     if (!res.isDbReady && res.errorMessage) {
       setError(res.errorMessage);
@@ -163,6 +182,11 @@ export const MarketingAssetLibrary: React.FC<{
 
   const handleSelectFile = (selectedFile: File) => {
     if (!selectedFile) return;
+    if (selectedFile.size > MAX_MATERIAL_FILE_BYTES) {
+      setError(`「${selectedFile.name}」は50MBの上限を超えているため選択できません。`);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
     setFile(selectedFile);
     setExternalUrl('');
     const cleanTitle = cleanFileNameToTitle(selectedFile.name);
@@ -194,7 +218,9 @@ export const MarketingAssetLibrary: React.FC<{
           } else {
             setTitle(`${parsed.hostname} 公式Webサイト`);
           }
-        } catch {}
+        } catch {
+          // ignore
+        }
       }
       setError('');
     }
@@ -248,12 +274,15 @@ export const MarketingAssetLibrary: React.FC<{
         userId
       );
 
-      if (!result.asset) {
-        setError(result.message || '保存に失敗しました。');
+      if (!result.savedToDb || !result.asset) {
+        if (result.isDbMissing) {
+          setIsDbReady(false);
+        }
+        setError(result.message || 'クラウド保管庫への保存に失敗しました。');
         return;
       }
 
-      setNotice(result.message || '素材・成果物を保管しました。');
+      setNotice(result.message || '素材・成果物をクラウド保管しました。');
       resetForm();
       await load();
     } catch (err: any) {
@@ -263,23 +292,38 @@ export const MarketingAssetLibrary: React.FC<{
     }
   };
 
-  const remove = async (asset: MarketingAsset) => {
-    if (!window.confirm(`「${asset.title}」を保管庫から削除しますか？`)) return;
+  const confirmAndRemove = async () => {
+    if (!confirmDeleteAsset) return;
+    const target = confirmDeleteAsset;
+    setDeletingId(target.id);
     setError('');
-    const result = await deleteMarketingAsset(asset);
-    if (!result.success) {
-      setError(result.message || '削除に失敗しました。');
-      return;
+    setNotice('');
+    try {
+      const result = await deleteMarketingAsset(target);
+      if (!result.success) {
+        setError(result.message || '削除に失敗しました。');
+        return;
+      }
+      setConfirmDeleteAsset(null);
+      setNotice(result.message || '素材を削除しました。');
+      await load();
+    } finally {
+      setDeletingId(null);
     }
-    setNotice(result.message || '素材を削除しました。');
-    await load();
   };
 
   const openAsset = async (asset: MarketingAsset) => {
+    setError('');
     try {
       const url = await getAssetViewUrl(asset);
       if (url) {
-        window.open(url, '_blank', 'noopener,noreferrer');
+        const a = document.createElement('a');
+        a.href = url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
       } else {
         setError('ファイルまたはリンクのURLを取得できませんでした。');
       }
@@ -288,11 +332,66 @@ export const MarketingAssetLibrary: React.FC<{
     }
   };
 
+  const handleMigrateToSupabase = async () => {
+    if (migrating || pendingLocalAssets.length === 0) return;
+    setMigrating(true);
+    setError('');
+    setNotice('');
+    setMigrationResult(null);
+    setMigrationProgress({ current: 0, total: pendingLocalAssets.length, currentTitle: '準備中…' });
+
+    try {
+      const result = await migrateLocalAssetsToSupabase({
+        items: pendingLocalAssets,
+        userId,
+        onProgress: (p) => setMigrationProgress(p),
+      });
+      setMigrationResult(result);
+
+      if (result.failedItems.length === 0) {
+        const totalOk = result.migratedCount + result.skippedDuplicateCount;
+        setNotice(`ローカル保管データ ${totalOk} 件をすべてSupabase（非公開クラウド保管庫）へ移行しました。`);
+      } else {
+        setError(
+          `${result.migratedCount} 件は移行完了しましたが、${result.failedItems.length} 件は失敗したためローカルに残しています。下の詳細をご確認ください。`
+        );
+      }
+      await load();
+    } catch (err: any) {
+      setError(err?.message || 'Supabaseへの移行中にエラーが発生しました。');
+    } finally {
+      setMigrating(false);
+      setMigrationProgress(null);
+    }
+  };
+
+  const pendingSummary = useMemo(() => {
+    let fileCount = 0;
+    let linkCount = 0;
+    let totalBytes = 0;
+    for (const item of pendingLocalAssets) {
+      if (item.source === 'upload' || item.item_type === 'file') {
+        fileCount += 1;
+        totalBytes += Number(item.file_size_bytes || 0);
+      } else {
+        linkCount += 1;
+      }
+    }
+    return {
+      total: pendingLocalAssets.length,
+      fileCount,
+      linkCount,
+      totalMb: (totalBytes / (1024 * 1024)).toFixed(1),
+    };
+  }, [pendingLocalAssets]);
+
   const filteredAssets = useMemo(() => {
     return assets.filter((asset) => {
       if (selectedTypeFilter !== 'all') {
         if (selectedTypeFilter === 'sales_doc') {
           if (asset.asset_type !== 'document') return false;
+        } else if (selectedTypeFilter === 'website') {
+          if (asset.asset_type !== 'website' && asset.asset_type !== 'landing_page') return false;
         } else if (asset.asset_type !== selectedTypeFilter) {
           return false;
         }
@@ -303,9 +402,10 @@ export const MarketingAssetLibrary: React.FC<{
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         const matchTitle = asset.title.toLowerCase().includes(q);
+        const matchFileName = asset.file_name ? asset.file_name.toLowerCase().includes(q) : false;
         const matchNotes = asset.notes ? asset.notes.toLowerCase().includes(q) : false;
         const matchUrl = asset.external_url ? asset.external_url.toLowerCase().includes(q) : false;
-        if (!matchTitle && !matchNotes && !matchUrl) return false;
+        if (!matchTitle && !matchFileName && !matchNotes && !matchUrl) return false;
       }
       return true;
     });
@@ -319,7 +419,7 @@ export const MarketingAssetLibrary: React.FC<{
           <Briefcase className="h-4 w-4 text-purple-700 shrink-0" />
           <h2 className="text-sm font-bold text-slate-900 shrink-0">資料・成果物保管庫</h2>
           <span className="hidden sm:inline text-xs text-slate-500 truncate">
-            （営業資料・配布PDF・画像動画・投稿下書きの保管場所）
+            （営業資料・配布PDF・画像動画・投稿下書きのクラウド保管場所）
           </span>
         </div>
         <button
@@ -332,17 +432,99 @@ export const MarketingAssetLibrary: React.FC<{
         </button>
       </div>
 
+      {/* DB未適用案内バナー */}
+      {!isDbReady && <MigrationAlertBanner onRefresh={load} />}
+
+      {/* 既存ローカル保管データのSupabase移行バナー */}
+      {isDbReady && pendingSummary.total > 0 && (
+        <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950 shadow-xs space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <div className="rounded-xl bg-amber-100 p-2 text-amber-700 border border-amber-200 shrink-0">
+                <AlertTriangle className="h-4 w-4" />
+              </div>
+              <div className="space-y-0.5">
+                <p className="font-bold text-slate-900">
+                  未移行のローカル保管データが見つかりました（合計 {pendingSummary.total} 件：ファイル {pendingSummary.fileCount} 件 / 約 {pendingSummary.totalMb} MB、外部リンク {pendingSummary.linkCount} 件）
+                </p>
+                <p className="text-[11px] text-amber-900/90">
+                  他のブラウザ・別端末からも共有閲覧できるよう、非公開のSupabase Storage・DBへ1件ずつ検証しながら移行します。成功したデータのみローカルから削除され、失敗分はそのまま残ります。
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void handleMigrateToSupabase()}
+              disabled={migrating}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 px-4 py-2 text-xs font-bold text-white shadow-xs transition cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              <ArrowRightLeft className={`h-3.5 w-3.5 ${migrating ? 'animate-spin' : ''}`} />
+              <span>{migrating ? 'Supabaseへ移行中…' : 'Supabaseへ移行'}</span>
+            </button>
+          </div>
+
+          {migrationProgress && (
+            <div className="space-y-1.5 rounded-xl bg-white/80 border border-amber-200 p-3">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-slate-700">
+                <span>進行中: {migrationProgress.currentTitle}</span>
+                <span>
+                  {migrationProgress.current} / {migrationProgress.total} 件
+                </span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-amber-100 overflow-hidden">
+                <div
+                  className="h-full bg-amber-600 transition-all duration-200"
+                  style={{
+                    width: `${Math.round((migrationProgress.current / Math.max(1, migrationProgress.total)) * 100)}%`,
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          {migrationResult && migrationResult.failedItems.length > 0 && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 space-y-1.5 text-rose-900">
+              <p className="font-bold text-[11px]">
+                移行に失敗したアイテム（ローカルに保持されています・再試行可能）:
+              </p>
+              <ul className="space-y-1 text-[11px]">
+                {migrationResult.failedItems.map((fail) => (
+                  <li key={fail.id} className="flex flex-col sm:flex-row sm:items-center gap-1">
+                    <span className="font-semibold">・{fail.title}:</span>
+                    <span className="text-rose-700">{fail.error}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* メッセージ */}
       {(error || notice) && (
         <div
-          className={`flex items-center gap-2 rounded-xl p-3.5 text-xs shadow-xs ${
+          className={`flex items-center justify-between gap-2 rounded-xl p-3.5 text-xs shadow-xs ${
             error
               ? 'border border-rose-200 bg-rose-50 text-rose-800'
               : 'border border-emerald-200 bg-emerald-50 text-emerald-800'
           }`}
         >
-          {error ? <X className="h-4 w-4 shrink-0 text-rose-600" /> : <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />}
-          <span className="font-medium leading-relaxed">{error || notice}</span>
+          <div className="flex items-center gap-2 min-w-0">
+            {error ? <X className="h-4 w-4 shrink-0 text-rose-600" /> : <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />}
+            <span className="font-medium leading-relaxed">{error || notice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setError('');
+              setNotice('');
+            }}
+            className="text-slate-400 hover:text-slate-700 p-0.5 cursor-pointer"
+            title="閉じる"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 
@@ -357,11 +539,11 @@ export const MarketingAssetLibrary: React.FC<{
                 営業資料・成果物を登録
               </h3>
               <p className="text-[11px] text-slate-500 mt-0.5">
-                PDF・提案書・画像動画・Webリンクを即時保管
+                PDF・提案書・画像動画・Webリンクをクラウド保管
               </p>
             </div>
             <span className="rounded-full bg-purple-50 px-2 py-0.5 text-[10px] font-semibold text-purple-700 border border-purple-200">
-              即時保管
+              クラウド保管
             </span>
           </div>
 
@@ -449,7 +631,7 @@ export const MarketingAssetLibrary: React.FC<{
                       <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
                       <span className="font-bold text-slate-900 truncate">{file.name}</span>
                       <span className="text-[10px] text-slate-500 font-mono shrink-0">
-                        ({(file.size / (1024 * 1024)).toFixed(1)} MB)
+                        ({formatByteSize(file.size)})
                       </span>
                     </div>
                     <button
@@ -524,11 +706,11 @@ export const MarketingAssetLibrary: React.FC<{
           {/* メイン保存ボタン */}
           <button
             type="submit"
-            disabled={saving || (uploadMode === 'file' ? !file : !externalUrl.trim())}
+            disabled={saving || !isDbReady || (uploadMode === 'file' ? !file : !externalUrl.trim())}
             className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-purple-600 hover:bg-purple-700 p-3 text-xs font-bold text-white shadow-xs transition cursor-pointer disabled:opacity-40"
           >
             <Upload className="h-4 w-4" />
-            {saving ? '保管庫に保存中…' : '🚀 保管庫に保存する'}
+            {saving ? 'クラウド保管庫に保存中…' : '保管庫に保存する'}
           </button>
 
           {/* 任意: 詳細紐付け設定 */}
@@ -546,7 +728,7 @@ export const MarketingAssetLibrary: React.FC<{
             </button>
 
             {showAdvanced && (
-              <div className="mt-3 space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3 animate-in fade-in duration-150 text-xs">
+              <div className="mt-3 space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-xs">
                 <div>
                   <label className="block text-slate-600 mb-1">分類の手動変更</label>
                   <select
@@ -631,11 +813,11 @@ export const MarketingAssetLibrary: React.FC<{
             <div className="flex flex-wrap items-center gap-1.5 text-xs">
               {[
                 { id: 'all', label: 'すべて' },
-                { id: 'document', label: '📄 営業提案書・資料' },
-                { id: 'image', label: '🖼️ 画像・バナー' },
-                { id: 'video', label: '🎬 動画・Reels' },
-                { id: 'website', label: '🌐 HP・Web・LP' },
-                { id: 'draft', label: '✍️ コピー・下書き' },
+                { id: 'document', label: '営業提案書・資料' },
+                { id: 'image', label: '画像・バナー' },
+                { id: 'video', label: '動画・Reels' },
+                { id: 'website', label: 'HP・Web・LP' },
+                { id: 'draft', label: 'コピー・下書き' },
               ].map((f) => (
                 <button
                   key={f.id}
@@ -660,7 +842,7 @@ export const MarketingAssetLibrary: React.FC<{
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="資料名・メモ・URLで検索"
+                  placeholder="資料名・ファイル名・メモ・URLで検索"
                   className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-8 pr-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-purple-500 focus:outline-none"
                 />
               </div>
@@ -696,11 +878,15 @@ export const MarketingAssetLibrary: React.FC<{
                   const isImage = asset.asset_type === 'image';
                   const isDoc = asset.asset_type === 'document';
                   const isCopied = copiedId === asset.id;
+                  const isFile = asset.source === 'upload' || asset.item_type === 'file';
+                  const sizeLabel = formatByteSize(asset.file_size_bytes);
 
                   return (
                     <div
                       key={asset.id}
-                      className="rounded-xl border border-slate-200 bg-white p-4 flex flex-col justify-between gap-3 hover:border-purple-300 hover:shadow-xs transition shadow-2xs group"
+                      className={`rounded-xl border bg-white p-4 flex flex-col justify-between gap-3 hover:border-purple-300 hover:shadow-xs transition shadow-2xs group ${
+                        asset.is_local ? 'border-amber-300 bg-amber-50/20' : 'border-slate-200'
+                      }`}
                     >
                       <div>
                         <div className="flex items-start justify-between gap-2">
@@ -715,7 +901,7 @@ export const MarketingAssetLibrary: React.FC<{
 
                           <button
                             type="button"
-                            onClick={() => void remove(asset)}
+                            onClick={() => setConfirmDeleteAsset(asset)}
                             className="text-slate-400 hover:text-rose-600 p-1 rounded hover:bg-rose-50 transition cursor-pointer"
                             title="削除"
                           >
@@ -727,17 +913,38 @@ export const MarketingAssetLibrary: React.FC<{
                           {asset.title}
                         </h4>
 
+                        {asset.file_name && asset.file_name !== asset.title && (
+                          <p className="mt-0.5 text-[10px] text-slate-400 truncate" title={asset.file_name}>
+                            {asset.file_name}
+                          </p>
+                        )}
+
                         {asset.notes && (
                           <p className="mt-1 text-[11px] text-slate-600 line-clamp-2 leading-normal bg-slate-50 p-1.5 rounded border border-slate-100">
                             {asset.notes}
                           </p>
                         )}
 
-                        <div className="mt-2 flex items-center gap-2 text-[10px] text-slate-500">
-                          <span>{asset.source === 'upload' ? 'ローカル保管' : '外部共有リンク'}</span>
-                          {asset.file_size_bytes ? (
-                            <span>・ {(asset.file_size_bytes / (1024 * 1024)).toFixed(1)} MB</span>
-                          ) : null}
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px]">
+                          {asset.is_local ? (
+                            <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-semibold bg-amber-100 text-amber-800 border border-amber-200">
+                              <HardDrive className="h-2.5 w-2.5" />
+                              {asset.legacySource === 'legacy_table' ? '旧テーブル（未移行）' : 'ローカル保管（未移行）'}
+                            </span>
+                          ) : isFile ? (
+                            <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              <Cloud className="h-2.5 w-2.5" />
+                              クラウド保管
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-semibold bg-sky-50 text-sky-700 border border-sky-200">
+                              <Link2 className="h-2.5 w-2.5" />
+                              外部共有リンク
+                            </span>
+                          )}
+                          {sizeLabel && (
+                            <span className="text-slate-500">・ {sizeLabel}</span>
+                          )}
                         </div>
                       </div>
 
@@ -751,7 +958,7 @@ export const MarketingAssetLibrary: React.FC<{
                               ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                               : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border border-slate-200'
                           }`}
-                          title="共有リンクをクリップボードにコピー"
+                          title={isFile ? '7日間有効な署名付きURLをコピー' : '共有リンクをクリップボードにコピー'}
                         >
                           {isCopied ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3 text-slate-500" />}
                           <span>{isCopied ? 'コピー完了' : 'リンク取得'}</span>
@@ -762,7 +969,7 @@ export const MarketingAssetLibrary: React.FC<{
                           onClick={() => void openAsset(asset)}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-[11px] font-bold transition shadow-xs cursor-pointer ml-auto"
                         >
-                          {asset.source === 'upload' ? <Download className="h-3 w-3" /> : <ExternalLink className="h-3 w-3" />}
+                          {isFile ? <Download className="h-3 w-3" /> : <ExternalLink className="h-3 w-3" />}
                           <span>開く / 閲覧</span>
                         </button>
                       </div>
@@ -775,14 +982,29 @@ export const MarketingAssetLibrary: React.FC<{
               <ul className="divide-y divide-slate-100 max-h-[560px] overflow-y-auto pr-1">
                 {filteredAssets.map((asset) => {
                   const isCopied = copiedId === asset.id;
+                  const isFile = asset.source === 'upload' || asset.item_type === 'file';
+                  const sizeLabel = formatByteSize(asset.file_size_bytes);
                   return (
                     <li key={asset.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">
                             {ASSET_TYPES.find((t) => t.value === asset.asset_type)?.label}
                           </span>
                           <span className="font-bold text-xs text-slate-900 truncate">{asset.title}</span>
+                          {asset.is_local ? (
+                            <span className="rounded px-1.5 py-0.5 text-[10px] font-semibold bg-amber-100 text-amber-800 border border-amber-200">
+                              ローカル保管（未移行）
+                            </span>
+                          ) : isFile ? (
+                            <span className="rounded px-1.5 py-0.5 text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              クラウド保管{sizeLabel ? `・${sizeLabel}` : ''}
+                            </span>
+                          ) : (
+                            <span className="rounded px-1.5 py-0.5 text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200">
+                              外部共有リンク
+                            </span>
+                          )}
                         </div>
                         {asset.notes && (
                           <p className="mt-1 text-[11px] text-slate-500 line-clamp-1">{asset.notes}</p>
@@ -808,7 +1030,7 @@ export const MarketingAssetLibrary: React.FC<{
                         </button>
                         <button
                           type="button"
-                          onClick={() => void remove(asset)}
+                          onClick={() => setConfirmDeleteAsset(asset)}
                           className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -822,6 +1044,44 @@ export const MarketingAssetLibrary: React.FC<{
           </div>
         </div>
       </div>
+
+      {/* インライン削除確認モーダル */}
+      {confirmDeleteAsset && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="rounded-xl bg-rose-50 border border-rose-200 p-2 text-rose-600 shrink-0">
+                <Trash2 className="h-5 w-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold text-slate-900">資料・成果物を削除しますか？</h3>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  「<span className="font-semibold text-slate-900">{confirmDeleteAsset.title}</span>」を保管庫から削除します。
+                  {confirmDeleteAsset.storage_path ? 'クラウドStorage上の実体ファイルも同時に削除されます。' : ''}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteAsset(null)}
+                disabled={Boolean(deletingId)}
+                className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                キャンセル
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmAndRemove()}
+                disabled={Boolean(deletingId)}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-xs font-bold text-white shadow-xs cursor-pointer disabled:opacity-50"
+              >
+                {deletingId ? '削除中…' : '削除する'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 };
