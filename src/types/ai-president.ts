@@ -34,6 +34,22 @@ export interface CharacterConfig {
   updatedAt?: number;
 }
 
+export type ChatAttachmentKind = 'image' | 'pdf' | 'text';
+
+export interface ChatAttachmentMeta {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  kind: ChatAttachmentKind;
+}
+
+export interface ChatAttachmentPayload extends ChatAttachmentMeta {
+  dataBase64?: string;
+  extractedText?: string;
+  previewDataUrl?: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -41,6 +57,8 @@ export interface ChatMessage {
   timestamp: number;
   /** この返信を生成した接続先（表示用）。切り替えが起きた場合は理由も含む */
   modelLabel?: string;
+  /** 相談時に添付されたファイルのメタデータ（本体はローカル保存しない） */
+  attachments?: ChatAttachmentMeta[];
 }
 
 // --- AI社長 / 業務管理システム用データ型 ---

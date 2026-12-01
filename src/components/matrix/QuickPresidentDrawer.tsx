@@ -12,15 +12,26 @@ import {
   Maximize2,
   Minimize2,
   Mic,
-  MicOff
+  MicOff,
+  Paperclip,
+  Upload,
 } from 'lucide-react';
-import { ApiUsageData, CharacterConfig, ChatMessage, KnowledgeItem, UserProfile } from '../../types/ai-president';
+import { ApiUsageData, CharacterConfig, ChatAttachmentPayload, ChatMessage, KnowledgeItem, UserProfile } from '../../types/ai-president';
 import { AI_WORK_MODES, AIWorkModeId } from '../../data/aiWorkModes';
 import { getAuthHeaders } from '../../lib/supabaseClient';
 import { retrieveKnowledgeContext } from '../../utils/knowledgeContext';
 import { getPageAssistantProfile, PageAssistantProfile } from '../../utils/pageAssistantProfiles';
 import { useVoiceInput } from '../../hooks/useVoiceInput';
 import { formatVoiceElapsed } from '../../utils/voiceInputSession';
+import {
+  CHAT_ATTACHMENT_ACCEPT,
+  DEFAULT_ATTACHMENT_ONLY_PROMPT,
+  MAX_CHAT_ATTACHMENTS,
+  prepareChatAttachmentFile,
+  stripChatAttachmentPayloadsForRequest,
+  stripChatAttachmentPayloadsForStorage,
+} from '../../utils/chatAttachments';
+import { MessageAttachmentsList, PendingAttachmentsBar } from '../ai-president/ChatAttachmentStrip';
 export { getPageAssistantProfile, type PageAssistantProfile };
 
 type RequestMode = 'consult' | 'action_plan' | 'external_prompt';
@@ -68,8 +79,13 @@ export const QuickPresidentDrawer: React.FC<QuickPresidentDrawerProps> = ({
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
+  const [pendingAttachments, setPendingAttachments] = useState<ChatAttachmentPayload[]>([]);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const [isPreparingFiles, setIsPreparingFiles] = useState(false);
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const {
     isListening,
@@ -114,29 +130,77 @@ export const QuickPresidentDrawer: React.FC<QuickPresidentDrawerProps> = ({
 
   if (!isOpen) return null;
 
+  const handleAddFiles = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList || []);
+    if (files.length === 0) return;
+    setAttachmentError(null);
+    setIsPreparingFiles(true);
+    try {
+      let nextList = [...pendingAttachments];
+      const errors: string[] = [];
+      for (const file of files) {
+        if (nextList.length >= MAX_CHAT_ATTACHMENTS) {
+          errors.push(`添付ファイルは1回につき最大${MAX_CHAT_ATTACHMENTS}件までです。`);
+          break;
+        }
+        try {
+          const prepared = await prepareChatAttachmentFile(file, nextList);
+          nextList = [...nextList, prepared];
+        } catch (err) {
+          errors.push(err instanceof Error ? err.message : 'ファイルの読み込みに失敗しました。');
+        }
+      }
+      setPendingAttachments(nextList);
+      if (errors.length > 0) {
+        setAttachmentError(errors[0]);
+      }
+    } finally {
+      setIsPreparingFiles(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = Array.from(e.clipboardData?.files || []);
+    if (files.length > 0) {
+      e.preventDefault();
+      void handleAddFiles(files);
+    }
+  };
+
   const handleSend = async (textToSend?: string) => {
     stopListening({ discardPending: true });
     setVoiceError(null);
-    const text = textToSend || input;
-    if (!text.trim() || isLoading) return;
+    const rawText = textToSend ?? input;
+    const attachmentsToSend = !textToSend && pendingAttachments.length > 0 ? [...pendingAttachments] : undefined;
+    const effectiveText = rawText.trim() || (attachmentsToSend ? DEFAULT_ATTACHMENT_ONLY_PROMPT : '');
+    if (!effectiveText || isLoading || isPreparingFiles) return;
+
+    const storedAttachments = stripChatAttachmentPayloadsForStorage(attachmentsToSend);
+    const requestAttachments = stripChatAttachmentPayloadsForRequest(attachmentsToSend);
 
     const userMsg: ChatMessage = {
       id: `user-${Date.now()}`,
       role: 'user',
-      content: text.trim(),
+      content: effectiveText,
       timestamp: Date.now(),
+      ...(storedAttachments ? { attachments: storedAttachments } : {}),
     };
 
     setMessages((prev) => [...prev, userMsg]);
     if (!textToSend) {
       setInput('');
+      setPendingAttachments([]);
+      setAttachmentError(null);
     }
     setIsLoading(true);
 
     try {
       const authHeaders = await getAuthHeaders();
       const retrievedKnowledge = knowledgeItems.length > 0
-        ? await retrieveKnowledgeContext(knowledgeItems, text.trim(), selectedWorkModeId)
+        ? await retrieveKnowledgeContext(knowledgeItems, effectiveText, selectedWorkModeId)
         : '';
       const pageContext = '現在開いているページ: ' + pageProfile.label + '（画面ID: ' + pageId + '）。依頼モード: ' + requestMode + '。ページ固有の業務役割を選んで回答してください。画面上の個別顧客・案件データは自動共有されていないため、未提示の個別顧客情報を推測しないでください。';
       const combinedKnowledgeContext = retrievedKnowledge
@@ -147,11 +211,12 @@ export const QuickPresidentDrawer: React.FC<QuickPresidentDrawerProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify({
-          message: text.trim(),
+          message: effectiveText,
           history: messages.slice(-6).map((m) => ({
             role: m.role,
             content: m.content,
           })),
+          ...(requestAttachments ? { attachments: requestAttachments } : {}),
           character,
           userProfile,
           workModeId: selectedWorkModeId,
@@ -161,7 +226,10 @@ export const QuickPresidentDrawer: React.FC<QuickPresidentDrawerProps> = ({
         }),
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data?.error || `HTTP error ${response.status}`);
+      }
       if (data.usage) {
         onRecordUsage?.({
           endpoint: 'chat',
@@ -206,9 +274,39 @@ export const QuickPresidentDrawer: React.FC<QuickPresidentDrawerProps> = ({
   ];
 
   return (
-    <div className={isExpanded
-      ? "fixed inset-4 z-50 bg-white border border-slate-200 rounded-2xl shadow-2xl flex flex-col"
-      : "fixed inset-y-0 right-0 z-50 w-full max-w-md bg-white border-l border-slate-200 shadow-2xl flex flex-col animate-in slide-in-from-right duration-200"}>
+    <div
+      onDragOver={(e) => {
+        if (e.dataTransfer?.types?.includes('Files')) {
+          e.preventDefault();
+          if (!isDraggingFiles) setIsDraggingFiles(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+          setIsDraggingFiles(false);
+        }
+      }}
+      onDrop={(e) => {
+        if (e.dataTransfer?.files?.length) {
+          e.preventDefault();
+          setIsDraggingFiles(false);
+          void handleAddFiles(e.dataTransfer.files);
+        } else {
+          setIsDraggingFiles(false);
+        }
+      }}
+      className={isExpanded
+        ? "fixed inset-4 z-50 bg-white border border-slate-200 rounded-2xl shadow-2xl flex flex-col"
+        : "fixed inset-y-0 right-0 z-50 w-full max-w-md bg-white border-l border-slate-200 shadow-2xl flex flex-col animate-in slide-in-from-right duration-200"}
+    >
+      {isDraggingFiles && (
+        <div className="absolute inset-0 z-30 bg-purple-950/30 backdrop-blur-[2px] border-2 border-dashed border-purple-500 rounded-2xl flex items-center justify-center pointer-events-none">
+          <div className="bg-white px-4 py-3 rounded-xl shadow-xl border border-purple-200 flex items-center gap-2 text-purple-800 font-bold text-xs">
+            <Upload className="w-4 h-4 text-purple-600" />
+            <span>ドロップして資料・画像を添付</span>
+          </div>
+        </div>
+      )}
       {/* Drawer Header */}
       <div className="p-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
         <div className="flex items-center gap-3">
@@ -282,6 +380,7 @@ export const QuickPresidentDrawer: React.FC<QuickPresidentDrawerProps> = ({
                   : 'bg-white text-slate-900 border border-slate-200 rounded-bl-xs shadow-2xs'
               }`}
             >
+              {m.role === 'user' && <MessageAttachmentsList attachments={m.attachments} compact />}
               {m.content}
             </div>
             <span className="text-[9px] text-slate-400 mt-1 px-1">
@@ -343,6 +442,40 @@ export const QuickPresidentDrawer: React.FC<QuickPresidentDrawerProps> = ({
             </button>
           </div>
         )}
+        {attachmentError && (
+          <div role="alert" className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-[11px] text-rose-700">
+            <span>{attachmentError}</span>
+            <button
+              type="button"
+              onClick={() => setAttachmentError(null)}
+              className="text-rose-500 hover:text-rose-800 p-0.5 cursor-pointer"
+              aria-label="閉じる"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+        )}
+        <PendingAttachmentsBar
+          attachments={pendingAttachments}
+          onRemove={(id) => {
+            setPendingAttachments((prev) => prev.filter((item) => item.id !== id));
+            setAttachmentError(null);
+          }}
+          compact
+          disabled={isLoading}
+        />
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept={CHAT_ATTACHMENT_ACCEPT}
+          onChange={(e) => {
+            if (e.target.files) {
+              void handleAddFiles(e.target.files);
+            }
+          }}
+          className="hidden"
+        />
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -361,10 +494,25 @@ export const QuickPresidentDrawer: React.FC<QuickPresidentDrawerProps> = ({
                 handleSend();
               }
             }}
-            placeholder={speechSupported ? 'AI社長に指示・相談を入力（マイクで音声入力も可能）...' : 'AI社長に指示・相談を入力...'}
+            onPaste={handlePaste}
+            placeholder={speechSupported ? 'AI社長に指示・相談を入力（添付・画像貼付・音声も可）...' : 'AI社長に指示・相談を入力（添付・ドラッグ可）...'}
             disabled={isLoading}
             className="flex-1 resize-none bg-white border border-slate-200 rounded-xl px-3.5 py-2 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs leading-relaxed max-h-40 disabled:opacity-50"
           />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isLoading || isPreparingFiles || pendingAttachments.length >= MAX_CHAT_ATTACHMENTS}
+            title={`ファイルを添付（画像・PDF・Word・Excel・CSV等 / 最大${MAX_CHAT_ATTACHMENTS}件）`}
+            aria-label="ファイルを添付"
+            className={`p-2 rounded-xl border transition-colors shadow-2xs cursor-pointer disabled:opacity-40 ${
+              pendingAttachments.length > 0
+                ? 'bg-purple-50 text-purple-700 border-purple-200'
+                : 'bg-white text-slate-500 border-slate-200 hover:text-purple-700 hover:bg-purple-50 hover:border-purple-200'
+            }`}
+          >
+            <Paperclip className="w-4 h-4" />
+          </button>
           <button
             type="button"
             onClick={toggleListening}
@@ -381,7 +529,7 @@ export const QuickPresidentDrawer: React.FC<QuickPresidentDrawerProps> = ({
           </button>
           <button
             type="submit"
-            disabled={!input.trim() || isLoading}
+            disabled={(!input.trim() && pendingAttachments.length === 0) || isLoading || isPreparingFiles}
             title="送信"
             aria-label="送信"
             className="p-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white disabled:opacity-40 transition-colors shadow-sm cursor-pointer"
@@ -389,6 +537,9 @@ export const QuickPresidentDrawer: React.FC<QuickPresidentDrawerProps> = ({
             <Send className="w-4 h-4" />
           </button>
         </form>
+        <p className="text-[10px] text-slate-400">
+          画像・PDF・Word・Excel・CSV等に対応（最大{MAX_CHAT_ATTACHMENTS}件）。
+        </p>
       </div>
     </div>
   );

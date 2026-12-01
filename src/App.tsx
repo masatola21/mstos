@@ -64,6 +64,7 @@ import {
   CharacterConfig,
   UserProfile,
   ChatMessage,
+  ChatAttachmentPayload,
   Project,
   TaskItem,
   ApprovalItem,
@@ -83,6 +84,11 @@ import {
   TaskKind,
   TaskRelatedRecordType,
 } from './types';
+import {
+  DEFAULT_ATTACHMENT_ONLY_PROMPT,
+  stripChatAttachmentPayloadsForRequest,
+  stripChatAttachmentPayloadsForStorage,
+} from './utils/chatAttachments';
 import { MarketingScenario } from './types/marketing';
 import {
   loadCharacters,
@@ -2230,14 +2236,24 @@ function AppContent() {
   };
 
   // --- Chat Messaging & Streaming ---
-  const handleSendMessage = async (text: string, workModeId: AIWorkModeId = 'president') => {
-    if (!text.trim() || isStreaming) return;
+  const handleSendMessage = async (
+    text: string,
+    workModeId: AIWorkModeId = 'president',
+    attachments?: ChatAttachmentPayload[]
+  ) => {
+    const hasAttachments = Array.isArray(attachments) && attachments.length > 0;
+    const effectiveText = text.trim() || (hasAttachments ? DEFAULT_ATTACHMENT_ONLY_PROMPT : '');
+    if (!effectiveText || isStreaming) return;
+
+    const storedAttachments = stripChatAttachmentPayloadsForStorage(attachments);
+    const requestAttachments = stripChatAttachmentPayloadsForRequest(attachments);
 
     const userMsg: ChatMessage = {
       id: `user-${Date.now()}`,
       role: 'user',
-      content: text,
+      content: effectiveText,
       timestamp: Date.now(),
+      ...(storedAttachments ? { attachments: storedAttachments } : {}),
     };
 
     const chatKey = `${activeCharacter.id}:${workModeId}`;
@@ -2282,7 +2298,7 @@ function AppContent() {
         topGoal,
         userProfile,
       });
-      const knowledgeContext = await retrieveKnowledgeContext(knowledgeItems, text, workModeId);
+      const knowledgeContext = await retrieveKnowledgeContext(knowledgeItems, effectiveText, workModeId);
 
       const authHeaders = await getAuthHeaders();
       const response = await fetch('/api/chat', {
@@ -2291,6 +2307,7 @@ function AppContent() {
         signal: abortController.signal,
         body: JSON.stringify({
           messages: buildBoundedChatContext(newHistory),
+          ...(requestAttachments ? { attachments: requestAttachments } : {}),
           character: {
             ...activeCharacter,
             userProfile,

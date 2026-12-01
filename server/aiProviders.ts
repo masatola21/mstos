@@ -7,10 +7,20 @@ import {
   buildModelChain,
   describeTarget,
 } from '../src/data/aiModels.js';
+import { buildAttachmentContextText } from '../src/utils/chatAttachments.js';
+
+export interface ProviderAttachment {
+  fileName: string;
+  mimeType: string;
+  kind: 'image' | 'pdf' | 'text';
+  dataBase64?: string;
+  extractedText?: string;
+}
 
 export interface ProviderMessage {
   role: 'user' | 'model';
   content: string;
+  attachments?: ProviderAttachment[];
 }
 
 export interface ProviderUsage {
@@ -179,9 +189,29 @@ async function callGemini(
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     let emitted = false;
     try {
+      const contents = request.messages.map((m) => {
+        const attachmentText = buildAttachmentContextText(m.attachments);
+        const combinedText = attachmentText ? `${m.content}\n\n${attachmentText}` : m.content;
+        const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [
+          { text: combinedText },
+        ];
+        if (Array.isArray(m.attachments)) {
+          for (const att of m.attachments) {
+            if ((att.kind === 'image' || att.kind === 'pdf') && att.dataBase64) {
+              parts.push({
+                inlineData: {
+                  mimeType: att.mimeType,
+                  data: att.dataBase64,
+                },
+              });
+            }
+          }
+        }
+        return { role: m.role, parts };
+      });
       const stream = await getGemini().models.generateContentStream({
         model: target.model,
-        contents: request.messages.map((m) => ({ role: m.role, parts: [{ text: m.content }] })),
+        contents,
         config,
       });
       let usageMetadata: any = null;
@@ -236,7 +266,28 @@ async function callOpenAiCompatible(
         temperature: request.temperature,
         messages: [
           ...(request.systemInstruction ? [{ role: 'system', content: request.systemInstruction }] : []),
-          ...request.messages.map((m) => ({ role: m.role === 'model' ? 'assistant' : 'user', content: m.content })),
+          ...request.messages.map((m) => {
+            const role = m.role === 'model' ? 'assistant' : 'user';
+            const attachmentText = buildAttachmentContextText(m.attachments);
+            const pdfNotice = (m.attachments || [])
+              .filter((att) => att.kind === 'pdf')
+              .map((att) => `[注意: 添付PDF「${att.fileName}」の直接読込にはGeminiモデルが必要です。]`)
+              .join('\n');
+            const fullText = [m.content, attachmentText, pdfNotice].filter(Boolean).join('\n\n');
+            const imageParts = (m.attachments || [])
+              .filter((att) => att.kind === 'image' && att.dataBase64)
+              .map((att) => ({
+                type: 'image_url' as const,
+                image_url: { url: `data:${att.mimeType};base64,${att.dataBase64}` },
+              }));
+            if (imageParts.length > 0 && role === 'user') {
+              return {
+                role,
+                content: [{ type: 'text', text: fullText }, ...imageParts],
+              };
+            }
+            return { role, content: fullText };
+          }),
         ],
       }),
     });

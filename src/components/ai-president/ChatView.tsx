@@ -16,14 +16,22 @@ import {
   ClipboardList,
   Target,
   X,
+  Paperclip,
+  Upload,
 } from 'lucide-react';
-import { CharacterConfig, ChatMessage, UserProfile, ProposedPlan, ApiUsageData } from '../types';
+import { CharacterConfig, ChatMessage, ChatAttachmentPayload, UserProfile, ProposedPlan, ApiUsageData } from '../types';
 import { ChatMessageContent } from './ChatMessageContent';
+import { PendingAttachmentsBar, MessageAttachmentsList } from './ChatAttachmentStrip';
 import { getColorScheme } from '../../utils/theme';
 import { AI_WORK_MODES, AIWorkModeId, RoleAIOverrides, getAIWorkMode, resolveWorkMode } from '../../data/aiWorkModes';
 import { getAuthHeaders } from '../../lib/supabaseClient';
 import { useVoiceInput } from '../../hooks/useVoiceInput';
 import { formatVoiceElapsed } from '../../utils/voiceInputSession';
+import {
+  CHAT_ATTACHMENT_ACCEPT,
+  MAX_CHAT_ATTACHMENTS,
+  prepareChatAttachmentFile,
+} from '../../utils/chatAttachments';
 
 interface ChatViewProps {
   character: CharacterConfig;
@@ -34,7 +42,7 @@ interface ChatViewProps {
   selectedWorkModeId: AIWorkModeId;
   roleOverrides?: RoleAIOverrides;
   onSelectWorkMode: (id: AIWorkModeId) => void;
-  onSendMessage: (text: string, workModeId?: AIWorkModeId) => void;
+  onSendMessage: (text: string, workModeId?: AIWorkModeId, attachments?: ChatAttachmentPayload[]) => void;
   onClearMessages: () => void;
   onUpdateUserProfile: (profile: UserProfile) => void;
   isStreaming: boolean;
@@ -70,9 +78,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [isExtractingMemory, setIsExtractingMemory] = useState(false);
   const [memoryNotification, setMemoryNotification] = useState<string | null>(null);
+  const [pendingAttachments, setPendingAttachments] = useState<ChatAttachmentPayload[]>([]);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const [isPreparingFiles, setIsPreparingFiles] = useState(false);
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const {
     isListening,
@@ -123,13 +136,56 @@ export const ChatView: React.FC<ChatViewProps> = ({
     }
   }, [messages, isStreaming, ttsEnabled]);
 
+  const handleAddFiles = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList || []);
+    if (files.length === 0) return;
+    setAttachmentError(null);
+    setIsPreparingFiles(true);
+    try {
+      let nextList = [...pendingAttachments];
+      const errors: string[] = [];
+      for (const file of files) {
+        if (nextList.length >= MAX_CHAT_ATTACHMENTS) {
+          errors.push(`添付ファイルは1回につき最大${MAX_CHAT_ATTACHMENTS}件までです。`);
+          break;
+        }
+        try {
+          const prepared = await prepareChatAttachmentFile(file, nextList);
+          nextList = [...nextList, prepared];
+        } catch (err) {
+          errors.push(err instanceof Error ? err.message : 'ファイルの読み込みに失敗しました。');
+        }
+      }
+      setPendingAttachments(nextList);
+      if (errors.length > 0) {
+        setAttachmentError(errors[0]);
+      }
+    } finally {
+      setIsPreparingFiles(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = Array.from(e.clipboardData?.files || []);
+    if (files.length > 0) {
+      e.preventDefault();
+      void handleAddFiles(files);
+    }
+  };
+
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     stopListening({ discardPending: true });
     setVoiceError(null);
-    if (!inputText.trim() || isStreaming) return;
-    onSendMessage(inputText.trim(), selectedWorkModeId);
+    if ((!inputText.trim() && pendingAttachments.length === 0) || isStreaming || isPreparingFiles) return;
+    const attachmentsToSend = pendingAttachments.length > 0 ? [...pendingAttachments] : undefined;
+    onSendMessage(inputText.trim(), selectedWorkModeId, attachmentsToSend);
     setInputText('');
+    setPendingAttachments([]);
+    setAttachmentError(null);
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
     }
@@ -207,7 +263,37 @@ export const ChatView: React.FC<ChatViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-[calc(100vh-180px)] min-h-[420px] bg-[#f8fafc] rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+    <div
+      onDragOver={(e) => {
+        if (e.dataTransfer?.types?.includes('Files')) {
+          e.preventDefault();
+          if (!isDraggingFiles) setIsDraggingFiles(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+          setIsDraggingFiles(false);
+        }
+      }}
+      onDrop={(e) => {
+        if (e.dataTransfer?.files?.length) {
+          e.preventDefault();
+          setIsDraggingFiles(false);
+          void handleAddFiles(e.dataTransfer.files);
+        } else {
+          setIsDraggingFiles(false);
+        }
+      }}
+      className="relative flex flex-col h-[calc(100vh-180px)] min-h-[420px] bg-[#f8fafc] rounded-2xl border border-slate-200 shadow-sm overflow-hidden"
+    >
+      {isDraggingFiles && (
+        <div className="absolute inset-0 z-30 bg-purple-950/30 backdrop-blur-[2px] border-2 border-dashed border-purple-500 rounded-2xl flex items-center justify-center pointer-events-none">
+          <div className="bg-white px-6 py-4 rounded-2xl shadow-xl border border-purple-200 flex items-center gap-3 text-purple-800 font-bold text-sm">
+            <Upload className="w-5 h-5 text-purple-600" />
+            <span>ここにファイルをドロップしてAI社長に相談</span>
+          </div>
+        </div>
+      )}
       {/* Character Profile Top Banner */}
       <div className="border-b border-slate-200 bg-white px-4 py-2">
         <div className="max-w-4xl mx-auto flex items-center justify-between gap-2">
@@ -416,7 +502,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     }`}
                   >
                     {isUser ? (
-                      <p className="text-sm md:text-[15px] whitespace-pre-wrap leading-relaxed">{msg.content}</p>
+                      <>
+                        <MessageAttachmentsList attachments={msg.attachments} />
+                        <p className="text-sm md:text-[15px] whitespace-pre-wrap leading-relaxed">{msg.content}</p>
+                      </>
                     ) : (
                       <ChatMessageContent
                         content={msg.content}
@@ -558,6 +647,42 @@ export const ChatView: React.FC<ChatViewProps> = ({
             </div>
           )}
 
+          {attachmentError && (
+            <div role="alert" className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs text-rose-700">
+              <span>{attachmentError}</span>
+              <button
+                type="button"
+                onClick={() => setAttachmentError(null)}
+                className="text-rose-500 hover:text-rose-800 p-0.5 cursor-pointer"
+                aria-label="閉じる"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          <PendingAttachmentsBar
+            attachments={pendingAttachments}
+            onRemove={(id) => {
+              setPendingAttachments((prev) => prev.filter((item) => item.id !== id));
+              setAttachmentError(null);
+            }}
+            disabled={isStreaming}
+          />
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            accept={CHAT_ATTACHMENT_ACCEPT}
+            onChange={(e) => {
+              if (e.target.files) {
+                void handleAddFiles(e.target.files);
+              }
+            }}
+            className="hidden"
+          />
+
           <form onSubmit={handleSubmit} className="relative flex items-end gap-2 bg-white rounded-2xl border border-slate-200 focus-within:border-purple-500 focus-within:ring-2 focus-within:ring-purple-500/20 transition-all p-1.5 shadow-2xs">
             <textarea
               ref={textareaRef}
@@ -565,12 +690,29 @@ export const ChatView: React.FC<ChatViewProps> = ({
               value={inputText}
               onChange={handleTextareaChange}
               onKeyDown={handleKeyDown}
-              placeholder={speechSupported ? `${selectedWorkMode.name} に指示・相談を入力（マイクで音声入力も可能）...` : `${selectedWorkMode.name} に指示・相談を入力してください...`}
+              onPaste={handlePaste}
+              placeholder={speechSupported ? `${selectedWorkMode.name} に指示・相談を入力（添付・画像貼付・音声入力も可能）...` : `${selectedWorkMode.name} に指示・相談を入力（ファイルの添付・ドラッグも可能）...`}
               disabled={isStreaming}
               className="w-full resize-none bg-transparent px-3 py-2 text-sm md:text-[15px] text-slate-900 placeholder-slate-400 focus:outline-none min-h-[44px] max-h-[180px] leading-relaxed disabled:opacity-50"
             />
 
             <div className="flex items-center gap-1 shrink-0 pb-1 pr-1">
+              {/* File Attachment button */}
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isStreaming || isPreparingFiles || pendingAttachments.length >= MAX_CHAT_ATTACHMENTS}
+                title={`ファイルを添付（画像・PDF・Word・Excel・CSV等 / 最大${MAX_CHAT_ATTACHMENTS}件）`}
+                aria-label="ファイルを添付"
+                className={`p-2 rounded-xl transition-all cursor-pointer disabled:opacity-40 ${
+                  pendingAttachments.length > 0
+                    ? 'bg-purple-50 text-purple-700 border border-purple-200'
+                    : 'text-slate-400 hover:text-purple-700 hover:bg-purple-50'
+                }`}
+              >
+                <Paperclip className="w-4 h-4" />
+              </button>
+
               {/* Mic Speech Recognition button */}
               <button
                 type="button"
@@ -600,10 +742,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
               ) : (
                 <button
                   type="submit"
-                  disabled={!inputText.trim()}
+                  disabled={(!inputText.trim() && pendingAttachments.length === 0) || isPreparingFiles}
                   title="送信"
                   className={`p-2.5 rounded-xl font-bold transition-all shadow-sm cursor-pointer ${
-                    inputText.trim()
+                    (inputText.trim() || pendingAttachments.length > 0) && !isPreparingFiles
                       ? 'bg-purple-600 hover:bg-purple-700 text-white shadow-purple-600/20'
                       : 'bg-slate-100 text-slate-400 cursor-not-allowed shadow-none'
                   }`}
@@ -613,6 +755,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
               )}
             </div>
           </form>
+          <p className="text-[10px] text-slate-400 px-1">
+            対応形式: 画像・PDF・Word・Excel・PowerPoint・CSV・テキスト（1回最大{MAX_CHAT_ATTACHMENTS}件）。長期保存する資料はナレッジ管理をご活用ください。
+          </p>
         </div>
       </div>
     </div>
