@@ -463,6 +463,7 @@ export const INFLOW_TAG_COLORS: Record<string, string> = {
   '流入:LinkedIn': '#0284C7',
   '流入:Instagram': '#DB2777',
   '流入:X': '#0F172A',
+  '流入:YouTube': '#DC2626',
 };
 
 export function getInflowLabel(sourceKey: string): string {
@@ -704,7 +705,7 @@ export async function ensureStandardPublicForms(supabaseClient?: any): Promise<v
         booking_url: 'https://timerex.net/s/mstcorp/c3dd3eea',
         material_url: null,
         questions: [
-          { id: 'q_hear_about', label: 'どこで知りましたか？（認知経路）', type: 'select', required: false, options: ['Instagram', 'Threads', 'Facebook', 'LinkedIn', 'ブログ', '検索', '紹介', 'メール', 'その他'] },
+          { id: 'q_hear_about', label: 'どこで知りましたか？（認知経路）', type: 'select', required: false, options: ['Instagram', 'Threads', 'Facebook', 'LinkedIn', 'YouTube', 'ブログ', '検索', '紹介', 'メール', 'その他'] },
         ],
       },
       privacy_notice: 'ご入力いただいた個人情報は、お問い合わせへの回答およびご案内にのみ利用いたします。',
@@ -744,7 +745,7 @@ export async function ensureStandardPublicForms(supabaseClient?: any): Promise<v
           { id: 'q_ideal_future', label: '目指したい未来', type: 'radio', required: true },
           { id: 'q_free_notes', label: DIAGNOSIS_FREE_NOTES_LABEL, type: 'textarea', required: false },
           ...DIAGNOSIS_COMPANY_PROFILE_QUESTIONS,
-          { id: 'q_hear_about', label: 'どこで知りましたか？（認知経路）', type: 'select', required: false, options: ['Instagram', 'Threads', 'Facebook', 'LinkedIn', 'ブログ', '検索', '紹介', 'メール', 'その他'] },
+          { id: 'q_hear_about', label: 'どこで知りましたか？（認知経路）', type: 'select', required: false, options: ['Instagram', 'Threads', 'Facebook', 'LinkedIn', 'YouTube', 'ブログ', '検索', '紹介', 'メール', 'その他'] },
         ],
       },
       privacy_notice: 'ご入力いただいた個人情報は、診断結果の作成およびご連絡にのみ利用いたします。',
@@ -792,7 +793,7 @@ export async function ensureStandardPublicForms(supabaseClient?: any): Promise<v
                 label: 'どこで知りましたか？（認知経路）',
                 type: 'select',
                 required: false,
-                options: ['Instagram', 'Threads', 'Facebook', 'LinkedIn', 'ブログ', '検索', '紹介', 'メール', 'その他'],
+                options: ['Instagram', 'Threads', 'Facebook', 'LinkedIn', 'YouTube', 'ブログ', '検索', '紹介', 'メール', 'その他'],
               },
             ],
           };

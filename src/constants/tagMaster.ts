@@ -147,6 +147,14 @@ export const UNIFIED_TAG_MASTER: MasterTag[] = [
     color: '#0f172a',
     description: 'X（旧Twitter）投稿・固定ポスト（utm_source=x）経由でのアクセス時に自動付与',
   },
+  {
+    id: 'tag_inflow_youtube',
+    name: '流入:YouTube',
+    category: 'inflow',
+    categoryLabel: '流入・選択',
+    color: '#dc2626',
+    description: 'YouTube動画概要欄・プロフィール（utm_source=youtube）経由、または認知経路でYouTube選択時に自動付与',
+  },
 
   // 行動・進捗ステータス (フォーム回答・面談予約・進捗)
   {

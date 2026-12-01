@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Sparkles,
   Check,
@@ -33,7 +33,7 @@ import {
 } from '../../utils/contentResearchContext';
 
 export interface SocialPlatformConfig {
-  id: 'threads' | 'facebook' | 'linkedin' | 'instagram' | 'x';
+  id: 'threads' | 'facebook' | 'linkedin' | 'instagram' | 'x' | 'youtube';
   name: string;
   badge: string;
   maxChars?: number;
@@ -75,6 +75,12 @@ export const PLATFORMS: SocialPlatformConfig[] = [
     badge: '140字',
     maxChars: 140,
     intentUrl: (text) => `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}`,
+  },
+  {
+    id: 'youtube',
+    name: 'YouTube',
+    badge: '概要欄・投稿',
+    maxChars: 5000,
   },
 ];
 
@@ -120,7 +126,7 @@ export const VIDEO_FORMATS: VideoFormatConfig[] = [
 ];
 
 export interface GeneratedPostCandidate {
-  platform: 'threads' | 'facebook' | 'linkedin' | 'instagram' | 'x';
+  platform: 'threads' | 'facebook' | 'linkedin' | 'instagram' | 'x' | 'youtube';
   text: string;
   hashtags: string;
   imagePrompt: string;
@@ -186,7 +192,7 @@ export const SocialMediaBroadcastStudio: React.FC<{
   const [freeformNotes, setFreeformNotes] = useState<string>('');
 
   // 媒体・スタイル設定（対象商品は任意＆デフォルト未選択）
-  const [selectedPlatforms, setSelectedPlatforms] = useState<Array<'threads' | 'facebook' | 'linkedin' | 'instagram' | 'x'>>([
+  const [selectedPlatforms, setSelectedPlatforms] = useState<Array<'threads' | 'facebook' | 'linkedin' | 'instagram' | 'x' | 'youtube'>>([
     'threads',
     'facebook',
     'x',
@@ -209,7 +215,7 @@ export const SocialMediaBroadcastStudio: React.FC<{
 
   // 投稿エディタ状態（AI生成前でも最初から手動で書ける）
   const [candidates, setCandidates] = useState<Record<string, GeneratedPostCandidate>>({});
-  const [previewTab, setPreviewTab] = useState<'threads' | 'facebook' | 'linkedin' | 'instagram' | 'x'>('threads');
+  const [previewTab, setPreviewTab] = useState<'threads' | 'facebook' | 'linkedin' | 'instagram' | 'x' | 'youtube'>('threads');
   const [refineInstruction, setRefineInstruction] = useState<string>('');
 
   // 動画構成案・台本・アイデア作成用ステート
@@ -534,6 +540,7 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針（方向性）】\n$
 - linkedin: ビジネス・経営層向けに論理的かつ簡潔な知見共有。
 - instagram: 保存したくなる要点まとめ・キャプション形式。
 - x: 140字以内厳守（URLやタグ分も含めて短く鋭く）。
+- youtube: 動画概要欄・コミュニティ投稿向けに、要点・チャプター風の整理・自然なCTAと誘導リンク案内。
 
 必ず以下のJSON形式（\`\`\`json ... \`\`\`）のみで返してください。
 {
@@ -998,6 +1005,16 @@ ${activeVideoDraft.scriptBody}
         message: 'Instagram用の本文をコピーしました。Instagram画面で画像と一緒に貼り付けて投稿してください。',
       });
       window.open('https://www.instagram.com/', '_blank', 'noopener,noreferrer');
+      return;
+    }
+
+    if (previewTab === 'youtube') {
+      navigator.clipboard.writeText(fullText);
+      setFeedback({
+        type: 'info',
+        message: 'YouTube用の本文をコピーしました。YouTube Studioの動画概要欄やコミュニティ投稿に貼り付けてご使用ください。',
+      });
+      window.open('https://studio.youtube.com/', '_blank', 'noopener,noreferrer');
       return;
     }
 
@@ -1816,7 +1833,11 @@ ${activeVideoDraft.scriptBody}
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
                     <span>
-                      {previewTab === 'instagram' ? 'コピーしてInstagramを開く' : `${activePlatformConfig?.name} の投稿画面を開く`}
+                      {previewTab === 'instagram'
+                        ? 'コピーしてInstagramを開く'
+                        : previewTab === 'youtube'
+                        ? 'コピーしてYouTubeを開く'
+                        : `${activePlatformConfig?.name} の投稿画面を開く`}
                     </span>
                   </button>
                 </div>

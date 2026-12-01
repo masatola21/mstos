@@ -7,6 +7,7 @@
  * - タグマスターの流入タグ定義
  */
 
+import { readFileSync } from 'node:fs';
 import { normalizeUtmParams, getInflowLabel, INFLOW_SOURCE_LABELS } from '../server.js';
 import { migrateTrackingMediaList, ROUND6_DEFAULT_PRESET_IDS } from '../src/utils/marketingStorage.js';
 import { TRACKING_MEDIA_PRESETS } from '../src/components/marketing/MarketingQuickLinksHub.js';
@@ -77,6 +78,7 @@ async function runTests() {
     assert(getInflowLabel('facebook') === 'Facebook', 'facebook -> Facebook');
     assert(getInflowLabel('linkedin') === 'LinkedIn', 'linkedin -> LinkedIn');
     assert(getInflowLabel('x') === 'X', 'x -> X');
+    assert(getInflowLabel('youtube') === 'YouTube', 'youtube -> YouTube');
 
     // 未知の値はそのまま表示
     assert(getInflowLabel('external_pr_2026') === 'external_pr_2026', 'Unknown key returned as-is');
@@ -141,6 +143,16 @@ async function runTests() {
       bookingTag!.description.includes('手動') || bookingTag!.description.includes('手動付与'),
       '個別相談予約済み description must explicitly state manual assignment'
     );
+
+    const youtubeTag = inflowTags.find((t) => t.name === '流入:YouTube');
+    assert(!!youtubeTag, '流入:YouTube tag must exist');
+
+    const acquisitionSource = readFileSync(new URL('../src/components/marketing/AIAcquisitionOperationsView.tsx', import.meta.url), 'utf-8');
+    assert(acquisitionSource.includes("'YouTube'"), 'AIAcquisitionOperationsView must include YouTube in strategy SNS options');
+
+    const studioSource = readFileSync(new URL('../src/components/marketing/SocialMediaBroadcastStudio.tsx', import.meta.url), 'utf-8');
+    assert(studioSource.includes("id: 'youtube'"), 'SocialMediaBroadcastStudio must include YouTube in PLATFORMS');
+
     console.log('  ✓ UNIFIED_TAG_MASTER inflow definitions passed');
   }
 

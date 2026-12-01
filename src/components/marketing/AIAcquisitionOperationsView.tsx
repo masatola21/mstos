@@ -37,7 +37,7 @@ const fields: Record<RecordType, Field[]> = {
     { key: 'goal', label: '集客目標・目的（LINE友だち追加／診断／資料請求／問い合わせ など）', kind: 'textarea' },
     { key: 'needs', label: '顧客の課題・ニーズ', kind: 'textarea' },
     { key: 'strengths', label: '強み・訴求ポイント', kind: 'textarea' },
-    { key: 'snsPlatforms', label: '使うSNS（1〜2つ推奨、最大3）', kind: 'multiselect', options: ['Threads', 'Facebook', 'LinkedIn', 'Instagram', 'X'] },
+    { key: 'snsPlatforms', label: '使うSNS（1〜2つ推奨、最大3）', kind: 'multiselect', options: ['Threads', 'Facebook', 'LinkedIn', 'Instagram', 'X', 'YouTube'] },
     { key: 'postingFrequency', label: '投稿頻度', kind: 'select', options: ['週2〜3回（推奨）', '平日毎日', '週1回', '月数回'] },
     { key: 'contentPillars', label: '投稿の柱（複数選択可）', kind: 'multiselect', options: ['記事の要約・ノウハウ', '改善事例・実績', 'よくある質問（FAQ）', 'お知らせ・最新情報', '日々の気づき・経営コラム'] },
     { key: 'channels', label: '使う運用ツール（通常戦略）', kind: 'multiselect', options: expandableToolTypes },
@@ -53,12 +53,12 @@ const fields: Record<RecordType, Field[]> = {
   content: [
     { key: 'target', label: 'ターゲット' }, { key: 'pain', label: '顧客の課題', kind: 'textarea' }, { key: 'theme', label: '発信テーマ' },
     { key: 'message', label: '伝える内容', kind: 'textarea' }, { key: 'appeal', label: '訴求ポイント', kind: 'textarea' },
-    { key: 'cta', label: 'CTA' }, { key: 'destination', label: '誘導先' }, { key: 'channels', label: '使用媒体', placeholder: 'note、X、Instagram など' }, { key: 'strategyContext', label: '集客戦略からの運用方針', kind: 'textarea' },
+    { key: 'cta', label: 'CTA' }, { key: 'destination', label: '誘導先' }, { key: 'channels', label: '使用媒体', placeholder: 'note、X、Instagram、YouTube など' }, { key: 'strategyContext', label: '集客戦略からの運用方針', kind: 'textarea' },
     { key: 'status', label: '制作状況', kind: 'select', options: ['企画', '制作中', '確認待ち', '承認済み', '公開済み'] },
     { key: 'publishDate', label: '公開予定日', kind: 'date' }, { key: 'campaign', label: '関連キャンペーン' },
   ],
   social: [
-    { key: 'platform', label: '媒体', kind: 'select', options: ['note', 'Facebook', 'Threads', 'X', 'Instagram', 'LinkedIn'] },
+    { key: 'platform', label: '媒体', kind: 'select', options: ['note', 'Facebook', 'Threads', 'X', 'Instagram', 'LinkedIn', 'YouTube'] },
     { key: 'target', label: 'ターゲット' }, { key: 'strategyContext', label: '集客戦略からの運用方針', kind: 'textarea' },
     { key: 'content', label: '投稿文・制作指示', kind: 'textarea' }, { key: 'assetUrl', label: '画像・動画などの素材URL' },
     { key: 'publishDate', label: '公開予定日', kind: 'date' }, { key: 'publishedUrl', label: '公開URL' },

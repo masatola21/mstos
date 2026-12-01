@@ -416,7 +416,7 @@ export const PublicIntakeForm: React.FC<{ slug: string }> = ({ slug }) => {
                     className={inputClass}
                   >
                     <option value="">選択してください（任意）</option>
-                    {['Instagram', 'Threads', 'Facebook', 'LinkedIn', 'ブログ', '検索', '紹介', 'メール', 'その他'].map((option) => (
+                    {['Instagram', 'Threads', 'Facebook', 'LinkedIn', 'YouTube', 'ブログ', '検索', '紹介', 'メール', 'その他'].map((option) => (
                       <option key={option} value={option}>{option}</option>
                     ))}
                   </select>
