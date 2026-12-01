@@ -22,6 +22,8 @@ import { ChatMessageContent } from './ChatMessageContent';
 import { getColorScheme } from '../../utils/theme';
 import { AI_WORK_MODES, AIWorkModeId, RoleAIOverrides, getAIWorkMode, resolveWorkMode } from '../../data/aiWorkModes';
 import { getAuthHeaders } from '../../lib/supabaseClient';
+import { useVoiceInput } from '../../hooks/useVoiceInput';
+import { formatVoiceElapsed } from '../../utils/voiceInputSession';
 
 interface ChatViewProps {
   character: CharacterConfig;
@@ -65,17 +67,25 @@ export const ChatView: React.FC<ChatViewProps> = ({
 }) => {
   const [inputText, setInputText] = useState('');
   const [ttsEnabled, setTtsEnabled] = useState(false);
-  const [isListening, setIsListening] = useState(false);
-  const [speechSupported, setSpeechSupported] = useState(false);
-  const [voiceError, setVoiceError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [isExtractingMemory, setIsExtractingMemory] = useState(false);
   const [memoryNotification, setMemoryNotification] = useState<string | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const recognitionRef = useRef<any>(null);
-  const baseInputRef = useRef<string>('');
+
+  const {
+    isListening,
+    speechSupported,
+    voiceError,
+    setVoiceError,
+    elapsedSeconds,
+    toggleListening,
+    stopListening,
+  } = useVoiceInput({
+    value: inputText,
+    onChange: setInputText,
+  });
 
   const scheme = getColorScheme(character.avatarColor);
   const selectedWorkMode = resolveWorkMode(getAIWorkMode(selectedWorkModeId), roleOverrides);
@@ -85,99 +95,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  // Handle Speech Recognition (Web Speech API)
+  // Auto-resize textarea for both typed and voice-dictated input
   useEffect(() => {
-    const SpeechRecognition =
-      typeof window !== 'undefined'
-        ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
-        : null;
-    if (!SpeechRecognition) {
-      setSpeechSupported(false);
-      return;
-    }
-
-    setSpeechSupported(true);
-    const recognition = new SpeechRecognition();
-    recognition.continuous = false;
-    recognition.interimResults = true;
-    recognition.lang = 'ja-JP';
-
-    recognition.onresult = (event: any) => {
-      const transcript = Array.from(event.results)
-        .map((result: any) => result?.[0]?.transcript || '')
-        .join('');
-      const base = baseInputRef.current;
-      setInputText(base ? `${base}${transcript}` : transcript);
-      setVoiceError(null);
-      if (textareaRef.current) {
-        textareaRef.current.style.height = 'auto';
-        textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 180)}px`;
-      }
-    };
-
-    recognition.onend = () => {
-      setIsListening(false);
-    };
-
-    recognition.onerror = (event: any) => {
-      setIsListening(false);
-      const code = String(event?.error || '');
-      if (code === 'aborted') return;
-      if (code === 'not-allowed' || code === 'service-not-allowed') {
-        setVoiceError('マイクの使用が許可されていません。ブラウザの権限設定をご確認ください。');
-      } else if (code === 'no-speech') {
-        setVoiceError('音声を検出できませんでした。マイクに近づいて再度お試しください。');
-      } else if (code === 'audio-capture') {
-        setVoiceError('マイクが見つかりません。機器の接続をご確認ください。');
-      } else if (code === 'network') {
-        setVoiceError('音声認識の通信エラーが発生しました。');
-      } else {
-        setVoiceError('音声認識を完了できませんでした。もう一度お試しください。');
-      }
-    };
-
-    recognitionRef.current = recognition;
-
-    return () => {
-      try {
-        recognition.abort();
-      } catch {
-        // ignore cleanup error
-      }
-      recognitionRef.current = null;
-    };
-  }, []);
-
-  const stopListening = () => {
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch {
-        // ignore if already stopped
-      }
-    }
-    setIsListening(false);
-  };
-
-  const toggleListening = () => {
-    setVoiceError(null);
-    if (!recognitionRef.current) {
-      setVoiceError('お使いのブラウザは音声入力に対応していません（Chrome・Edge・Safari等でご利用ください）。');
-      return;
-    }
-    if (isListening) {
-      stopListening();
-      return;
-    }
-    try {
-      baseInputRef.current = inputText;
-      recognitionRef.current.start();
-      setIsListening(true);
-    } catch {
-      setIsListening(false);
-      setVoiceError('音声入力を開始できませんでした。少し待ってから再度お試しください。');
-    }
-  };
+    if (!textareaRef.current) return;
+    textareaRef.current.style.height = 'auto';
+    textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 180)}px`;
+  }, [inputText]);
 
   // Text-To-Speech function
   const speakText = (text: string) => {
@@ -202,12 +125,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    stopListening();
+    stopListening({ discardPending: true });
     setVoiceError(null);
     if (!inputText.trim() || isStreaming) return;
     onSendMessage(inputText.trim(), selectedWorkModeId);
     setInputText('');
-    baseInputRef.current = '';
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
     }
@@ -606,14 +528,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
           {isListening && (
             <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700">
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
-                <span>音声入力中… 話しかけてください</span>
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping shrink-0" />
+                <span className="truncate">
+                  音声入力中（{formatVoiceElapsed(elapsedSeconds)}）… 途中の一時停止もそのまま続けられます
+                </span>
               </div>
               <button
                 type="button"
-                onClick={stopListening}
-                className="text-[11px] font-bold text-rose-700 hover:text-rose-900 underline cursor-pointer"
+                onClick={() => stopListening()}
+                className="text-[11px] font-bold text-rose-700 hover:text-rose-900 underline cursor-pointer shrink-0"
               >
                 停止
               </button>

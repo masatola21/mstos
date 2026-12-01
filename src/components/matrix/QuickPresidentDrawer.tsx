@@ -19,6 +19,8 @@ import { AI_WORK_MODES, AIWorkModeId } from '../../data/aiWorkModes';
 import { getAuthHeaders } from '../../lib/supabaseClient';
 import { retrieveKnowledgeContext } from '../../utils/knowledgeContext';
 import { getPageAssistantProfile, PageAssistantProfile } from '../../utils/pageAssistantProfiles';
+import { useVoiceInput } from '../../hooks/useVoiceInput';
+import { formatVoiceElapsed } from '../../utils/voiceInputSession';
 export { getPageAssistantProfile, type PageAssistantProfile };
 
 type RequestMode = 'consult' | 'action_plan' | 'external_prompt';
@@ -66,102 +68,27 @@ export const QuickPresidentDrawer: React.FC<QuickPresidentDrawerProps> = ({
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
-  const [isListening, setIsListening] = useState(false);
-  const [speechSupported, setSpeechSupported] = useState(false);
-  const [voiceError, setVoiceError] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const recognitionRef = useRef<any>(null);
-  const baseInputRef = useRef<string>('');
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
+  const {
+    isListening,
+    speechSupported,
+    voiceError,
+    setVoiceError,
+    elapsedSeconds,
+    toggleListening,
+    stopListening,
+  } = useVoiceInput({
+    value: input,
+    onChange: setInput,
+  });
+
   useEffect(() => {
-    const SpeechRecognition =
-      typeof window !== 'undefined'
-        ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
-        : null;
-    if (!SpeechRecognition) {
-      setSpeechSupported(false);
-      return;
-    }
-
-    setSpeechSupported(true);
-    const recognition = new SpeechRecognition();
-    recognition.continuous = false;
-    recognition.interimResults = true;
-    recognition.lang = 'ja-JP';
-
-    recognition.onresult = (event: any) => {
-      const transcript = Array.from(event.results)
-        .map((result: any) => result?.[0]?.transcript || '')
-        .join('');
-      const base = baseInputRef.current;
-      setInput(base ? `${base}${transcript}` : transcript);
-      setVoiceError(null);
-    };
-
-    recognition.onend = () => {
-      setIsListening(false);
-    };
-
-    recognition.onerror = (event: any) => {
-      setIsListening(false);
-      const code = String(event?.error || '');
-      if (code === 'aborted') return;
-      if (code === 'not-allowed' || code === 'service-not-allowed') {
-        setVoiceError('マイクの使用が許可されていません。ブラウザの権限設定をご確認ください。');
-      } else if (code === 'no-speech') {
-        setVoiceError('音声を検出できませんでした。マイクに近づいて再度お試しください。');
-      } else if (code === 'audio-capture') {
-        setVoiceError('マイクが見つかりません。機器の接続をご確認ください。');
-      } else if (code === 'network') {
-        setVoiceError('音声認識の通信エラーが発生しました。');
-      } else {
-        setVoiceError('音声認識を完了できませんでした。もう一度お試しください。');
-      }
-    };
-
-    recognitionRef.current = recognition;
-
-    return () => {
-      try {
-        recognition.abort();
-      } catch {
-        // ignore cleanup error
-      }
-      recognitionRef.current = null;
-    };
-  }, []);
-
-  const stopListening = () => {
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch {
-        // ignore if already stopped
-      }
-    }
-    setIsListening(false);
-  };
-
-  const toggleListening = () => {
-    setVoiceError(null);
-    if (!recognitionRef.current) {
-      setVoiceError('お使いのブラウザは音声入力に対応していません（Chrome・Edge・Safari等でご利用ください）。');
-      return;
-    }
-    if (isListening) {
-      stopListening();
-      return;
-    }
-    try {
-      baseInputRef.current = input;
-      recognitionRef.current.start();
-      setIsListening(true);
-    } catch {
-      setIsListening(false);
-      setVoiceError('音声入力を開始できませんでした。少し待ってから再度お試しください。');
-    }
-  };
+    if (!inputRef.current) return;
+    inputRef.current.style.height = 'auto';
+    inputRef.current.style.height = `${Math.min(inputRef.current.scrollHeight, 160)}px`;
+  }, [input]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -169,7 +96,7 @@ export const QuickPresidentDrawer: React.FC<QuickPresidentDrawerProps> = ({
       return;
     }
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [isOpen, messages]);
+  }, [isOpen, messages, stopListening]);
 
   useEffect(() => {
     stopListening();
@@ -183,12 +110,12 @@ export const QuickPresidentDrawer: React.FC<QuickPresidentDrawerProps> = ({
       content: profile.label + 'の画面を開いています。担当AIを選んで相談できます。画面上の顧客・案件データは自動送信しません。必要な情報をメッセージに含めてください。',
       timestamp: Date.now(),
     }]);
-  }, [pageId]);
+  }, [pageId, setVoiceError, stopListening]);
 
   if (!isOpen) return null;
 
   const handleSend = async (textToSend?: string) => {
-    stopListening();
+    stopListening({ discardPending: true });
     setVoiceError(null);
     const text = textToSend || input;
     if (!text.trim() || isLoading) return;
@@ -203,7 +130,6 @@ export const QuickPresidentDrawer: React.FC<QuickPresidentDrawerProps> = ({
     setMessages((prev) => [...prev, userMsg]);
     if (!textToSend) {
       setInput('');
-      baseInputRef.current = '';
     }
     setIsLoading(true);
 
@@ -389,14 +315,16 @@ export const QuickPresidentDrawer: React.FC<QuickPresidentDrawerProps> = ({
       <div className="p-3 border-t border-slate-200 bg-white space-y-2">
         {isListening && (
           <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-[11px] font-semibold text-rose-700">
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
-              <span>音声入力中… 話しかけてください</span>
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping shrink-0" />
+              <span className="truncate">
+                音声入力中（{formatVoiceElapsed(elapsedSeconds)}）… 一時停止しても続けられます
+              </span>
             </div>
             <button
               type="button"
-              onClick={stopListening}
-              className="text-[10px] font-bold text-rose-700 hover:text-rose-900 underline cursor-pointer"
+              onClick={() => stopListening()}
+              className="text-[10px] font-bold text-rose-700 hover:text-rose-900 underline cursor-pointer shrink-0"
             >
               停止
             </button>
@@ -435,7 +363,7 @@ export const QuickPresidentDrawer: React.FC<QuickPresidentDrawerProps> = ({
             }}
             placeholder={speechSupported ? 'AI社長に指示・相談を入力（マイクで音声入力も可能）...' : 'AI社長に指示・相談を入力...'}
             disabled={isLoading}
-            className="flex-1 resize-none bg-white border border-slate-200 rounded-xl px-3.5 py-2 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs leading-relaxed max-h-28 disabled:opacity-50"
+            className="flex-1 resize-none bg-white border border-slate-200 rounded-xl px-3.5 py-2 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs leading-relaxed max-h-40 disabled:opacity-50"
           />
           <button
             type="button"
