@@ -5,6 +5,7 @@ import { MEDIA_TEMPLATE_ARTICLES } from '../../data/mediaTemplateArticles';
 import { HpProductListingManager } from './HpProductListingManager';
 import { parseSeoCsv, resolvePageInfo, type ParseCsvResult } from '../../utils/seoCsvParser';
 import { parseVideoEmbed } from '../../utils/mediaVideoEmbed';
+import type { VideoToArticleDraftPayload } from '../../utils/videoSocialLink';
 
 type Kind = 'media' | 'article' | 'product' | 'seo' | 'rewrite' | 'attribution';
 type Row = {
@@ -34,7 +35,16 @@ export const OwnMediaWorkspace: React.FC<{
   onAskAI?: (prompt: string) => void;
   strategyContext?: string;
   userId?: string;
-}> = ({ products, onAskAI, strategyContext = '', userId: propUserId }) => {
+  initialArticleDraft?: VideoToArticleDraftPayload | null;
+  onConsumeInitialArticleDraft?: () => void;
+}> = ({
+  products,
+  onAskAI,
+  strategyContext = '',
+  userId: propUserId,
+  initialArticleDraft,
+  onConsumeInitialArticleDraft,
+}) => {
   const [tab, setTab] = useState<Tab>('articles');
   const [rows, setRows] = useState<Row[]>([]);
   const [userId, setUserId] = useState(propUserId || '');
@@ -188,6 +198,37 @@ export const OwnMediaWorkspace: React.FC<{
   useEffect(() => {
     void load();
   }, []);
+
+  useEffect(() => {
+    if (!initialArticleDraft) return;
+    setTab('articles');
+    setEditing(null);
+    setTitle(initialArticleDraft.title || '');
+    setProductId(initialArticleDraft.productId || '');
+    setPayload({
+      mediaId: media[0]?.id ?? DEFAULT_OFFICIAL_MEDIA.id,
+      publishStatus: '下書き',
+      category: '経営改善・利益改善',
+      slug: '',
+      keyword: initialArticleDraft.keyword || '',
+      outline: initialArticleDraft.outline || '',
+      body: initialArticleDraft.bodyDraft || '',
+      metaTitle: '',
+      metaDescription: initialArticleDraft.metaDescription || '',
+      cta: initialArticleDraft.cta || '',
+      thumbnailUrl: '',
+      videoUrl: initialArticleDraft.videoUrl || '',
+    });
+    setForm(true);
+    setNotice('');
+    setError('');
+    setAiError('');
+    setCmsResult(null);
+    setAiNotice(
+      '🎬 動画作成・SNS運用から動画データを読み込みました！「AIで記事構成・本文を一括生成」を押すとこの動画内容をもとにSEO記事へ展開できます（動画URLがある場合はそのまま記事上部に埋め込まれます）。'
+    );
+    onConsumeInitialArticleDraft?.();
+  }, [initialArticleDraft]);
 
   // 自社公式HP・オウンドメディア URL設定の保存
   const handleSaveUrlConfig = async () => {
@@ -665,6 +706,8 @@ export const OwnMediaWorkspace: React.FC<{
         `- メディア情報: ${targetMedia?.title || '自社オウンドメディア'} (${targetMedia?.payload?.target || 'ビジネスパーソン'})`,
         `- 集客戦略の文脈: ${strategyContext || '質の高い見込み客獲得'}`,
         ...(payload.videoUrl?.trim() ? [`- 記事内の解説動画URL: ${payload.videoUrl.trim()}（本文の適切な箇所で「あわせて解説動画もご覧ください」等と自然に案内してください）`] : []),
+        ...(payload.outline?.trim() ? [`- 参考構成・下書きメモ:\n${payload.outline.trim().slice(0, 800)}`] : []),
+        ...(payload.body?.trim() ? [`- 元となる動画台本・下書き内容（この内容・主張をベースに、読み応えのあるSEO記事として膨らませてください）:\n${payload.body.trim().slice(0, 1800)}`] : []),
         '',
         '【出力JSONフォーマット】',
         '{',

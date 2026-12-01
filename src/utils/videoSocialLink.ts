@@ -248,3 +248,129 @@ export function resolvePlatformsForLinkedVideo<T extends string>(
   }
   return currentPlatforms;
 }
+
+export interface VideoIdeaItem {
+  title: string;
+  hook?: string;
+  pain?: string;
+  flow?: string;
+}
+
+export function parseVideoIdeasFromText(rawText?: string | null): VideoIdeaItem[] {
+  const text = String(rawText || '').trim();
+  if (!text) return [];
+
+  // Split blocks starting with 案1 / 【案1】 / 1. / 1) etc.
+  const blocks = text
+    .split(/\n(?=(?:【?\s*案\s*\d+|#+\s*案\s*\d+|\d+\s*[.．)）]\s*))/g)
+    .map((b) => b.trim())
+    .filter(Boolean);
+
+  if (blocks.length <= 1) return [];
+
+  const items: VideoIdeaItem[] = [];
+  for (const block of blocks.slice(0, 6)) {
+    const lines = block.split('\n').map((l) => l.trim()).filter(Boolean);
+    if (!lines.length) continue;
+    const rawFirst = lines[0]
+      .replace(/^【?\s*案\s*\d+\s*[:：】]?\s*/, '')
+      .replace(/^\d+\s*[.．)）]\s*/, '')
+      .replace(/^(?:企画タイトル|タイトル)\s*[:：]\s*/, '')
+      .trim();
+
+    let title = rawFirst;
+    let hook = '';
+    let pain = '';
+    let flow = '';
+
+    for (const line of lines.slice(1)) {
+      const cleaned = line.replace(/^[-・*]\s*/, '').trim();
+      if (!title || /^(?:企画タイトル|タイトル)\s*[:：]/.test(cleaned)) {
+        const m = cleaned.match(/^(?:企画タイトル|タイトル)\s*[:：]\s*(.+)$/);
+        if (m) {
+          title = m[1].trim();
+          continue;
+        }
+      }
+      const hookMatch = cleaned.match(/^(?:サムネ文言|フック|冒頭フック)\s*[:：]\s*(.+)$/);
+      if (hookMatch) {
+        hook = hookMatch[1].trim();
+        continue;
+      }
+      const painMatch = cleaned.match(/^(?:狙う悩み|ターゲット悩み|課題)\s*[:：]\s*(.+)$/);
+      if (painMatch) {
+        pain = painMatch[1].trim();
+        continue;
+      }
+      const flowMatch = cleaned.match(/^(?:流れ|構成|概要)\s*[:：]\s*(.+)$/);
+      if (flowMatch) {
+        flow = flowMatch[1].trim();
+      }
+    }
+
+    if (title) {
+      items.push({
+        title: title.slice(0, 80),
+        hook: hook || undefined,
+        pain: pain || undefined,
+        flow: flow || lines.slice(1).join(' / ').slice(0, 180) || undefined,
+      });
+    }
+  }
+
+  return items;
+}
+
+export interface VideoToArticleDraftPayload {
+  title: string;
+  videoUrl: string;
+  outline: string;
+  bodyDraft: string;
+  keyword?: string;
+  metaDescription?: string;
+  cta?: string;
+  productId?: string;
+}
+
+export function buildArticleDraftFromVideo(params: {
+  titleHook?: string;
+  scriptBody?: string;
+  visualNotes?: string;
+  ctaLine?: string;
+  captionText?: string;
+  videoUrl?: string;
+  keyword?: string;
+  productId?: string;
+}): VideoToArticleDraftPayload {
+  const cleanTitle = (params.titleHook || '').trim().replace(/^[「『]|[」』]$/g, '') || '動画解説記事（下書き）';
+  const cleanUrl = (params.videoUrl || '').trim();
+  const cleanScript = (params.scriptBody || '').trim();
+  const cleanCta = (params.ctaLine || '').trim();
+  const cleanCaption = (params.captionText || '').trim();
+
+  const outlineLines = [
+    `## 動画テーマ：${cleanTitle}`,
+    '### 1. 多くの経営者がつまずきやすいポイント（課題の背景）',
+    '### 2. 動画でお伝えしている解決アプローチと要点',
+    '### 3. 明日から実践できるチェックリスト・まとめ',
+  ];
+
+  const bodyParts = [
+    cleanCaption || `${cleanTitle}について、動画のポイントを記事でも分かりやすくまとめました。`,
+    cleanScript
+      ? `【動画の解説内容・要点】\n${cleanScript}`
+      : '【解説ポイント】\nここに動画の要点を補足する解説文を記載してください（上の「AIで記事構成・本文を一括生成」を押すと自動でSEO記事化できます）。',
+    cleanCta || '詳しい改善の進め方は、無料経営診断や公式LINEからお気軽にご相談ください。',
+  ].filter(Boolean);
+
+  return {
+    title: cleanTitle.slice(0, 80),
+    videoUrl: cleanUrl,
+    outline: outlineLines.join('\n'),
+    bodyDraft: bodyParts.join('\n\n'),
+    keyword: (params.keyword || '').trim() || undefined,
+    metaDescription: cleanCaption ? cleanCaption.replace(/#\S+/g, '').trim().slice(0, 120) : undefined,
+    cta: cleanCta || undefined,
+    productId: params.productId || undefined,
+  };
+}

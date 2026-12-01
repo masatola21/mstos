@@ -8,6 +8,7 @@ import { OwnMediaWorkspace } from './OwnMediaWorkspace';
 import { MarketingAssetLibrary } from './MarketingAssetLibrary';
 import { MarketingQuickLinksHub } from './MarketingQuickLinksHub';
 import { SocialMediaBroadcastStudio } from './SocialMediaBroadcastStudio';
+import type { VideoToArticleDraftPayload } from '../../utils/videoSocialLink';
 
 type RecordType = 'strategy' | 'content' | 'social' | 'video' | 'ad' | 'media' | 'funnel' | 'result' | 'proposal';
 type ViewTab = RecordType | 'analysis' | 'media' | 'assets' | 'social_studio';
@@ -237,6 +238,7 @@ export const AIAcquisitionOperationsView: React.FC<{
   const [externalDraft, setExternalDraft] = useState('');
   const [externalReview, setExternalReview] = useState('');
   const [pendingToolDrafts, setPendingToolDrafts] = useState<Array<{ record_type: RecordType; title: string; payload: Record<string, string> }>>([]);
+  const [pendingArticleDraft, setPendingArticleDraft] = useState<VideoToArticleDraftPayload | null>(null);
 
   const executeLoad = async (silent = false) => {
     const db = getSupabase();
@@ -656,6 +658,8 @@ export const AIAcquisitionOperationsView: React.FC<{
             <OwnMediaWorkspace
               products={products}
               onAskAI={onSendPresidentSummary}
+              initialArticleDraft={pendingArticleDraft}
+              onConsumeInitialArticleDraft={() => setPendingArticleDraft(null)}
               strategyContext={
                 records.find((record) => record.record_type === 'strategy')
                   ? JSON.stringify({
@@ -1089,7 +1093,16 @@ export const AIAcquisitionOperationsView: React.FC<{
             </section>
           )}
 
-          {activeTab === 'social_studio' && <SocialMediaBroadcastStudio onNavigateTab={onNavigateTab} />}
+          {activeTab === 'social_studio' && (
+            <SocialMediaBroadcastStudio
+              onNavigateTab={onNavigateTab}
+              onCreateHpArticleFromVideo={(draft) => {
+                setPendingArticleDraft(draft);
+                setActiveTab('media');
+                try { localStorage.setItem('ai_acquisition_active_tab', 'media'); } catch {}
+              }}
+            />
+          )}
 
           {activeTab === 'strategy' && !formVisible && (
             <section className="space-y-3">

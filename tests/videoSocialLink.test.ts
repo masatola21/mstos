@@ -2,9 +2,11 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+  buildArticleDraftFromVideo,
   buildVideoLinkedSnsContext,
   collectLinkedVideoSources,
   extractFirstVideoUrlFromText,
+  parseVideoIdeasFromText,
   resolvePlatformsForLinkedVideo,
 } from '../src/utils/videoSocialLink.js';
 
@@ -123,6 +125,77 @@ describe('Video-to-SNS Linkage Tests', () => {
     );
     assert.ok(studioSource.includes("id: 'video_link'"));
     assert.ok(studioSource.includes('handleCreateSnsFromActiveVideo'));
-    assert.ok(studioSource.includes('この動画に連動したSNS投稿を作成'));
+    assert.ok(studioSource.includes('連動SNS投稿を作成'));
+  });
+
+  it('parses structured 5-video ideas from 案1〜案5 and numbered text blocks', () => {
+    const rawIdeas = [
+      '【案1】利益が残らない会社の共通点',
+      '- フック: 売上増でも通帳が減る理由',
+      '- 狙う悩み: 忙しさの割に手元資金が残らない',
+      '- 流れ: 粗利の落とし穴→固定費チェック→改善の第一歩',
+      '',
+      '【案2】属人化を3日で剥がすマニュアル術',
+      '- フック: 社長が休めない会社はここが危ない',
+      '- 狙う悩み: 特定の社員が抜けると現場が止まる',
+      '- 流れ: 業務棚卸し→動画マニュアル化→チェックリスト運用',
+    ].join('\n');
+
+    const parsed = parseVideoIdeasFromText(rawIdeas);
+    assert.equal(parsed.length, 2);
+    assert.deepEqual(parsed[0], {
+      title: '利益が残らない会社の共通点',
+      hook: '売上増でも通帳が減る理由',
+      pain: '忙しさの割に手元資金が残らない',
+      flow: '粗利の落とし穴→固定費チェック→改善の第一歩',
+    });
+    assert.equal(parsed[1].title, '属人化を3日で剥がすマニュアル術');
+    assert.equal(parsed[1].hook, '社長が休めない会社はここが危ない');
+
+    // Ignores single plain paragraphs without list structure
+    assert.deepEqual(parseVideoIdeasFromText('ただの1段落メモです。'), []);
+  });
+
+  it('builds HP article draft payload from a video draft and verifies routine/HP handoff wiring', () => {
+    const draftPayload = buildArticleDraftFromVideo({
+      titleHook: '「社長が現場を離れる3つの仕組み」',
+      scriptBody: '[00:00-00:03] まだ現場に入り続けていませんか？\n[00:03-00:45] 仕組み化の3ステップ',
+      ctaLine: 'プロフィールの無料診断をお試しください',
+      captionText: '仕組み化の基本を1分で解説！ #経営改善',
+      videoUrl: 'https://youtube.com/shorts/abc123XYZ_0',
+      keyword: '業務仕組み化',
+      productId: 'prod-123',
+    });
+
+    assert.equal(draftPayload.title, '社長が現場を離れる3つの仕組み');
+    assert.equal(draftPayload.videoUrl, 'https://youtube.com/shorts/abc123XYZ_0');
+    assert.equal(draftPayload.keyword, '業務仕組み化');
+    assert.equal(draftPayload.productId, 'prod-123');
+    assert.equal(draftPayload.cta, 'プロフィールの無料診断をお試しください');
+    assert.equal(draftPayload.metaDescription, '仕組み化の基本を1分で解説！');
+    assert.match(draftPayload.outline, /動画テーマ：社長が現場を離れる3つの仕組み/);
+    assert.match(draftPayload.bodyDraft, /\[00:03-00:45\] 仕組み化の3ステップ/);
+
+    const studioSource = readFileSync(
+      new URL('../src/components/marketing/SocialMediaBroadcastStudio.tsx', import.meta.url),
+      'utf-8',
+    );
+    const ownMediaSource = readFileSync(
+      new URL('../src/components/marketing/OwnMediaWorkspace.tsx', import.meta.url),
+      'utf-8',
+    );
+    const opsSource = readFileSync(
+      new URL('../src/components/marketing/AIAcquisitionOperationsView.tsx', import.meta.url),
+      'utf-8',
+    );
+
+    assert.ok(studioSource.includes('aiVideoPrompt'));
+    assert.ok(studioSource.includes('handleRunVerticalShortRoutine'));
+    assert.ok(studioSource.includes('handleSendVideoToHpArticle'));
+    assert.ok(ownMediaSource.includes('initialArticleDraft'));
+    assert.ok(ownMediaSource.includes('onConsumeInitialArticleDraft'));
+    assert.ok(opsSource.includes('pendingArticleDraft'));
+    assert.ok(opsSource.includes('onCreateHpArticleFromVideo'));
   });
 });
+
