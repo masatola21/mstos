@@ -1,0 +1,318 @@
+import type { KnowledgeItem } from '../types/ai-president';
+import {
+  buildAutoContentContext,
+  type AutoContentContextResult,
+  type ResearchArticle,
+  type ResearchAsset,
+  type ResearchProduct,
+} from './contentResearchContext';
+import type { VideoToArticleDraftPayload } from './videoSocialLink';
+
+export type ArticleLengthMode = 'standard' | 'deep';
+
+export interface ArticleToSnsDraftPayload {
+  articleId: string;
+  title: string;
+  outline?: string;
+  body?: string;
+  keyword?: string;
+  metaDescription?: string;
+  publishedUrl?: string;
+  slug?: string;
+  videoUrl?: string;
+  productId?: string;
+}
+
+export function formatStrategyContextForArticle(rawContext?: string | null): string {
+  const raw = String(rawContext || '').trim();
+  if (!raw) return '';
+  if (!raw.startsWith('{')) return raw;
+
+  try {
+    const parsed = JSON.parse(raw) as { title?: string; payload?: Record<string, string> };
+    const p = parsed?.payload || {};
+    const lines = [
+      parsed?.title ? `戦略名: ${parsed.title}` : '',
+      p.target ? `ターゲット顧客: ${p.target}` : '',
+      p.needs ? `顧客の課題・ニーズ: ${p.needs}` : '',
+      p.strengths ? `自社の強み・訴求ポイント: ${p.strengths}` : '',
+      p.goal ? `集客目標・ゴール: ${p.goal}` : '',
+      p.contentPolicy ? `コンテンツ方針: ${p.contentPolicy}` : '',
+      p.contentPillars ? `発信の柱: ${p.contentPillars}` : '',
+      p.destination ? `誘導先（CTA）: ${p.destination}` : '',
+    ].filter(Boolean);
+    return lines.join('\n');
+  } catch {
+    return raw;
+  }
+}
+
+export function buildArticleDraftFromSns(params: {
+  platformLabel?: string;
+  postText: string;
+  hashtags?: string;
+  theme?: string;
+  angle?: string;
+  productId?: string;
+  knowledgeTitle?: string;
+}): VideoToArticleDraftPayload {
+  const rawPost = String(params.postText || '').trim();
+  const cleanLines = rawPost
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !/^https?:\/\//i.test(line) && !line.startsWith('#'));
+
+  const firstHook = (cleanLines[0] || '')
+    .replace(/^[【\[「『]|[】\]」』]$/g, '')
+    .replace(/[#*_`]/g, '')
+    .trim();
+
+  const resolvedTitle =
+    (params.theme || '').trim() ||
+    (firstHook ? firstHook.slice(0, 60) : 'SNS発信テーマの深掘り解説記事');
+
+  const hashtagKeywords = String(params.hashtags || '')
+    .split(/[\s,、]+/)
+    .map((t) => t.replace(/^#/, '').trim())
+    .filter(Boolean)
+    .slice(0, 4)
+    .join(', ');
+
+  const resolvedKeyword = hashtagKeywords || (params.theme || '').trim() || undefined;
+
+  const outline = [
+    `## ${resolvedTitle}`,
+    '### 1. 多くの現場で起きている課題と背景（SNSで伝えた要点の深掘り）',
+    '### 2. なぜうまくいかないのか？見落とされがちな原因',
+    '### 3. 具体的な解決ステップと実践のポイント',
+    '### 4. よくある疑問・つまずきへの対策とまとめ',
+  ].join('\n');
+
+  const memoParts = [
+    params.platformLabel ? `【元となったSNS投稿（${params.platformLabel}）】` : '【元となったSNS投稿】',
+    rawPost,
+    params.angle?.trim() ? `\n【切り口・補足】\n${params.angle.trim()}` : '',
+    params.knowledgeTitle?.trim() ? `\n【参照していた社内ナレッジ】\n${params.knowledgeTitle.trim()}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  return {
+    title: resolvedTitle,
+    videoUrl: '',
+    outline,
+    bodyDraft: '',
+    keyword: resolvedKeyword,
+    metaDescription: firstHook ? firstHook.slice(0, 120) : undefined,
+    productId: params.productId || undefined,
+    sourceMemo: memoParts,
+    sourceLabel: params.platformLabel ? `${params.platformLabel}の投稿` : 'SNS投稿',
+    articleLength: 'deep',
+  };
+}
+
+export function buildArticleLinkedSnsContext(article: ArticleToSnsDraftPayload): {
+  inputContext: string;
+  campaignSlug: string;
+  destinationUrl: string;
+} {
+  const cleanTitle = String(article.title || '').trim();
+  const cleanOutline = String(article.outline || '').trim();
+  const cleanBody = String(article.body || '').trim();
+  const cleanKeyword = String(article.keyword || '').trim();
+  const cleanMeta = String(article.metaDescription || '').trim();
+  const cleanUrl = String(article.publishedUrl || '').trim();
+  const campaignSlug = (article.slug || article.articleId || 'article')
+    .replace(/^article-/, '')
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 40) || 'article';
+
+  const lines = [
+    '【入力元: 自社メディア（HP）記事に連動した簡潔なSNS投稿作成】',
+    `記事タイトル: ${cleanTitle}`,
+    cleanKeyword ? `記事の狙うキーワード: ${cleanKeyword}` : '',
+    cleanUrl ? `公開記事URL: ${cleanUrl}` : '公開ステータス: 執筆中・公開準備中',
+    cleanMeta ? `記事の要約: ${cleanMeta}` : '',
+    cleanOutline ? `\n【記事の見出し構成】\n${cleanOutline.slice(0, 800)}` : '',
+    cleanBody ? `\n【記事本文（抜粋）】\n${cleanBody.slice(0, 2400)}` : '',
+    [
+      '\n【記事↔SNS連動ルール】',
+      '1. 長文記事のすべてを詰め込まず、「読者が一番ハッとする核心・課題・1〜3個の要点」だけを簡潔に抜き出してください。',
+      '2. 記事とSNSで主張の軸・トーンを揃え、矛盾がないようにしてください。',
+      cleanUrl
+        ? `3. 詳しい背景や手順・チェックリストは記事本編（${cleanUrl}）で読める流れにし、興味を持った読者が自然にリンクをクリックしたくなる締め方にしてください。`
+        : '3. 詳しい解説は自社メディア記事で読める前提で、まずはSNS単体でも学びがあり「続きが気になる」構成にしてください。',
+    ].join('\n'),
+  ].filter(Boolean);
+
+  return {
+    inputContext: lines.join('\n'),
+    campaignSlug,
+    destinationUrl: cleanUrl,
+  };
+}
+
+export function buildOwnMediaArticlePrompt(params: {
+  title: string;
+  keyword?: string;
+  category?: string;
+  articleLength: ArticleLengthMode;
+  selectedProduct?: ResearchProduct | null;
+  mediaTitle?: string;
+  mediaTarget?: string;
+  mediaPurpose?: string;
+  strategyContext?: string;
+  sourceMemo?: string;
+  selectedAsset?: ResearchAsset | null;
+  selectedKnowledge?: KnowledgeItem | null;
+  videoUrl?: string;
+  outline?: string;
+  bodyDraft?: string;
+  knowledgeItems: KnowledgeItem[];
+  articles: ResearchArticle[];
+  assets: ResearchAsset[];
+  products: ResearchProduct[];
+}): {
+  promptText: string;
+  knowledgeContext: string;
+  autoContext: AutoContentContextResult;
+} {
+  const themeQuery = [params.title, params.keyword].filter(Boolean).join(' ').trim();
+  const angleQuery = [params.sourceMemo, params.selectedAsset?.title, params.outline]
+    .filter(Boolean)
+    .join(' ')
+    .slice(0, 400);
+
+  const autoContext = buildAutoContentContext({
+    theme: themeQuery || '中小企業の経営改善・業務仕組み化',
+    angle: angleQuery,
+    knowledgeItems: params.knowledgeItems,
+    articles: params.articles,
+    assets: params.assets,
+    products: params.products,
+    workModeId: 'marketing_execution',
+    maxKnowledge: 5,
+    maxArticles: 3,
+    maxAssets: 3,
+    maxProducts: 2,
+  });
+
+  // Explicit knowledge item chosen by user (deduplicated against autoContext)
+  const extraKnowledgeBlock =
+    params.selectedKnowledge &&
+    !autoContext.references.some((r) => r.kind === 'knowledge' && r.id === params.selectedKnowledge?.id)
+      ? `【優先指定された社内ナレッジ: ${params.selectedKnowledge.title}（${params.selectedKnowledge.category}）】\n${(params.selectedKnowledge.content || '').slice(0, 1800)}`
+      : '';
+
+  const combinedKnowledgeContext = [extraKnowledgeBlock, autoContext.knowledgeContext]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const formattedStrategy = formatStrategyContextForArticle(params.strategyContext);
+
+  const productDetails = params.selectedProduct
+    ? [
+        `商品名: ${params.selectedProduct.product_name}`,
+        params.selectedProduct.description || params.selectedProduct.summary
+          ? `概要: ${String(params.selectedProduct.description || params.selectedProduct.summary).slice(0, 600)}`
+          : '',
+        params.selectedProduct.features
+          ? `特徴・強み: ${String(params.selectedProduct.features).slice(0, 500)}`
+          : '',
+        params.selectedProduct.target_customer
+          ? `想定顧客: ${String(params.selectedProduct.target_customer).slice(0, 300)}`
+          : '',
+        params.selectedProduct.initial_fee || params.selectedProduct.monthly_fee
+          ? `料金目安: ${[
+              params.selectedProduct.initial_fee
+                ? `初期 ${Number(params.selectedProduct.initial_fee).toLocaleString('ja-JP')}円`
+                : '',
+              params.selectedProduct.monthly_fee
+                ? `月額 ${Number(params.selectedProduct.monthly_fee).toLocaleString('ja-JP')}円`
+                : '',
+            ]
+              .filter(Boolean)
+              .join(' / ')}`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n')
+    : '指定なし（自社の経営・業務改善ノウハウ全般の文脈で執筆）';
+
+  const lengthRule =
+    params.articleLength === 'deep'
+      ? '3,500〜5,000文字の読み応えと実用性が高い長文SEO記事（導入の共感＋結論先出し→H2見出し4〜6章＋各章にH3・具体例・失敗パターンと対策・実践チェックリスト→よくある質問FAQ→まとめ・自然なCTA）'
+      : '1,800〜2,500文字の要点を押さえた読みやすいSEO記事（導入→H2見出し3〜4章＋H3・具体例→まとめ・CTA）';
+
+  const promptText = [
+    'あなたはオウンドメディア・ブログのプロの編集長兼BtoB Webライターです。',
+    '以下の自社データ（ナレッジ・戦略・商品情報・SNS投稿や保管庫素材・一次情報メモ）をフル活用し、読者の実務課題を深く解決する記事を一括生成してください。',
+    '出力は必ずJSON形式のみで返してください。コードブロック (```json ... ```) 形式で返してください。',
+    '',
+    '【記事条件】',
+    `- テーマ/仮タイトル: ${params.title || params.keyword}`,
+    `- 狙うキーワード: ${params.keyword || '指定なし'}`,
+    params.category ? `- カテゴリ: ${params.category}` : '',
+    `- 想定ボリューム・構成レベル: ${lengthRule}`,
+    `- メディア情報: ${params.mediaTitle || '自社オウンドメディア'}（対象読者: ${params.mediaTarget || '中小企業経営者・事業責任者'}${params.mediaPurpose ? ` / 目的: ${params.mediaPurpose}` : ''}）`,
+    '',
+    '【対象商品・サービス詳細】',
+    productDetails,
+    ...(formattedStrategy ? ['', '【集客戦略・発信方針】', formattedStrategy] : []),
+    ...(params.sourceMemo?.trim()
+      ? [
+          '',
+          '【SNS投稿・一次情報メモ（重要：この簡潔な主張・現場の視点を記事の核として、背景・根拠・具体手順・Q&Aを加えて読み応えのある記事へ深掘りしてください）】',
+          params.sourceMemo.trim().slice(0, 2500),
+        ]
+      : []),
+    ...(params.selectedAsset
+      ? [
+          '',
+          `【指定された参考素材・SNS/動画保管庫データ: ${params.selectedAsset.title}】`,
+          (params.selectedAsset.notes || '').slice(0, 2000),
+          params.selectedAsset.external_url ? `参考URL: ${params.selectedAsset.external_url}` : '',
+        ]
+      : []),
+    ...(autoContext.inputContext ? ['', autoContext.inputContext] : []),
+    ...(params.videoUrl?.trim()
+      ? [
+          '',
+          `- 記事内の解説動画URL: ${params.videoUrl.trim()}（本文の適切な箇所で「あわせて解説動画もご覧ください」等と自然に案内してください）`,
+        ]
+      : []),
+    ...(params.outline?.trim()
+      ? ['', `【参考構成・見出しメモ】\n${params.outline.trim().slice(0, 1000)}`]
+      : []),
+    ...(params.bodyDraft?.trim()
+      ? [
+          '',
+          `【元となる下書き・動画台本（この主張・流れをベースに読み応えのある記事へ発展させてください）】\n${params.bodyDraft.trim().slice(0, 2000)}`,
+        ]
+      : []),
+    '',
+    '【執筆品質ガード】',
+    '- 提供された社内ナレッジ・商品情報・メモ・集客戦略にある事実や視点を積極的に織り込み、一般論だけで終わらせないこと。',
+    '- 資料やナレッジに記載されていない具体的な顧客社名・架空の導入数値・未確認の統計データは創作せず、実践例や思考手順・チェックリストとして丁寧に表現すること。',
+    '- 見出しはMarkdown形式（## H2、### H3）と箇条書き・太字を活用し、Webで流し読みしても要点が頭に入る構成にすること。',
+    '',
+    '【出力JSONフォーマット】',
+    '{',
+    '  "title": "読者の目を引く確定記事タイトル（32〜42文字前後）",',
+    '  "outline": "## 見出し構成\\n### H2 見出し1...\\n### H2 見出し2...",',
+    `  "body": "記事本文（Markdown形式。${params.articleLength === 'deep' ? '3500〜5000文字' : '1800〜2500文字'}の読み応えのある完全な記事本文）",`,
+    '  "metaTitle": "SEO検索結果用メタタイトル（32文字前後）",',
+    '  "metaDescription": "クリック率を高めるメタディスクリプション（120文字前後）",',
+    '  "excerpt": "記事の抜粋・要約（80〜120文字）",',
+    '  "cta": "記事末尾に置く自然なアクション喚起（例: 無料経営診断・資料請求・個別相談）"',
+    '}',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  return {
+    promptText,
+    knowledgeContext: combinedKnowledgeContext,
+    autoContext,
+  };
+}

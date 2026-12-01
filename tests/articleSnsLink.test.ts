@@ -1,0 +1,163 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import {
+  buildArticleDraftFromSns,
+  buildArticleLinkedSnsContext,
+  buildOwnMediaArticlePrompt,
+  formatStrategyContextForArticle,
+} from '../src/utils/articleSnsLink.js';
+import type { KnowledgeItem } from '../src/types/ai-president.js';
+
+const now = Date.now();
+const sampleKnowledge: KnowledgeItem[] = [
+  {
+    id: 'k-1',
+    title: '介護事業所の自費サービス立ち上げ手順',
+    category: 'business',
+    content: '地域ニーズのヒアリングから初期メニュー設計、既存ケアマネへの案内フローまでを整理。',
+    tags: ['介護', '自費', '新規事業'],
+    createdAt: now,
+    updatedAt: now,
+    knowledgeAccess: { scope: 'all' } as any,
+  },
+  {
+    id: 'k-secret',
+    title: '役員報酬シミュレーション',
+    category: 'business',
+    content: '非公開の役員報酬データ',
+    tags: ['財務'],
+    createdAt: now,
+    updatedAt: now,
+    knowledgeAccess: { scope: 'president' } as any,
+  },
+];
+
+describe('OwnMedia Article Enrichment & Bidirectional SNS Sync Tests', () => {
+  it('formats JSON strategyContext into clean Japanese lines for article prompts', () => {
+    const raw = JSON.stringify({
+      title: '中小企業向けDX集客戦略',
+      payload: {
+        target: '年商1〜5億円の経営者',
+        needs: '属人化を解消して利益率を上げたい',
+        strengths: '現場伴走型の仕組み化支援',
+        goal: '3分無料経営診断への誘導',
+      },
+    });
+    const formatted = formatStrategyContextForArticle(raw);
+    assert.match(formatted, /戦略名: 中小企業向けDX集客戦略/);
+    assert.match(formatted, /ターゲット顧客: 年商1〜5億円の経営者/);
+    assert.match(formatted, /自社の強み・訴求ポイント: 現場伴走型の仕組み化支援/);
+  });
+
+  it('builds a deep article prompt collecting knowledge, product details, SNS memo, and strategy without leaking president-only knowledge', () => {
+    const result = buildOwnMediaArticlePrompt({
+      title: '介護事業所で自費サービスを軌道に乗せる3ステップ',
+      keyword: '介護 自費サービス, 新規事業',
+      category: '新規事業・事業づくり',
+      articleLength: 'deep',
+      selectedProduct: {
+        id: 'prod-care',
+        product_name: '介護保険外ビジネスパッケージ',
+        description: '介護事業所の収益多角化を支援する立ち上げプログラム',
+        features: '地域調査から営業マニュアルまで一式提供',
+        target_customer: '通所介護・訪問介護の経営者',
+        initial_fee: 300000,
+        monthly_fee: 50000,
+      },
+      strategyContext: JSON.stringify({
+        title: '介護事業所向け集客戦略',
+        payload: { target: '介護事業所の経営者', goal: '無料相談予約' },
+      }),
+      sourceMemo: 'Threads投稿の要点：保険内だけでは人件費高騰に追いつかない。まず既存利用者の困りごと1つを自費化するのが近道。',
+      knowledgeItems: sampleKnowledge,
+      articles: [],
+      assets: [
+        {
+          id: 'asset-1',
+          title: '【Threads】介護自費サービスの第一歩',
+          notes: '既存利用者の困りごとヒアリングチェックリストを配信中',
+        },
+      ],
+      products: [],
+    });
+
+    assert.match(result.promptText, /3,500〜5,000文字/);
+    assert.match(result.promptText, /介護保険外ビジネスパッケージ/);
+    assert.match(result.promptText, /地域調査から営業マニュアルまで一式提供/);
+    assert.match(result.promptText, /初期 300,000円 \/ 月額 50,000円/);
+    assert.match(result.promptText, /保険内だけでは人件費高騰に追いつかない/);
+    assert.match(result.knowledgeContext, /介護事業所の自費サービス立ち上げ手順/);
+    assert.ok(!result.knowledgeContext.includes('非公開の役員報酬データ'), 'President-only knowledge must stay excluded');
+    assert.ok(result.autoContext.references.some((r) => r.kind === 'knowledge' && r.id === 'k-1'));
+  });
+
+  it('builds an article draft payload from a concise SNS post for deep expansion', () => {
+    const draft = buildArticleDraftFromSns({
+      platformLabel: 'Threads',
+      postText: '社長が現場を抜けるために最初にやるべきは「マニュアル作成」ではありません。\nまず業務の棚卸しから始めましょう。\nhttps://corp.mstcorp.info/diagnosis',
+      hashtags: '#業務改善 #仕組み化 #中小企業経営',
+      productId: 'prod-1',
+    });
+
+    assert.equal(draft.articleLength, 'deep');
+    assert.equal(draft.productId, 'prod-1');
+    assert.match(draft.title, /社長が現場を抜けるために最初にやるべきは/);
+    assert.match(draft.keyword || '', /業務改善, 仕組み化, 中小企業経営/);
+    assert.match(draft.sourceMemo || '', /Threads/);
+    assert.match(draft.sourceMemo || '', /業務の棚卸しから始めましょう/);
+    assert.equal(draft.bodyDraft, '');
+  });
+
+  it('builds concise SNS prompt context from a long-form OwnMedia article with published URL', () => {
+    const ctx = buildArticleLinkedSnsContext({
+      articleId: 'art-100',
+      title: '中小企業の粗利を改善する3つの見直しポイント',
+      outline: '## 1. 原価率の確認\n## 2. 値決めの見直し',
+      body: '多くの企業では売上の伸びにばかり目が向きがちですが、粗利率を1%改善するだけで営業利益は大きく変わります。',
+      keyword: '粗利改善, 中小企業',
+      publishedUrl: 'https://corp.mstcorp.info/media/gross-profit-guide',
+      slug: 'gross-profit-guide',
+    });
+
+    assert.equal(ctx.campaignSlug, 'gross-profit-guide');
+    assert.equal(ctx.destinationUrl, 'https://corp.mstcorp.info/media/gross-profit-guide');
+    assert.match(ctx.inputContext, /中小企業の粗利を改善する3つの見直しポイント/);
+    assert.match(ctx.inputContext, /長文記事のすべてを詰め込まず/);
+    assert.match(ctx.inputContext, /https:\/\/corp\.mstcorp\.info\/media\/gross-profit-guide/);
+  });
+
+  it('verifies UI wiring and adjacent tab order in AIAcquisitionOperationsView, OwnMediaWorkspace, and SocialMediaBroadcastStudio', () => {
+    const opsSource = readFileSync(
+      new URL('../src/components/marketing/AIAcquisitionOperationsView.tsx', import.meta.url),
+      'utf-8',
+    );
+    const ownMediaSource = readFileSync(
+      new URL('../src/components/marketing/OwnMediaWorkspace.tsx', import.meta.url),
+      'utf-8',
+    );
+    const studioSource = readFileSync(
+      new URL('../src/components/marketing/SocialMediaBroadcastStudio.tsx', import.meta.url),
+      'utf-8',
+    );
+
+    // Tab order: social_studio -> media -> assets (adjacent content creation & own media, assets at the far end)
+    const socialIdx = opsSource.indexOf("{ id: 'social_studio'");
+    const mediaIdx = opsSource.indexOf("{ id: 'media'");
+    const assetsIdx = opsSource.indexOf("{ id: 'assets'");
+    assert.ok(socialIdx > 0 && mediaIdx > socialIdx && assetsIdx > mediaIdx, 'social_studio and media must be adjacent with assets at the end');
+
+    // Bidirectional callbacks wired
+    assert.ok(opsSource.includes('onCreateSnsFromArticle'));
+    assert.ok(opsSource.includes('onCreateHpArticleFromSns'));
+    assert.ok(opsSource.includes('initialArticleForSns'));
+
+    assert.ok(ownMediaSource.includes('buildOwnMediaArticlePrompt'));
+    assert.ok(ownMediaSource.includes('triggerCreateSnsFromArticle'));
+    assert.ok(ownMediaSource.includes('この記事からSNS投稿を作成'));
+
+    assert.ok(studioSource.includes('handleSendSnsToHpArticle'));
+    assert.ok(studioSource.includes('HP長文記事へ展開'));
+    assert.ok(studioSource.includes('initialArticleForSns'));
+  });
+});

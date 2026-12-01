@@ -330,6 +330,9 @@ export interface VideoToArticleDraftPayload {
   metaDescription?: string;
   cta?: string;
   productId?: string;
+  sourceMemo?: string;
+  sourceLabel?: string;
+  articleLength?: 'standard' | 'deep';
 }
 
 export function buildArticleDraftFromVideo(params: {

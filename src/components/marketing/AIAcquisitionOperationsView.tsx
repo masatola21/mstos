@@ -9,20 +9,30 @@ import { MarketingAssetLibrary } from './MarketingAssetLibrary';
 import { MarketingQuickLinksHub } from './MarketingQuickLinksHub';
 import { SocialMediaBroadcastStudio } from './SocialMediaBroadcastStudio';
 import type { VideoToArticleDraftPayload } from '../../utils/videoSocialLink';
+import type { ArticleToSnsDraftPayload } from '../../utils/articleSnsLink';
 
 type RecordType = 'strategy' | 'content' | 'social' | 'video' | 'ad' | 'media' | 'funnel' | 'result' | 'proposal';
 type ViewTab = RecordType | 'analysis' | 'media' | 'assets' | 'social_studio';
 type Field = { key: string; label: string; kind?: 'textarea' | 'number' | 'date' | 'select' | 'multiselect'; options?: string[]; placeholder?: string };
 type AcquisitionRecord = { id: string; record_type: RecordType; title: string; product_id: string | null; status: string | null; payload: Record<string, string>; created_at: string; updated_at: string };
-type Product = { id: string; product_name: string };
+type Product = {
+  id: string;
+  product_name: string;
+  description?: string | null;
+  summary?: string | null;
+  features?: string | null;
+  target_customer?: string | null;
+  initial_fee?: number | null;
+  monthly_fee?: number | null;
+};
 type AudienceSegment = { id: string; name: string; entity_type: string; conditions: { field?: string } | null };
 
 const tabs: Array<{ id: ViewTab; label: string }> = [
   { id: 'strategy', label: '集客戦略・施策一覧' },
   { id: 'funnel', label: '集客導線・公式URL' },
   { id: 'social_studio', label: 'コンテンツ作成・SNS運用' },
-  { id: 'assets', label: '資料・成果物保管庫' },
   { id: 'media', label: '自社メディア・HP設定' },
+  { id: 'assets', label: '資料・成果物保管庫' },
 ];
 const typeLabels: Record<RecordType, string> = { strategy: '集客戦略', content: 'コンテンツ企画', social: 'SNS・note運用', video: '動画運用', ad: '広告運用', media: '自社メディア運用', funnel: 'LP・集客導線', result: '成果記録', proposal: '改善提案' };
 const expandableToolTypes: RecordType[] = ['content', 'social', 'video', 'ad', 'media', 'funnel'];
@@ -239,6 +249,7 @@ export const AIAcquisitionOperationsView: React.FC<{
   const [externalReview, setExternalReview] = useState('');
   const [pendingToolDrafts, setPendingToolDrafts] = useState<Array<{ record_type: RecordType; title: string; payload: Record<string, string> }>>([]);
   const [pendingArticleDraft, setPendingArticleDraft] = useState<VideoToArticleDraftPayload | null>(null);
+  const [pendingSnsSourceArticle, setPendingSnsSourceArticle] = useState<ArticleToSnsDraftPayload | null>(null);
 
   const executeLoad = async (silent = false) => {
     const db = getSupabase();
@@ -258,7 +269,7 @@ export const AIAcquisitionOperationsView: React.FC<{
     setUserId(currentUser.id);
     const [savedRecords, savedProducts, savedSegments] = await Promise.all([
       db.from('mst_ai_acquisition_records').select('*').eq('user_id', currentUser.id).order('updated_at', { ascending: false }),
-      db.from('products').select('id,product_name').order('product_name'),
+      db.from('products').select('id,product_name,description,summary,features,target_customer,initial_fee,monthly_fee').order('product_name'),
       db.from('crm_segments').select('id,name,entity_type,conditions').order('name'),
     ]);
     if (savedRecords.error) {
@@ -660,6 +671,11 @@ export const AIAcquisitionOperationsView: React.FC<{
               onAskAI={onSendPresidentSummary}
               initialArticleDraft={pendingArticleDraft}
               onConsumeInitialArticleDraft={() => setPendingArticleDraft(null)}
+              onCreateSnsFromArticle={(article) => {
+                setPendingSnsSourceArticle(article);
+                setActiveTab('social_studio');
+                try { localStorage.setItem('ai_acquisition_active_tab', 'social_studio'); } catch {}
+              }}
               strategyContext={
                 records.find((record) => record.record_type === 'strategy')
                   ? JSON.stringify({
@@ -1101,6 +1117,13 @@ export const AIAcquisitionOperationsView: React.FC<{
                 setActiveTab('media');
                 try { localStorage.setItem('ai_acquisition_active_tab', 'media'); } catch {}
               }}
+              onCreateHpArticleFromSns={(draft) => {
+                setPendingArticleDraft(draft);
+                setActiveTab('media');
+                try { localStorage.setItem('ai_acquisition_active_tab', 'media'); } catch {}
+              }}
+              initialArticleForSns={pendingSnsSourceArticle}
+              onConsumeInitialArticleForSns={() => setPendingSnsSourceArticle(null)}
             />
           )}
 

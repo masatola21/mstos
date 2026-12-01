@@ -43,6 +43,11 @@ import {
   type VideoIdeaItem,
   type VideoToArticleDraftPayload,
 } from '../../utils/videoSocialLink';
+import {
+  buildArticleDraftFromSns,
+  buildArticleLinkedSnsContext,
+  type ArticleToSnsDraftPayload,
+} from '../../utils/articleSnsLink';
 
 export interface SocialPlatformConfig {
   id: 'threads' | 'facebook' | 'linkedin' | 'instagram' | 'x' | 'youtube';
@@ -165,7 +170,16 @@ type InputSourceType = 'auto' | 'video_link' | 'knowledge' | 'website' | 'articl
 export const SocialMediaBroadcastStudio: React.FC<{
   onNavigateTab?: (tab: string, options?: any) => void;
   onCreateHpArticleFromVideo?: (draft: VideoToArticleDraftPayload) => void;
-}> = ({ onNavigateTab, onCreateHpArticleFromVideo }) => {
+  onCreateHpArticleFromSns?: (draft: VideoToArticleDraftPayload) => void;
+  initialArticleForSns?: ArticleToSnsDraftPayload | null;
+  onConsumeInitialArticleForSns?: () => void;
+}> = ({
+  onNavigateTab,
+  onCreateHpArticleFromVideo,
+  onCreateHpArticleFromSns,
+  initialArticleForSns,
+  onConsumeInitialArticleForSns,
+}) => {
   // 2つのシンプルモード: ① SNS投稿・動画作成 / ② 営業DMテンプレート
   const [studioMode, setStudioMode] = useState<'content_creation' | 'dm_templates'>(() => {
     try {
@@ -364,8 +378,8 @@ export const SocialMediaBroadcastStudio: React.FC<{
     void loadMasterData();
   }, []);
 
-  const buildTrackingUrl = (platformId: string, campaignSlug = 'sns') => {
-    let base = destinationUrl.trim();
+  const buildTrackingUrl = (platformId: string, campaignSlug = 'sns', baseUrlOverride?: string) => {
+    let base = (baseUrlOverride !== undefined ? baseUrlOverride : destinationUrl).trim();
     if (!base) return '';
     if (!base.startsWith('http')) base = `https://${base}`;
     const sep = base.includes('?') ? '&' : '?';
@@ -607,14 +621,18 @@ export const SocialMediaBroadcastStudio: React.FC<{
     campaignSlug: string;
     knowledgeContextStr?: string;
     platforms?: Array<'threads' | 'facebook' | 'linkedin' | 'instagram' | 'x' | 'youtube'>;
+    destinationUrlOverride?: string;
+    noticeMessage?: string;
   }) => {
     const targetPlatforms = override?.platforms || selectedPlatforms;
     if (aiGenerating || targetPlatforms.length === 0) return;
     setAiGenerating(true);
     setFeedback({
       type: 'info',
-      message: override
-        ? '作成した動画の内容に連動して、各SNS向けの投稿案を作成中…'
+      message: override?.noticeMessage
+        ? override.noticeMessage
+        : override
+        ? '連動情報をもとに、各SNS向けの投稿案を作成中…'
         : 'AIが選んだ情報をもとに各SNS向けの投稿案を作成中…',
     });
 
@@ -633,6 +651,7 @@ export const SocialMediaBroadcastStudio: React.FC<{
         : await resolveInputContext();
       const { inputContext, campaignSlug, knowledgeContextStr } = resolved;
       const selectedProd = products.find((p) => p.id === selectedProductId);
+      const effectiveDestUrl = (override?.destinationUrlOverride ?? destinationUrl).trim();
 
       const prompt = `あなたはBtoB集客・SNSライティングの専門家です。
 以下の情報と集客戦略の方向性をもとに、指定されたSNS媒体（${targetPlatforms.join(', ')}）それぞれの読まれ方に合わせて投稿案を作成してください。
@@ -644,7 +663,7 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針（方向性）】\n$
 ・対象商品・切り口: ${selectedProd ? selectedProd.product_name : '指定なし（自社の経営仕組み化・業務改善全般の知見として発信）'}
 ・ターゲット層: ${targetAudience || activeStrategyPolicy?.payload?.target || '中小企業経営者・事業責任者'}
 ・文章トーン: ${tone}
-・誘導先URL: ${destinationUrl || '（必要な場合のみ案内）'}
+・誘導先URL: ${effectiveDestUrl || '（必要な場合のみ案内）'}
 
 【媒体別ルール】
 - threads: 最大500字。1行目のフックと改行で読みやすく。
@@ -699,7 +718,7 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針（方向性）】\n$
             text: item.text || '',
             hashtags: item.hashtags || '',
             imagePrompt: item.imagePrompt || '',
-            trackingLink: buildTrackingUrl(item.platform, campaignSlug),
+            trackingLink: buildTrackingUrl(item.platform, campaignSlug, effectiveDestUrl),
           };
         }
       }
@@ -1339,6 +1358,71 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
     } finally {
       setAiGenerating(false);
     }
+  };
+
+  // 自社メディア記事から渡されたデータをもとに、簡潔なSNS投稿を一括作成
+  useEffect(() => {
+    if (!initialArticleForSns) return;
+    setStudioMode('content_creation');
+    setCreationKind('sns');
+    setInputSourceType('article_asset');
+
+    const articleKey = `article:${initialArticleForSns.articleId}`;
+    setArticleRecords((prev) => {
+      const syntheticRecord = {
+        id: initialArticleForSns.articleId,
+        title: initialArticleForSns.title,
+        payload: {
+          slug: initialArticleForSns.slug || '',
+          outline: initialArticleForSns.outline || '',
+          body: initialArticleForSns.body || '',
+          keyword: initialArticleForSns.keyword || '',
+          metaDescription: initialArticleForSns.metaDescription || '',
+          publishedUrl: initialArticleForSns.publishedUrl || '',
+        },
+      };
+      return [syntheticRecord, ...prev.filter((a) => a.id !== initialArticleForSns.articleId)];
+    });
+    setSelectedArticleOrAssetKey(articleKey);
+    if (initialArticleForSns.productId) {
+      setSelectedProductId(initialArticleForSns.productId);
+    }
+
+    const linkedCtx = buildArticleLinkedSnsContext(initialArticleForSns);
+    if (linkedCtx.destinationUrl) {
+      setDestinationUrl(linkedCtx.destinationUrl);
+    }
+    onConsumeInitialArticleForSns?.();
+
+    void handleGeneratePostDrafts({
+      inputContext: linkedCtx.inputContext,
+      campaignSlug: linkedCtx.campaignSlug,
+      destinationUrlOverride: linkedCtx.destinationUrl || undefined,
+      noticeMessage: `📄 記事「${initialArticleForSns.title}」の要点を抜き出して、各SNS向けの簡潔な投稿案を作成中…`,
+    });
+  }, [initialArticleForSns]);
+
+  // 作成したSNS投稿を「核」にして、自社メディア（HP）のボリューム記事へ展開する
+  const handleSendSnsToHpArticle = () => {
+    if (!activeDraft.text.trim()) {
+      setFeedback({ type: 'error', message: '先にSNS投稿の本文を入力または作成してください。' });
+      return;
+    }
+    const platConfig = PLATFORMS.find((p) => p.id === previewTab);
+    const draft = buildArticleDraftFromSns({
+      platformLabel: platConfig?.name || previewTab,
+      postText: activeDraft.text,
+      hashtags: activeDraft.hashtags,
+      theme: inputSourceType === 'auto' ? autoTheme : undefined,
+      angle: inputSourceType === 'auto' ? autoAngle : undefined,
+      productId: selectedProductId,
+      knowledgeTitle: inputSourceType === 'knowledge' ? selectedKnowledge?.title : undefined,
+    });
+    if (onCreateHpArticleFromSns) {
+      onCreateHpArticleFromSns(draft);
+      return;
+    }
+    onNavigateTab?.('acquisition', { subTab: 'media' });
   };
 
   // 作成した動画（台本・URL）を自社メディア（HP記事）の作成画面へそのまま投げる
@@ -2379,21 +2463,35 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
                     </button>
                   </div>
 
-                  <button
-                    type="button"
-                    disabled={!activeDraft.text.trim()}
-                    onClick={handleOpenPlatformIntent}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 px-4 py-2 text-xs font-bold text-white shadow-xs transition cursor-pointer disabled:opacity-40"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    <span>
-                      {previewTab === 'instagram'
-                        ? 'コピーしてInstagramを開く'
-                        : previewTab === 'youtube'
-                        ? 'コピーしてYouTubeを開く'
-                        : `${activePlatformConfig?.name} の投稿画面を開く`}
-                    </span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={!activeDraft.text.trim()}
+                      onClick={handleSendSnsToHpArticle}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 px-3.5 py-2 text-xs font-bold text-emerald-800 transition cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                      title="このSNS投稿の要点を核にして、自社メディアのボリューム記事を作成します"
+                    >
+                      <Globe className="h-3.5 w-3.5" />
+                      <span>HP長文記事へ展開</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={!activeDraft.text.trim()}
+                      onClick={handleOpenPlatformIntent}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 px-4 py-2 text-xs font-bold text-white shadow-xs transition cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span>
+                        {previewTab === 'instagram'
+                          ? 'コピーしてInstagramを開く'
+                          : previewTab === 'youtube'
+                          ? 'コピーしてYouTubeを開く'
+                          : `${activePlatformConfig?.name} の投稿画面を開く`}
+                      </span>
+                    </button>
+                  </div>
                 </div>
               </div>
             ) : (

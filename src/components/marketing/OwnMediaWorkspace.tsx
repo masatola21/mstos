@@ -1,11 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { getSupabase, getAuthHeaders, getSessionUserFast } from '../../lib/supabaseClient';
-import { Plus, Save, Trash2, Sparkles, RefreshCw, Globe, ExternalLink, Send, CheckCircle2, AlertCircle, Wrench, FileText, ArrowRight, Code2, Zap, Layers, Pencil, TrendingUp, BarChart2, Edit3, ChevronRight, Upload, Key, FileSpreadsheet, HelpCircle, X, Film } from 'lucide-react';
+import { Plus, Save, Trash2, Sparkles, RefreshCw, Globe, ExternalLink, Send, CheckCircle2, AlertCircle, Wrench, FileText, ArrowRight, Code2, Zap, Layers, Pencil, TrendingUp, BarChart2, Edit3, ChevronRight, Upload, Key, FileSpreadsheet, HelpCircle, X, Film, BookOpen } from 'lucide-react';
 import { MEDIA_TEMPLATE_ARTICLES } from '../../data/mediaTemplateArticles';
 import { HpProductListingManager } from './HpProductListingManager';
 import { parseSeoCsv, resolvePageInfo, type ParseCsvResult } from '../../utils/seoCsvParser';
 import { parseVideoEmbed } from '../../utils/mediaVideoEmbed';
 import type { VideoToArticleDraftPayload } from '../../utils/videoSocialLink';
+import { loadKnowledgeItems } from '../../utils/storage';
+import { fetchMarketingAssets, type MarketingAsset } from '../../services/marketingAssetService';
+import type { KnowledgeItem } from '../../types/ai-president';
+import { RESEARCH_KIND_LABELS, type ResearchProduct, type ResearchReference } from '../../utils/contentResearchContext';
+import { buildOwnMediaArticlePrompt, type ArticleLengthMode, type ArticleToSnsDraftPayload } from '../../utils/articleSnsLink';
 
 type Kind = 'media' | 'article' | 'product' | 'seo' | 'rewrite' | 'attribution';
 type Row = {
@@ -17,7 +22,7 @@ type Row = {
   payload: Record<string, string>;
   updated_at: string;
 };
-type Product = { id: string; product_name: string };
+type Product = ResearchProduct;
 const kinds: Kind[] = ['media', 'article', 'product', 'seo', 'rewrite', 'attribution'];
 
 // タブ構成（3つにスリム化）
@@ -37,6 +42,7 @@ export const OwnMediaWorkspace: React.FC<{
   userId?: string;
   initialArticleDraft?: VideoToArticleDraftPayload | null;
   onConsumeInitialArticleDraft?: () => void;
+  onCreateSnsFromArticle?: (article: ArticleToSnsDraftPayload) => void;
 }> = ({
   products,
   onAskAI,
@@ -44,6 +50,7 @@ export const OwnMediaWorkspace: React.FC<{
   userId: propUserId,
   initialArticleDraft,
   onConsumeInitialArticleDraft,
+  onCreateSnsFromArticle,
 }) => {
   const [tab, setTab] = useState<Tab>('articles');
   const [rows, setRows] = useState<Row[]>([]);
@@ -60,6 +67,15 @@ export const OwnMediaWorkspace: React.FC<{
 
   // SEO分析＆リライト統合タブ用: サブモード ('seo' | 'rewrite')
   const [seoSubMode, setSeoSubMode] = useState<'seo' | 'rewrite'>('seo');
+
+  // 記事作成の材料・SNS連携・AI生成状態
+  const [knowledgeItems, setKnowledgeItems] = useState<KnowledgeItem[]>(() => loadKnowledgeItems());
+  const [assetRecords, setAssetRecords] = useState<MarketingAsset[]>([]);
+  const [articleLength, setArticleLength] = useState<ArticleLengthMode>('deep');
+  const [selectedKnowledgeId, setSelectedKnowledgeId] = useState<string>('');
+  const [selectedAssetId, setSelectedAssetId] = useState<string>('');
+  const [referencedSources, setReferencedSources] = useState<ResearchReference[]>([]);
+  const [referenceNote, setReferenceNote] = useState<string>('');
 
   // AI自動生成状態
   const [aiGenerating, setAiGenerating] = useState(false);
@@ -168,14 +184,35 @@ export const OwnMediaWorkspace: React.FC<{
       return;
     }
     setUserId(user.id);
-    const [saved] = await Promise.all([
+    const [saved, knowRes, assetsRes] = await Promise.all([
       db.from('mst_ai_acquisition_records').select('*').eq('user_id', user.id).in('record_type', kinds).order('updated_at', { ascending: false }),
+      db.from('mst_ai_knowledge_items').select('payload').eq('user_id', user.id).order('updated_at', { ascending: false }),
+      fetchMarketingAssets(user.id),
     ]);
     const { data, error: e } = saved;
     if (e) {
       setError('自社メディアデータを読み込めませんでした: ' + e.message);
       setLoading(false);
       return;
+    }
+
+    if (knowRes.data && knowRes.data.length > 0) {
+      const remoteKnow = knowRes.data
+        .map((r: any) => r.payload as KnowledgeItem)
+        .filter((k) => k && k.id && k.title);
+      if (remoteKnow.length > 0) {
+        setKnowledgeItems((prev) => {
+          const map = new Map<string, KnowledgeItem>();
+          [...remoteKnow, ...prev].forEach((item) => {
+            if (item?.id && !map.has(item.id)) map.set(item.id, item);
+          });
+          return Array.from(map.values());
+        });
+      }
+    }
+
+    if (assetsRes.assets) {
+      setAssetRecords(assetsRes.assets);
     }
 
     const rowsData = (data || []) as Row[];
@@ -201,10 +238,16 @@ export const OwnMediaWorkspace: React.FC<{
 
   useEffect(() => {
     if (!initialArticleDraft) return;
+    const nextLength: ArticleLengthMode = initialArticleDraft.articleLength === 'standard' ? 'standard' : 'deep';
     setTab('articles');
     setEditing(null);
     setTitle(initialArticleDraft.title || '');
     setProductId(initialArticleDraft.productId || '');
+    setArticleLength(nextLength);
+    setSelectedKnowledgeId('');
+    setSelectedAssetId('');
+    setReferencedSources([]);
+    setReferenceNote('');
     setPayload({
       mediaId: media[0]?.id ?? DEFAULT_OFFICIAL_MEDIA.id,
       publishStatus: '下書き',
@@ -218,6 +261,8 @@ export const OwnMediaWorkspace: React.FC<{
       cta: initialArticleDraft.cta || '',
       thumbnailUrl: '',
       videoUrl: initialArticleDraft.videoUrl || '',
+      sourceMemo: initialArticleDraft.sourceMemo || '',
+      articleLength: nextLength,
     });
     setForm(true);
     setNotice('');
@@ -225,7 +270,9 @@ export const OwnMediaWorkspace: React.FC<{
     setAiError('');
     setCmsResult(null);
     setAiNotice(
-      '🎬 動画作成・SNS運用から動画データを読み込みました！「AIで記事構成・本文を一括生成」を押すとこの動画内容をもとにSEO記事へ展開できます（動画URLがある場合はそのまま記事上部に埋め込まれます）。'
+      initialArticleDraft.sourceMemo
+        ? `📣 ${initialArticleDraft.sourceLabel || 'SNS投稿'}の内容を読み込みました！「✨ AIで記事を一括生成する」を押すと、このSNSの要点を核に社内ナレッジ・商品情報を補ってボリュームのある記事へ展開します。`
+        : '🎬 動画作成・SNS運用から動画データを読み込みました！「✨ AIで記事を一括生成する」を押すとこの動画内容をもとにSEO記事へ展開できます（動画URLがある場合はそのまま記事上部に埋め込まれます）。'
     );
     onConsumeInitialArticleDraft?.();
   }, [initialArticleDraft]);
@@ -340,6 +387,11 @@ export const OwnMediaWorkspace: React.FC<{
     setEditing(null);
     setTitle('');
     setProductId('');
+    setArticleLength('deep');
+    setSelectedKnowledgeId('');
+    setSelectedAssetId('');
+    setReferencedSources([]);
+    setReferenceNote('');
     setPayload(
       tab === 'articles'
         ? {
@@ -354,6 +406,8 @@ export const OwnMediaWorkspace: React.FC<{
             keyword: '',
             thumbnailUrl: '',
             videoUrl: '',
+            sourceMemo: '',
+            articleLength: 'deep',
           }
         : tab === 'settings'
         ? {
@@ -379,6 +433,11 @@ export const OwnMediaWorkspace: React.FC<{
     setEditing(r);
     setTitle(r.title);
     setProductId(r.product_id || '');
+    setArticleLength(r.payload?.articleLength === 'standard' ? 'standard' : 'deep');
+    setSelectedKnowledgeId(r.payload?.selectedKnowledgeId || '');
+    setSelectedAssetId(r.payload?.selectedAssetId || '');
+    setReferencedSources([]);
+    setReferenceNote('');
     setPayload(r.payload || {});
     setForm(true);
     setNotice('');
@@ -395,7 +454,16 @@ export const OwnMediaWorkspace: React.FC<{
       return;
     }
 
-    const payloadToSave = customPayload || payload;
+    const payloadToSave: Record<string, string> = {
+      ...(customPayload || payload),
+      ...(tab === 'articles'
+        ? {
+            articleLength,
+            selectedKnowledgeId,
+            selectedAssetId,
+          }
+        : {}),
+    };
 
     if (tab === 'settings' && !payloadToSave.url?.trim()) {
       setError('メディア・HPのURLを入力してください。');
@@ -682,8 +750,8 @@ export const OwnMediaWorkspace: React.FC<{
   };
 
   const generateArticleByAI = async () => {
-    if (!title.trim() && !payload.keyword?.trim()) {
-      setAiError('記事のタイトル、または狙うキーワードを先に入力してください。');
+    if (!title.trim() && !payload.keyword?.trim() && !payload.sourceMemo?.trim()) {
+      setAiError('記事のタイトル、キーワード、またはSNS/一次情報メモのいずれかを先に入力してください。');
       return;
     }
     setAiGenerating(true);
@@ -691,35 +759,44 @@ export const OwnMediaWorkspace: React.FC<{
     setAiNotice('');
 
     try {
-      const selectedProduct = products.find((p) => p.id === productId);
-      const targetMedia = media.find((m) => m.id === payload.mediaId);
+      const selectedProduct = products.find((p) => p.id === productId) || null;
+      const targetMedia = media.find((m) => m.id === payload.mediaId) || media[0];
+      const chosenKnowledge = knowledgeItems.find((k) => k.id === selectedKnowledgeId) || null;
+      const chosenAsset = assetRecords.find((a) => a.id === selectedAssetId) || null;
 
-      const promptText = [
-        'あなたはオウンドメディア・ブログのプロの編集長兼Webライターです。',
-        '以下の情報をもとに、読者の課題を解決しSEO検索上位を狙える魅力的な記事を一括生成してください。',
-        '出力は必ずJSON形式のみで返してください。コードブロック (```json ... ```) 形式で返してください。',
-        '',
-        '【記事条件】',
-        `- テーマ/仮タイトル: ${title || payload.keyword}`,
-        `- 狙うキーワード: ${payload.keyword || '指定なし'}`,
-        `- 対象商品・サービス: ${selectedProduct?.product_name || '自社サービス'}`,
-        `- メディア情報: ${targetMedia?.title || '自社オウンドメディア'} (${targetMedia?.payload?.target || 'ビジネスパーソン'})`,
-        `- 集客戦略の文脈: ${strategyContext || '質の高い見込み客獲得'}`,
-        ...(payload.videoUrl?.trim() ? [`- 記事内の解説動画URL: ${payload.videoUrl.trim()}（本文の適切な箇所で「あわせて解説動画もご覧ください」等と自然に案内してください）`] : []),
-        ...(payload.outline?.trim() ? [`- 参考構成・下書きメモ:\n${payload.outline.trim().slice(0, 800)}`] : []),
-        ...(payload.body?.trim() ? [`- 元となる動画台本・下書き内容（この内容・主張をベースに、読み応えのあるSEO記事として膨らませてください）:\n${payload.body.trim().slice(0, 1800)}`] : []),
-        '',
-        '【出力JSONフォーマット】',
-        '{',
-        '  "title": "読者の目を引く確定記事タイトル（32文字以内）",',
-        '  "outline": "## 見出し構成\\n### H2 見出し1...\\n### H2 見出し2...",',
-        '  "body": "記事本文（HTMLまたはMarkdown形式。導入、H2、H3見出し、具体例、まとめ、CTA誘導まで含めた1500〜2500文字の読み応えのある完全な記事本文）",',
-        '  "metaTitle": "SEO検索結果用メタタイトル（30文字前後）",',
-        '  "metaDescription": "クリック率を高めるメタディスクリプション（120文字前後）",',
-        '  "excerpt": "記事の抜粋・要約（80〜120文字）",',
-        '  "cta": "記事末尾に置く魅力的なアクション喚起（例: 無料相談・資料請求・LINE登録）"',
-        '}',
-      ].join('\n');
+      const { promptText, knowledgeContext, autoContext } = buildOwnMediaArticlePrompt({
+        title: title.trim() || payload.keyword?.trim() || 'SNS発信テーマの深掘り解説',
+        keyword: payload.keyword,
+        category: payload.category,
+        articleLength,
+        selectedProduct,
+        mediaTitle: targetMedia?.title,
+        mediaTarget: targetMedia?.payload?.target,
+        mediaPurpose: targetMedia?.payload?.purpose,
+        strategyContext,
+        sourceMemo: payload.sourceMemo,
+        selectedAsset: chosenAsset,
+        selectedKnowledge: chosenKnowledge,
+        videoUrl: payload.videoUrl,
+        outline: payload.outline,
+        bodyDraft: payload.body,
+        knowledgeItems,
+        articles: articles.filter((a) => a.id !== editing?.id),
+        assets: assetRecords,
+        products,
+      });
+
+      setReferencedSources(autoContext.references);
+      setReferenceNote(
+        [
+          autoContext.usedFallback ? 'テーマに近い情報が少なかったため、直近の社内ナレッジで補完しました。' : '',
+          autoContext.excludedKnowledgeCount > 0
+            ? `参照範囲の設定により ${autoContext.excludedKnowledgeCount}件のナレッジは対象外です。`
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' ')
+      );
 
       const authHeaders = await getAuthHeaders();
       const response = await fetch('/api/chat', {
@@ -728,11 +805,12 @@ export const OwnMediaWorkspace: React.FC<{
         body: JSON.stringify({
           messages: [{ role: 'user', content: promptText }],
           workModeId: 'marketing_execution',
+          knowledgeContext: knowledgeContext || undefined,
           character: {
             name: 'CMS専属AIライター',
-            role: 'SEO記事制作・構成',
-            personality: '具体的で実践的、読者ファーストの高品質な文章を書く',
-            tone: '親しみやすく信頼感がある',
+            role: 'SEO記事制作・構成・一次情報深掘り',
+            personality: '社内ナレッジとSNSの要点を結びつけ、具体的で実務に役立つ長文記事を書く',
+            tone: '誠実でわかりやすく信頼感がある',
           },
           stream: false,
         }),
@@ -744,7 +822,8 @@ export const OwnMediaWorkspace: React.FC<{
       }
 
       const cleanedJson = resData.text.trim().replace(/^`{3}(?:json)?\s*/i, '').replace(/\s*`{3}$/i, '');
-      const parsed = JSON.parse(cleanedJson);
+      const jsonMatch = cleanedJson.match(/\{[\s\S]*\}/);
+      const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : cleanedJson);
 
       if (parsed.title && !title.trim()) {
         setTitle(parsed.title);
@@ -758,15 +837,41 @@ export const OwnMediaWorkspace: React.FC<{
         metaDescription: parsed.metaDescription || prev.metaDescription || '',
         excerpt: parsed.excerpt || prev.excerpt || '',
         cta: parsed.cta || prev.cta || '',
+        articleLength,
       }));
 
-      setAiNotice('✨ AIが記事構成・本文・メタタグを一括生成しました！確認・微調整して保存または公開できます。');
+      setAiNotice(
+        `✨ 社内ナレッジ・商品情報・SNSメモ等の材料を統合して${articleLength === 'deep' ? 'しっかり解説（長文）' : '標準'}記事を一括生成しました！`
+      );
     } catch (err: any) {
       console.error(err);
       setAiError(err.message || 'AI記事生成に失敗しました。');
     } finally {
       setAiGenerating(false);
     }
+  };
+
+  const triggerCreateSnsFromArticle = (articleRow?: Row) => {
+    if (!onCreateSnsFromArticle) return;
+    const targetTitle = articleRow ? articleRow.title : title;
+    const targetPayload = articleRow ? articleRow.payload : payload;
+    const targetId = articleRow ? articleRow.id : (editing?.id || `draft-${Date.now()}`);
+    if (!targetTitle.trim() && !targetPayload.body?.trim()) {
+      setError('SNS投稿を作るには、先に記事タイトルまたは本文を入力してください。');
+      return;
+    }
+    onCreateSnsFromArticle({
+      articleId: targetId,
+      title: targetTitle.trim() || '無題の記事',
+      outline: targetPayload.outline || '',
+      body: targetPayload.body || '',
+      keyword: targetPayload.keyword || '',
+      metaDescription: targetPayload.metaDescription || targetPayload.excerpt || '',
+      publishedUrl: targetPayload.publishedUrl || '',
+      slug: targetPayload.slug || '',
+      videoUrl: targetPayload.videoUrl || '',
+      productId: articleRow ? (articleRow.product_id || undefined) : (productId || undefined),
+    });
   };
 
   const publishToOfficialWebsite = async (articleRow?: Row, newStatus: '公開' | '下書き' = '公開') => {
@@ -1177,8 +1282,113 @@ export const OwnMediaWorkspace: React.FC<{
                     );
                   })()}
 
+                  {/* 記事の材料・SNS連携（AI執筆の根拠データ） */}
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h5 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                          <BookOpen className="h-4 w-4 text-purple-600" />
+                          <span>記事の材料・SNS連携（AIが参照する根拠）</span>
+                        </h5>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          SNS投稿・社内ナレッジ・商品情報・集客戦略をもとに、薄くならない実務的な記事を作成します。
+                        </p>
+                      </div>
+                      <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => setArticleLength('deep')}
+                          className={`px-2.5 py-1 rounded-md font-semibold transition cursor-pointer whitespace-nowrap ${
+                            articleLength === 'deep'
+                              ? 'bg-purple-600 text-white'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          しっかり解説（3,500〜5,000字）
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setArticleLength('standard')}
+                          className={`px-2.5 py-1 rounded-md font-semibold transition cursor-pointer whitespace-nowrap ${
+                            articleLength === 'standard'
+                              ? 'bg-purple-600 text-white'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          標準（1,800〜2,500字）
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid gap-3 md:grid-cols-2">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700">
+                          優先反映したい社内ナレッジ（任意）
+                        </label>
+                        <select
+                          value={selectedKnowledgeId}
+                          onChange={(e) => setSelectedKnowledgeId(e.target.value)}
+                          className={cls}
+                        >
+                          <option value="">自動選定におまかせ（{knowledgeItems.length}件からテーマに合うものを自動抽出）</option>
+                          {knowledgeItems.map((k) => (
+                            <option key={k.id} value={k.id}>
+                              {k.title}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700">
+                          元にする保管庫のSNS投稿・資料（任意）
+                        </label>
+                        <select
+                          value={selectedAssetId}
+                          onChange={(e) => {
+                            const nextId = e.target.value;
+                            setSelectedAssetId(nextId);
+                            const matched = assetRecords.find((a) => a.id === nextId);
+                            if (matched && !payload.sourceMemo?.trim() && matched.notes?.trim()) {
+                              setPayload((p) => ({
+                                ...p,
+                                sourceMemo: `【参考素材: ${matched.title}】\n${matched.notes.slice(0, 1200)}`,
+                              }));
+                            }
+                          }}
+                          className={cls}
+                        >
+                          <option value="">自動選定におまかせ（{assetRecords.length}件から自動抽出）</option>
+                          {assetRecords.map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.title}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="block text-[11px] font-semibold text-slate-700">
+                          SNSで書いた内容・一次情報メモ（任意）
+                        </label>
+                        <span className="text-[11px] text-slate-400">
+                          簡潔なSNS投稿を貼ると、その主張を核に深掘り記事化します
+                        </span>
+                      </div>
+                      <textarea
+                        rows={4}
+                        value={payload.sourceMemo || ''}
+                        onChange={(e) => setPayload((p) => ({ ...p, sourceMemo: e.target.value }))}
+                        placeholder="例: SNSに書いた短い投稿文や、現場のエピソード・顧客からよく受ける質問・伝えたい結論をここに入力（空欄でも社内ナレッジ・戦略・商品情報から自動で材料を集めます）"
+                        className={cls}
+                      />
+                    </div>
+                  </div>
+
                   {/* AI一括自動生成バナー */}
-                  <div className="rounded-xl border border-purple-200 bg-purple-50/50 p-4">
+                  <div className="rounded-xl border border-purple-200 bg-purple-50/50 p-4 space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <h5 className="font-bold text-sm text-purple-950 flex items-center gap-1.5">
@@ -1186,32 +1396,59 @@ export const OwnMediaWorkspace: React.FC<{
                           AI記事一括自動生成
                         </h5>
                         <p className="text-xs text-slate-600 mt-0.5">
-                          タイトル・キーワードから、見出し構成・読み応えのある完全な本文・メタタグを一撃で自動執筆します。
+                          タイトル・キーワード・SNSメモに加え、社内ナレッジ・集客戦略・商品詳細・保管庫資料を自動収集して記事を一括執筆します。
                         </p>
                       </div>
                       <button
                         type="button"
                         disabled={aiGenerating}
                         onClick={() => void generateArticleByAI()}
-                        className="inline-flex items-center gap-2 rounded-xl bg-purple-600 hover:bg-purple-700 px-4 py-2.5 text-xs font-bold text-white shadow-xs disabled:opacity-50 cursor-pointer"
+                        className="inline-flex items-center gap-2 rounded-xl bg-purple-600 hover:bg-purple-700 px-4 py-2.5 text-xs font-bold text-white shadow-xs disabled:opacity-50 cursor-pointer whitespace-nowrap"
                       >
                         <Sparkles className="h-4 w-4" />
-                        {aiGenerating ? 'AIが記事を一括執筆中…' : '✨ AIで記事を一括生成する'}
+                        {aiGenerating ? '材料を収集してAIが執筆中…' : '✨ AIで記事を一括生成する'}
                       </button>
                     </div>
-                    {aiNotice && <p className="mt-2 text-xs font-semibold text-emerald-700">{aiNotice}</p>}
-                    {aiError && <p className="mt-2 text-xs font-semibold text-rose-700">{aiError}</p>}
+                    {referencedSources.length > 0 && (
+                      <div className="rounded-lg border border-purple-200/80 bg-white px-3 py-2 text-[11px] text-slate-700 space-y-1">
+                        <div className="font-semibold text-purple-900">AIが参照した社内材料（{referencedSources.length}件）</div>
+                        <div className="flex flex-wrap gap-x-3 gap-y-1 text-slate-600">
+                          {referencedSources.map((ref) => (
+                            <span key={`${ref.kind}:${ref.id}`} className="inline-flex items-center gap-1">
+                              <span className="font-semibold text-purple-700">{RESEARCH_KIND_LABELS[ref.kind]}:</span>
+                              <span className="truncate max-w-[16rem]">{ref.title}</span>
+                            </span>
+                          ))}
+                        </div>
+                        {referenceNote && <p className="text-amber-700">{referenceNote}</p>}
+                      </div>
+                    )}
+                    {aiNotice && <p className="text-xs font-semibold text-emerald-700">{aiNotice}</p>}
+                    {aiError && <p className="text-xs font-semibold text-rose-700">{aiError}</p>}
                   </div>
 
                   {/* 記事本文 & 見出し構成 */}
                   <div className="space-y-4">
                     <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        見出し構成案（アウトライン）
+                      </label>
+                      <textarea
+                        value={payload.outline || ''}
+                        onChange={(e) => setPayload((p) => ({ ...p, outline: e.target.value }))}
+                        rows={4}
+                        placeholder="AI一括生成するとここにH2/H3の構成が入ります（先に骨子をメモしてから生成することもできます）"
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-800 font-mono leading-relaxed focus:bg-white focus:outline-none focus:border-purple-500"
+                      />
+                    </div>
+
+                    <div>
                       <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                         <label className="text-xs font-semibold text-slate-700">
                           記事本文（HTMLまたはMarkdown／空行を挟んでYouTube URLを1行貼ると動画埋め込み可）
                         </label>
-                        <span className="text-[11px] text-slate-500">
-                          文字数: {(payload.body || '').length} 文字
+                        <span className="text-[11px] text-slate-500 tabular-nums font-mono">
+                          文字数: {(payload.body || '').length.toLocaleString()} 文字
                         </span>
                       </div>
                       <textarea
@@ -1272,11 +1509,24 @@ export const OwnMediaWorkspace: React.FC<{
                     </div>
 
                     <div className="flex items-center gap-2 flex-wrap">
+                      {onCreateSnsFromArticle && (
+                        <button
+                          type="button"
+                          disabled={!title.trim() && !payload.body?.trim()}
+                          onClick={() => triggerCreateSnsFromArticle()}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50 hover:bg-purple-100 px-4 py-2.5 text-xs font-bold text-purple-800 transition disabled:opacity-40 cursor-pointer whitespace-nowrap"
+                          title="この記事の要点を抜き出して簡潔なSNS投稿を作成します"
+                        >
+                          <Send className="h-3.5 w-3.5" />
+                          <span>この記事からSNS投稿を作成</span>
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={cmsPosting === (editing?.id || 'current')}
                         onClick={() => void publishToOfficialWebsite(undefined, '公開')}
-                        className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-5 py-2.5 text-xs font-bold text-white shadow-xs transition disabled:opacity-50 cursor-pointer"
+                        className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-5 py-2.5 text-xs font-bold text-white shadow-xs transition disabled:opacity-50 cursor-pointer whitespace-nowrap"
                       >
                         <Globe className="h-4 w-4" />
                         {cmsPosting === (editing?.id || 'current') ? 'HPへ反映中…' : '🚀 自社公式HP（Astroメディア）へ即時公開'}
@@ -1333,7 +1583,18 @@ export const OwnMediaWorkspace: React.FC<{
                               </p>
                             </div>
 
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              {onCreateSnsFromArticle && (
+                                <button
+                                  type="button"
+                                  onClick={() => triggerCreateSnsFromArticle(art)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-purple-200 bg-purple-50 hover:bg-purple-100 px-2.5 py-1.5 text-xs font-semibold text-purple-800 transition cursor-pointer whitespace-nowrap"
+                                  title="この記事の要点から簡潔なSNS投稿を作成します"
+                                >
+                                  <Send className="h-3.5 w-3.5" />
+                                  SNS作成
+                                </button>
+                              )}
                               {art.status === '公開' || art.payload?.publishStatus === '公開' ? (
                                 <button
                                   type="button"
