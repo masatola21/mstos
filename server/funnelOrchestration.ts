@@ -4,6 +4,7 @@ import {
   getSupersededPhasesOnEvent,
   isConsultationLeadEligibleForHumanReplyEducation,
   isEligibleSourceTypeForConsultationHumanReply,
+  normalizeEducationDelaySettings,
   resolvePreferredDeliveryChannels,
 } from '../src/utils/followupStarterScenarios.js';
 
@@ -235,10 +236,12 @@ export async function hasContactAlreadyProgressedBeyondNurturing(
  */
 export async function computeContactEducationDelayShiftDays(
   db: SupabaseClient,
-  contact: { id?: string | null; line_user_id?: string | null }
+  contact: { id?: string | null; line_user_id?: string | null },
+  delayOverrides?: Partial<Record<string, unknown>> | null
 ): Promise<number> {
   if (!contact?.id) return 0;
   try {
+    const delays = normalizeEducationDelaySettings(delayOverrides);
     const [branchTags, diagRes, leadRes] = await Promise.all([
       getContactBranchTags(db, contact),
       db.from('diagnosis_submissions').select('id, form_id').eq('contact_id', contact.id).limit(5),
@@ -274,9 +277,18 @@ export async function computeContactEducationDelayShiftDays(
     if (latestLeadStatus === '資料請求') hasMaterialSubmission = true;
     if (latestLeadStatus === '診断申込') hasActualDiagnosis = true;
 
-    if (hasActualDiagnosis || hasMaterialSubmission) return 9;
-    if (branchTags.includes('選択:個別相談') || branchTags.includes('介護保険外開業')) return 5;
-    if (branchTags.includes('選択:診断') || latestLeadStatus === '相談申込') return 3;
+    if (hasActualDiagnosis && hasMaterialSubmission) {
+      return Math.max(delays.diagnosis_completed, delays.material_requested);
+    }
+    if (hasActualDiagnosis) return delays.diagnosis_completed;
+    if (hasMaterialSubmission) return delays.material_requested;
+    if (branchTags.includes('選択:個別相談') && branchTags.includes('介護保険外開業')) {
+      return Math.max(delays['選択:個別相談'], delays['介護保険外開業']);
+    }
+    if (branchTags.includes('選択:個別相談')) return delays['選択:個別相談'];
+    if (branchTags.includes('介護保険外開業')) return delays['介護保険外開業'];
+    if (branchTags.includes('選択:診断')) return delays['選択:診断'];
+    if (latestLeadStatus === '相談申込') return delays.public_form_consultation;
   } catch (err) {
     console.warn('[FunnelOrchestration] computeContactEducationDelayShiftDays warning:', err);
   }

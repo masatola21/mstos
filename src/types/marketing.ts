@@ -28,6 +28,17 @@ export type MarketingChannel = 'line' | 'email' | 'both';
 export type MarketingLineMessageType = 'text' | 'image' | 'video' | 'flex';
 export type MarketingScenarioStatus = 'draft' | 'prepared';
 
+export type EducationDelayRouteKey =
+  | 'consultation_human_reply'
+  | '選択:診断'
+  | 'public_form_consultation'
+  | '選択:個別相談'
+  | '介護保険外開業'
+  | 'diagnosis_completed'
+  | 'material_requested';
+
+export type EducationDelaySettings = Record<EducationDelayRouteKey, number>;
+
 export interface MarketingScenario {
   id: string;
   name: string;
@@ -57,6 +68,7 @@ export interface MarketingScenario {
   stopOnDeal?: boolean;
   sendTimeWindow?: string;
   preferredSendTime?: string;
+  educationDelaySettings?: Partial<EducationDelaySettings>;
   consentBasis?: string;
   updatedAt: number;
 }

@@ -69,12 +69,15 @@ import {
   extractConsultationDetailsText,
   hasCoreDiagnosisAnswers,
 } from './server/publicFormReply.js';
+import type { EducationDelayRouteKey } from './src/types/marketing.js';
 import {
   BRANCH_EDUCATION_DELAY_DAYS,
   classifyScenarioFunnelPhase,
   doesScenarioMatchRequestedMaterials,
   inferScenarioTargetMaterial,
   isOverlappingEducationStepForBranch,
+  resolveEducationDelaySettingsFromScenarios,
+  resolveEducationShiftDaysForRoute,
   shouldStopScenarioForDeal,
 } from './src/utils/followupStarterScenarios.js';
 import { resolveConsultationInquiryType } from './src/utils/leadClassification.js';
@@ -3368,6 +3371,7 @@ async function enqueueScenariosForContact(
     preferredSendTimeOverride?: string;
     applyPreferredOnZeroWait?: boolean;
     scheduleDelayedEducationShiftDays?: number;
+    educationDelayRoute?: EducationDelayRouteKey;
     isPublicFormSubmission?: boolean;
     isConsultationFormSubmission?: boolean;
     skipDelayedEducationReschedule?: boolean;
@@ -3410,23 +3414,43 @@ async function enqueueScenariosForContact(
       return 0;
     }
 
-    // A案（長期育成型）: 分岐やWeb相談フォーム経由で教育7話をいつ開始するか（基準2日への加算日数）
+    // A案（長期育成型）: 分岐やWeb相談フォーム経由で教育7話をいつ開始するか（基準2日への加算日数・手動設定反映）
+    const ownerScopedEducationRows = (scenarios as any[]).filter(
+      (s) => (!onlyOwnerId || s.owner_id === onlyOwnerId) && classifyScenarioFunnelPhase(s.config || {}) === 'education_nurturing'
+    );
+    const fallbackDelaySettings = resolveEducationDelaySettingsFromScenarios(ownerScopedEducationRows);
+    let explicitShiftOverride: number | null = null;
+    let activeDelayRoute: EducationDelayRouteKey | null = null;
     let resolvedEducationShiftDays: number | null = null;
+
     if (!options?.skipDelayedEducationReschedule) {
       if (typeof options?.scheduleDelayedEducationShiftDays === 'number' && Number.isFinite(options.scheduleDelayedEducationShiftDays)) {
-        resolvedEducationShiftDays = Math.max(0, Math.round(options.scheduleDelayedEducationShiftDays));
-      } else if (triggerName === 'diagnosis_completed') {
-        resolvedEducationShiftDays = BRANCH_EDUCATION_DELAY_DAYS.diagnosis_completed;
-      } else if (triggerName === 'material_requested') {
-        resolvedEducationShiftDays = BRANCH_EDUCATION_DELAY_DAYS.material_requested;
-      } else if (triggerName === 'consultation_human_replied') {
-        resolvedEducationShiftDays = BRANCH_EDUCATION_DELAY_DAYS.consultation_human_reply;
-      } else if (triggerName === 'tag_added' && options?.tagName) {
-        if (options.tagName === '選択:個別相談') resolvedEducationShiftDays = BRANCH_EDUCATION_DELAY_DAYS['選択:個別相談'];
-        else if (options.tagName === '介護保険外開業') resolvedEducationShiftDays = BRANCH_EDUCATION_DELAY_DAYS['介護保険外開業'];
-        else if (options.tagName === '選択:診断') resolvedEducationShiftDays = BRANCH_EDUCATION_DELAY_DAYS['選択:診断'];
-      } else if (triggerName === 'line_registered') {
-        resolvedEducationShiftDays = await computeContactEducationDelayShiftDays(lineSupabase, contact);
+        explicitShiftOverride = Math.max(0, Math.round(options.scheduleDelayedEducationShiftDays));
+        resolvedEducationShiftDays = explicitShiftOverride;
+      } else {
+        if (options?.educationDelayRoute) {
+          activeDelayRoute = options.educationDelayRoute;
+        } else if (triggerName === 'diagnosis_completed') {
+          activeDelayRoute = 'diagnosis_completed';
+        } else if (triggerName === 'material_requested') {
+          activeDelayRoute = 'material_requested';
+        } else if (triggerName === 'consultation_human_replied') {
+          activeDelayRoute = 'consultation_human_reply';
+        } else if (triggerName === 'tag_added' && options?.tagName) {
+          if (options.tagName === '選択:個別相談') activeDelayRoute = '選択:個別相談';
+          else if (options.tagName === '介護保険外開業') activeDelayRoute = '介護保険外開業';
+          else if (options.tagName === '選択:診断') activeDelayRoute = '選択:診断';
+        }
+
+        if (activeDelayRoute) {
+          resolvedEducationShiftDays = resolveEducationShiftDaysForRoute(activeDelayRoute, fallbackDelaySettings);
+        } else if (triggerName === 'line_registered') {
+          resolvedEducationShiftDays = await computeContactEducationDelayShiftDays(
+            lineSupabase,
+            contact,
+            fallbackDelaySettings
+          );
+        }
       }
     }
 
@@ -3607,7 +3631,17 @@ async function enqueueScenariosForContact(
         continue;
       }
 
-      const shiftDays = phase === 'education_nurturing' ? Math.max(0, resolvedEducationShiftDays ?? 0) : 0;
+      const shiftDays =
+        phase === 'education_nurturing'
+          ? explicitShiftOverride !== null
+            ? explicitShiftOverride
+            : activeDelayRoute
+            ? resolveEducationShiftDaysForRoute(
+                activeDelayRoute,
+                cfg.educationDelaySettings || fallbackDelaySettings
+              )
+            : Math.max(0, resolvedEducationShiftDays ?? 0)
+          : 0;
 
       // シフト無し（2日後開始）の場合のみ、既存の分岐タグ重複ガードを適用
       if (shiftDays === 0 && isOverlappingEducationStepForBranch(cfg, activeBranchTags)) {
@@ -9505,7 +9539,7 @@ app.post(
               await enqueueScenariosForContact(contact.id, 'lead_created', undefined, {
                 isPublicFormSubmission: true,
                 isConsultationFormSubmission: true,
-                scheduleDelayedEducationShiftDays: BRANCH_EDUCATION_DELAY_DAYS.public_form_consultation,
+                educationDelayRoute: 'public_form_consultation',
               });
             }
           }

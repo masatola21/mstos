@@ -68,6 +68,9 @@ import {
   isLegacyPostMeetingScenarioName,
   isOverlappingEducationStepForBranch,
   mergeStarterScenarioBatch,
+  normalizeEducationDelaySettings,
+  resolveEducationDelaySettingsFromScenarios,
+  resolveEducationShiftDaysForRoute,
   resolvePreferredDeliveryChannels,
   shouldStopScenarioForDeal,
 } from '../src/utils/followupStarterScenarios';
@@ -1072,6 +1075,60 @@ assert.ok(inspectorSource.includes('decomposeWaitMinutes'));
 assert.ok(inspectorSource.includes('composeWaitMinutes'));
 assert.ok(inspectorSource.includes('MAX_SCENARIO_WAIT_DAYS'));
 assert.ok(inspectorSource.includes('タグ付与を含む1日以上のステップで、指定時刻（JST）に予約します'));
+console.log('  ✓ passed');
+
+console.log('Test 41: Editable per-route education delay settings persist across merges and are consumed by server & UI');
+const customDelays = normalizeEducationDelaySettings({
+  consultation_human_reply: 0,
+  '選択:診断': 4,
+  diagnosis_completed: 14,
+  material_requested: 120, // clamped to 90
+  '選択:個別相談': -5, // clamped to 0
+});
+assert.equal(customDelays.consultation_human_reply, 0);
+assert.equal(customDelays['選択:診断'], 4);
+assert.equal(customDelays.diagnosis_completed, 14);
+assert.equal(customDelays.material_requested, 90);
+assert.equal(customDelays['選択:個別相談'], 0);
+assert.equal(customDelays['介護保険外開業'], 5); // untouched default
+assert.equal(customDelays.public_form_consultation, 3); // untouched default
+
+assert.equal(resolveEducationShiftDaysForRoute('consultation_human_reply', customDelays), 0);
+assert.equal(resolveEducationShiftDaysForRoute('diagnosis_completed', customDelays), 14);
+assert.equal(resolveEducationShiftDaysForRoute('line_registered', customDelays), 0);
+assert.equal(getEducationStartDayForShift(customDelays.diagnosis_completed, 5), 19);
+
+// Reads from both MarketingScenario[] and DB { config }[] shapes
+const resolvedFromDbRows = resolveEducationDelaySettingsFromScenarios([
+  { config: { trigger: 'diagnosis_completed' } },
+  { config: { trigger: 'line_registered', educationDelaySettings: { consultation_human_reply: 1, diagnosis_completed: 6 } } },
+]);
+assert.equal(resolvedFromDbRows.consultation_human_reply, 1);
+assert.equal(resolvedFromDbRows.diagnosis_completed, 6);
+
+// Preserves educationDelaySettings when re-running mergeStarterScenarioBatch
+const seededNurturing = MST_LINE_NURTURING_STARTER_SCENARIOS.map((s, idx) => ({
+  ...s,
+  id: `edu-${idx}`,
+  updatedAt: 1,
+  educationDelaySettings: { consultation_human_reply: 1, material_requested: 12 },
+}));
+const mergedWithCustomDelays = mergeStarterScenarioBatch(seededNurturing, MST_LINE_NURTURING_STARTER_SCENARIOS);
+const preserved = mergedWithCustomDelays.merged.find((s) => s.trigger === 'line_registered');
+assert.equal(preserved?.educationDelaySettings?.consultation_human_reply, 1);
+assert.equal(preserved?.educationDelaySettings?.material_requested, 12);
+
+const flowStudioSource = readFileSync(
+  new URL('../src/components/marketing/MarketingFlowStudio.tsx', import.meta.url),
+  'utf-8'
+);
+const serverSource = readFileSync(new URL('../server.ts', import.meta.url), 'utf-8');
+const funnelOrchSource = readFileSync(new URL('../server/funnelOrchestration.ts', import.meta.url), 'utf-8');
+assert.ok(flowStudioSource.includes('合流時の後ろ倒し日数（手動調整・0日で加算なし）'));
+assert.ok(flowStudioSource.includes('handleUpdateEducationDelayDays'));
+assert.ok(serverSource.includes('resolveEducationShiftDaysForRoute'));
+assert.ok(serverSource.includes('resolveEducationDelaySettingsFromScenarios'));
+assert.ok(funnelOrchSource.includes('normalizeEducationDelaySettings'));
 console.log('  ✓ passed');
 
 console.log('=== All Outreach Footer & Follow-up Tests Passed! ===');

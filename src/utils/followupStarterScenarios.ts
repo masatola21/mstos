@@ -1,4 +1,9 @@
-import type { MarketingScenario, MarketingTrigger } from '../types/marketing';
+import type {
+  EducationDelayRouteKey,
+  EducationDelaySettings,
+  MarketingScenario,
+  MarketingTrigger,
+} from '../types/marketing';
 
 /**
  * 面談実施後〜提案フェーズの自動フォロー対象トリガー。
@@ -25,8 +30,70 @@ export const BRANCH_EDUCATION_DELAY_DAYS = {
   consultation_human_reply: 2,
 } as const;
 
-export function getEducationStartDayForShift(shiftDays: number): number {
-  return 2 + Math.max(0, Math.round(shiftDays));
+export const EDUCATION_DELAY_ROUTE_META: ReadonlyArray<{
+  key: EducationDelayRouteKey;
+  label: string;
+  shortLabel: string;
+  defaultDays: number;
+}> = [
+  { key: 'consultation_human_reply', label: '個別相談への人の返信後', shortLabel: '人の返信後', defaultDays: 2 },
+  { key: '選択:診断', label: 'LINE「診断」選択', shortLabel: '診断選択', defaultDays: 3 },
+  { key: 'public_form_consultation', label: 'Web相談フォーム', shortLabel: 'Web相談', defaultDays: 3 },
+  { key: '選択:個別相談', label: 'LINE「個別相談」選択', shortLabel: '個別相談選択', defaultDays: 5 },
+  { key: '介護保険外開業', label: 'LINE「介護開業」選択', shortLabel: '介護開業選択', defaultDays: 5 },
+  { key: 'diagnosis_completed', label: '診断完了後', shortLabel: '診断完了', defaultDays: 9 },
+  { key: 'material_requested', label: '資料請求完了後', shortLabel: '資料請求', defaultDays: 9 },
+];
+
+export function normalizeEducationDelaySettings(
+  overrides?: Partial<Record<string, unknown>> | null
+): EducationDelaySettings {
+  const clamp = (key: EducationDelayRouteKey): number => {
+    const raw = overrides && typeof overrides === 'object' ? (overrides as any)[key] : undefined;
+    const parsed = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN;
+    if (Number.isFinite(parsed)) {
+      return Math.min(90, Math.max(0, Math.round(parsed)));
+    }
+    return BRANCH_EDUCATION_DELAY_DAYS[key];
+  };
+  return {
+    consultation_human_reply: clamp('consultation_human_reply'),
+    '選択:診断': clamp('選択:診断'),
+    public_form_consultation: clamp('public_form_consultation'),
+    '選択:個別相談': clamp('選択:個別相談'),
+    '介護保険外開業': clamp('介護保険外開業'),
+    diagnosis_completed: clamp('diagnosis_completed'),
+    material_requested: clamp('material_requested'),
+  };
+}
+
+export function resolveEducationDelaySettingsFromScenarios(
+  scenarios: ReadonlyArray<Partial<MarketingScenario> | { config?: Partial<MarketingScenario> | null }>
+): EducationDelaySettings {
+  for (const item of scenarios || []) {
+    const cfg = (item && typeof item === 'object' && 'config' in item ? item.config : item) as
+      | Partial<MarketingScenario>
+      | null
+      | undefined;
+    if (!cfg) continue;
+    if (cfg.educationDelaySettings && typeof cfg.educationDelaySettings === 'object') {
+      return normalizeEducationDelaySettings(cfg.educationDelaySettings);
+    }
+  }
+  return normalizeEducationDelaySettings(null);
+}
+
+export function resolveEducationShiftDaysForRoute(
+  route: EducationDelayRouteKey | 'line_registered',
+  overrides?: Partial<Record<string, unknown>> | null
+): number {
+  if (route === 'line_registered') return 0;
+  const settings = normalizeEducationDelaySettings(overrides);
+  return settings[route];
+}
+
+export function getEducationStartDayForShift(shiftDays: number, baseWaitDays = 2): number {
+  return Math.max(0, Math.round(baseWaitDays)) + Math.max(0, Math.round(shiftDays));
 }
 
 export function isPostDealStageTrigger(trigger: string): boolean {
@@ -1280,15 +1347,24 @@ export function mergeStarterScenarioBatch(
   let updatedCount = 0;
   const updatedList = [...baseList];
 
+  const existingEducationDelaySettings = existingScenarios.find(
+    (s) => s.trigger === 'line_registered' && s.educationDelaySettings
+  )?.educationDelaySettings;
+
   presets.forEach((preset, index) => {
     const pName = preset.name.trim();
     const existing = existingByName.get(pName);
+    const inheritedDelay =
+      preset.trigger === 'line_registered'
+        ? existing?.educationDelaySettings || existingEducationDelaySettings
+        : undefined;
     if (existing) {
       const targetIndex = updatedList.findIndex((s) => s.id === existing.id || s.name.trim() === pName);
       if (targetIndex !== -1) {
         updatedList[targetIndex] = {
           ...existing,
           ...preset,
+          ...(inheritedDelay ? { educationDelaySettings: inheritedDelay } : {}),
           updatedAt: now,
         };
         updatedCount++;
@@ -1300,6 +1376,7 @@ export function mergeStarterScenarioBatch(
 
       const newScenario: MarketingScenario = {
         ...preset,
+        ...(inheritedDelay ? { educationDelaySettings: inheritedDelay } : {}),
         id: stableId,
         updatedAt: now + index * 10,
       };

@@ -37,7 +37,13 @@ import {
   LayoutTemplate,
   RotateCcw
 } from 'lucide-react';
-import { MarketingScenario, MarketingTrigger, MarketingChannel } from '../../types/marketing';
+import {
+  EducationDelayRouteKey,
+  EducationDelaySettings,
+  MarketingScenario,
+  MarketingTrigger,
+  MarketingChannel,
+} from '../../types/marketing';
 import {
   INDUSTRY_MESSAGES,
   PRIORITY_INDUSTRY_KEYS,
@@ -67,19 +73,24 @@ import {
 } from './MarketingLineSettingsView';
 import { upgradeLegacyMstUrl, OFFICIAL_VERCEL_URLS } from '../../utils/marketingStorage';
 import {
+  EDUCATION_DELAY_ROUTE_META,
   FUNNEL_ORCHESTRATION_RULES,
   SCENARIO_TRACK_META,
   SCENARIO_TRACK_ORDER,
   ScenarioTrackCategory,
+  classifyScenarioFunnelPhase,
   classifyScenarioTrack,
   formatScenarioStopCondition,
   formatScenarioTriggerLabel,
   formatScenarioWaitMinutes,
+  getEducationStartDayForShift,
   inferScenarioTargetMaterial,
   isLegacyBranchAScenarioName,
   isLegacyBranchBScenario,
   isLegacyPostMeetingScenarioName,
   isPostDealStageTrigger,
+  normalizeEducationDelaySettings,
+  resolveEducationDelaySettingsFromScenarios,
   sortScenarios,
 } from '../../utils/followupStarterScenarios';
 import { getSupabase } from '../../lib/supabaseClient';
@@ -1544,6 +1555,54 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
       s.name.includes('大橋')
     );
   }, [scenarios]);
+
+  const currentEducationDelaySettings: EducationDelaySettings = useMemo(
+    () =>
+      resolveEducationDelaySettingsFromScenarios(
+        nurturingScenarios.length > 0 ? nurturingScenarios : scenarios
+      ),
+    [nurturingScenarios, scenarios]
+  );
+
+  const isEducationDelayCustomized = useMemo(
+    () =>
+      EDUCATION_DELAY_ROUTE_META.some(
+        (route) => currentEducationDelaySettings[route.key] !== route.defaultDays
+      ),
+    [currentEducationDelaySettings]
+  );
+
+  const handleUpdateEducationDelayDays = (routeKey: EducationDelayRouteKey, rawDays: number) => {
+    const clampedDays = Number.isFinite(rawDays)
+      ? Math.min(90, Math.max(0, Math.round(rawDays)))
+      : 0;
+    const nextSettings: EducationDelaySettings = {
+      ...currentEducationDelaySettings,
+      [routeKey]: clampedDays,
+    };
+    const now = Date.now();
+    const nurturingIds = new Set(nurturingScenarios.map((s) => s.id));
+    onScenariosChange(
+      scenarios.map((s) =>
+        nurturingIds.has(s.id) || classifyScenarioFunnelPhase(s) === 'education_nurturing'
+          ? { ...s, educationDelaySettings: nextSettings, updatedAt: now }
+          : s
+      )
+    );
+  };
+
+  const handleResetEducationDelayDays = () => {
+    const defaultSettings = normalizeEducationDelaySettings(null);
+    const now = Date.now();
+    const nurturingIds = new Set(nurturingScenarios.map((s) => s.id));
+    onScenariosChange(
+      scenarios.map((s) =>
+        nurturingIds.has(s.id) || classifyScenarioFunnelPhase(s) === 'education_nurturing'
+          ? { ...s, educationDelaySettings: defaultSettings, updatedAt: now }
+          : s
+      )
+    );
+  };
 
   // インスペクターを開く
   const handleOpenInspector = (scenario: MarketingScenario) => {
@@ -4796,31 +4855,118 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
 
             {/* 教育ステップ配信ルール ＆ 全導線連動仕様 */}
             <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-bold text-indigo-950">
-                  <ShieldCheck className="w-4 h-4 text-indigo-600" />
-                  <span>教育ステップの配信ルール（A案：長期育成型）＆ 全導線連動</span>
-                </div>
-                <span className="text-[11px] font-mono text-indigo-700 bg-white px-2.5 py-0.5 rounded-md border border-indigo-200">
-                  基準: 2日〜20日（人の返信後: 4日〜 ／ 分岐B/C: 7日〜 ／ 診断・資料: 11日〜）
-                </span>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                {FUNNEL_ORCHESTRATION_RULES.map((rule) => (
-                  <div
-                    key={rule.id}
-                    className="bg-white rounded-xl border border-indigo-100 p-3 space-y-1 shadow-2xs"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-slate-900">{rule.title}</span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold shrink-0">
-                        {rule.badge}
+              {(() => {
+                const firstEduStep =
+                  nurturingScenarios.find((s) => s.name.includes('第1話')) || nurturingScenarios[0];
+                const baseFirstDays = firstEduStep
+                  ? Math.max(0, Math.round((firstEduStep.waitMinutes || 0) / 1440))
+                  : 2;
+                return (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-bold text-indigo-950">
+                        <ShieldCheck className="w-4 h-4 text-indigo-600" />
+                        <span>教育ステップの配信ルール（A案：長期育成型）＆ 全導線連動</span>
+                      </div>
+                      <span className="text-[11px] font-mono text-indigo-700 bg-white px-2.5 py-0.5 rounded-md border border-indigo-200">
+                        基準: {baseFirstDays}日〜（人の返信後: +{currentEducationDelaySettings.consultation_human_reply}日→{getEducationStartDayForShift(currentEducationDelaySettings.consultation_human_reply, baseFirstDays)}日〜 ／ 分岐B/C: +{currentEducationDelaySettings['選択:個別相談']}日→{getEducationStartDayForShift(currentEducationDelaySettings['選択:個別相談'], baseFirstDays)}日〜 ／ 診断・資料: +{currentEducationDelaySettings.diagnosis_completed}日→{getEducationStartDayForShift(currentEducationDelaySettings.diagnosis_completed, baseFirstDays)}日〜）
                       </span>
                     </div>
-                    <p className="text-[11px] text-slate-600 leading-relaxed">{rule.description}</p>
-                  </div>
-                ))}
-              </div>
+
+                    {/* 合流時の後ろ倒し日数（手動調整） */}
+                    <div className="bg-white rounded-xl border border-indigo-200 p-3.5 space-y-2.5 shadow-2xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-bold text-slate-900">
+                            合流時の後ろ倒し日数（手動調整・0日で加算なし）
+                          </div>
+                          <p className="text-[11px] text-slate-500 mt-0.5">
+                            各ステップに設定した待機日数（第1話は現在 {baseFirstDays}日後）に、ここで指定した日数が自動で加算されます。
+                          </p>
+                        </div>
+                        {isEducationDelayCustomized && (
+                          <button
+                            type="button"
+                            onClick={handleResetEducationDelayDays}
+                            className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                          >
+                            初期値（＋2〜＋9日）に戻す
+                          </button>
+                        )}
+                      </div>
+
+                      {nurturingScenarios.length === 0 ? (
+                        <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                          ※ 先に右上の「共通教育7話を最新化」を押して教育ステップを作成すると、後ろ倒し日数を保存できます。
+                        </p>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                          {EDUCATION_DELAY_ROUTE_META.map((route) => {
+                            const currentVal = currentEducationDelaySettings[route.key];
+                            const effectiveStartDay = getEducationStartDayForShift(currentVal, baseFirstDays);
+                            return (
+                              <div
+                                key={route.key}
+                                className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-2 flex flex-col justify-between gap-1.5"
+                              >
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="text-[11px] font-bold text-slate-800">
+                                    {route.label}
+                                  </span>
+                                  <span className="text-[10px] text-slate-400 font-mono">
+                                    既定+{route.defaultDays}日
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between gap-1.5">
+                                  <div className="flex items-center gap-1">
+                                    <span className="text-[11px] font-bold text-indigo-700">+</span>
+                                    <input
+                                      type="number"
+                                      aria-label={`${route.label}の後ろ倒し日数`}
+                                      min={0}
+                                      max={90}
+                                      value={currentVal}
+                                      onChange={(e) => {
+                                        const parsed = parseInt(e.target.value, 10);
+                                        handleUpdateEducationDelayDays(
+                                          route.key,
+                                          Number.isFinite(parsed) ? parsed : 0
+                                        );
+                                      }}
+                                      className="w-14 bg-white border border-slate-300 rounded-md px-1.5 py-1 text-xs text-slate-900 font-mono font-bold text-center focus:outline-none focus:border-indigo-500"
+                                    />
+                                    <span className="text-[11px] text-slate-600">日</span>
+                                  </div>
+                                  <span className="text-[10px] font-mono font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded px-1.5 py-0.5">
+                                    第1話 {effectiveStartDay}日〜
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                      {FUNNEL_ORCHESTRATION_RULES.map((rule) => (
+                        <div
+                          key={rule.id}
+                          className="bg-white rounded-xl border border-indigo-100 p-3 space-y-1 shadow-2xs"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-slate-900">{rule.title}</span>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold shrink-0">
+                              {rule.badge}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-600 leading-relaxed">{rule.description}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                );
+              })()}
             </div>
 
             <div className="space-y-3">
