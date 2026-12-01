@@ -9,6 +9,7 @@ import {
 } from '../src/utils/articleSnsLink.js';
 import type { KnowledgeItem } from '../src/types/ai-president.js';
 import { loadMasterProductsForMarketing } from '../src/utils/marketingProductsLoader.js';
+import { extractJsonObjectFromAiText, readAiChatResponseText } from '../src/utils/aiChatResponse.js';
 
 const now = Date.now();
 const sampleKnowledge: KnowledgeItem[] = [
@@ -224,5 +225,43 @@ describe('OwnMedia Article Enrichment & Bidirectional SNS Sync Tests', () => {
     assert.equal(res.products[0].target_customer, '年商1〜5億円の中小企業');
     assert.equal(res.products[0].initial_fee, 100000);
     assert.equal(res.products[0].monthly_fee, 50000);
+  });
+
+  it('safely parses SSE /api/chat streams and surfaces non-JSON server errors without SyntaxError', async () => {
+    // 1. Plain-text 500 from Vercel ("A server error has occurred") must produce readable Error, not SyntaxError
+    const plainErrRes = new Response('A server error has occurred', {
+      status: 500,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    });
+    await assert.rejects(
+      () => readAiChatResponseText(plainErrRes),
+      (err: any) => !(err instanceof SyntaxError) && /HTTP 500/.test(err.message)
+    );
+
+    // 2. SSE stream response chunks combine cleanly into article JSON
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(encoder.encode('data: {"text":"```json\\n{\\"title\\":\\"仕組み"}\n\n'));
+        controller.enqueue(encoder.encode('data: {"text":"化ガイド\\",\\"body\\":\\"本文\\"}\\n```"}\n\n'));
+        controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+        controller.close();
+      },
+    });
+    const sseRes = new Response(stream, {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream' },
+    });
+    const text = await readAiChatResponseText(sseRes);
+    const parsed = extractJsonObjectFromAiText<{ title: string; body: string }>(text);
+    assert.equal(parsed.title, '仕組み化ガイド');
+    assert.equal(parsed.body, '本文');
+
+    // 3. Server-imported utils must use explicit .js extensions for Node/Vercel ESM runtime
+    const snsExtractorSrc = readFileSync(
+      new URL('../src/utils/snsFeedExtractor.ts', import.meta.url),
+      'utf-8',
+    );
+    assert.match(snsExtractorSrc, /from ['"]\.\/htmlEntityDecoder\.js['"]/);
   });
 });

@@ -20,6 +20,7 @@ import {
   type SnsAccountProfile,
 } from '../../utils/snsAccountsRegistry';
 import { loadMasterProductsForMarketing } from '../../utils/marketingProductsLoader';
+import { extractJsonObjectFromAiText, readAiChatResponseText } from '../../utils/aiChatResponse';
 
 type Kind = 'media' | 'article' | 'product' | 'seo' | 'rewrite' | 'attribution';
 type Row = {
@@ -853,18 +854,20 @@ export const OwnMediaWorkspace: React.FC<{
             personality: '社内ナレッジとSNSの要点を結びつけ、具体的で実務に役立つ長文記事を書く',
             tone: '誠実でわかりやすく信頼感がある',
           },
-          stream: false,
+          stream: true,
         }),
       });
 
-      const resData = await response.json();
-      if (!response.ok || typeof resData.text !== 'string') {
-        throw new Error(resData.error || 'AI記事生成に失敗しました。');
-      }
-
-      const cleanedJson = resData.text.trim().replace(/^`{3}(?:json)?\s*/i, '').replace(/\s*`{3}$/i, '');
-      const jsonMatch = cleanedJson.match(/\{[\s\S]*\}/);
-      const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : cleanedJson);
+      const aiText = await readAiChatResponseText(response);
+      const parsed = extractJsonObjectFromAiText<{
+        title?: string;
+        outline?: string;
+        body?: string;
+        metaTitle?: string;
+        metaDescription?: string;
+        excerpt?: string;
+        cta?: string;
+      }>(aiText);
 
       if (parsed.title && !title.trim()) {
         setTitle(parsed.title);

@@ -1,4 +1,4 @@
-import { decodeHtmlEntities } from './htmlEntityDecoder';
+import { decodeHtmlEntities } from './htmlEntityDecoder.js';
 
 export interface ExtractedPostItem {
   title: string;
