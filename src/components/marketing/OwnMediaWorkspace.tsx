@@ -11,6 +11,13 @@ import { fetchMarketingAssets, type MarketingAsset } from '../../services/market
 import type { KnowledgeItem } from '../../types/ai-president';
 import { RESEARCH_KIND_LABELS, type ResearchProduct, type ResearchReference } from '../../utils/contentResearchContext';
 import { buildOwnMediaArticlePrompt, type ArticleLengthMode, type ArticleToSnsDraftPayload } from '../../utils/articleSnsLink';
+import {
+  fetchSnsAccountsRegistry,
+  formatSnsAccountAsMaterialText,
+  isSnsAccountConfigured,
+  loadLocalSnsAccounts,
+  type SnsAccountProfile,
+} from '../../utils/snsAccountsRegistry';
 
 type Kind = 'media' | 'article' | 'product' | 'seo' | 'rewrite' | 'attribution';
 type Row = {
@@ -71,9 +78,11 @@ export const OwnMediaWorkspace: React.FC<{
   // 記事作成の材料・SNS連携・AI生成状態
   const [knowledgeItems, setKnowledgeItems] = useState<KnowledgeItem[]>(() => loadKnowledgeItems());
   const [assetRecords, setAssetRecords] = useState<MarketingAsset[]>([]);
+  const [snsAccounts, setSnsAccounts] = useState<SnsAccountProfile[]>(() => loadLocalSnsAccounts());
   const [articleLength, setArticleLength] = useState<ArticleLengthMode>('deep');
   const [selectedKnowledgeId, setSelectedKnowledgeId] = useState<string>('');
   const [selectedAssetId, setSelectedAssetId] = useState<string>('');
+  const [selectedSnsAccountId, setSelectedSnsAccountId] = useState<string>('');
   const [referencedSources, setReferencedSources] = useState<ResearchReference[]>([]);
   const [referenceNote, setReferenceNote] = useState<string>('');
 
@@ -184,11 +193,13 @@ export const OwnMediaWorkspace: React.FC<{
       return;
     }
     setUserId(user.id);
-    const [saved, knowRes, assetsRes] = await Promise.all([
+    const [saved, knowRes, assetsRes, syncedSns] = await Promise.all([
       db.from('mst_ai_acquisition_records').select('*').eq('user_id', user.id).in('record_type', kinds).order('updated_at', { ascending: false }),
       db.from('mst_ai_knowledge_items').select('payload').eq('user_id', user.id).order('updated_at', { ascending: false }),
       fetchMarketingAssets(user.id),
+      fetchSnsAccountsRegistry(),
     ]);
+    setSnsAccounts(syncedSns);
     const { data, error: e } = saved;
     if (e) {
       setError('自社メディアデータを読み込めませんでした: ' + e.message);
@@ -246,6 +257,7 @@ export const OwnMediaWorkspace: React.FC<{
     setArticleLength(nextLength);
     setSelectedKnowledgeId('');
     setSelectedAssetId('');
+    setSelectedSnsAccountId('');
     setReferencedSources([]);
     setReferenceNote('');
     setPayload({
@@ -763,6 +775,7 @@ export const OwnMediaWorkspace: React.FC<{
       const targetMedia = media.find((m) => m.id === payload.mediaId) || media[0];
       const chosenKnowledge = knowledgeItems.find((k) => k.id === selectedKnowledgeId) || null;
       const chosenAsset = assetRecords.find((a) => a.id === selectedAssetId) || null;
+      const chosenSnsAccount = snsAccounts.find((s) => s.id === selectedSnsAccountId) || null;
 
       const { promptText, knowledgeContext, autoContext } = buildOwnMediaArticlePrompt({
         title: title.trim() || payload.keyword?.trim() || 'SNS発信テーマの深掘り解説',
@@ -777,6 +790,7 @@ export const OwnMediaWorkspace: React.FC<{
         sourceMemo: payload.sourceMemo,
         selectedAsset: chosenAsset,
         selectedKnowledge: chosenKnowledge,
+        selectedSnsAccount: chosenSnsAccount,
         videoUrl: payload.videoUrl,
         outline: payload.outline,
         bodyDraft: payload.body,
@@ -784,6 +798,7 @@ export const OwnMediaWorkspace: React.FC<{
         articles: articles.filter((a) => a.id !== editing?.id),
         assets: assetRecords,
         products,
+        snsAccounts,
       });
 
       setReferencedSources(autoContext.references);
@@ -1320,7 +1335,7 @@ export const OwnMediaWorkspace: React.FC<{
                       </div>
                     </div>
 
-                    <div className="grid gap-3 md:grid-cols-2">
+                    <div className="grid gap-3 md:grid-cols-3">
                       <div>
                         <label className="block text-[11px] font-semibold text-slate-700">
                           優先反映したい社内ナレッジ（任意）
@@ -1364,6 +1379,73 @@ export const OwnMediaWorkspace: React.FC<{
                               {a.title}
                             </option>
                           ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <div className="flex items-center justify-between gap-1">
+                          <label className="block text-[11px] font-semibold text-slate-700">
+                            登録SNSアカウントを素材にする（任意）
+                          </label>
+                          {selectedSnsAccountId && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const matched = snsAccounts.find((s) => s.id === selectedSnsAccountId);
+                                if (!matched) return;
+                                const block = formatSnsAccountAsMaterialText(matched);
+                                setPayload((p) => ({
+                                  ...p,
+                                  sourceMemo: [p.sourceMemo?.trim(), block].filter(Boolean).join('\n\n'),
+                                }));
+                              }}
+                              className="text-[11px] font-semibold text-purple-700 hover:underline cursor-pointer shrink-0"
+                            >
+                              メモ欄に追記
+                            </button>
+                          )}
+                        </div>
+                        <select
+                          value={selectedSnsAccountId}
+                          onChange={(e) => {
+                            const nextId = e.target.value;
+                            setSelectedSnsAccountId(nextId);
+                            const matched = snsAccounts.find((s) => s.id === nextId);
+                            if (matched) {
+                              const formatted = formatSnsAccountAsMaterialText(matched);
+                              setPayload((p) => ({
+                                ...p,
+                                sourceMemo: !p.sourceMemo?.trim() ? formatted : p.sourceMemo,
+                                videoUrl:
+                                  !p.videoUrl?.trim() &&
+                                  matched.platform === 'youtube' &&
+                                  matched.latestPostUrl
+                                    ? matched.latestPostUrl
+                                    : p.videoUrl,
+                              }));
+                            }
+                          }}
+                          className={cls}
+                        >
+                          {(() => {
+                            const configured = snsAccounts.filter((s) => isSnsAccountConfigured(s));
+                            return (
+                              <>
+                                <option value="">
+                                  {configured.length > 0
+                                    ? `自動選定におまかせ（登録SNS ${configured.length}件から自動抽出）`
+                                    : '未登録（「コンテンツ作成・SNS運用」で登録可）'}
+                                </option>
+                                {snsAccounts.map((s) => (
+                                  <option key={s.id} value={s.id}>
+                                    {s.label}
+                                    {s.accountName ? ` (${s.accountName})` : ''}
+                                    {isSnsAccountConfigured(s) ? '' : ' [未入力]'}
+                                  </option>
+                                ))}
+                              </>
+                            );
+                          })()}
                         </select>
                       </div>
                     </div>

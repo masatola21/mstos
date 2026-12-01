@@ -7,6 +7,7 @@ import {
   type ResearchProduct,
 } from './contentResearchContext';
 import type { VideoToArticleDraftPayload } from './videoSocialLink';
+import { formatSnsAccountAsMaterialText, type SnsAccountProfile } from './snsAccountsRegistry';
 
 export type ArticleLengthMode = 'standard' | 'deep';
 
@@ -165,6 +166,7 @@ export function buildOwnMediaArticlePrompt(params: {
   sourceMemo?: string;
   selectedAsset?: ResearchAsset | null;
   selectedKnowledge?: KnowledgeItem | null;
+  selectedSnsAccount?: SnsAccountProfile | null;
   videoUrl?: string;
   outline?: string;
   bodyDraft?: string;
@@ -172,13 +174,20 @@ export function buildOwnMediaArticlePrompt(params: {
   articles: ResearchArticle[];
   assets: ResearchAsset[];
   products: ResearchProduct[];
+  snsAccounts?: SnsAccountProfile[];
 }): {
   promptText: string;
   knowledgeContext: string;
   autoContext: AutoContentContextResult;
 } {
   const themeQuery = [params.title, params.keyword].filter(Boolean).join(' ').trim();
-  const angleQuery = [params.sourceMemo, params.selectedAsset?.title, params.outline]
+  const angleQuery = [
+    params.sourceMemo,
+    params.selectedAsset?.title,
+    params.selectedSnsAccount?.themeDirection,
+    params.selectedSnsAccount?.recentInsightsMemo,
+    params.outline,
+  ]
     .filter(Boolean)
     .join(' ')
     .slice(0, 400);
@@ -190,11 +199,13 @@ export function buildOwnMediaArticlePrompt(params: {
     articles: params.articles,
     assets: params.assets,
     products: params.products,
+    snsAccounts: params.snsAccounts,
     workModeId: 'marketing_execution',
     maxKnowledge: 5,
     maxArticles: 3,
     maxAssets: 3,
     maxProducts: 2,
+    maxSnsAccounts: 2,
   });
 
   // Explicit knowledge item chosen by user (deduplicated against autoContext)
@@ -272,6 +283,12 @@ export function buildOwnMediaArticlePrompt(params: {
           `【指定された参考素材・SNS/動画保管庫データ: ${params.selectedAsset.title}】`,
           (params.selectedAsset.notes || '').slice(0, 2000),
           params.selectedAsset.external_url ? `参考URL: ${params.selectedAsset.external_url}` : '',
+        ]
+      : []),
+    ...(params.selectedSnsAccount
+      ? [
+          '',
+          formatSnsAccountAsMaterialText(params.selectedSnsAccount).slice(0, 2500),
         ]
       : []),
     ...(autoContext.inputContext ? ['', autoContext.inputContext] : []),

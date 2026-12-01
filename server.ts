@@ -4974,6 +4974,239 @@ app.post('/api/marketing/fetch-url-context', requireAuth, async (req, res) => {
   }
 });
 
+// 登録SNS・メディアURLの公開ステータス取得（YouTube RSS / note RSS / 公開Web概要対応、ログイン壁SNSは丁寧な案内を返却）
+app.post('/api/marketing/fetch-sns-status', requireAuth, async (req, res) => {
+  const { url, platform } = req.body || {};
+  if (!url || typeof url !== 'string' || !url.trim()) {
+    return res.status(400).json({ success: false, error: '確認するURLを入力してください。' });
+  }
+
+  const trimmedUrl = url.trim();
+  const safeCheck = isSafePublicHttpsUrl(trimmedUrl);
+  if (!safeCheck.safe) {
+    return res.status(400).json({
+      success: false,
+      error: `このURLは読み込めません: ${safeCheck.reason || '公開HTTPS URLのみ指定できます。'}`,
+    });
+  }
+
+  let hostname = '';
+  try {
+    hostname = new URL(trimmedUrl).hostname.toLowerCase();
+  } catch {
+    return res.status(400).json({ success: false, error: '有効なURL形式ではありません。' });
+  }
+
+  const loginWalledHosts = [
+    'instagram.com',
+    'threads.net',
+    'threads.com',
+    'x.com',
+    'twitter.com',
+    'facebook.com',
+    'fb.com',
+    'linkedin.com',
+    'tiktok.com',
+  ];
+  const isLoginWalled = loginWalledHosts.some((h) => hostname === h || hostname.endsWith(`.${h}`));
+  if (isLoginWalled) {
+    return res.json({
+      success: true,
+      supported: false,
+      url: trimmedUrl,
+      platform: platform || hostname,
+      reason:
+        'このSNSはログイン制限・アクセス保護により、URLだけで最新の投稿一覧やフォロワー数を自動取得できません。URLは1クリックアクセス用として登録したまま、現在のフォロワー数や反応メモを手入力して記事・SNS作成の材料としてご活用ください。',
+    });
+  }
+
+  const decodeEntities = (str: string) =>
+    str
+      .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&amp;/gi, '&')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;/g, "'");
+
+  try {
+    const response = await fetch(trimmedUrl, {
+      method: 'GET',
+      headers: {
+        'User-Agent': 'MST-OS-ContentHelper/1.0 (+https://os.mstcorp.info)',
+        Accept: 'text/html,application/xhtml+xml,application/xml,text/plain;q=0.9,*/*;q=0.8',
+      },
+      signal: AbortSignal.timeout(10000),
+    });
+
+    const finalUrl = response.url || trimmedUrl;
+    const redirectCheck = isSafePublicHttpsUrl(finalUrl);
+    if (!redirectCheck.safe) {
+      return res.status(400).json({
+        success: false,
+        error: `リダイレクト先のURLは許可されていません: ${redirectCheck.reason || '非公開URL'}`,
+      });
+    }
+
+    if (!response.ok) {
+      return res.json({
+        success: true,
+        supported: false,
+        url: trimmedUrl,
+        reason: `外部サイトから自動取得できませんでした（HTTP ${response.status}）。必要に応じてメモ欄へ手動入力してください。`,
+      });
+    }
+
+    const html = await response.text();
+    const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    const pageTitle = titleMatch ? decodeEntities(titleMatch[1].replace(/\s+/g, ' ').trim()) : '';
+    const metaDescMatch =
+      html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([\s\S]*?)["']/i) ||
+      html.match(/<meta[^>]+content=["']([\s\S]*?)["'][^>]+name=["']description["']/i);
+    const pageDesc = metaDescMatch ? decodeEntities(metaDescMatch[1].replace(/\s+/g, ' ').trim()) : '';
+
+    // 1. YouTube チャンネルRSSの取得試行
+    if (hostname.includes('youtube.com')) {
+      const channelIdMatch =
+        finalUrl.match(/\/channel\/(UC[a-zA-Z0-9_-]{20,})/) ||
+        html.match(/"channelId"\s*:\s*"(UC[a-zA-Z0-9_-]{20,})"/) ||
+        html.match(/channel_id=(UC[a-zA-Z0-9_-]{20,})/);
+
+      if (channelIdMatch?.[1]) {
+        const rssUrl = `https://www.youtube.com/feeds/videos.xml?channel_id=${channelIdMatch[1]}`;
+        const rssCheck = isSafePublicHttpsUrl(rssUrl);
+        if (rssCheck.safe) {
+          try {
+            const rssRes = await fetch(rssUrl, { signal: AbortSignal.timeout(8000) });
+            if (rssRes.ok) {
+              const xml = await rssRes.text();
+              const entries = Array.from(xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)).slice(0, 3);
+              const latestItems = entries
+                .map((m) => {
+                  const block = m[1];
+                  const t = block.match(/<title>([\s\S]*?)<\/title>/)?.[1] || '';
+                  const pub = block.match(/<published>([\s\S]*?)<\/published>/)?.[1] || '';
+                  const link = block.match(/<link[^>]+href=["']([^"']+)["']/)?.[1] || '';
+                  return t ? `・${decodeEntities(t.trim())}${pub ? ` (${pub.slice(0, 10)})` : ''}${link ? `\n  ${link}` : ''}` : '';
+                })
+                .filter(Boolean);
+
+              const summary = [
+                pageTitle ? `チャンネル: ${pageTitle}` : '',
+                pageDesc ? `概要: ${pageDesc}` : '',
+                latestItems.length > 0 ? `最新動画:\n${latestItems.join('\n')}` : '',
+              ]
+                .filter(Boolean)
+                .join('\n\n');
+
+              return res.json({
+                success: true,
+                supported: true,
+                url: finalUrl,
+                title: pageTitle || 'YouTubeチャンネル',
+                summary: summary.slice(0, 2200),
+                fetchedAt: new Date().toISOString(),
+              });
+            }
+          } catch {
+            // RSS取得に失敗してもHTMLメタ情報で返す
+          }
+        }
+      }
+    }
+
+    // 2. note.com の公開RSS取得試行
+    if (hostname === 'note.com' || hostname.endsWith('.note.com')) {
+      const noteUserMatch = new URL(finalUrl).pathname.match(/^\/([a-zA-Z0-9_-]+)\/?$/);
+      if (noteUserMatch?.[1]) {
+        const rssUrl = `https://note.com/${noteUserMatch[1]}/rss`;
+        const rssCheck = isSafePublicHttpsUrl(rssUrl);
+        if (rssCheck.safe) {
+          try {
+            const rssRes = await fetch(rssUrl, { signal: AbortSignal.timeout(8000) });
+            if (rssRes.ok) {
+              const xml = await rssRes.text();
+              const items = Array.from(xml.matchAll(/<item>([\s\S]*?)<\/item>/g)).slice(0, 3);
+              const latestItems = items
+                .map((m) => {
+                  const block = m[1];
+                  const t = block.match(/<title>([\s\S]*?)<\/title>/)?.[1] || '';
+                  const pub = block.match(/<pubDate>([\s\S]*?)<\/pubDate>/)?.[1] || '';
+                  const link = block.match(/<link>([\s\S]*?)<\/link>/)?.[1] || '';
+                  const dateText = pub ? new Date(pub).toISOString().slice(0, 10) : '';
+                  return t ? `・${decodeEntities(t.trim())}${dateText ? ` (${dateText})` : ''}${link ? `\n  ${link}` : ''}` : '';
+                })
+                .filter(Boolean);
+
+              const summary = [
+                pageTitle ? `アカウント: ${pageTitle}` : '',
+                pageDesc ? `概要: ${pageDesc}` : '',
+                latestItems.length > 0 ? `最新記事:\n${latestItems.join('\n')}` : '',
+              ]
+                .filter(Boolean)
+                .join('\n\n');
+
+              return res.json({
+                success: true,
+                supported: true,
+                url: finalUrl,
+                title: pageTitle || 'noteクリエイター',
+                summary: summary.slice(0, 2200),
+                fetchedAt: new Date().toISOString(),
+              });
+            }
+          } catch {
+            // RSS取得失敗時は通常メタ情報へフォールバック
+          }
+        }
+      }
+    }
+
+    // 3. 一般公開Webページのメタ・概要テキスト
+    const bodyText = decodeEntities(
+      html
+        .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+        .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+        .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
+        .replace(/<svg[\s\S]*?<\/svg>/gi, ' ')
+        .replace(/<nav[\s\S]*?<\/nav>/gi, ' ')
+        .replace(/<footer[\s\S]*?<\/footer>/gi, ' ')
+        .replace(/<\/(p|div|h1|h2|h3|h4|li|tr|section|article|br)>/gi, '\n')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/[ \t]+/g, ' ')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim()
+    ).slice(0, 1400);
+
+    const summary = [
+      pageTitle ? `ページ名: ${pageTitle}` : '',
+      pageDesc ? `概要: ${pageDesc}` : '',
+      bodyText ? `抜粋:\n${bodyText}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    return res.json({
+      success: true,
+      supported: Boolean(summary),
+      url: finalUrl,
+      title: pageTitle || finalUrl,
+      summary: summary.slice(0, 2200),
+      reason: summary ? undefined : '公開テキストを取得できませんでした。メモ欄へ手動入力してください。',
+      fetchedAt: new Date().toISOString(),
+    });
+  } catch (err: any) {
+    console.warn('fetch-sns-status error:', err);
+    return res.json({
+      success: true,
+      supported: false,
+      url: trimmedUrl,
+      reason: `ページの取得がタイムアウトまたはブロックされました（${err?.message || '接続エラー'}）。URL登録はそのまま維持し、運用メモを手動で更新してください。`,
+    });
+  }
+});
+
 app.use('/uploads', express.static(path.resolve(appDir, 'public', 'uploads')));
 
 // SNSメディア（画像・動画）アップロード用エンドポイント (Supabase Storage優先 / ローカルフォールバック)

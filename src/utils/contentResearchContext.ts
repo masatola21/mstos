@@ -1,11 +1,12 @@
 import type { KnowledgeItem } from '../types/ai-president';
 import { filterVisibleKnowledge } from './knowledgeContext';
+import type { SnsAccountProfile } from './snsAccountsRegistry';
 
 /**
- * SNS投稿・動画構成案の「テーマ・タイトルだけ入れれば、OS内の情報をAIが自分で集める」ための
+ * SNS投稿・動画構成案・HP記事の「テーマ・タイトルだけ入れれば、OS内の情報をAIが自分で集める」ための
  * コンテキスト組み立てロジック。
  *
- * 集める場所: 社内ナレッジ / 自社メディア記事 / 資料・成果物保管庫 / 商品情報 / 集客戦略
+ * 集める場所: 社内ナレッジ / 自社メディア記事 / 資料・成果物保管庫 / 商品情報 / 登録SNSアカウント運用メモ / 集客戦略
  * （顧客個人の氏名・メール・商談メモなどの個人情報は、公開発信に混ざらないよう対象外）
  */
 
@@ -33,7 +34,7 @@ export interface ResearchProduct {
   monthly_fee?: number | null;
 }
 
-export type ResearchSourceKind = 'knowledge' | 'article' | 'asset' | 'product';
+export type ResearchSourceKind = 'knowledge' | 'article' | 'asset' | 'product' | 'sns_account';
 
 export interface ResearchReference {
   kind: ResearchSourceKind;
@@ -51,12 +52,15 @@ export interface AutoContentContextInput {
   articles: ResearchArticle[];
   assets: ResearchAsset[];
   products: ResearchProduct[];
+  /** 登録済みSNSアカウントの発信テーマ・反応メモ・取得サマリー（任意） */
+  snsAccounts?: SnsAccountProfile[];
   /** 参照範囲（knowledgeAccess）で絞り込む際の役割。既定は SNS・動画を作るマーケ実行担当 */
   workModeId?: Parameters<typeof filterVisibleKnowledge>[1];
   maxKnowledge?: number;
   maxArticles?: number;
   maxAssets?: number;
   maxProducts?: number;
+  maxSnsAccounts?: number;
 }
 
 export interface AutoContentContextResult {
@@ -132,10 +136,15 @@ export function buildAutoContentContext(input: AutoContentContextInput): AutoCon
   const maxArticles = input.maxArticles ?? 2;
   const maxAssets = input.maxAssets ?? 2;
   const maxProducts = input.maxProducts ?? 2;
+  const maxSnsAccounts = input.maxSnsAccounts ?? 2;
 
   const workModeId = input.workModeId ?? 'marketing_execution';
   const visibleKnowledge = filterVisibleKnowledge(input.knowledgeItems, workModeId, 'role');
   const excludedKnowledgeCount = Math.max(0, input.knowledgeItems.length - visibleKnowledge.length);
+
+  const snsAccountsWithMaterial = (input.snsAccounts || []).filter((s) =>
+    Boolean(s.themeDirection?.trim() || s.recentInsightsMemo?.trim() || s.fetchedSummary?.trim())
+  );
 
   const rankedKnowledge = rank(
     visibleKnowledge,
@@ -161,12 +170,26 @@ export function buildAutoContentContext(input: AutoContentContextInput): AutoCon
       }),
     maxProducts,
   );
+  const rankedSnsAccounts = rank(
+    snsAccountsWithMaterial,
+    (s) =>
+      scoreTextMatch(queryPairs, {
+        title: `${s.label} ${s.accountName}`,
+        body: `${s.themeDirection || ''} ${s.recentInsightsMemo || ''} ${s.fetchedSummary || ''}`,
+      }),
+    maxSnsAccounts,
+  );
 
   let usedFallback = false;
   let knowledgeForPrompt = rankedKnowledge.map((r) => r.item);
 
   // テーマに近い情報が1件も無い場合でも空振りにならないよう、直近更新のナレッジで補完する
-  const totalHits = rankedKnowledge.length + rankedArticles.length + rankedAssets.length + rankedProducts.length;
+  const totalHits =
+    rankedKnowledge.length +
+    rankedArticles.length +
+    rankedAssets.length +
+    rankedProducts.length +
+    rankedSnsAccounts.length;
   if (totalHits === 0) {
     usedFallback = true;
     knowledgeForPrompt = [...visibleKnowledge].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 2);
@@ -215,6 +238,22 @@ export function buildAutoContentContext(input: AutoContentContextInput): AutoCon
     );
   });
 
+  rankedSnsAccounts.forEach(({ item: s, score }) => {
+    const label = s.accountName ? `${s.label}（${s.accountName}）` : s.label;
+    references.push({ kind: 'sns_account', id: s.id, title: label, score });
+    sourceBlocks.push(
+      [
+        `【登録SNS運用状況・メモ: ${label}】`,
+        s.url ? `URL: ${s.url}` : '',
+        s.themeDirection ? `発信テーマ・トーン: ${clip(s.themeDirection, 400)}` : '',
+        s.recentInsightsMemo ? `直近の投稿・反応メモ: ${clip(s.recentInsightsMemo, 700)}` : '',
+        s.fetchedSummary ? `取得済み最新概要: ${clip(s.fetchedSummary, 500)}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    );
+  });
+
   const inputContext = [
     '【入力元: テーマ・タイトルからOS内の情報を自動収集】',
     `テーマ・タイトル: ${theme}`,
@@ -241,4 +280,5 @@ export const RESEARCH_KIND_LABELS: Record<ResearchSourceKind, string> = {
   article: '記事',
   asset: '資料',
   product: '商品',
+  sns_account: 'SNS状況メモ',
 };

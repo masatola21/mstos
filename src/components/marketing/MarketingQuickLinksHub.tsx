@@ -40,6 +40,14 @@ import {
   migrateTrackingMediaList
 } from '../../utils/marketingStorage';
 import { getSupabase } from '../../lib/supabaseClient';
+import { fetchMarketingAssets, type MarketingAsset } from '../../services/marketingAssetService';
+import {
+  fetchSnsAccountsRegistry,
+  loadLocalSnsAccounts,
+  persistSnsAccountsRegistry,
+  type SnsAccountProfile,
+} from '../../utils/snsAccountsRegistry';
+import { SnsAccountsStatusPanel } from './SnsAccountsStatusPanel';
 
 export interface MediumPreset {
   id: string;
@@ -219,6 +227,8 @@ export const MarketingQuickLinksHub: React.FC = () => {
 
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
   const [selectedMatrixLinkId, setSelectedMatrixLinkId] = useState<string>('diagnosis');
+  const [snsAccounts, setSnsAccounts] = useState<SnsAccountProfile[]>(() => loadLocalSnsAccounts());
+  const [marketingAssets, setMarketingAssets] = useState<MarketingAsset[]>([]);
 
   // 1. 公式リンク編集用モーダル状態
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -260,6 +270,8 @@ export const MarketingQuickLinksHub: React.FC = () => {
     let isMounted = true;
 
     const loadData = async () => {
+      const syncedSns = await fetchSnsAccountsRegistry();
+      if (isMounted) setSnsAccounts(syncedSns);
       // 公式リンクの読み込み
       const localStoredLinks = loadStoredOfficialLinks();
       if (localStoredLinks && localStoredLinks.length > 0 && isMounted) {
@@ -281,6 +293,10 @@ export const MarketingQuickLinksHub: React.FC = () => {
         if (supabase) {
           const { data: auth } = await supabase.auth.getUser();
           if (auth.user) {
+            const assetsRes = await fetchMarketingAssets(auth.user.id);
+            if (isMounted && assetsRes.assets) {
+              setMarketingAssets(assetsRes.assets);
+            }
             // リンク設定の読み込み
             const { data: linkData } = await supabase
               .from('mst_ai_acquisition_records')
@@ -815,6 +831,17 @@ export const MarketingQuickLinksHub: React.FC = () => {
           </button>
         </div>
       </section>
+
+      {/* ── 1-B. 発信中のSNSアカウントURL・状況（コンテンツ作成・記事作成タブと自動共有） ── */}
+      <SnsAccountsStatusPanel
+        accounts={snsAccounts}
+        assets={marketingAssets}
+        onSaveAccounts={async (updated) => {
+          setSnsAccounts(updated);
+          return await persistSnsAccountsRegistry(updated);
+        }}
+        variant="links_hub"
+      />
 
       {/* ── 2. 媒体別 流入追跡リンク発行（2ステップ操作 ＆ 5媒体初期表示） ── */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5 shadow-xs">

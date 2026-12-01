@@ -48,6 +48,15 @@ import {
   buildArticleLinkedSnsContext,
   type ArticleToSnsDraftPayload,
 } from '../../utils/articleSnsLink';
+import {
+  buildArticleDraftFromSnsAccount,
+  buildSnsPostDraftContextFromAccount,
+  fetchSnsAccountsRegistry,
+  loadLocalSnsAccounts,
+  persistSnsAccountsRegistry,
+  type SnsAccountProfile,
+} from '../../utils/snsAccountsRegistry';
+import { SnsAccountsStatusPanel } from './SnsAccountsStatusPanel';
 
 export interface SocialPlatformConfig {
   id: 'threads' | 'facebook' | 'linkedin' | 'instagram' | 'x' | 'youtube';
@@ -268,6 +277,7 @@ export const SocialMediaBroadcastStudio: React.FC<{
   const [savingId, setSavingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [snsAccounts, setSnsAccounts] = useState<SnsAccountProfile[]>(() => loadLocalSnsAccounts());
 
   useEffect(() => {
     // ローカルナレッジを即座に読み込み
@@ -278,6 +288,9 @@ export const SocialMediaBroadcastStudio: React.FC<{
     }
 
     const loadMasterData = async () => {
+      const syncedAccounts = await fetchSnsAccountsRegistry();
+      setSnsAccounts(syncedAccounts);
+
       const db = getSupabase();
       if (!db) return;
 
@@ -497,6 +510,7 @@ export const SocialMediaBroadcastStudio: React.FC<{
         articles: articleRecords,
         assets: assetRecords,
         products,
+        snsAccounts,
       });
       setReferencedSources(auto.references);
       setReferenceNote(
@@ -1177,6 +1191,7 @@ ${activeVideoDraft.scriptBody}
           articles: articleRecords,
           assets: assetRecords,
           products,
+          snsAccounts,
         });
         inputContext = [
           `【選定した動画ネタ】`,
@@ -1197,6 +1212,7 @@ ${activeVideoDraft.scriptBody}
           articles: articleRecords,
           assets: assetRecords,
           products,
+          snsAccounts,
         });
         setReferencedSources(auto.references);
         inputContext = `【テーマおまかせ自動選定（1分縦型動画ルーティン）】\n${auto.inputContext}`;
@@ -1425,6 +1441,43 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
     onNavigateTab?.('acquisition', { subTab: 'media' });
   };
 
+  const handleSaveSnsAccounts = async (updated: SnsAccountProfile[]) => {
+    setSnsAccounts(updated);
+    return await persistSnsAccountsRegistry(updated);
+  };
+
+  const handleUseAccountForSnsPost = (account: SnsAccountProfile) => {
+    const ctx = buildSnsPostDraftContextFromAccount(account);
+    const targetPlatforms = ctx.targetPlatform
+      ? Array.from(new Set([ctx.targetPlatform, ...selectedPlatforms]))
+      : selectedPlatforms;
+
+    setCreationKind('sns');
+    setInputSourceType('freeform');
+    setFreeformType('insight');
+    setFreeformNotes(ctx.inputContext);
+    if (ctx.targetPlatform) {
+      setSelectedPlatforms(targetPlatforms);
+      setPreviewTab(ctx.targetPlatform);
+    }
+
+    void handleGeneratePostDrafts({
+      inputContext: ctx.inputContext,
+      campaignSlug: ctx.campaignSlug,
+      platforms: targetPlatforms,
+      noticeMessage: `「${account.label}」の登録情報・運用メモを材料にして投稿案を作成中…`,
+    });
+  };
+
+  const handleUseAccountForHpArticle = (account: SnsAccountProfile) => {
+    const draft = buildArticleDraftFromSnsAccount(account);
+    if (onCreateHpArticleFromSns) {
+      onCreateHpArticleFromSns(draft);
+      return;
+    }
+    onNavigateTab?.('acquisition', { subTab: 'media' });
+  };
+
   // 作成した動画（台本・URL）を自社メディア（HP記事）の作成画面へそのまま投げる
   const handleSendVideoToHpArticle = (fromSource?: LinkedVideoSource | null) => {
     const selectedProduct = products.find((p) => p.id === selectedProductId);
@@ -1641,7 +1694,17 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
 
       {/* ── モード1: SNS投稿・動画作成（AI × ナレッジ・HP × 手動編集） ── */}
       {studioMode === 'content_creation' && (
-        <div className="space-y-3">
+        <div className="space-y-4">
+          {/* 登録済みSNSアカウントの現在状況・URL・材料ハブ */}
+          <SnsAccountsStatusPanel
+            accounts={snsAccounts}
+            assets={assetRecords}
+            onSaveAccounts={handleSaveSnsAccounts}
+            onUseForSnsPost={handleUseAccountForSnsPost}
+            onUseForHpArticle={handleUseAccountForHpArticle}
+            variant="studio"
+          />
+
           {/* 作成タイプの切り替えバー（SNSテキスト投稿 vs 動画構成・アイデア） */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-2xs">
             <div className="flex flex-wrap items-center gap-2">
