@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { getSupabase, getAuthHeaders, getSessionUserFast } from '../../lib/supabaseClient';
-import { Plus, Save, Trash2, Sparkles, RefreshCw, Globe, ExternalLink, Send, CheckCircle2, AlertCircle, Wrench, FileText, ArrowRight, Code2, Zap, Layers, Pencil, TrendingUp, BarChart2, Edit3, ChevronRight, Upload, Key, FileSpreadsheet, HelpCircle, X, Film, BookOpen } from 'lucide-react';
+import { Plus, Save, Trash2, Sparkles, RefreshCw, Globe, ExternalLink, Send, CheckCircle2, AlertCircle, Wrench, FileText, ArrowRight, Code2, Zap, Layers, Pencil, TrendingUp, BarChart2, Edit3, ChevronRight, Upload, Key, FileSpreadsheet, HelpCircle, X, Film, BookOpen, Image as ImageIcon } from 'lucide-react';
 import { MEDIA_TEMPLATE_ARTICLES } from '../../data/mediaTemplateArticles';
 import { HpProductListingManager } from './HpProductListingManager';
 import { parseSeoCsv, resolvePageInfo, type ParseCsvResult } from '../../utils/seoCsvParser';
@@ -49,6 +49,24 @@ const sections = [
 type Tab = typeof sections[number][0];
 
 const cls = 'mt-1 block w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500';
+
+const ARTICLE_CATEGORY_DEFAULT_IMAGE: Record<string, string> = {
+  '経営改善・利益改善': '/images/service-strategy.jpg',
+  '業務改善・業務効率化': '/images/service-it-dx.jpg',
+  'マーケティング・集客': '/images/service-marketing.jpg',
+  'IT・DX・AI活用': '/images/service-system.jpg',
+  '新規事業・事業づくり': '/images/consulting-meeting.jpg',
+};
+
+const HP_ARTICLE_PRESET_IMAGES: Array<{ value: string; label: string }> = [
+  { value: '/images/service-strategy.jpg', label: '経営戦略・ミーティング（標準）' },
+  { value: '/images/service-it-dx.jpg', label: 'IT・業務改善ワーク' },
+  { value: '/images/service-marketing.jpg', label: 'マーケティング・分析' },
+  { value: '/images/service-system.jpg', label: 'システム開発・AI設計' },
+  { value: '/images/consulting-meeting.jpg', label: '伴走コンサルティング面談' },
+  { value: '/images/system-blueprint.jpg', label: '設計図・仕組み化イメージ' },
+  { value: '/images/hero-consulting.jpg', label: 'コーポレートメインビジュアル' },
+];
 
 export const OwnMediaWorkspace: React.FC<{
   products: Product[];
@@ -483,7 +501,11 @@ export const OwnMediaWorkspace: React.FC<{
     setSelectedAssetId(r.payload?.selectedAssetId || '');
     setReferencedSources([]);
     setReferenceNote('');
-    setPayload(r.payload || {});
+    const initialImage = r.payload?.heroImage || r.payload?.thumbnailUrl || r.payload?.thumbnail || r.payload?.image || '';
+    setPayload({
+      ...(r.payload || {}),
+      thumbnailUrl: initialImage,
+    });
     setForm(true);
     setNotice('');
     setError('');
@@ -499,6 +521,7 @@ export const OwnMediaWorkspace: React.FC<{
       return;
     }
 
+    const cleanThumbnail = tab === 'articles' ? (customPayload || payload).thumbnailUrl?.trim() || '' : '';
     const payloadToSave: Record<string, string> = {
       ...(customPayload || payload),
       ...(tab === 'articles'
@@ -506,6 +529,8 @@ export const OwnMediaWorkspace: React.FC<{
             articleLength,
             selectedKnowledgeId,
             selectedAssetId,
+            thumbnailUrl: cleanThumbnail,
+            heroImage: cleanThumbnail,
           }
         : {}),
     };
@@ -1030,9 +1055,12 @@ export const OwnMediaWorkspace: React.FC<{
       const hpUrl = `${baseMediaUrl}/${cleanSlug}/`;
       const resolvedProductId = articleRow ? (articleRow.product_id || null) : (productId || null);
 
+      const cleanThumbnail = (articlePayload.thumbnailUrl || articlePayload.heroImage || articlePayload.thumbnail || articlePayload.image || '').trim();
       const updatedPayload = {
         ...articlePayload,
         slug: cleanSlug,
+        thumbnailUrl: cleanThumbnail,
+        heroImage: cleanThumbnail,
         publishedUrl: newStatus === '公開' ? hpUrl : '',
         publishStatus: newStatus,
         publishedDate: newStatus === '公開' ? (articlePayload.publishedDate || new Date().toISOString().slice(0, 10).replace(/-/g, '.')) : '',
@@ -1374,6 +1402,98 @@ export const OwnMediaWorkspace: React.FC<{
                       </select>
                     </div>
                   </div>
+
+                  {/* アイキャッチ画像（個別指定 / カテゴリ自動割り当て） */}
+                  {(() => {
+                    const customThumb = (payload.thumbnailUrl || '').trim();
+                    const categoryDefaultPath = ARTICLE_CATEGORY_DEFAULT_IMAGE[payload.category || '経営改善・利益改善'] || '/images/hero-consulting.jpg';
+                    const activeImgPath = customThumb || categoryDefaultPath;
+                    const siteBase = (customSiteUrl || 'https://corp.mstcorp.info').replace(/\/+$/, '');
+                    const previewSrc = activeImgPath.startsWith('/') ? `${siteBase}${activeImgPath}` : activeImgPath;
+                    const matchedPreset = HP_ARTICLE_PRESET_IMAGES.some((item) => item.value === customThumb) ? customThumb : '';
+
+                    return (
+                      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                            <ImageIcon className="h-4 w-4 text-purple-600" />
+                            アイキャッチ画像（任意・未指定時はカテゴリ別の画像を自動使用）
+                          </label>
+                          <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                            customThumb
+                              ? 'bg-purple-50 border-purple-200 text-purple-700'
+                              : 'bg-white border-slate-200 text-slate-600'
+                          }`}>
+                            {customThumb ? '個別画像を指定中' : `自動割り当て: ${payload.category || '経営改善・利益改善'}`}
+                          </span>
+                        </div>
+
+                        <div className="grid gap-3 md:grid-cols-[160px_1fr] items-start">
+                          <div className="h-24 w-full rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
+                            <img
+                              src={previewSrc}
+                              alt="アイキャッチ画像プレビュー"
+                              className="h-full w-full object-cover"
+                            />
+                          </div>
+                          <div className="space-y-2">
+                            <div className="grid gap-2 sm:grid-cols-2">
+                              <div>
+                                <label className="block text-[11px] font-medium text-slate-600">
+                                  HP内の画像プリセットから選択
+                                </label>
+                                <select
+                                  value={matchedPreset}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setPayload((p) => ({ ...p, thumbnailUrl: val, heroImage: val }));
+                                  }}
+                                  className={cls}
+                                >
+                                  <option value="">カテゴリ別の画像を自動使用（標準）</option>
+                                  {HP_ARTICLE_PRESET_IMAGES.map((preset) => (
+                                    <option key={preset.value} value={preset.value}>
+                                      {preset.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-medium text-slate-600">
+                                  画像URLを直接指定（https://... または /images/...）
+                                </label>
+                                <div className="flex items-center gap-1.5">
+                                  <input
+                                    type="text"
+                                    value={payload.thumbnailUrl || ''}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setPayload((p) => ({ ...p, thumbnailUrl: val, heroImage: val }));
+                                    }}
+                                    placeholder={`未入力時は ${categoryDefaultPath}`}
+                                    className={cls}
+                                  />
+                                  {customThumb && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setPayload((p) => ({ ...p, thumbnailUrl: '', heroImage: '' }))}
+                                      className="mt-1 shrink-0 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 px-2.5 py-2 text-[11px] font-semibold text-slate-600 cursor-pointer"
+                                      title="個別指定をクリアしてカテゴリ自動画像に戻す"
+                                    >
+                                      自動に戻す
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                            <p className="text-[11px] text-slate-500">
+                              空欄のままにすると、選択した「自社メディア カテゴリ」に応じた画像が自動設定されます。個別の画像を使いたい場合はプリセットまたは外部画像URLを指定してください。
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {/* 動画埋め込み（YouTube・Vimeo・MP4） */}
                   {(() => {

@@ -43,10 +43,13 @@ const articles = await getLiveArticles();
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
       
       <!-- カテゴリ切り替えボタン -->
-      <div class="flex items-center gap-2 overflow-x-auto pb-4 mb-10 border-b border-sand-300 scrollbar-none">
+      <div id="media-category-filters" class="flex items-center gap-2 overflow-x-auto pb-4 mb-10 border-b border-sand-300 scrollbar-none">
         {categories.map((c, idx) => (
           <button
-            class={`px-4 py-2 rounded-full text-xs font-bold shrink-0 transition-all ${
+            type="button"
+            data-category-slug={c.slug}
+            aria-pressed={idx === 0 ? 'true' : 'false'}
+            class={`px-4 py-2 rounded-full text-xs font-bold shrink-0 transition-all cursor-pointer ${
               idx === 0 
                 ? 'bg-brand-900 text-white shadow-sm' 
                 : 'bg-white text-gray-700 hover:bg-sand-200 border border-sand-300'
@@ -60,7 +63,7 @@ const articles = await getLiveArticles();
       <!-- 記事グリッド -->
       <div id="live-media-grid" data-initial-slugs={JSON.stringify(articles.map((a) => a.slug))} class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
         {articles.map((article) => (
-          <article class="bg-white rounded-2xl border border-sand-300 shadow-sm overflow-hidden flex flex-col justify-between hover:border-brand-500 hover:shadow-xl transition-all duration-200 group">
+          <article data-category={article.categorySlug} class="bg-white rounded-2xl border border-sand-300 shadow-sm overflow-hidden flex flex-col justify-between hover:border-brand-500 hover:shadow-xl transition-all duration-200 group">
             <!-- 視覚的識別サムネイル（16:9比率） -->
             <div class="relative h-44 overflow-hidden border-b border-sand-200 bg-sand-200">
               <img
@@ -123,6 +126,9 @@ const articles = await getLiveArticles();
           </article>
         ))}
       </div>
+      <p id="media-empty-filter" class="hidden text-center text-sm text-gray-500 py-12">
+        このカテゴリの記事はまだ公開されていません。
+      </p>
 
     </div>
   </section>
@@ -178,6 +184,7 @@ const articles = await getLiveArticles();
 
   function buildMediaCard(article: Article): HTMLElement {
     const card = document.createElement('article');
+    card.setAttribute('data-category', article.categorySlug || 'management');
     card.className = 'bg-white rounded-2xl border border-sand-300 shadow-sm overflow-hidden flex flex-col justify-between hover:border-brand-500 hover:shadow-xl transition-all duration-200 group';
 
     const thumb = document.createElement('div');
@@ -265,6 +272,57 @@ const articles = await getLiveArticles();
     return card;
   }
 
+  let activeCategory = 'all';
+
+  function applyCategoryFilter(slug: string = activeCategory) {
+    activeCategory = slug || 'all';
+    const filterContainer = document.getElementById('media-category-filters');
+    const grid = document.getElementById('live-media-grid');
+    const emptyEl = document.getElementById('media-empty-filter');
+    if (filterContainer) {
+      const buttons = filterContainer.querySelectorAll<HTMLButtonElement>('button[data-category-slug]');
+      buttons.forEach((btn) => {
+        const isActive = btn.getAttribute('data-category-slug') === activeCategory;
+        btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+        btn.className = `px-4 py-2 rounded-full text-xs font-bold shrink-0 transition-all cursor-pointer ${
+          isActive
+            ? 'bg-brand-900 text-white shadow-sm'
+            : 'bg-white text-gray-700 hover:bg-sand-200 border border-sand-300'
+        }`;
+      });
+    }
+    if (grid) {
+      const cards = grid.querySelectorAll<HTMLElement>('article[data-category]');
+      let visibleCount = 0;
+      cards.forEach((card) => {
+        const cat = card.getAttribute('data-category') || '';
+        const visible = activeCategory === 'all' || cat === activeCategory;
+        card.classList.toggle('hidden', !visible);
+        if (visible) visibleCount += 1;
+      });
+      if (emptyEl) {
+        emptyEl.classList.toggle('hidden', visibleCount > 0);
+      }
+    }
+  }
+
+  function initCategoryFilters() {
+    const filterContainer = document.getElementById('media-category-filters');
+    if (!filterContainer) return;
+    const queryCat = new URLSearchParams(window.location.search).get('category')?.trim();
+    const buttons = Array.from(filterContainer.querySelectorAll<HTMLButtonElement>('button[data-category-slug]'));
+    if (queryCat && buttons.some((b) => b.getAttribute('data-category-slug') === queryCat)) {
+      activeCategory = queryCat;
+    }
+    buttons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const slug = btn.getAttribute('data-category-slug') || 'all';
+        applyCategoryFilter(slug);
+      });
+    });
+    applyCategoryFilter(activeCategory);
+  }
+
   async function syncLiveMediaGrid() {
     const grid = document.getElementById('live-media-grid');
     if (!grid) return;
@@ -275,10 +333,12 @@ const articles = await getLiveArticles();
       if (initialRaw === nextSlugs) return;
       grid.replaceChildren(...live.map(buildMediaCard));
       grid.setAttribute('data-initial-slugs', nextSlugs);
+      applyCategoryFilter(activeCategory);
     } catch {
       // Keep build-time static cards if offline
     }
   }
 
+  initCategoryFilters();
   syncLiveMediaGrid();
 </script>

@@ -104,7 +104,7 @@ export async function getLiveArticles(): Promise<Article[]> {
 
       const publishedAt = p.publishedDate || row.created_at?.slice(0, 10)?.replace(/-/g, '.') || '2026.10.29';
       const summary = p.metaDescription || p.excerpt || p.summary || '';
-      const heroImage = p.heroImage || p.thumbnail || p.image || CATEGORY_IMAGE_MAP[categorySlug] || DEFAULT_HERO_IMAGE;
+      const heroImage = p.heroImage || p.thumbnailUrl || p.thumbnail || p.image || CATEGORY_IMAGE_MAP[categorySlug] || DEFAULT_HERO_IMAGE;
 
       return {
         id: row.id,
