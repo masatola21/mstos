@@ -1,9 +1,6 @@
 ---
-export const prerender = false;
 import Layout from '../../layouts/Layout.astro';
 import { getLiveArticles } from '../../data/articles';
-
-Astro.response.headers.set('Cache-Control', 'public, max-age=0, must-revalidate');
 
 const categories = [
   { name: 'すべて', slug: 'all' },
@@ -61,7 +58,7 @@ const articles = await getLiveArticles();
       </div>
 
       <!-- 記事グリッド -->
-      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+      <div id="live-media-grid" data-initial-slugs={JSON.stringify(articles.map((a) => a.slug))} class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
         {articles.map((article) => (
           <article class="bg-white rounded-2xl border border-sand-300 shadow-sm overflow-hidden flex flex-col justify-between hover:border-brand-500 hover:shadow-xl transition-all duration-200 group">
             <!-- 視覚的識別サムネイル（16:9比率） -->
@@ -163,3 +160,125 @@ const articles = await getLiveArticles();
     </div>
   </section>
 </Layout>
+
+<script>
+  import { getLiveArticles, type Article } from '../../data/articles';
+
+  function safeUrl(raw: string | undefined, fallback: string): string {
+    const t = (raw || '').trim();
+    if (!t) return fallback;
+    if (t.startsWith('/')) return t;
+    try {
+      const u = new URL(t);
+      return u.protocol === 'https:' || u.protocol === 'http:' ? t : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function buildMediaCard(article: Article): HTMLElement {
+    const card = document.createElement('article');
+    card.className = 'bg-white rounded-2xl border border-sand-300 shadow-sm overflow-hidden flex flex-col justify-between hover:border-brand-500 hover:shadow-xl transition-all duration-200 group';
+
+    const thumb = document.createElement('div');
+    thumb.className = 'relative h-44 overflow-hidden border-b border-sand-200 bg-sand-200';
+
+    const img = document.createElement('img');
+    img.src = safeUrl(article.heroImage, '/images/hero-consulting.jpg');
+    img.alt = article.title;
+    img.className = 'w-full h-full object-cover group-hover:scale-105 transition-transform duration-500';
+    img.loading = 'lazy';
+    img.addEventListener('error', () => {
+      img.src = '/images/hero-consulting.jpg';
+    }, { once: true });
+    thumb.appendChild(img);
+
+    const overlay = document.createElement('div');
+    overlay.className = 'absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/25 to-transparent';
+    thumb.appendChild(overlay);
+
+    const topBar = document.createElement('div');
+    topBar.className = 'flex items-center justify-between absolute top-3 left-3 right-3 z-10';
+    const catPill = document.createElement('span');
+    catPill.className = 'text-[11px] font-bold tracking-wider text-white/95 bg-slate-900/80 backdrop-blur-md px-2.5 py-0.5 rounded shadow-sm';
+    catPill.textContent = article.category;
+    const brandPill = document.createElement('span');
+    brandPill.className = `text-[11px] font-serif font-bold ${article.thumbnailTheme?.accentColor || 'text-brand-300'} drop-shadow`;
+    brandPill.textContent = 'MST MEDIA';
+    topBar.append(catPill, brandPill);
+    thumb.appendChild(topBar);
+
+    const bottomBar = document.createElement('div');
+    bottomBar.className = 'absolute bottom-3 left-3 z-10 flex items-center gap-2 text-white/90';
+    const colLabel = document.createElement('span');
+    colLabel.className = 'text-xs font-medium drop-shadow';
+    colLabel.textContent = '実務解説コラム';
+    bottomBar.appendChild(colLabel);
+    thumb.appendChild(bottomBar);
+
+    const body = document.createElement('div');
+    body.className = 'p-6 sm:p-8 space-y-4 flex-grow flex flex-col justify-between';
+
+    const textWrap = document.createElement('div');
+    textWrap.className = 'space-y-3';
+
+    const metaRow = document.createElement('div');
+    metaRow.className = 'flex items-center justify-between text-xs text-gray-500';
+    const metaCat = document.createElement('span');
+    metaCat.className = 'font-semibold text-brand-700';
+    metaCat.textContent = article.category;
+    const timeEl = document.createElement('time');
+    timeEl.textContent = article.publishedAt;
+    metaRow.append(metaCat, timeEl);
+
+    const h2 = document.createElement('h2');
+    h2.className = 'text-lg font-bold font-serif text-slate-900 group-hover:text-brand-600 transition-colors leading-snug';
+    const titleLink = document.createElement('a');
+    titleLink.href = `/media/${encodeURIComponent(article.slug)}/`;
+    titleLink.textContent = article.title;
+    h2.appendChild(titleLink);
+
+    const summary = document.createElement('p');
+    summary.className = 'text-xs text-gray-600 leading-relaxed line-clamp-3';
+    summary.textContent = article.summary;
+
+    textWrap.append(metaRow, h2, summary);
+
+    const footerRow = document.createElement('div');
+    footerRow.className = 'pt-4 border-t border-sand-100 flex items-center justify-between mt-auto';
+    const relatedWrap = document.createElement('span');
+    relatedWrap.className = 'text-xs text-gray-500';
+    relatedWrap.append(document.createTextNode('関連: '));
+    const relatedStrong = document.createElement('strong');
+    relatedStrong.className = 'text-slate-800';
+    relatedStrong.textContent = article.relatedService?.name || '経営戦略・利益改善顧問';
+    relatedWrap.appendChild(relatedStrong);
+
+    const readLink = document.createElement('a');
+    readLink.href = `/media/${encodeURIComponent(article.slug)}/`;
+    readLink.className = 'inline-flex items-center gap-1 text-xs font-bold text-brand-700 group-hover:translate-x-1 transition-transform';
+    readLink.textContent = '記事を読む →';
+
+    footerRow.append(relatedWrap, readLink);
+    body.append(textWrap, footerRow);
+    card.append(thumb, body);
+    return card;
+  }
+
+  async function syncLiveMediaGrid() {
+    const grid = document.getElementById('live-media-grid');
+    if (!grid) return;
+    try {
+      const live = await getLiveArticles();
+      const initialRaw = grid.getAttribute('data-initial-slugs') || '[]';
+      const nextSlugs = JSON.stringify(live.map((a) => a.slug));
+      if (initialRaw === nextSlugs) return;
+      grid.replaceChildren(...live.map(buildMediaCard));
+      grid.setAttribute('data-initial-slugs', nextSlugs);
+    } catch {
+      // Keep build-time static cards if offline
+    }
+  }
+
+  syncLiveMediaGrid();
+</script>

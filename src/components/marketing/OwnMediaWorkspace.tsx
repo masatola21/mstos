@@ -15,8 +15,13 @@ import {
   SNS_ACCOUNTS_UPDATED_EVENT,
   fetchSnsAccountsRegistry,
   formatSnsAccountAsMaterialText,
-  isSnsAccountConfigured,
+  hasUsableSnsMaterial,
+  isAutoFetchableSnsPlatform,
+  isEligibleForArticleMaterialSelect,
   loadLocalSnsAccounts,
+  normalizeSnsUrl,
+  persistSnsAccountsRegistry,
+  resolveLatestPostDisplay,
   type SnsAccountProfile,
 } from '../../utils/snsAccountsRegistry';
 import { loadMasterProductsForMarketing } from '../../utils/marketingProductsLoader';
@@ -87,6 +92,7 @@ export const OwnMediaWorkspace: React.FC<{
   const [selectedKnowledgeId, setSelectedKnowledgeId] = useState<string>('');
   const [selectedAssetId, setSelectedAssetId] = useState<string>('');
   const [selectedSnsAccountId, setSelectedSnsAccountId] = useState<string>('');
+  const [refreshingSnsId, setRefreshingSnsId] = useState<string | null>(null);
   const [referencedSources, setReferencedSources] = useState<ResearchReference[]>([]);
   const [referenceNote, setReferenceNote] = useState<string>('');
 
@@ -788,9 +794,65 @@ export const OwnMediaWorkspace: React.FC<{
     setNotice(`削除しました。${deployNote}`);
   };
 
+  const refreshSelectedSnsAccount = async (account: SnsAccountProfile) => {
+    const targetUrl = normalizeSnsUrl(account.url);
+    if (!targetUrl) return;
+    setRefreshingSnsId(account.id);
+    try {
+      const authHeaders = await getAuthHeaders();
+      const res = await fetch('/api/marketing/fetch-sns-status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({ url: targetUrl, platform: account.platform }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) return;
+
+      const nowIso = data.fetchedAt || new Date().toISOString();
+      const recentPosts = Array.isArray(data.recentPosts) ? data.recentPosts : [];
+      const latestPost = data.latestPost || recentPosts[0];
+
+      const nextList = snsAccounts.map((item) => {
+        if (item.id !== account.id) return item;
+        return {
+          ...item,
+          fetchedTitle: data.title || item.fetchedTitle,
+          fetchedSummary: data.summary || item.fetchedSummary,
+          fetchedAt: nowIso,
+          ...(data.supported && latestPost
+            ? {
+                latestPostTitle: latestPost.title || item.latestPostTitle,
+                latestPostExcerpt: latestPost.excerpt || item.latestPostExcerpt,
+                latestPostDate: latestPost.publishedAt || item.latestPostDate,
+                latestPostUrl: latestPost.url ? normalizeSnsUrl(latestPost.url) || item.latestPostUrl : item.latestPostUrl,
+                lastPostedAt: latestPost.publishedAt || item.lastPostedAt,
+                recentPosts: recentPosts.length > 0 ? recentPosts : item.recentPosts,
+              }
+            : {}),
+          updatedAt: nowIso,
+        };
+      });
+
+      setSnsAccounts(nextList);
+      await persistSnsAccountsRegistry(nextList);
+
+      if (account.platform === 'youtube' && latestPost?.url) {
+        setPayload((p) => ({
+          ...p,
+          videoUrl: !p.videoUrl?.trim() ? latestPost.url : p.videoUrl,
+        }));
+      }
+    } catch (err) {
+      console.warn('SNS account refresh failed:', err);
+    } finally {
+      setRefreshingSnsId(null);
+    }
+  };
+
   const generateArticleByAI = async () => {
-    if (!title.trim() && !payload.keyword?.trim() && !payload.sourceMemo?.trim()) {
-      setAiError('記事のタイトル、キーワード、またはSNS/一次情報メモのいずれかを先に入力してください。');
+    const chosenSnsAccount = snsAccounts.find((s) => s.id === selectedSnsAccountId) || null;
+    if (!title.trim() && !payload.keyword?.trim() && !payload.sourceMemo?.trim() && !chosenSnsAccount) {
+      setAiError('記事のタイトル、キーワード、SNS素材、または一次情報メモのいずれかを先に入力・選択してください。');
       return;
     }
     setAiGenerating(true);
@@ -802,10 +864,13 @@ export const OwnMediaWorkspace: React.FC<{
       const targetMedia = media.find((m) => m.id === payload.mediaId) || media[0];
       const chosenKnowledge = knowledgeItems.find((k) => k.id === selectedKnowledgeId) || null;
       const chosenAsset = assetRecords.find((a) => a.id === selectedAssetId) || null;
-      const chosenSnsAccount = snsAccounts.find((s) => s.id === selectedSnsAccountId) || null;
 
       const { promptText, knowledgeContext, autoContext } = buildOwnMediaArticlePrompt({
-        title: title.trim() || payload.keyword?.trim() || 'SNS発信テーマの深掘り解説',
+        title:
+          title.trim() ||
+          payload.keyword?.trim() ||
+          chosenSnsAccount?.latestPostTitle?.trim() ||
+          'SNS発信テーマの深掘り解説',
         keyword: payload.keyword,
         category: payload.category,
         articleLength,
@@ -1451,48 +1516,101 @@ export const OwnMediaWorkspace: React.FC<{
                             </button>
                           )}
                         </div>
-                        <select
-                          value={selectedSnsAccountId}
-                          onChange={(e) => {
-                            const nextId = e.target.value;
-                            setSelectedSnsAccountId(nextId);
-                            const matched = snsAccounts.find((s) => s.id === nextId);
-                            if (matched) {
-                              const formatted = formatSnsAccountAsMaterialText(matched);
-                              setPayload((p) => ({
-                                ...p,
-                                sourceMemo: !p.sourceMemo?.trim() ? formatted : p.sourceMemo,
-                                videoUrl:
-                                  !p.videoUrl?.trim() &&
-                                  matched.platform === 'youtube' &&
-                                  matched.latestPostUrl
-                                    ? matched.latestPostUrl
-                                    : p.videoUrl,
-                              }));
-                            }
-                          }}
-                          className={cls}
-                        >
-                          {(() => {
-                            const configured = snsAccounts.filter((s) => isSnsAccountConfigured(s));
-                            return (
-                              <>
+                        {(() => {
+                          const eligibleSns = snsAccounts.filter((s) => isEligibleForArticleMaterialSelect(s));
+                          const usableCount = eligibleSns.filter((s) => hasUsableSnsMaterial(s)).length;
+                          const selectedSns = eligibleSns.find((s) => s.id === selectedSnsAccountId) || null;
+                          const selectedLatest = selectedSns ? resolveLatestPostDisplay(selectedSns) : null;
+
+                          return (
+                            <>
+                              <select
+                                value={selectedSnsAccountId}
+                                onChange={(e) => {
+                                  const nextId = e.target.value;
+                                  setSelectedSnsAccountId(nextId);
+                                  const matched = snsAccounts.find((s) => s.id === nextId);
+                                  if (matched) {
+                                    if (
+                                      matched.platform === 'youtube' &&
+                                      matched.latestPostUrl &&
+                                      !payload.videoUrl?.trim()
+                                    ) {
+                                      setPayload((p) => ({ ...p, videoUrl: matched.latestPostUrl }));
+                                    }
+                                    if (
+                                      isAutoFetchableSnsPlatform(matched.platform) &&
+                                      matched.url.trim() &&
+                                      !hasUsableSnsMaterial(matched)
+                                    ) {
+                                      void refreshSelectedSnsAccount(matched);
+                                    }
+                                  }
+                                }}
+                                className={cls}
+                              >
                                 <option value="">
-                                  {configured.length > 0
-                                    ? `自動選定におまかせ（登録SNS ${configured.length}件から自動抽出）`
-                                    : '未登録（「コンテンツ作成・SNS運用」で登録可）'}
+                                  {usableCount > 0
+                                    ? `自動選定におまかせ（取得・取込済み ${usableCount}件から自動抽出）`
+                                    : eligibleSns.length > 0
+                                    ? `自動選定におまかせ（利用可能SNS ${eligibleSns.length}件）`
+                                    : '自動取得できるSNS未登録（下のメモ欄へ直接貼り付け）'}
                                 </option>
-                                {snsAccounts.map((s) => (
-                                  <option key={s.id} value={s.id}>
-                                    {s.label}
-                                    {s.accountName ? ` (${s.accountName})` : ''}
-                                    {isSnsAccountConfigured(s) ? '' : ' [未入力]'}
-                                  </option>
-                                ))}
-                              </>
-                            );
-                          })()}
-                        </select>
+                                {eligibleSns.map((s) => {
+                                  const latest = resolveLatestPostDisplay(s);
+                                  const statusHint = latest?.title
+                                    ? `最新: ${latest.title.slice(0, 24)}${latest.title.length > 24 ? '…' : ''}`
+                                    : hasUsableSnsMaterial(s)
+                                    ? 'メモ・取得情報あり'
+                                    : '選択時に最新投稿を自動取得';
+                                  return (
+                                    <option key={s.id} value={s.id}>
+                                      {s.label}
+                                      {s.accountName ? ` (${s.accountName})` : ''}
+                                      {` — ${statusHint}`}
+                                    </option>
+                                  );
+                                })}
+                              </select>
+                              {selectedSns ? (
+                                <div className="mt-1.5 rounded-lg border border-purple-200/80 bg-white px-2.5 py-2 text-[11px] text-slate-700 space-y-1">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-semibold text-purple-900 truncate">
+                                      反映素材: {selectedLatest?.title || selectedSns.fetchedTitle || selectedSns.label}
+                                    </span>
+                                    {(isAutoFetchableSnsPlatform(selectedSns.platform) || selectedSns.platform === 'threads') &&
+                                      selectedSns.url.trim() && (
+                                        <button
+                                          type="button"
+                                          disabled={refreshingSnsId === selectedSns.id}
+                                          onClick={() => void refreshSelectedSnsAccount(selectedSns)}
+                                          className="inline-flex items-center gap-1 text-[10px] font-semibold text-purple-700 hover:underline disabled:opacity-50 cursor-pointer shrink-0"
+                                        >
+                                          <RefreshCw
+                                            className={`h-3 w-3 ${refreshingSnsId === selectedSns.id ? 'animate-spin' : ''}`}
+                                          />
+                                          {refreshingSnsId === selectedSns.id ? '取得中…' : '最新を再取得'}
+                                        </button>
+                                      )}
+                                  </div>
+                                  <p className="text-[11px] text-slate-500 line-clamp-2">
+                                    {refreshingSnsId === selectedSns.id
+                                      ? 'SNSから最新投稿を取得しています…'
+                                      : selectedLatest?.excerpt ||
+                                        selectedSns.recentInsightsMemo ||
+                                        selectedSns.themeDirection ||
+                                        selectedSns.fetchedSummary ||
+                                        'アカウントの最新投稿・運用情報をもとに記事へ反映します。'}
+                                  </p>
+                                </div>
+                              ) : (
+                                <p className="mt-1 text-[10px] text-slate-400 leading-snug">
+                                  自動取得できるSNS（YouTube・note）と取込済みSNSのみ表示。Instagram・X等は下のメモ欄へ直接ご入力ください。
+                                </p>
+                              )}
+                            </>
+                          );
+                        })()}
                       </div>
                     </div>
 
@@ -1502,7 +1620,7 @@ export const OwnMediaWorkspace: React.FC<{
                           SNSで書いた内容・一次情報メモ（任意）
                         </label>
                         <span className="text-[11px] text-slate-400">
-                          簡潔なSNS投稿を貼ると、その主張を核に深掘り記事化します
+                          簡潔なSNS投稿を貼ると、その主張を核に深掘り記事化します（上のSNS素材とも併用可）
                         </span>
                       </div>
                       <textarea

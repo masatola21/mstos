@@ -1,0 +1,16 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import LiveArticleView from '../../components/LiveArticleView';
+---
+
+<Layout
+  title="記事を読み込み中... | 有限会社MST 自社メディア"
+  description="有限会社MSTがお届けする経営改善・業務DX・AI活用の実務コラムです。"
+  noindex={true}
+  breadcrumbs={[
+    { name: 'ホーム', url: '/' },
+    { name: 'お役立ち情報・自社メディア', url: '/media/' },
+  ]}
+>
+  <LiveArticleView client:load />
+</Layout>

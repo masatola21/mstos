@@ -1,19 +1,22 @@
 ---
-export const prerender = false;
 import Layout from '../../layouts/Layout.astro';
-import { getLiveArticleBySlug } from '../../data/articles';
+import { getLiveArticles, type Article } from '../../data/articles';
 import { parseVideoEmbed } from '../../lib/videoEmbed';
 import { parseArticleBlocks, type InlineSegment } from '../../lib/articleBody';
 
-const slugParam = (Astro.params.slug || '').trim();
-const article = slugParam ? await getLiveArticleBySlug(slugParam) : null;
-
-if (!article) {
-  Astro.response.status = 404;
-  Astro.response.headers.set('Cache-Control', 'no-store');
-} else {
-  Astro.response.headers.set('Cache-Control', 'public, max-age=0, must-revalidate');
+export async function getStaticPaths() {
+  const articles = await getLiveArticles();
+  return articles.map((article) => ({
+    params: { slug: article.slug },
+    props: { article },
+  }));
 }
+
+interface Props {
+  article: Article;
+}
+
+const { article } = Astro.props;
 
 function toIsoDate(raw?: string, fallback?: string): string {
   const target = (raw || '').trim();
@@ -26,105 +29,61 @@ function toIsoDate(raw?: string, fallback?: string): string {
 }
 
 const siteOrigin = 'https://corp.mstcorp.info';
-const articleUrl = article ? `${siteOrigin}/media/${article.slug}/` : `${siteOrigin}/media/`;
-const absoluteImage = article
-  ? new URL(article.heroImage || '/images/hero-consulting.jpg', siteOrigin).toString()
-  : `${siteOrigin}/og-image.png`;
-const datePublished = article ? toIsoDate(article.publishedAt) : '2026-10-29';
-const dateModified = article ? toIsoDate(article.updatedAt, datePublished) : datePublished;
-const relatedService = article?.relatedService || {
+const articleUrl = `${siteOrigin}/media/${article.slug}/`;
+const absoluteImage = new URL(article.heroImage || '/images/hero-consulting.jpg', siteOrigin).toString();
+const datePublished = toIsoDate(article.publishedAt);
+const dateModified = toIsoDate(article.updatedAt, datePublished);
+const relatedService = article.relatedService || {
   name: '経営戦略・利益改善顧問',
   href: '/services/strategy/',
 };
-const leadVideo = article ? parseVideoEmbed(article.videoUrl) : null;
-const contentBlocks = article ? parseArticleBlocks(article.content) : [];
+const leadVideo = parseVideoEmbed(article.videoUrl);
+const contentBlocks = parseArticleBlocks(article.content);
 
-const articleJsonLd = article
-  ? {
-      "@context": "https://schema.org",
-      "@type": "Article",
-      "mainEntityOfPage": {
-        "@type": "WebPage",
-        "@id": articleUrl,
-      },
-      "headline": article.title,
-      "description": article.summary || article.description || article.title,
-      "image": [absoluteImage],
-      "articleSection": article.category,
-      "datePublished": datePublished,
-      "dateModified": dateModified,
-      "inLanguage": "ja",
-      "author": {
-        "@type": "Person",
-        "name": "大橋 真人",
-        "jobTitle": "代表取締役",
-        "worksFor": {
-          "@id": `${siteOrigin}/#organization`,
-        },
-      },
-      "publisher": {
-        "@id": `${siteOrigin}/#organization`,
-      },
-      "about": [
-        { "@type": "Thing", "name": article.category },
-        { "@type": "Place", "name": "岐阜県大垣市" },
-      ],
-    }
-  : undefined;
+const articleJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "Article",
+  "mainEntityOfPage": {
+    "@type": "WebPage",
+    "@id": articleUrl,
+  },
+  "headline": article.title,
+  "description": article.summary || article.description || article.title,
+  "image": [absoluteImage],
+  "articleSection": article.category,
+  "datePublished": datePublished,
+  "dateModified": dateModified,
+  "inLanguage": "ja",
+  "author": {
+    "@type": "Person",
+    "name": "大橋 真人",
+    "jobTitle": "代表取締役",
+    "worksFor": {
+      "@id": `${siteOrigin}/#organization`,
+    },
+  },
+  "publisher": {
+    "@id": `${siteOrigin}/#organization`,
+  },
+  "about": [
+    { "@type": "Thing", "name": article.category },
+    { "@type": "Place", "name": "岐阜県大垣市" },
+  ],
+};
 ---
 
-{!article ? (
-  <Layout
-    title="記事が見つかりません | 有限会社MST 自社メディア"
-    description="指定された記事は現在公開されていないか、URLが変更された可能性があります。"
-    noindex={true}
-    breadcrumbs={[
-      { name: 'ホーム', url: '/' },
-      { name: 'お役立ち情報・自社メディア', url: '/media/' },
-    ]}
-  >
-    <section class="py-24 sm:py-32 bg-sand-50">
-      <div class="max-w-2xl mx-auto px-4 sm:px-6 text-center space-y-6">
-        <span class="inline-block text-xs font-bold tracking-widest uppercase text-brand-700 bg-brand-50 px-3 py-1 rounded-full border border-brand-200">
-          404 NOT FOUND
-        </span>
-        <h1 class="text-2xl sm:text-4xl font-bold font-serif text-slate-900">
-          この記事は見つかりませんでした
-        </h1>
-        <p class="text-sm sm:text-base text-gray-600 leading-relaxed">
-          非公開（下書き）に変更されたか、URLが変更された可能性があります。<br class="hidden sm:inline" />
-          公開中の記事一覧からお探しの記事をご覧ください。
-        </p>
-        <div class="flex flex-col sm:flex-row items-center justify-center gap-3 pt-4">
-          <a
-            href="/media/"
-            class="w-full sm:w-auto px-6 py-3 bg-brand-900 hover:bg-brand-800 text-white text-xs font-bold rounded-xl transition"
-          >
-            自社メディア記事一覧へ
-          </a>
-          <a
-            href="/"
-            class="w-full sm:w-auto px-6 py-3 bg-white hover:bg-sand-100 text-slate-800 text-xs font-bold rounded-xl border border-sand-300 transition"
-          >
-            トップページへ戻る
-          </a>
-        </div>
-      </div>
-    </section>
-  </Layout>
-) : (
-  <Layout
-    title={`${article.title} | 有限会社MST 自社メディア`}
-    description={article.summary || `${article.title}｜岐阜県大垣市の有限会社MSTがお届けする経営改善・業務DXの実務ノウハウ。`}
-    keywords={`${article.category},岐阜県大垣市,中小企業 経営改善,業務効率化,DX,有限会社MST`}
-    ogType="article"
-    breadcrumbs={[
-      { name: 'ホーム', url: '/' },
-      { name: 'お役立ち情報・自社メディア', url: '/media/' },
-      { name: article.title, url: `/media/${article.slug}/` },
-    ]}
-    jsonLd={articleJsonLd}
-  >
+<Layout
+  title={`${article.title} | 有限会社MST 自社メディア`}
+  description={article.summary || `${article.title}｜岐阜県大垣市の有限会社MSTがお届けする経営改善・業務DXの実務ノウハウ。`}
+  keywords={`${article.category},岐阜県大垣市,中小企業 経営改善,業務効率化,DX,有限会社MST`}
+  ogType="article"
+  breadcrumbs={[
+    { name: 'ホーム', url: '/' },
+    { name: 'お役立ち情報・自社メディア', url: '/media/' },
+    { name: article.title, url: `/media/${article.slug}/` },
+  ]}
+  jsonLd={articleJsonLd}
+>
     <!-- 記事ヘッダー -->
     <section class="bg-gradient-to-b from-brand-950 via-brand-900 to-slate-900 text-white py-14 sm:py-20 border-b border-brand-800">
       <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-4">
@@ -369,4 +328,3 @@ const articleJsonLd = article
       </div>
     </article>
   </Layout>
-)}

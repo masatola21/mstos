@@ -6,6 +6,9 @@ import {
   countSavedAssetsByPlatform,
   DEFAULT_SNS_ACCOUNTS,
   formatSnsAccountAsMaterialText,
+  hasUsableSnsMaterial,
+  isAutoFetchableSnsPlatform,
+  isEligibleForArticleMaterialSelect,
   mergeSnsAccountsWithDefaults,
   normalizeSnsUrl,
   resolveLatestPostDisplay,
@@ -345,5 +348,45 @@ describe('SNS Accounts Registry & Knowledge Material Integration Tests', () => {
       }),
       false
     );
+  });
+
+  it('filters article SNS material selector to auto-fetchable or content-populated accounts and scores latestPost in auto-research', () => {
+    const ytUrlOnly: SnsAccountProfile = {
+      ...DEFAULT_SNS_ACCOUNTS.find((a) => a.id === 'sns_youtube')!,
+      url: 'https://www.youtube.com/@mst_corp',
+      status: 'active',
+    };
+    const igUrlOnly: SnsAccountProfile = {
+      ...DEFAULT_SNS_ACCOUNTS.find((a) => a.id === 'sns_instagram')!,
+      url: 'https://www.instagram.com/mst_corp',
+      status: 'active',
+    };
+    const igWithManualPost: SnsAccountProfile = {
+      ...igUrlOnly,
+      latestPostTitle: '業務属人化をなくすチェックリスト',
+      latestPostExcerpt: 'まずは毎日のルーティン作業を3つ書き出すところから始めます。',
+      latestPostDate: '2026-12-01',
+    };
+
+    assert.equal(isAutoFetchableSnsPlatform('youtube'), true);
+    assert.equal(isAutoFetchableSnsPlatform('note'), true);
+    assert.equal(isAutoFetchableSnsPlatform('instagram'), false);
+    assert.equal(isAutoFetchableSnsPlatform('x'), false);
+
+    assert.equal(hasUsableSnsMaterial(ytUrlOnly), false);
+    assert.equal(isEligibleForArticleMaterialSelect(ytUrlOnly), true);
+    assert.equal(isEligibleForArticleMaterialSelect(igUrlOnly), false);
+    assert.equal(isEligibleForArticleMaterialSelect(igWithManualPost), true);
+
+    const ctx = buildAutoContentContext({
+      theme: '業務属人化をなくす',
+      knowledgeItems: [],
+      articles: [],
+      assets: [],
+      products: [],
+      snsAccounts: [igUrlOnly, igWithManualPost],
+    });
+    assert.equal(ctx.references.some((r) => r.kind === 'sns_account' && r.id === igWithManualPost.id), true);
+    assert.match(ctx.inputContext, /まずは毎日のルーティン作業を3つ書き出す/);
   });
 });

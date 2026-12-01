@@ -143,7 +143,14 @@ export function buildAutoContentContext(input: AutoContentContextInput): AutoCon
   const excludedKnowledgeCount = Math.max(0, input.knowledgeItems.length - visibleKnowledge.length);
 
   const snsAccountsWithMaterial = (input.snsAccounts || []).filter((s) =>
-    Boolean(s.themeDirection?.trim() || s.recentInsightsMemo?.trim() || s.fetchedSummary?.trim())
+    Boolean(
+      s.themeDirection?.trim() ||
+        s.recentInsightsMemo?.trim() ||
+        s.fetchedSummary?.trim() ||
+        s.latestPostTitle?.trim() ||
+        s.latestPostExcerpt?.trim() ||
+        (s.recentPosts && s.recentPosts.some((p) => Boolean(p.title?.trim() || p.excerpt?.trim())))
+    )
   );
 
   const rankedKnowledge = rank(
@@ -172,11 +179,15 @@ export function buildAutoContentContext(input: AutoContentContextInput): AutoCon
   );
   const rankedSnsAccounts = rank(
     snsAccountsWithMaterial,
-    (s) =>
-      scoreTextMatch(queryPairs, {
-        title: `${s.label} ${s.accountName}`,
-        body: `${s.themeDirection || ''} ${s.recentInsightsMemo || ''} ${s.fetchedSummary || ''}`,
-      }),
+    (s) => {
+      const postsText = (s.recentPosts || [])
+        .map((p) => `${p.title || ''} ${p.excerpt || ''}`)
+        .join(' ');
+      return scoreTextMatch(queryPairs, {
+        title: `${s.label} ${s.accountName} ${s.latestPostTitle || ''}`,
+        body: `${s.latestPostExcerpt || ''} ${postsText} ${s.themeDirection || ''} ${s.recentInsightsMemo || ''} ${s.fetchedSummary || ''}`,
+      });
+    },
     maxSnsAccounts,
   );
 
@@ -241,10 +252,15 @@ export function buildAutoContentContext(input: AutoContentContextInput): AutoCon
   rankedSnsAccounts.forEach(({ item: s, score }) => {
     const label = s.accountName ? `${s.label}（${s.accountName}）` : s.label;
     references.push({ kind: 'sns_account', id: s.id, title: label, score });
+    const latestPostText =
+      s.latestPostTitle || s.latestPostExcerpt
+        ? `最新投稿: ${s.latestPostTitle || ''}${s.latestPostExcerpt ? `\n${clip(s.latestPostExcerpt, 500)}` : ''}`
+        : '';
     sourceBlocks.push(
       [
         `【登録SNS運用状況・メモ: ${label}】`,
         s.url ? `URL: ${s.url}` : '',
+        latestPostText,
         s.themeDirection ? `発信テーマ・トーン: ${clip(s.themeDirection, 400)}` : '',
         s.recentInsightsMemo ? `直近の投稿・反応メモ: ${clip(s.recentInsightsMemo, 700)}` : '',
         s.fetchedSummary ? `取得済み最新概要: ${clip(s.fetchedSummary, 500)}` : '',

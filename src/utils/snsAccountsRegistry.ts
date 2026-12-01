@@ -381,6 +381,30 @@ export function resolveLatestPostDisplay(account: SnsAccountProfile): SnsRecentP
   return null;
 }
 
+export function isAutoFetchableSnsPlatform(platform: SnsPlatformId): boolean {
+  return platform === 'youtube' || platform === 'note';
+}
+
+export function hasUsableSnsMaterial(account: SnsAccountProfile): boolean {
+  const hasPost = Boolean(
+    account.latestPostTitle?.trim() ||
+      account.latestPostExcerpt?.trim() ||
+      (account.recentPosts && account.recentPosts.some((p) => Boolean(p.title?.trim() || p.excerpt?.trim())))
+  );
+  const hasMemo = Boolean(account.recentInsightsMemo.trim() || account.themeDirection.trim());
+  const hasSummary = Boolean(
+    account.fetchedSummary?.trim() &&
+      !/^アカウント:\s*$/m.test(account.fetchedSummary.trim())
+  );
+  return hasPost || hasMemo || hasSummary;
+}
+
+export function isEligibleForArticleMaterialSelect(account: SnsAccountProfile): boolean {
+  if (hasUsableSnsMaterial(account)) return true;
+  // YouTube・note は公式RSSで確実に最新投稿を自動取得できるため、URL登録済みであれば候補に残す
+  return isAutoFetchableSnsPlatform(account.platform) && isSafeExternalHttpUrl(account.url);
+}
+
 /**
  * 登録済みSNSアカウントの状況を「記事作成・SNS投稿作成の材料」テキストへ整形する
  */
@@ -412,11 +436,30 @@ export function formatSnsAccountAsMaterialText(
         .join('\n')
     : '';
 
+  const extraRecentPosts = (account.recentPosts || [])
+    .filter((p) => !focusPost || (p.title !== focusPost.title && p.url !== focusPost.url))
+    .slice(0, 2);
+  const extraPostsBlock =
+    extraRecentPosts.length > 0
+      ? [
+          '【その他の直近投稿】',
+          ...extraRecentPosts.map((p) =>
+            [
+              `・${p.title}${p.publishedAt ? ` (${p.publishedAt})` : ''}`,
+              p.excerpt ? `  ${p.excerpt.slice(0, 200)}` : '',
+            ]
+              .filter(Boolean)
+              .join('\n')
+          ),
+        ].join('\n')
+      : '';
+
   return [
     `【SNSアカウント材料: ${displayName}】`,
     account.url.trim() ? `アカウントURL: ${account.url.trim()}` : '',
     metaParts.length > 0 ? metaParts.join(' / ') : '',
     focusPostLines,
+    extraPostsBlock,
     account.themeDirection.trim() ? `発信テーマ・切り口・トーン:\n${account.themeDirection.trim()}` : '',
     account.recentInsightsMemo.trim() ? `直近の投稿内容・反応メモ・一次情報:\n${account.recentInsightsMemo.trim()}` : '',
     account.fetchedSummary?.trim() ? `公開ページから取得した最新情報:\n${account.fetchedSummary.trim()}` : '',

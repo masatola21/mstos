@@ -1,10 +1,7 @@
 ---
-export const prerender = false;
 import Layout from '../layouts/Layout.astro';
 import MobileStickyCta from '../components/MobileStickyCta.astro';
 import { getLiveArticles } from '../data/articles';
-
-Astro.response.headers.set('Cache-Control', 'public, max-age=0, must-revalidate');
 
 const liveArticles = await getLiveArticles();
 
@@ -1049,7 +1046,7 @@ const steps = [
         </a>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8">
+      <div id="live-home-articles-grid" data-initial-slugs={JSON.stringify(liveArticles.slice(0, 3).map((a) => a.slug))} class="grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8">
         {liveArticles.slice(0, 3).map((art) => (
           <a
             href={`/media/${art.slug}/`}
@@ -1339,3 +1336,82 @@ const steps = [
   <MobileStickyCta />
 
 </Layout>
+
+<script>
+  import { getLiveArticles, type Article } from '../data/articles';
+
+  function safeUrl(raw: string | undefined, fallback: string): string {
+    const t = (raw || '').trim();
+    if (!t) return fallback;
+    if (t.startsWith('/')) return t;
+    try {
+      const u = new URL(t);
+      return u.protocol === 'https:' || u.protocol === 'http:' ? t : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function buildHomeArticleCard(art: Article): HTMLElement {
+    const link = document.createElement('a');
+    link.href = `/media/${encodeURIComponent(art.slug)}/`;
+    link.className = 'bg-sand-50 rounded-2xl border border-sand-300 overflow-hidden hover:shadow-lg transition-all group flex flex-col justify-between';
+
+    const thumb = document.createElement('div');
+    thumb.className = 'relative h-48 overflow-hidden border-b border-sand-200 bg-sand-200';
+    const img = document.createElement('img');
+    img.src = safeUrl(art.heroImage, '/images/hero-consulting.jpg');
+    img.alt = art.title;
+    img.className = 'w-full h-full object-cover group-hover:scale-105 transition-transform duration-500';
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    img.addEventListener('error', () => {
+      img.src = '/images/hero-consulting.jpg';
+    }, { once: true });
+    thumb.appendChild(img);
+
+    const overlay = document.createElement('div');
+    overlay.className = 'absolute inset-0 bg-gradient-to-t from-slate-950/40 via-transparent to-transparent pointer-events-none';
+    thumb.appendChild(overlay);
+
+    const badgeWrap = document.createElement('div');
+    badgeWrap.className = 'absolute top-3 left-3';
+    const badge = document.createElement('span');
+    badge.className = 'text-[11px] font-bold text-brand-900 bg-white/95 backdrop-blur-sm px-2.5 py-0.5 rounded-full shadow-sm';
+    badge.textContent = art.category;
+    badgeWrap.appendChild(badge);
+    thumb.appendChild(badgeWrap);
+
+    const body = document.createElement('div');
+    body.className = 'p-5 flex-1 flex flex-col justify-between space-y-3';
+    const h3 = document.createElement('h3');
+    h3.className = 'text-sm sm:text-base font-bold font-serif text-slate-900 group-hover:text-brand-600 transition-colors line-clamp-2';
+    h3.textContent = art.title;
+    const summary = document.createElement('p');
+    summary.className = 'text-xs text-gray-600 line-clamp-2 font-light';
+    summary.textContent = art.summary || art.description || '';
+    const dateEl = document.createElement('div');
+    dateEl.className = 'pt-2 text-[11px] text-gray-400';
+    dateEl.textContent = art.publishedAt || art.date || '';
+
+    body.append(h3, summary, dateEl);
+    link.append(thumb, body);
+    return link;
+  }
+
+  async function syncHomeArticles() {
+    const grid = document.getElementById('live-home-articles-grid');
+    if (!grid) return;
+    try {
+      const top3 = (await getLiveArticles()).slice(0, 3);
+      const nextSlugs = JSON.stringify(top3.map((a) => a.slug));
+      if (grid.getAttribute('data-initial-slugs') === nextSlugs) return;
+      grid.replaceChildren(...top3.map(buildHomeArticleCard));
+      grid.setAttribute('data-initial-slugs', nextSlugs);
+    } catch {
+      // Keep build-time static cards if offline
+    }
+  }
+
+  syncHomeArticles();
+</script>
