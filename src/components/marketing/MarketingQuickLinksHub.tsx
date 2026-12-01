@@ -29,24 +29,35 @@ import {
 } from 'lucide-react';
 import { OfficialLinkItem } from '../../types/marketing';
 import { 
+  DEFAULT_OFFICIAL_LINKS,
+  OFFICIAL_LINKS_UPDATED_EVENT,
   OFFICIAL_VERCEL_URLS,
-  migrateOfficialLinks,
+  fetchOfficialHubLinks,
   loadStoredOfficialLinks, 
-  saveStoredOfficialLinks, 
   clearStoredOfficialLinks,
   loadStoredTrackingMedia,
   saveStoredTrackingMedia,
   clearStoredTrackingMedia,
   migrateTrackingMediaList
 } from '../../utils/marketingStorage';
-import { getSupabase } from '../../lib/supabaseClient';
+import { getSupabase, getSessionUserFast } from '../../lib/supabaseClient';
 import { fetchMarketingAssets, type MarketingAsset } from '../../services/marketingAssetService';
 import {
   fetchSnsAccountsRegistry,
   loadLocalSnsAccounts,
-  persistSnsAccountsRegistry,
+  SNS_ACCOUNTS_UPDATED_EVENT,
+  SNS_PLATFORM_LABELS,
   type SnsAccountProfile,
+  type SnsRecentPostItem,
 } from '../../utils/snsAccountsRegistry';
+import {
+  detectSnsPlatformFromUrl,
+  isSnsHubLink,
+  saveOfficialLinksAndSyncSns,
+  saveSnsAccountsAndSyncLinks,
+  syncOfficialLinksWithSnsAccounts,
+  syncSnsAccountsWithOfficialLinks,
+} from '../../utils/snsHubSync';
 import { SnsAccountsStatusPanel } from './SnsAccountsStatusPanel';
 
 export interface MediumPreset {
@@ -149,68 +160,18 @@ const BADGE_COLOR_OPTIONS = [
   { label: 'ブルー（提携・外部）', value: 'bg-blue-50 text-blue-700 border-blue-200' },
 ];
 
-export const MarketingQuickLinksHub: React.FC = () => {
+export const MarketingQuickLinksHub: React.FC<{
+  onUseSnsForPost?: (account: SnsAccountProfile, selectedPost?: SnsRecentPostItem) => void;
+  onUseSnsForHpArticle?: (account: SnsAccountProfile, selectedPost?: SnsRecentPostItem) => void;
+}> = ({ onUseSnsForPost, onUseSnsForHpArticle }) => {
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://mstos.app';
 
-  // 初期デフォルトリンク定義（Vercel公式HP・診断・個別相談・作戦会議を先頭に配置）
-  const defaultLinks: OfficialLinkItem[] = useMemo(() => [
-    {
-      id: 'diagnosis',
-      title: '3分無料ボトルネック診断',
-      description: '公式HP上の自動診断フォーム（経営・業務の急所と改善処方箋を特定）',
-      url: OFFICIAL_VERCEL_URLS.diagnosis,
-      badge: '高成約率',
-      badgeColor: 'bg-purple-50 text-purple-700 border-purple-200',
-      iconName: 'sparkles',
-    },
-    {
-      id: 'care_consult',
-      title: '介護保険外サービス開業・個別相談',
-      description: '介護保険外開業パッケージ専用LP・お申し込みページ',
-      url: OFFICIAL_VERCEL_URLS.care_consult,
-      badge: '高額パッケージ直結',
-      badgeColor: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-      iconName: 'file-text',
-    },
-    {
-      id: 'booking',
-      title: '30分無料作戦会議（面談日程予約）',
-      description: '対面営業や相談後に案内するオンライン面談カレンダー',
-      url: 'https://timerex.net/s/mstcorp/c3dd3eea',
-      badge: '商談直行',
-      badgeColor: 'bg-cyan-50 text-cyan-700 border-cyan-200',
-      iconName: 'calendar',
-    },
-    {
-      id: 'material_download',
-      title: '経営改善実務ガイド 資料請求',
-      description: '公式HPの資料ダウンロード・会社概要請求ページ',
-      url: OFFICIAL_VERCEL_URLS.material_download,
-      badge: '資料請求',
-      badgeColor: 'bg-amber-50 text-amber-700 border-amber-200',
-      iconName: 'file-text',
-    },
-    {
-      id: 'line_add',
-      title: '公式LINE 友だち追加リンク',
-      description: 'LINE公式アカウント友だち追加（※流入元計測不可）',
-      url: 'https://line.me/R/ti/p/@mst_management',
-      badge: '友だち追加',
-      badgeColor: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-      iconName: 'message-circle',
-    },
-    {
-      id: 'media_top',
-      title: '自社オウンドメディア / コーポレートHP',
-      description: '会社概要・専門コラム・デジタル商品の本拠地',
-      url: OFFICIAL_VERCEL_URLS.media_top,
-      badge: 'HP直接',
-      badgeColor: 'bg-purple-50 text-purple-700 border-purple-200',
-      iconName: 'globe',
-    },
-  ], []);
+  const defaultLinks: OfficialLinkItem[] = DEFAULT_OFFICIAL_LINKS;
 
-  const [links, setLinks] = useState<OfficialLinkItem[]>(defaultLinks);
+  const [links, setLinks] = useState<OfficialLinkItem[]>(() => {
+    const stored = loadStoredOfficialLinks();
+    return stored && stored.length > 0 ? stored : DEFAULT_OFFICIAL_LINKS.map((d) => ({ ...d }));
+  });
   const [mediaList, setMediaList] = useState<MediumPreset[]>(() => {
     const stored = loadStoredTrackingMedia<MediumPreset>(TRACKING_MEDIA_PRESETS);
     return stored && stored.length > 0 ? stored : TRACKING_MEDIA_PRESETS;
@@ -265,20 +226,56 @@ export const MarketingQuickLinksHub: React.FC = () => {
     onConfirm: () => {},
   });
 
-  // データの初回読み込み（ローカルストレージ優先、Supabase同期）
+  // 他コンポーネントでの更新をリアルタイム受信
+  useEffect(() => {
+    const handleSnsUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<SnsAccountProfile[]>).detail;
+      if (Array.isArray(detail)) {
+        setSnsAccounts(detail);
+      }
+    };
+    const handleLinksUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<OfficialLinkItem[]>).detail;
+      if (Array.isArray(detail)) {
+        setLinks(detail);
+      }
+    };
+    window.addEventListener(SNS_ACCOUNTS_UPDATED_EVENT, handleSnsUpdate);
+    window.addEventListener(OFFICIAL_LINKS_UPDATED_EVENT, handleLinksUpdate);
+    return () => {
+      window.removeEventListener(SNS_ACCOUNTS_UPDATED_EVENT, handleSnsUpdate);
+      window.removeEventListener(OFFICIAL_LINKS_UPDATED_EVENT, handleLinksUpdate);
+    };
+  }, []);
+
+  // データの初回読み込み（ローカルストレージ優先、Supabase同期＋双方向整合）
   useEffect(() => {
     let isMounted = true;
 
     const loadData = async () => {
-      const syncedSns = await fetchSnsAccountsRegistry();
-      if (isMounted) setSnsAccounts(syncedSns);
-      // 公式リンクの読み込み
-      const localStoredLinks = loadStoredOfficialLinks();
-      if (localStoredLinks && localStoredLinks.length > 0 && isMounted) {
-        setLinks(localStoredLinks);
-        if (!selectedMatrixLinkId) {
-          setSelectedMatrixLinkId(localStoredLinks[0].id);
-        }
+      const [syncedSns, syncedLinks] = await Promise.all([
+        fetchSnsAccountsRegistry(),
+        fetchOfficialHubLinks(),
+      ]);
+
+      if (!isMounted) return;
+
+      // どちらかに未反映のSNS URLがあれば相互補完して一致させる
+      const snsFromLinks = syncSnsAccountsWithOfficialLinks(syncedSns, syncedLinks);
+      const reconciledSns = snsFromLinks.accounts;
+      const linksFromSns = syncOfficialLinksWithSnsAccounts(syncedLinks, reconciledSns);
+      const reconciledLinks = linksFromSns.links;
+
+      setSnsAccounts(reconciledSns);
+      setLinks(reconciledLinks);
+      if (!selectedMatrixLinkId && reconciledLinks.length > 0) {
+        setSelectedMatrixLinkId(reconciledLinks[0].id);
+      }
+
+      if (snsFromLinks.changed) {
+        void saveSnsAccountsAndSyncLinks(reconciledSns, reconciledLinks);
+      } else if (linksFromSns.changed) {
+        void saveOfficialLinksAndSyncSns(reconciledLinks, reconciledSns);
       }
 
       // 媒体プリセットの読み込み（新5媒体への自動マイグレーション対応）
@@ -287,55 +284,29 @@ export const MarketingQuickLinksHub: React.FC = () => {
         setMediaList(localStoredMedia);
       }
 
-      // Supabaseからリモート同期
+      // Supabaseからアセット・媒体設定を同期
       try {
         const supabase = getSupabase();
         if (supabase) {
-          const { data: auth } = await supabase.auth.getUser();
-          if (auth.user) {
-            const assetsRes = await fetchMarketingAssets(auth.user.id);
+          const user = await getSessionUserFast(supabase);
+          if (user) {
+            const [assetsRes, mediaRes] = await Promise.all([
+              fetchMarketingAssets(user.id),
+              supabase
+                .from('mst_ai_acquisition_records')
+                .select('payload')
+                .eq('user_id', user.id)
+                .eq('id', 'mst_official_hub_media')
+                .eq('record_type', 'funnel_hub_config')
+                .maybeSingle(),
+            ]);
+
             if (isMounted && assetsRes.assets) {
               setMarketingAssets(assetsRes.assets);
             }
-            // リンク設定の読み込み
-            const { data: linkData } = await supabase
-              .from('mst_ai_acquisition_records')
-              .select('payload')
-              .eq('user_id', auth.user.id)
-              .eq('id', 'mst_official_hub_links')
-              .eq('record_type', 'funnel_hub_config')
-              .maybeSingle();
 
-            if (linkData?.payload?.links && Array.isArray(linkData.payload.links) && isMounted) {
-              const { links: migratedLinks, changed } = migrateOfficialLinks(linkData.payload.links);
-              setLinks(migratedLinks);
-              saveStoredOfficialLinks(migratedLinks);
-              if (changed) {
-                await supabase.from('mst_ai_acquisition_records').upsert({
-                  user_id: auth.user.id,
-                  id: 'mst_official_hub_links',
-                  record_type: 'funnel_hub_config',
-                  title: '集客動線公式URLハブ設定',
-                  payload: { links: migratedLinks },
-                  updated_at: new Date().toISOString(),
-                }, { onConflict: 'user_id,id' });
-              }
-              if (!selectedMatrixLinkId && migratedLinks.length > 0) {
-                setSelectedMatrixLinkId(migratedLinks[0].id);
-              }
-            }
-
-            // 媒体設定の読み込み（リモートの旧設定も新5媒体＋カスタムに自動マイグレーション）
-            const { data: mediaData } = await supabase
-              .from('mst_ai_acquisition_records')
-              .select('payload')
-              .eq('user_id', auth.user.id)
-              .eq('id', 'mst_official_hub_media')
-              .eq('record_type', 'funnel_hub_config')
-              .maybeSingle();
-
-            if (mediaData?.payload?.media && Array.isArray(mediaData.payload.media) && isMounted) {
-              const migrated = migrateTrackingMediaList(mediaData.payload.media, TRACKING_MEDIA_PRESETS);
+            if (mediaRes.data?.payload?.media && Array.isArray(mediaRes.data.payload.media) && isMounted) {
+              const migrated = migrateTrackingMediaList(mediaRes.data.payload.media, TRACKING_MEDIA_PRESETS);
               setMediaList(migrated);
               saveStoredTrackingMedia(migrated);
             }
@@ -351,31 +322,16 @@ export const MarketingQuickLinksHub: React.FC = () => {
     return () => {
       isMounted = false;
     };
-  }, [defaultLinks]);
+  }, []);
 
-  // 公式リンクの保存ヘルパー
-  const persistLinks = async (updatedLinks: OfficialLinkItem[]) => {
+  // 公式リンクの保存ヘルパー（SNSアカウント側にも自動反映）
+  const persistLinks = async (
+    updatedLinks: OfficialLinkItem[],
+    options?: { deletedLinkIds?: string[] }
+  ) => {
     setLinks(updatedLinks);
-    saveStoredOfficialLinks(updatedLinks);
-
-    try {
-      const supabase = getSupabase();
-      if (supabase) {
-        const { data: auth } = await supabase.auth.getUser();
-        if (auth?.user) {
-          await supabase.from('mst_ai_acquisition_records').upsert({
-            user_id: auth.user.id,
-            id: 'mst_official_hub_links',
-            record_type: 'funnel_hub_config',
-            title: '集客動線公式URLハブ設定',
-            payload: { links: updatedLinks },
-            updated_at: new Date().toISOString(),
-          }, { onConflict: 'user_id,id' });
-        }
-      }
-    } catch (err) {
-      console.warn('Could not sync official links to remote DB:', err);
-    }
+    const res = await saveOfficialLinksAndSyncSns(updatedLinks, snsAccounts, options);
+    setSnsAccounts(res.accounts);
   };
 
   // 媒体設定の保存ヘルパー
@@ -472,14 +428,16 @@ export const MarketingQuickLinksHub: React.FC = () => {
   const handleSaveModal = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedUrl = editUrl.trim();
-    const trimmedTitle = editTitle.trim();
+    const detectedSns = detectSnsPlatformFromUrl(trimmedUrl);
+    const trimmedTitle =
+      editTitle.trim() || (detectedSns ? `${SNS_PLATFORM_LABELS[detectedSns]}（SNS公式）` : '');
 
-    if (!trimmedTitle) {
-      setEditError('リンク名（タイトル）を入力してください。');
-      return;
-    }
     if (!trimmedUrl) {
       setEditError('URLを入力してください。');
+      return;
+    }
+    if (!trimmedTitle) {
+      setEditError('リンク名（タイトル）を入力してください。');
       return;
     }
 
@@ -493,7 +451,7 @@ export const MarketingQuickLinksHub: React.FC = () => {
             title: trimmedTitle,
             url: trimmedUrl,
             description: editDescription.trim(),
-            badge: editBadge.trim() || '公式導線',
+            badge: editBadge.trim() || (detectedSns ? 'SNS' : '公式導線'),
             badgeColor: editBadgeColor,
             iconName: editIconName,
             updatedAt: new Date().toISOString(),
@@ -501,21 +459,29 @@ export const MarketingQuickLinksHub: React.FC = () => {
         }
         return link;
       });
-      setFeedbackMessage(`「${trimmedTitle}」のURLを更新しました。下の流入追跡リンクにも即時反映されました。`);
+      setFeedbackMessage(
+        detectedSns
+          ? `「${trimmedTitle}」のURLを更新し、SNS運用画面にも自動反映しました。`
+          : `「${trimmedTitle}」のURLを更新しました。下の流入追跡リンクにも即時反映されました。`
+      );
     } else {
       const newItem: OfficialLinkItem = {
         id: `custom_link_${Date.now()}`,
         title: trimmedTitle,
         url: trimmedUrl,
         description: editDescription.trim(),
-        badge: editBadge.trim() || '新規導線',
-        badgeColor: editBadgeColor,
+        badge: editBadge.trim() || (detectedSns ? 'SNS' : '新規導線'),
+        badgeColor: detectedSns ? 'bg-sky-50 text-sky-700 border-sky-200' : editBadgeColor,
         iconName: editIconName,
         isCustom: true,
         updatedAt: new Date().toISOString(),
       };
       updatedLinks = [...links, newItem];
-      setFeedbackMessage(`新しい公式リンク「${trimmedTitle}」を追加しました。`);
+      setFeedbackMessage(
+        detectedSns
+          ? `SNS「${trimmedTitle}」を追加し、「コンテンツ作成・SNS運用」のSNS一覧にも自動反映しました。`
+          : `新しい公式リンク「${trimmedTitle}」を追加しました。`
+      );
     }
 
     await persistLinks(updatedLinks);
@@ -539,12 +505,16 @@ export const MarketingQuickLinksHub: React.FC = () => {
     setConfirmDialog({
       isOpen: true,
       title: '公式リンクの初期化',
-      message: 'すべての公式リンクのURLと設定を初期状態に戻しますか？（自作のカスタムURLはリセットされます）',
+      message: '公式リンクのURLと設定を初期状態に戻しますか？（登録済みSNSアカウントとの連携リンクは維持されます）',
       onConfirm: async () => {
         clearStoredOfficialLinks();
-        await persistLinks(defaultLinks);
+        const { links: reSynced } = syncOfficialLinksWithSnsAccounts(
+          defaultLinks.map((d) => ({ ...d })),
+          snsAccounts
+        );
+        await persistLinks(reSynced);
         setConfirmDialog((prev) => ({ ...prev, isOpen: false }));
-        setFeedbackMessage('すべての公式リンク設定を初期状態にリセットしました。');
+        setFeedbackMessage('公式リンク設定を初期状態にリセットしました。');
         setTimeout(() => setFeedbackMessage(null), 4000);
       },
     });
@@ -557,7 +527,7 @@ export const MarketingQuickLinksHub: React.FC = () => {
       message: `公式リンク「${title}」を削除しますか？`,
       onConfirm: async () => {
         const updated = links.filter((l) => l.id !== linkId);
-        await persistLinks(updated);
+        await persistLinks(updated, { deletedLinkIds: [linkId] });
         setConfirmDialog((prev) => ({ ...prev, isOpen: false }));
         setFeedbackMessage(`「${title}」を削除しました。`);
         setTimeout(() => setFeedbackMessage(null), 4000);
@@ -674,12 +644,19 @@ export const MarketingQuickLinksHub: React.FC = () => {
 
   // デフォルト値から変更されているか判定
   const isCustomized = (item: OfficialLinkItem) => {
+    if (item.id.startsWith('sns_link_')) return false;
     const original = defaultLinks.find((d) => d.id === item.id);
     if (!original) return true;
     return original.url !== item.url || original.title !== item.title;
   };
 
-  const activeMatrixLink = links.find((l) => l.id === selectedMatrixLinkId) || links[0];
+  const matrixDestinationLinks = useMemo(() => {
+    const nonSns = links.filter((l) => !isSnsHubLink(l));
+    return nonSns.length > 0 ? nonSns : links;
+  }, [links]);
+
+  const activeMatrixLink =
+    matrixDestinationLinks.find((l) => l.id === selectedMatrixLinkId) || matrixDestinationLinks[0];
 
   return (
     <div className="space-y-6">
@@ -832,14 +809,18 @@ export const MarketingQuickLinksHub: React.FC = () => {
         </div>
       </section>
 
-      {/* ── 1-B. 発信中のSNSアカウントURL・状況（コンテンツ作成・記事作成タブと自動共有） ── */}
+      {/* ── 1-B. 発信中のSNSアカウントURL・最新投稿（コンテンツ作成タブと双方向同期） ── */}
       <SnsAccountsStatusPanel
         accounts={snsAccounts}
         assets={marketingAssets}
         onSaveAccounts={async (updated) => {
           setSnsAccounts(updated);
-          return await persistSnsAccountsRegistry(updated);
+          const syncRes = await saveSnsAccountsAndSyncLinks(updated, links);
+          setLinks(syncRes.links);
+          return { ok: syncRes.ok, error: syncRes.error };
         }}
+        onUseForSnsPost={onUseSnsForPost}
+        onUseForHpArticle={onUseSnsForHpArticle}
         variant="links_hub"
       />
 
@@ -873,7 +854,7 @@ export const MarketingQuickLinksHub: React.FC = () => {
             <span className="text-xs font-bold text-slate-800">リンクを作るページを選ぶ:</span>
           </div>
           <div className="flex flex-wrap gap-2">
-            {links.map((link) => {
+            {matrixDestinationLinks.map((link) => {
               const isSelected = link.id === activeMatrixLink?.id;
               return (
                 <button

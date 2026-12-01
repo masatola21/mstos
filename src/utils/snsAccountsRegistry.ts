@@ -15,6 +15,13 @@ export type SnsPlatformId =
 
 export type SnsAccountStatus = 'active' | 'preparing' | 'paused';
 
+export interface SnsRecentPostItem {
+  title: string;
+  url: string;
+  publishedAt?: string;
+  excerpt?: string;
+}
+
 export interface SnsAccountProfile {
   id: string;
   platform: SnsPlatformId;
@@ -26,6 +33,14 @@ export interface SnsAccountProfile {
   postingCadence: string;
   lastPostedAt: string;
   latestPostUrl: string;
+  /** 取得または記録された一番最近の投稿タイトル */
+  latestPostTitle?: string;
+  /** 取得または記録された一番最近の投稿本文・抜粋 */
+  latestPostExcerpt?: string;
+  /** 取得または記録された一番最近の投稿日時 */
+  latestPostDate?: string;
+  /** 直近の投稿リスト（最大5件） */
+  recentPosts?: SnsRecentPostItem[];
   /** このSNSでの発信テーマ・トーン・キャラ方針（AI作成時の材料） */
   themeDirection: string;
   /** 最近の投稿内容・反応メモ・一次情報（AI作成時の材料） */
@@ -36,12 +51,15 @@ export interface SnsAccountProfile {
   fetchedSummary?: string;
   /** 公開URL取得日時 (ISO) */
   fetchedAt?: string;
+  /** 集客導線・公式URLハブ側の対応リンクID */
+  linkedOfficialLinkId?: string;
   updatedAt: string;
 }
 
 export const SNS_REGISTRY_RECORD_ID = 'mst_sns_accounts_registry';
 export const SNS_REGISTRY_RECORD_TYPE = 'social_account_hub';
 export const SNS_REGISTRY_STORAGE_KEY = 'mst_sns_accounts_registry';
+export const SNS_ACCOUNTS_UPDATED_EVENT = 'mst:sns-accounts-updated';
 
 export const SNS_PLATFORM_LABELS: Record<SnsPlatformId, string> = {
   threads: 'Threads',
@@ -224,6 +242,18 @@ function sanitizeAccount(raw: any): SnsAccountProfile | null {
       ? raw.status
       : 'preparing';
 
+  const recentPosts: SnsRecentPostItem[] | undefined = Array.isArray(raw.recentPosts)
+    ? raw.recentPosts
+        .filter((p: any) => p && typeof p === 'object' && (p.title || p.excerpt || p.url))
+        .slice(0, 5)
+        .map((p: any) => ({
+          title: String(p.title || '').trim(),
+          url: normalizeSnsUrl(String(p.url || '')),
+          publishedAt: p.publishedAt ? String(p.publishedAt).trim() : undefined,
+          excerpt: p.excerpt ? String(p.excerpt).trim() : undefined,
+        }))
+    : undefined;
+
   return {
     id: String(raw.id || `sns_${platform}_${Math.random().toString(36).slice(2, 7)}`),
     platform,
@@ -235,11 +265,16 @@ function sanitizeAccount(raw: any): SnsAccountProfile | null {
     postingCadence: String(raw.postingCadence || ''),
     lastPostedAt: String(raw.lastPostedAt || ''),
     latestPostUrl: normalizeSnsUrl(String(raw.latestPostUrl || '')),
+    latestPostTitle: raw.latestPostTitle ? String(raw.latestPostTitle) : undefined,
+    latestPostExcerpt: raw.latestPostExcerpt ? String(raw.latestPostExcerpt) : undefined,
+    latestPostDate: raw.latestPostDate ? String(raw.latestPostDate) : undefined,
+    recentPosts: recentPosts && recentPosts.length > 0 ? recentPosts : undefined,
     themeDirection: String(raw.themeDirection || ''),
     recentInsightsMemo: String(raw.recentInsightsMemo || ''),
     fetchedTitle: raw.fetchedTitle ? String(raw.fetchedTitle) : undefined,
     fetchedSummary: raw.fetchedSummary ? String(raw.fetchedSummary) : undefined,
     fetchedAt: raw.fetchedAt ? String(raw.fetchedAt) : undefined,
+    linkedOfficialLinkId: raw.linkedOfficialLinkId ? String(raw.linkedOfficialLinkId) : undefined,
     updatedAt: String(raw.updatedAt || ''),
   };
 }
@@ -268,6 +303,8 @@ export function isSnsAccountConfigured(account: SnsAccountProfile): boolean {
       account.accountName.trim() ||
       account.themeDirection.trim() ||
       account.recentInsightsMemo.trim() ||
+      account.latestPostTitle?.trim() ||
+      account.latestPostExcerpt?.trim() ||
       account.fetchedSummary?.trim()
   );
 }
@@ -317,10 +354,28 @@ export function countSavedAssetsByPlatform(
   return result;
 }
 
+export function resolveLatestPostDisplay(account: SnsAccountProfile): SnsRecentPostItem | null {
+  if (account.latestPostTitle?.trim() || account.latestPostExcerpt?.trim() || account.latestPostUrl.trim()) {
+    return {
+      title: account.latestPostTitle?.trim() || account.fetchedTitle?.trim() || `${account.label}の直近投稿`,
+      url: account.latestPostUrl.trim() || account.url.trim(),
+      publishedAt: account.latestPostDate?.trim() || account.lastPostedAt.trim() || undefined,
+      excerpt: account.latestPostExcerpt?.trim() || undefined,
+    };
+  }
+  if (account.recentPosts && account.recentPosts.length > 0) {
+    return account.recentPosts[0];
+  }
+  return null;
+}
+
 /**
  * 登録済みSNSアカウントの状況を「記事作成・SNS投稿作成の材料」テキストへ整形する
  */
-export function formatSnsAccountAsMaterialText(account: SnsAccountProfile): string {
+export function formatSnsAccountAsMaterialText(
+  account: SnsAccountProfile,
+  selectedPost?: SnsRecentPostItem | null
+): string {
   const displayName = account.accountName.trim()
     ? `${account.label}（${account.accountName.trim()}）`
     : account.label;
@@ -332,11 +387,24 @@ export function formatSnsAccountAsMaterialText(account: SnsAccountProfile): stri
     account.lastPostedAt.trim() ? `最終更新日: ${account.lastPostedAt.trim()}` : '',
   ].filter(Boolean);
 
+  const focusPost = selectedPost || resolveLatestPostDisplay(account);
+  const focusPostLines = focusPost
+    ? [
+        '【一番最近の投稿・注目投稿】',
+        focusPost.title ? `タイトル/見出し: ${focusPost.title}` : '',
+        focusPost.publishedAt ? `投稿日: ${focusPost.publishedAt}` : '',
+        focusPost.url ? `投稿URL: ${focusPost.url}` : '',
+        focusPost.excerpt ? `内容・概要:\n${focusPost.excerpt}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n')
+    : '';
+
   return [
     `【SNSアカウント材料: ${displayName}】`,
     account.url.trim() ? `アカウントURL: ${account.url.trim()}` : '',
     metaParts.length > 0 ? metaParts.join(' / ') : '',
-    account.latestPostUrl.trim() ? `直近・注目投稿URL: ${account.latestPostUrl.trim()}` : '',
+    focusPostLines,
     account.themeDirection.trim() ? `発信テーマ・切り口・トーン:\n${account.themeDirection.trim()}` : '',
     account.recentInsightsMemo.trim() ? `直近の投稿内容・反応メモ・一次情報:\n${account.recentInsightsMemo.trim()}` : '',
     account.fetchedSummary?.trim() ? `公開ページから取得した最新情報:\n${account.fetchedSummary.trim()}` : '',
@@ -345,34 +413,44 @@ export function formatSnsAccountAsMaterialText(account: SnsAccountProfile): stri
     .join('\n\n');
 }
 
-export function buildSnsPostDraftContextFromAccount(account: SnsAccountProfile): {
+export function buildSnsPostDraftContextFromAccount(
+  account: SnsAccountProfile,
+  selectedPost?: SnsRecentPostItem | null
+): {
   inputContext: string;
   campaignSlug: string;
   targetPlatform?: 'threads' | 'facebook' | 'linkedin' | 'instagram' | 'x' | 'youtube';
 } {
-  const material = formatSnsAccountAsMaterialText(account);
+  const material = formatSnsAccountAsMaterialText(account, selectedPost);
   const targetPlatform = STUDIO_PLATFORMS_SET.has(account.platform)
     ? (account.platform as 'threads' | 'facebook' | 'linkedin' | 'instagram' | 'x' | 'youtube')
     : undefined;
 
   return {
     inputContext: [
-      `【入力元: 登録済みSNSアカウント「${account.label}」の現在の運用状況・メモ】`,
+      `【入力元: 登録済みSNSアカウント「${account.label}」の直近投稿・運用状況】`,
       material,
       '\n【生成方針】',
-      '上記のアカウント方針・直近の反応・発信メモと矛盾しない切り口で、次の発信につながる実践的な投稿案を作成してください。',
+      selectedPost
+        ? '上記の直近投稿の内容・切り口を材料として活かし、関連する次の発信や別SNSへの展開投稿案を作成してください。'
+        : '上記のアカウント方針・直近の投稿・反応メモと矛盾しない切り口で、次の発信につながる実践的な投稿案を作成してください。',
     ].join('\n'),
     campaignSlug: `sns_${account.platform}`,
     targetPlatform,
   };
 }
 
-export function buildArticleDraftFromSnsAccount(account: SnsAccountProfile): VideoToArticleDraftPayload {
+export function buildArticleDraftFromSnsAccount(
+  account: SnsAccountProfile,
+  selectedPost?: SnsRecentPostItem | null
+): VideoToArticleDraftPayload {
+  const focusPost = selectedPost || resolveLatestPostDisplay(account);
   const sourceLabel = account.accountName.trim()
-    ? `${account.label}（${account.accountName.trim()}）の運用メモ・最新状況`
-    : `${account.label}の運用メモ・最新状況`;
+    ? `${account.label}（${account.accountName.trim()}）の最新投稿・運用メモ`
+    : `${account.label}の最新投稿・運用メモ`;
 
   const seedLine =
+    focusPost?.title?.trim() ||
     account.themeDirection
       .split('\n')
       .map((l) => l.trim())
@@ -385,11 +463,15 @@ export function buildArticleDraftFromSnsAccount(account: SnsAccountProfile): Vid
     `${account.label}の発信テーマを深掘りする実践ガイド`;
 
   const resolvedTitle = seedLine.replace(/^[【\[「『]|[】\]」』]$/g, '').slice(0, 55);
-  const sourceMemo = formatSnsAccountAsMaterialText(account);
+  const sourceMemo = formatSnsAccountAsMaterialText(account, focusPost);
+  const resolvedVideoUrl =
+    account.platform === 'youtube' && (focusPost?.url || account.latestPostUrl)
+      ? focusPost?.url || account.latestPostUrl
+      : '';
 
   return {
     title: resolvedTitle,
-    videoUrl: account.platform === 'youtube' && account.latestPostUrl ? account.latestPostUrl : '',
+    videoUrl: resolvedVideoUrl,
     outline: [
       `## ${resolvedTitle}`,
       '### 1. SNSで関心の高かったテーマと現場の課題',
@@ -399,7 +481,7 @@ export function buildArticleDraftFromSnsAccount(account: SnsAccountProfile): Vid
     ].join('\n'),
     bodyDraft: '',
     keyword: undefined,
-    metaDescription: seedLine.slice(0, 120),
+    metaDescription: (focusPost?.excerpt || seedLine).slice(0, 120),
     sourceMemo,
     sourceLabel,
     articleLength: 'deep',
@@ -428,8 +510,22 @@ export function saveLocalSnsAccounts(accounts: SnsAccountProfile[]): void {
   }
 }
 
+export function dispatchSnsAccountsUpdated(accounts: SnsAccountProfile[]): void {
+  if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(SNS_ACCOUNTS_UPDATED_EVENT, { detail: accounts }));
+  }
+}
+
 export async function fetchSnsAccountsRegistry(): Promise<SnsAccountProfile[]> {
   const localAccounts = loadLocalSnsAccounts();
+  const hasLocalStorage = (() => {
+    try {
+      return typeof window !== 'undefined' && Boolean(localStorage.getItem(SNS_REGISTRY_STORAGE_KEY));
+    } catch {
+      return false;
+    }
+  })();
+
   const db = getSupabase();
   if (!db) return localAccounts;
 
@@ -439,13 +535,23 @@ export async function fetchSnsAccountsRegistry(): Promise<SnsAccountProfile[]> {
 
     const { data, error } = await db
       .from('mst_ai_acquisition_records')
-      .select('payload')
+      .select('payload, updated_at')
       .eq('user_id', user.id)
       .eq('id', SNS_REGISTRY_RECORD_ID)
       .eq('record_type', SNS_REGISTRY_RECORD_TYPE)
       .maybeSingle();
 
     if (!error && data?.payload?.accounts && Array.isArray(data.payload.accounts)) {
+      const remoteUpdatedAt = data.updated_at ? Date.parse(data.updated_at) : 0;
+      const localMaxUpdatedAt = localAccounts.reduce((max, acc) => {
+        const ts = acc.updatedAt ? Date.parse(acc.updatedAt) : 0;
+        return Number.isFinite(ts) && ts > max ? ts : max;
+      }, 0);
+
+      if (hasLocalStorage && localMaxUpdatedAt > remoteUpdatedAt + 2000) {
+        return localAccounts;
+      }
+
       const merged = mergeSnsAccountsWithDefaults(data.payload.accounts);
       saveLocalSnsAccounts(merged);
       return merged;
@@ -461,6 +567,7 @@ export async function persistSnsAccountsRegistry(
   accounts: SnsAccountProfile[]
 ): Promise<{ ok: boolean; error?: string }> {
   saveLocalSnsAccounts(accounts);
+  dispatchSnsAccountsUpdated(accounts);
   const db = getSupabase();
   if (!db) {
     return { ok: true };

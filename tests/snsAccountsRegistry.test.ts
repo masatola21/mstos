@@ -4,11 +4,22 @@ import {
   buildArticleDraftFromSnsAccount,
   buildSnsPostDraftContextFromAccount,
   countSavedAssetsByPlatform,
+  DEFAULT_SNS_ACCOUNTS,
   formatSnsAccountAsMaterialText,
   mergeSnsAccountsWithDefaults,
   normalizeSnsUrl,
+  resolveLatestPostDisplay,
   type SnsAccountProfile,
+  type SnsRecentPostItem,
 } from '../src/utils/snsAccountsRegistry.js';
+import {
+  detectSnsPlatformFromUrl,
+  isSnsHubLink,
+  syncOfficialLinksWithSnsAccounts,
+  syncSnsAccountsWithOfficialLinks,
+  upsertQuickSnsUrl,
+} from '../src/utils/snsHubSync.js';
+import { DEFAULT_OFFICIAL_LINKS } from '../src/utils/marketingStorage.js';
 import { buildAutoContentContext } from '../src/utils/contentResearchContext.js';
 import { buildOwnMediaArticlePrompt } from '../src/utils/articleSnsLink.js';
 import type { MarketingAsset } from '../src/services/marketingAssetService.js';
@@ -135,5 +146,112 @@ describe('SNS Accounts Registry & Knowledge Material Integration Tests', () => {
     });
     assert.match(articlePrompt.promptText, /SNSアカウント材料: Threads（@mst_corp）/);
     assert.match(articlePrompt.promptText, /定例会議を30分減らす議事録の型/);
+  });
+
+  it('detects SNS platforms from URLs and supports simple URL-only registration without duplicates', () => {
+    assert.equal(detectSnsPlatformFromUrl('https://www.youtube.com/@mst_official'), 'youtube');
+    assert.equal(detectSnsPlatformFromUrl('https://note.com/mst_corp'), 'note');
+    assert.equal(detectSnsPlatformFromUrl('https://www.threads.com/@mst_corp'), 'threads');
+    assert.equal(detectSnsPlatformFromUrl('https://x.com/mst_corp'), 'x');
+    assert.equal(detectSnsPlatformFromUrl('https://corp.mstcorp.info/diagnosis'), null);
+
+    const baseAccounts = DEFAULT_SNS_ACCOUNTS.map((a) => ({ ...a }));
+    const res1 = upsertQuickSnsUrl(baseAccounts, 'youtube.com/@mst_channel');
+    assert.equal(res1.error, undefined);
+    assert.equal(res1.targetAccount?.id, 'sns_youtube');
+    assert.equal(res1.targetAccount?.url, 'https://youtube.com/@mst_channel');
+    assert.equal(res1.targetAccount?.status, 'active');
+
+    // Registering the exact same URL again returns the same slot without adding a duplicate
+    const res2 = upsertQuickSnsUrl(res1.accounts, 'https://youtube.com/@mst_channel');
+    assert.equal(res2.accounts.filter((a) => a.platform === 'youtube').length, 1);
+
+    // Registering a second YouTube URL adds a new custom slot rather than overwriting
+    const res3 = upsertQuickSnsUrl(res2.accounts, 'https://www.youtube.com/@mst_sub');
+    assert.equal(res3.accounts.filter((a) => a.platform === 'youtube').length, 2);
+
+    // Unsafe URL is rejected
+    const bad = upsertQuickSnsUrl(res3.accounts, 'javascript:alert(1)');
+    assert.ok(bad.error);
+  });
+
+  it('synchronizes SNS URLs bidirectionally between SNS studio and Official URL hub including deletions', () => {
+    const baseAccounts = DEFAULT_SNS_ACCOUNTS.map((a) => ({ ...a }));
+    const { accounts: regAccounts } = upsertQuickSnsUrl(baseAccounts, 'https://note.com/mst_media');
+
+    // 1. SNS Studio -> Official Hub Links
+    const toHub = syncOfficialLinksWithSnsAccounts(DEFAULT_OFFICIAL_LINKS, regAccounts);
+    assert.equal(toHub.changed, true);
+    const noteLink = toHub.links.find((l) => l.id === 'sns_link_sns_note');
+    assert.ok(noteLink);
+    assert.equal(noteLink.url, 'https://note.com/mst_media');
+    assert.equal(isSnsHubLink(noteLink), true);
+
+    // 2. Official Hub Links (custom SNS card added) -> SNS Studio
+    const linksWithAddedX = [
+      ...toHub.links,
+      {
+        id: 'custom_x_link',
+        title: '公式X',
+        description: '最新のお知らせ',
+        url: 'https://x.com/mst_official',
+        badge: 'SNS',
+        badgeColor: 'bg-sky-50 text-sky-700 border-sky-200',
+        iconName: 'link' as const,
+        isCustom: true,
+      },
+    ];
+    const fromHub = syncSnsAccountsWithOfficialLinks(regAccounts, linksWithAddedX);
+    assert.equal(fromHub.changed, true);
+    const xAcc = fromHub.accounts.find((a) => a.id === 'sns_x');
+    assert.equal(xAcc?.url, 'https://x.com/mst_official');
+    assert.equal(xAcc?.linkedOfficialLinkId, 'custom_x_link');
+
+    // Re-syncing back to Official Links must NOT create a duplicate card for custom_x_link
+    const roundTrip = syncOfficialLinksWithSnsAccounts(linksWithAddedX, fromHub.accounts);
+    assert.equal(
+      roundTrip.links.filter((l) => l.url === 'https://x.com/mst_official').length,
+      1
+    );
+
+    // Deleting the link in Official Hub clears the SNS URL in SNS Studio
+    const afterDelete = syncSnsAccountsWithOfficialLinks(
+      fromHub.accounts,
+      linksWithAddedX.filter((l) => l.id !== 'custom_x_link'),
+      { deletedLinkIds: ['custom_x_link'] }
+    );
+    assert.equal(afterDelete.changed, true);
+    assert.equal(afterDelete.accounts.find((a) => a.id === 'sns_x')?.url, '');
+  });
+
+  it('resolves latest post display and passes selected recent post into SNS & HP drafts', () => {
+    const recentPost: SnsRecentPostItem = {
+      title: '中小企業でまず捨てるべき会議3選',
+      url: 'https://note.com/mst_media/n/n12345',
+      publishedAt: '2026-11-30',
+      excerpt: '定例会議を半減させるための具体的なアジェンダ設計を解説。',
+    };
+    const ytAcc: SnsAccountProfile = {
+      ...DEFAULT_SNS_ACCOUNTS.find((a) => a.id === 'sns_youtube')!,
+      url: 'https://www.youtube.com/@mst',
+      latestPostTitle: recentPost.title,
+      latestPostUrl: 'https://www.youtube.com/watch?v=abc123',
+      latestPostDate: '2026-11-30',
+      latestPostExcerpt: recentPost.excerpt,
+      recentPosts: [recentPost],
+      status: 'active',
+    };
+
+    const resolved = resolveLatestPostDisplay(ytAcc);
+    assert.equal(resolved?.title, '中小企業でまず捨てるべき会議3選');
+
+    const snsCtx = buildSnsPostDraftContextFromAccount(ytAcc, recentPost);
+    assert.match(snsCtx.inputContext, /一番最近の投稿・注目投稿/);
+    assert.match(snsCtx.inputContext, /中小企業でまず捨てるべき会議3選/);
+    assert.match(snsCtx.inputContext, /定例会議を半減させる/);
+
+    const hpDraft = buildArticleDraftFromSnsAccount(ytAcc, recentPost);
+    assert.equal(hpDraft.title, '中小企業でまず捨てるべき会議3選');
+    assert.match(hpDraft.sourceMemo || '', /https:\/\/note\.com\/mst_media\/n\/n12345/);
   });
 });

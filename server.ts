@@ -4974,7 +4974,7 @@ app.post('/api/marketing/fetch-url-context', requireAuth, async (req, res) => {
   }
 });
 
-// 登録SNS・メディアURLの公開ステータス取得（YouTube RSS / note RSS / 公開Web概要対応、ログイン壁SNSは丁寧な案内を返却）
+// 登録SNS・メディアURLの公開ステータス・最新投稿取得（YouTube RSS / note RSS / RSS対応サイト / 公開OG対応）
 app.post('/api/marketing/fetch-sns-status', requireAuth, async (req, res) => {
   const { url, platform } = req.body || {};
   if (!url || typeof url !== 'string' || !url.trim()) {
@@ -5009,16 +5009,6 @@ app.post('/api/marketing/fetch-sns-status', requireAuth, async (req, res) => {
     'tiktok.com',
   ];
   const isLoginWalled = loginWalledHosts.some((h) => hostname === h || hostname.endsWith(`.${h}`));
-  if (isLoginWalled) {
-    return res.json({
-      success: true,
-      supported: false,
-      url: trimmedUrl,
-      platform: platform || hostname,
-      reason:
-        'このSNSはログイン制限・アクセス保護により、URLだけで最新の投稿一覧やフォロワー数を自動取得できません。URLは1クリックアクセス用として登録したまま、現在のフォロワー数や反応メモを手入力して記事・SNS作成の材料としてご活用ください。',
-    });
-  }
 
   const decodeEntities = (str: string) =>
     str
@@ -5028,7 +5018,35 @@ app.post('/api/marketing/fetch-sns-status', requireAuth, async (req, res) => {
       .replace(/&lt;/gi, '<')
       .replace(/&gt;/gi, '>')
       .replace(/&quot;/gi, '"')
-      .replace(/&#39;/g, "'");
+      .replace(/&#39;/g, "'")
+      .replace(/&#x27;/gi, "'");
+
+  const stripHtmlTags = (str: string) =>
+    decodeEntities(str)
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(p|div|li|h[1-6])>/gi, '\n')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/[ \t]+/g, ' ')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+
+  const extractMetaTag = (html: string, attrName: string, attrValue: string): string => {
+    const escaped = attrValue.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re1 = new RegExp(`<meta[^>]+${attrName}=["']${escaped}["'][^>]+content=["']([\\s\\S]*?)["']`, 'i');
+    const re2 = new RegExp(`<meta[^>]+content=["']([\\s\\S]*?)["'][^>]+${attrName}=["']${escaped}["']`, 'i');
+    const match = html.match(re1) || html.match(re2);
+    return match ? decodeEntities(match[1].replace(/\s+/g, ' ').trim()) : '';
+  };
+
+  const isGenericLoginBoilerplate = (text: string): boolean => {
+    const lower = text.toLowerCase();
+    return (
+      !text.trim() ||
+      /log\s*in|sign\s*in|sign\s*up|create an account|javascript is not available|enable javascript|ログイン|アカウントを作成|登録またはログイン/.test(
+        lower
+      )
+    );
+  };
 
   try {
     const response = await fetch(trimmedUrl, {
@@ -5036,6 +5054,7 @@ app.post('/api/marketing/fetch-sns-status', requireAuth, async (req, res) => {
       headers: {
         'User-Agent': 'MST-OS-ContentHelper/1.0 (+https://os.mstcorp.info)',
         Accept: 'text/html,application/xhtml+xml,application/xml,text/plain;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'ja,en-US;q=0.9,en;q=0.8',
       },
       signal: AbortSignal.timeout(10000),
     });
@@ -5054,20 +5073,58 @@ app.post('/api/marketing/fetch-sns-status', requireAuth, async (req, res) => {
         success: true,
         supported: false,
         url: trimmedUrl,
-        reason: `外部サイトから自動取得できませんでした（HTTP ${response.status}）。必要に応じてメモ欄へ手動入力してください。`,
+        platform: platform || hostname,
+        reason: isLoginWalled
+          ? 'このSNSはログイン制限・アクセス保護により、URLだけで最新の投稿一覧を自動取得できません。「最新投稿を手動で取り込む」から投稿本文や投稿URLを貼り付けて材料にできます。'
+          : `外部サイトから自動取得できませんでした（HTTP ${response.status}）。必要に応じて最新投稿を手動で入力してください。`,
       });
     }
 
     const html = await response.text();
     const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
     const pageTitle = titleMatch ? decodeEntities(titleMatch[1].replace(/\s+/g, ' ').trim()) : '';
-    const metaDescMatch =
-      html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([\s\S]*?)["']/i) ||
-      html.match(/<meta[^>]+content=["']([\s\S]*?)["'][^>]+name=["']description["']/i);
-    const pageDesc = metaDescMatch ? decodeEntities(metaDescMatch[1].replace(/\s+/g, ' ').trim()) : '';
+    const ogTitle = extractMetaTag(html, 'property', 'og:title');
+    const ogDesc = extractMetaTag(html, 'property', 'og:description');
+    const metaDesc = extractMetaTag(html, 'name', 'description');
+    const pageDesc = ogDesc || metaDesc;
+
+    if (isLoginWalled) {
+      const usefulDesc = !isGenericLoginBoilerplate(pageDesc) ? pageDesc : '';
+      const usefulTitle = !isGenericLoginBoilerplate(ogTitle || pageTitle) ? ogTitle || pageTitle : '';
+      if (usefulDesc && usefulDesc.length >= 24) {
+        const postItem = {
+          title: usefulTitle || `${platform || hostname} 公開情報`,
+          url: finalUrl,
+          publishedAt: '',
+          excerpt: usefulDesc.slice(0, 600),
+        };
+        return res.json({
+          success: true,
+          supported: true,
+          url: finalUrl,
+          title: usefulTitle || pageTitle || trimmedUrl,
+          latestPost: postItem,
+          recentPosts: [postItem],
+          summary: [usefulTitle ? `アカウント/投稿: ${usefulTitle}` : '', usefulDesc]
+            .filter(Boolean)
+            .join('\n\n')
+            .slice(0, 2200),
+          fetchedAt: new Date().toISOString(),
+        });
+      }
+
+      return res.json({
+        success: true,
+        supported: false,
+        url: trimmedUrl,
+        platform: platform || hostname,
+        reason:
+          'このSNSはログイン制限・アクセス保護により、URLだけで最新の投稿一覧を自動取得できません。URLを開いて一番最近の投稿をコピーし、この画面の「最新投稿を取り込む」に貼り付けるとすぐ材料に使えます。',
+      });
+    }
 
     // 1. YouTube チャンネルRSSの取得試行
-    if (hostname.includes('youtube.com')) {
+    if (hostname.includes('youtube.com') || hostname === 'youtu.be') {
       const channelIdMatch =
         finalUrl.match(/\/channel\/(UC[a-zA-Z0-9_-]{20,})/) ||
         html.match(/"channelId"\s*:\s*"(UC[a-zA-Z0-9_-]{20,})"/) ||
@@ -5081,21 +5138,27 @@ app.post('/api/marketing/fetch-sns-status', requireAuth, async (req, res) => {
             const rssRes = await fetch(rssUrl, { signal: AbortSignal.timeout(8000) });
             if (rssRes.ok) {
               const xml = await rssRes.text();
-              const entries = Array.from(xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)).slice(0, 3);
-              const latestItems = entries
+              const entries = Array.from(xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)).slice(0, 5);
+              const recentPosts = entries
                 .map((m) => {
                   const block = m[1];
-                  const t = block.match(/<title>([\s\S]*?)<\/title>/)?.[1] || '';
-                  const pub = block.match(/<published>([\s\S]*?)<\/published>/)?.[1] || '';
-                  const link = block.match(/<link[^>]+href=["']([^"']+)["']/)?.[1] || '';
-                  return t ? `・${decodeEntities(t.trim())}${pub ? ` (${pub.slice(0, 10)})` : ''}${link ? `\n  ${link}` : ''}` : '';
+                  const t = decodeEntities((block.match(/<title>([\s\S]*?)<\/title>/)?.[1] || '').trim());
+                  const pub = (block.match(/<published>([\s\S]*?)<\/published>/)?.[1] || '').trim().slice(0, 10);
+                  const link = (block.match(/<link[^>]+href=["']([^"']+)["']/)?.[1] || '').trim();
+                  const descRaw = block.match(/<media:description>([\s\S]*?)<\/media:description>/)?.[1] || '';
+                  const excerpt = decodeEntities(descRaw).replace(/\n{3,}/g, '\n\n').trim().slice(0, 600);
+                  return t ? { title: t, url: link || finalUrl, publishedAt: pub, excerpt } : null;
                 })
-                .filter(Boolean);
+                .filter((p): p is { title: string; url: string; publishedAt: string; excerpt: string } => p !== null);
+
+              const latestLines = recentPosts
+                .slice(0, 3)
+                .map((p) => `・${p.title}${p.publishedAt ? ` (${p.publishedAt})` : ''}${p.url ? `\n  ${p.url}` : ''}`);
 
               const summary = [
                 pageTitle ? `チャンネル: ${pageTitle}` : '',
                 pageDesc ? `概要: ${pageDesc}` : '',
-                latestItems.length > 0 ? `最新動画:\n${latestItems.join('\n')}` : '',
+                latestLines.length > 0 ? `最新動画:\n${latestLines.join('\n')}` : '',
               ]
                 .filter(Boolean)
                 .join('\n\n');
@@ -5105,6 +5168,8 @@ app.post('/api/marketing/fetch-sns-status', requireAuth, async (req, res) => {
                 supported: true,
                 url: finalUrl,
                 title: pageTitle || 'YouTubeチャンネル',
+                latestPost: recentPosts[0] || undefined,
+                recentPosts,
                 summary: summary.slice(0, 2200),
                 fetchedAt: new Date().toISOString(),
               });
@@ -5118,31 +5183,116 @@ app.post('/api/marketing/fetch-sns-status', requireAuth, async (req, res) => {
 
     // 2. note.com の公開RSS取得試行
     if (hostname === 'note.com' || hostname.endsWith('.note.com')) {
-      const noteUserMatch = new URL(finalUrl).pathname.match(/^\/([a-zA-Z0-9_-]+)\/?$/);
-      if (noteUserMatch?.[1]) {
-        const rssUrl = `https://note.com/${noteUserMatch[1]}/rss`;
-        const rssCheck = isSafePublicHttpsUrl(rssUrl);
-        if (rssCheck.safe) {
-          try {
-            const rssRes = await fetch(rssUrl, { signal: AbortSignal.timeout(8000) });
-            if (rssRes.ok) {
-              const xml = await rssRes.text();
-              const items = Array.from(xml.matchAll(/<item>([\s\S]*?)<\/item>/g)).slice(0, 3);
-              const latestItems = items
-                .map((m) => {
-                  const block = m[1];
-                  const t = block.match(/<title>([\s\S]*?)<\/title>/)?.[1] || '';
-                  const pub = block.match(/<pubDate>([\s\S]*?)<\/pubDate>/)?.[1] || '';
-                  const link = block.match(/<link>([\s\S]*?)<\/link>/)?.[1] || '';
-                  const dateText = pub ? new Date(pub).toISOString().slice(0, 10) : '';
-                  return t ? `・${decodeEntities(t.trim())}${dateText ? ` (${dateText})` : ''}${link ? `\n  ${link}` : ''}` : '';
-                })
-                .filter(Boolean);
+      const pathname = new URL(finalUrl).pathname.replace(/\/+$/, '');
+      const segments = pathname.split('/').filter(Boolean);
+      const rssCandidates =
+        segments.length >= 1
+          ? [
+              segments.length >= 3 && segments[1] === 'm'
+                ? `https://note.com/${segments[0]}/m/${segments[2]}/rss`
+                : `https://note.com/${segments[0]}/rss`,
+            ]
+          : [];
 
+      for (const rssUrl of rssCandidates) {
+        const rssCheck = isSafePublicHttpsUrl(rssUrl);
+        if (!rssCheck.safe) continue;
+        try {
+          const rssRes = await fetch(rssUrl, { signal: AbortSignal.timeout(8000) });
+          if (rssRes.ok) {
+            const xml = await rssRes.text();
+            const items = Array.from(xml.matchAll(/<item>([\s\S]*?)<\/item>/g)).slice(0, 5);
+            const recentPosts = items
+              .map((m) => {
+                const block = m[1];
+                const t = decodeEntities((block.match(/<title>([\s\S]*?)<\/title>/)?.[1] || '').trim());
+                const pub = (block.match(/<pubDate>([\s\S]*?)<\/pubDate>/)?.[1] || '').trim();
+                const link = (block.match(/<link>([\s\S]*?)<\/link>/)?.[1] || '').trim();
+                const descRaw = block.match(/<description>([\s\S]*?)<\/description>/)?.[1] || '';
+                const excerpt = stripHtmlTags(descRaw).slice(0, 600);
+                let dateText = '';
+                if (pub) {
+                  const parsedDate = new Date(pub);
+                  if (!Number.isNaN(parsedDate.getTime())) {
+                    dateText = parsedDate.toISOString().slice(0, 10);
+                  }
+                }
+                return t ? { title: t, url: link || finalUrl, publishedAt: dateText, excerpt } : null;
+              })
+              .filter((p): p is { title: string; url: string; publishedAt: string; excerpt: string } => p !== null);
+
+            const latestLines = recentPosts
+              .slice(0, 3)
+              .map((p) => `・${p.title}${p.publishedAt ? ` (${p.publishedAt})` : ''}${p.url ? `\n  ${p.url}` : ''}`);
+
+            const summary = [
+              pageTitle ? `アカウント: ${pageTitle}` : '',
+              pageDesc ? `概要: ${pageDesc}` : '',
+              latestLines.length > 0 ? `最新記事:\n${latestLines.join('\n')}` : '',
+            ]
+              .filter(Boolean)
+              .join('\n\n');
+
+            return res.json({
+              success: true,
+              supported: true,
+              url: finalUrl,
+              title: pageTitle || 'noteクリエイター',
+              latestPost: recentPosts[0] || undefined,
+              recentPosts,
+              summary: summary.slice(0, 2200),
+              fetchedAt: new Date().toISOString(),
+            });
+          }
+        } catch {
+          // RSS取得失敗時は通常メタ情報へフォールバック
+        }
+      }
+    }
+
+    // 3. 一般公開Webページ（RSS/Atomフィード検出またはページ本文・メタ取得）
+    const feedHrefMatch = html.match(
+      /<link[^>]+rel=["']alternate["'][^>]+type=["']application\/(?:rss|atom)\+xml["'][^>]+href=["']([^"']+)["']/i
+    );
+    if (feedHrefMatch?.[1]) {
+      try {
+        const resolvedFeedUrl = new URL(decodeEntities(feedHrefMatch[1]), finalUrl).toString();
+        if (isSafePublicHttpsUrl(resolvedFeedUrl).safe) {
+          const feedRes = await fetch(resolvedFeedUrl, { signal: AbortSignal.timeout(7000) });
+          if (feedRes.ok) {
+            const xml = await feedRes.text();
+            const entries = Array.from(xml.matchAll(/<(?:item|entry)>([\s\S]*?)<\/(?:item|entry)>/g)).slice(0, 5);
+            const recentPosts = entries
+              .map((m) => {
+                const block = m[1];
+                const t = stripHtmlTags(block.match(/<title[^>]*>([\s\S]*?)<\/title>/)?.[1] || '');
+                const pub = (
+                  block.match(/<(?:pubDate|published|updated)>([\s\S]*?)<\/(?:pubDate|published|updated)>/)?.[1] || ''
+                ).trim();
+                const link =
+                  (block.match(/<link[^>]+href=["']([^"']+)["']/)?.[1] ||
+                    block.match(/<link>([\s\S]*?)<\/link>/)?.[1] ||
+                    '').trim();
+                const descRaw =
+                  block.match(/<(?:description|summary|content)[^>]*>([\s\S]*?)<\/(?:description|summary|content)>/)?.[1] ||
+                  '';
+                const excerpt = stripHtmlTags(descRaw).slice(0, 600);
+                let dateText = '';
+                if (pub) {
+                  const d = new Date(pub);
+                  if (!Number.isNaN(d.getTime())) dateText = d.toISOString().slice(0, 10);
+                }
+                return t ? { title: t, url: link || finalUrl, publishedAt: dateText, excerpt } : null;
+              })
+              .filter((p): p is { title: string; url: string; publishedAt: string; excerpt: string } => p !== null);
+
+            if (recentPosts.length > 0) {
+              const latestLines = recentPosts
+                .slice(0, 3)
+                .map((p) => `・${p.title}${p.publishedAt ? ` (${p.publishedAt})` : ''}`);
               const summary = [
-                pageTitle ? `アカウント: ${pageTitle}` : '',
-                pageDesc ? `概要: ${pageDesc}` : '',
-                latestItems.length > 0 ? `最新記事:\n${latestItems.join('\n')}` : '',
+                pageTitle ? `サイト: ${pageTitle}` : '',
+                `最新投稿:\n${latestLines.join('\n')}`,
               ]
                 .filter(Boolean)
                 .join('\n\n');
@@ -5151,19 +5301,20 @@ app.post('/api/marketing/fetch-sns-status', requireAuth, async (req, res) => {
                 success: true,
                 supported: true,
                 url: finalUrl,
-                title: pageTitle || 'noteクリエイター',
+                title: pageTitle || finalUrl,
+                latestPost: recentPosts[0],
+                recentPosts,
                 summary: summary.slice(0, 2200),
                 fetchedAt: new Date().toISOString(),
               });
             }
-          } catch {
-            // RSS取得失敗時は通常メタ情報へフォールバック
           }
         }
+      } catch {
+        // フィード取得失敗時はHTML本文へフォールバック
       }
     }
 
-    // 3. 一般公開Webページのメタ・概要テキスト
     const bodyText = decodeEntities(
       html
         .replace(/<script[\s\S]*?<\/script>/gi, ' ')
@@ -5187,11 +5338,22 @@ app.post('/api/marketing/fetch-sns-status', requireAuth, async (req, res) => {
       .filter(Boolean)
       .join('\n\n');
 
+    const fallbackPost = summary
+      ? {
+          title: ogTitle || pageTitle || finalUrl,
+          url: finalUrl,
+          publishedAt: '',
+          excerpt: (pageDesc || bodyText).slice(0, 600),
+        }
+      : undefined;
+
     return res.json({
       success: true,
       supported: Boolean(summary),
       url: finalUrl,
       title: pageTitle || finalUrl,
+      latestPost: fallbackPost,
+      recentPosts: fallbackPost ? [fallbackPost] : [],
       summary: summary.slice(0, 2200),
       reason: summary ? undefined : '公開テキストを取得できませんでした。メモ欄へ手動入力してください。',
       fetchedAt: new Date().toISOString(),
@@ -5202,7 +5364,7 @@ app.post('/api/marketing/fetch-sns-status', requireAuth, async (req, res) => {
       success: true,
       supported: false,
       url: trimmedUrl,
-      reason: `ページの取得がタイムアウトまたはブロックされました（${err?.message || '接続エラー'}）。URL登録はそのまま維持し、運用メモを手動で更新してください。`,
+      reason: `ページの取得がタイムアウトまたはブロックされました（${err?.message || '接続エラー'}）。URL登録はそのまま維持し、最新投稿を手動で取り込んでください。`,
     });
   }
 });

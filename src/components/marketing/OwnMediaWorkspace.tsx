@@ -12,6 +12,7 @@ import type { KnowledgeItem } from '../../types/ai-president';
 import { RESEARCH_KIND_LABELS, type ResearchProduct, type ResearchReference } from '../../utils/contentResearchContext';
 import { buildOwnMediaArticlePrompt, type ArticleLengthMode, type ArticleToSnsDraftPayload } from '../../utils/articleSnsLink';
 import {
+  SNS_ACCOUNTS_UPDATED_EVENT,
   fetchSnsAccountsRegistry,
   formatSnsAccountAsMaterialText,
   isSnsAccountConfigured,
@@ -245,6 +246,19 @@ export const OwnMediaWorkspace: React.FC<{
 
   useEffect(() => {
     void load();
+  }, []);
+
+  useEffect(() => {
+    const handleSnsUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<SnsAccountProfile[]>).detail;
+      if (Array.isArray(detail)) {
+        setSnsAccounts(detail);
+      }
+    };
+    window.addEventListener(SNS_ACCOUNTS_UPDATED_EVENT, handleSnsUpdate);
+    return () => {
+      window.removeEventListener(SNS_ACCOUNTS_UPDATED_EVENT, handleSnsUpdate);
+    };
   }, []);
 
   useEffect(() => {

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -7,6 +7,7 @@ import {
   ExternalLink,
   FileText,
   Globe,
+  Link2,
   Pencil,
   Plus,
   RefreshCw,
@@ -23,21 +24,37 @@ import {
   isSafeExternalHttpUrl,
   isSnsAccountConfigured,
   normalizeSnsUrl,
+  resolveLatestPostDisplay,
   SNS_PLATFORM_LABELS,
   SNS_STATUS_LABELS,
   type SnsAccountProfile,
   type SnsAccountStatus,
   type SnsPlatformId,
+  type SnsRecentPostItem,
 } from '../../utils/snsAccountsRegistry';
+import { detectSnsPlatformFromUrl, upsertQuickSnsUrl } from '../../utils/snsHubSync';
 
 interface SnsAccountsStatusPanelProps {
   accounts: SnsAccountProfile[];
   assets: MarketingAsset[];
   loading?: boolean;
   onSaveAccounts: (updated: SnsAccountProfile[]) => Promise<{ ok: boolean; error?: string }>;
-  onUseForSnsPost?: (account: SnsAccountProfile) => void;
-  onUseForHpArticle?: (account: SnsAccountProfile) => void;
+  onUseForSnsPost?: (account: SnsAccountProfile, selectedPost?: SnsRecentPostItem) => void;
+  onUseForHpArticle?: (account: SnsAccountProfile, selectedPost?: SnsRecentPostItem) => void;
   variant?: 'studio' | 'links_hub';
+}
+
+interface FetchSnsStatusResponse {
+  success?: boolean;
+  supported?: boolean;
+  url?: string;
+  title?: string;
+  summary?: string;
+  fetchedAt?: string;
+  reason?: string;
+  latestPost?: SnsRecentPostItem;
+  recentPosts?: SnsRecentPostItem[];
+  error?: string;
 }
 
 export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
@@ -49,16 +66,43 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
   onUseForHpArticle,
   variant = 'studio',
 }) => {
-  const [expanded, setExpanded] = useState<boolean>(variant === 'studio');
-  const [filterMode, setFilterMode] = useState<'configured' | 'all'>(() =>
-    accounts.some((a) => isSnsAccountConfigured(a)) ? 'configured' : 'all'
+  const hasConfiguredInitially = accounts.some((a) => isSnsAccountConfigured(a));
+  const [expanded, setExpanded] = useState<boolean>(
+    variant === 'studio' || hasConfiguredInitially
   );
+  const userToggledExpandRef = useRef<boolean>(false);
+
+  const [filterMode, setFilterMode] = useState<'configured' | 'all'>(() =>
+    hasConfiguredInitially ? 'configured' : 'all'
+  );
+  const userChangedFilterRef = useRef<boolean>(false);
+
+  // 1行シンプルURL登録バー
+  const [quickUrlInput, setQuickUrlInput] = useState<string>('');
+  const [quickSaving, setQuickSaving] = useState<boolean>(false);
+
+  // 編集モーダル（URL優先＋詳細は折りたたみ）
   const [editingAccount, setEditingAccount] = useState<SnsAccountProfile | null>(null);
   const [isNewAccount, setIsNewAccount] = useState<boolean>(false);
+  const [showDetailFields, setShowDetailFields] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
+
+  // 最新投稿プレビュー・材料取り込みモーダル（URLを開いた時のビュー）
+  const [inspectingAccountId, setInspectingAccountId] = useState<string | null>(null);
+  const [inspectFetchNotice, setInspectFetchNotice] = useState<string | null>(null);
+  const [manualPostBody, setManualPostBody] = useState<string>('');
+  const [manualPostUrl, setManualPostUrl] = useState<string>('');
+  const [savingManualPost, setSavingManualPost] = useState<boolean>(false);
+
   const [fetchingId, setFetchingId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [statusNotice, setStatusNotice] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
+  const [statusNotice, setStatusNotice] = useState<{
+    type: 'success' | 'info' | 'error';
+    text: string;
+  } | null>(null);
+
+  const accountsRef = useRef(accounts);
+  accountsRef.current = accounts;
 
   const assetCounts = useMemo(() => countSavedAssetsByPlatform(assets), [assets]);
 
@@ -66,6 +110,18 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
     () => accounts.filter((a) => isSnsAccountConfigured(a)),
     [accounts]
   );
+
+  // 非同期ロードで登録済みアカウントが届いた場合に自動で表示状態を合わせる
+  useEffect(() => {
+    if (configuredAccounts.length > 0) {
+      if (!userChangedFilterRef.current) {
+        setFilterMode('configured');
+      }
+      if (!userToggledExpandRef.current && variant === 'links_hub') {
+        setExpanded(true);
+      }
+    }
+  }, [configuredAccounts.length, variant]);
 
   const visibleAccounts = useMemo(() => {
     if (filterMode === 'configured' && configuredAccounts.length > 0) {
@@ -89,9 +145,210 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
     [assetCounts]
   );
 
+  const inspectingAccount = useMemo(
+    () => (inspectingAccountId ? accounts.find((a) => a.id === inspectingAccountId) || null : null),
+    [accounts, inspectingAccountId]
+  );
+
+  // OS保管庫（assets）に保存されている該当媒体の最新投稿リストを取得
+  const getOsSavedPostsForPlatform = (platform: SnsPlatformId): SnsRecentPostItem[] => {
+    const label = SNS_PLATFORM_LABELS[platform] || platform;
+    const patterns: Partial<Record<SnsPlatformId, RegExp[]>> = {
+      threads: [/【threads】/i, /プラットフォーム】:\s*threads/i, /threads/i],
+      instagram: [/【instagram】/i, /プラットフォーム】:\s*instagram/i, /instagram/i],
+      x: [/【x\s*(\(旧twitter\))?】/i, /プラットフォーム】:\s*x/i, /twitter/i],
+      facebook: [/【facebook】/i, /プラットフォーム】:\s*facebook/i, /facebook/i],
+      linkedin: [/【linkedin】/i, /プラットフォーム】:\s*linkedin/i, /linkedin/i],
+      youtube: [/【youtube】/i, /プラットフォーム】:\s*youtube/i, /youtube/i],
+      note: [/【note】/i, /note\.com/i],
+      tiktok: [/【tiktok】/i, /tiktok/i],
+    };
+    const res = patterns[platform] || [new RegExp(label, 'i')];
+    return assets
+      .filter((asset) => {
+        const hay = `${asset.title || ''}\n${asset.notes || ''}\n${asset.external_url || ''}`;
+        return res.some((re) => re.test(hay));
+      })
+      .slice(0, 3)
+      .map((asset) => ({
+        title: asset.title,
+        url: asset.external_url || '',
+        publishedAt: asset.updated_at ? asset.updated_at.slice(0, 10) : undefined,
+        excerpt: (asset.notes || '').replace(/【プラットフォーム】:.*\n?/g, '').trim().slice(0, 350),
+      }));
+  };
+
+  const fetchSnapshotForAccount = async (
+    account: SnsAccountProfile,
+    baseList?: SnsAccountProfile[],
+    options?: { silentNotice?: boolean }
+  ): Promise<{ supported: boolean; reason?: string; updatedAccount?: SnsAccountProfile }> => {
+    const targetUrl = normalizeSnsUrl(account.url);
+    if (!targetUrl) {
+      if (!options?.silentNotice) {
+        setStatusNotice({ type: 'error', text: '先にアカウントのURLを登録してください。' });
+      }
+      return { supported: false, reason: 'URL未登録' };
+    }
+
+    setFetchingId(account.id);
+    if (!options?.silentNotice) {
+      setStatusNotice(null);
+    }
+    setInspectFetchNotice(null);
+
+    try {
+      const authHeaders = await getAuthHeaders();
+      const res = await fetch('/api/marketing/fetch-sns-status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({ url: targetUrl, platform: account.platform }),
+      });
+      const data: FetchSnsStatusResponse = await res.json();
+
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || '情報の取得に失敗しました。');
+      }
+
+      if (!data.supported) {
+        const reasonMsg =
+          data.reason ||
+          'このSNSはログイン制限のため自動取得できません。一番最近の投稿を下の欄に貼り付けて取り込めます。';
+        if (inspectingAccountId === account.id) {
+          setInspectFetchNotice(reasonMsg);
+        } else if (!options?.silentNotice) {
+          setStatusNotice({ type: 'info', text: reasonMsg });
+        }
+        return { supported: false, reason: reasonMsg };
+      }
+
+      const recentPosts = Array.isArray(data.recentPosts) ? data.recentPosts : [];
+      const latestPost = data.latestPost || recentPosts[0];
+      const nowIso = data.fetchedAt || new Date().toISOString();
+
+      const applyPatch = (item: SnsAccountProfile): SnsAccountProfile => ({
+        ...item,
+        fetchedTitle: data.title || item.fetchedTitle,
+        fetchedSummary: data.summary || item.fetchedSummary,
+        fetchedAt: nowIso,
+        latestPostTitle: latestPost?.title || item.latestPostTitle,
+        latestPostExcerpt: latestPost?.excerpt || item.latestPostExcerpt,
+        latestPostDate: latestPost?.publishedAt || item.latestPostDate,
+        latestPostUrl: latestPost?.url ? normalizeSnsUrl(latestPost.url) || item.latestPostUrl : item.latestPostUrl,
+        lastPostedAt: latestPost?.publishedAt || item.lastPostedAt,
+        recentPosts: recentPosts.length > 0 ? recentPosts : item.recentPosts,
+        updatedAt: nowIso,
+      });
+
+      const currentList = baseList || accountsRef.current;
+      let updatedAccount: SnsAccountProfile | undefined;
+      const nextList = currentList.map((a) => {
+        if (a.id === account.id) {
+          updatedAccount = applyPatch(a);
+          return updatedAccount;
+        }
+        return a;
+      });
+
+      await onSaveAccounts(nextList);
+
+      if (editingAccount?.id === account.id) {
+        setEditingAccount((prev) => (prev ? applyPatch(prev) : null));
+      }
+
+      if (inspectingAccountId === account.id) {
+        setInspectFetchNotice(
+          latestPost?.title
+            ? `一番最近の投稿「${latestPost.title}」を取得しました。そのまま下のボタンから材料として使えます。`
+            : '公開情報を更新しました。'
+        );
+      } else if (!options?.silentNotice) {
+        setStatusNotice({
+          type: 'success',
+          text: latestPost?.title
+            ? `「${account.label}」の一番最近の投稿（${latestPost.title}）を取得しました。`
+            : `「${account.label}」の公開情報を更新しました。`,
+        });
+        setTimeout(() => setStatusNotice(null), 4000);
+      }
+
+      return { supported: true, updatedAccount };
+    } catch (err: any) {
+      const errMsg = err?.message || '公開情報の取得に失敗しました。';
+      if (inspectingAccountId === account.id) {
+        setInspectFetchNotice(errMsg);
+      } else if (!options?.silentNotice) {
+        setStatusNotice({ type: 'error', text: errMsg });
+      }
+      return { supported: false, reason: errMsg };
+    } finally {
+      setFetchingId(null);
+    }
+  };
+
+  // 1行のシンプルURL登録バー送信
+  const handleQuickRegisterUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = quickUrlInput.trim();
+    if (!trimmed) return;
+
+    setQuickSaving(true);
+    setStatusNotice(null);
+
+    const { accounts: nextList, targetAccount, error } = upsertQuickSnsUrl(accounts, trimmed);
+    if (error || !targetAccount) {
+      setQuickSaving(false);
+      setStatusNotice({ type: 'error', text: error || '有効なURLを入力してください。' });
+      return;
+    }
+
+    const res = await onSaveAccounts(nextList);
+    setQuickSaving(false);
+
+    if (!res.ok) {
+      setStatusNotice({
+        type: 'error',
+        text: `保存時に同期エラーが発生しました: ${res.error || ''}`,
+      });
+      return;
+    }
+
+    setQuickUrlInput('');
+    setExpanded(true);
+    setFilterMode('configured');
+    setStatusNotice({
+      type: 'success',
+      text: `「${targetAccount.label}」のURLを登録し、コンテンツ作成・集客導線の両方に反映しました。最新投稿を確認中…`,
+    });
+
+    // 自動で最新投稿を取得して反映
+    const fetchResult = await fetchSnapshotForAccount(targetAccount, nextList, { silentNotice: true });
+    if (fetchResult.supported) {
+      setStatusNotice({
+        type: 'success',
+        text: `「${targetAccount.label}」を登録し、一番最近の投稿も取得しました。「開く」から内容を確認してそのまま材料にできます。`,
+      });
+      setTimeout(() => setStatusNotice(null), 5000);
+    } else {
+      setStatusNotice({
+        type: 'info',
+        text: `「${targetAccount.label}」のURLを登録しました。「開く」から最近の投稿を確認・取り込みして材料に使えます。`,
+      });
+      setTimeout(() => setStatusNotice(null), 5000);
+    }
+  };
+
   const openEditor = (account: SnsAccountProfile, isNew = false) => {
     setEditingAccount({ ...account });
     setIsNewAccount(isNew);
+    // すでに詳細メモが入っている場合のみ初期表示、それ以外はURLのみのシンプル表示
+    setShowDetailFields(
+      Boolean(
+        account.themeDirection.trim() ||
+          account.recentInsightsMemo.trim() ||
+          account.followerCount.trim()
+      )
+    );
     setStatusNotice(null);
   };
 
@@ -117,10 +374,25 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
       return;
     }
 
+    // URLから媒体を自動判別（特に新規・other時）
+    const detected = normalizedUrl ? detectSnsPlatformFromUrl(normalizedUrl) : null;
+    const resolvedPlatform =
+      (isNewAccount || editingAccount.platform === 'other') && detected
+        ? detected
+        : editingAccount.platform;
+    const resolvedLabel =
+      editingAccount.label.trim() && editingAccount.label !== SNS_PLATFORM_LABELS.other
+        ? editingAccount.label.trim()
+        : SNS_PLATFORM_LABELS[resolvedPlatform] || 'SNS';
+
+    const previousAccount = accounts.find((a) => a.id === editingAccount.id);
+    const urlChanged = Boolean(normalizedUrl && normalizedUrl !== previousAccount?.url);
+
     setSaving(true);
     const nextItem: SnsAccountProfile = {
       ...editingAccount,
-      label: editingAccount.label.trim() || SNS_PLATFORM_LABELS[editingAccount.platform] || 'SNS',
+      platform: resolvedPlatform,
+      label: resolvedLabel,
       accountName: editingAccount.accountName.trim(),
       url: normalizedUrl,
       latestPostUrl: normalizedLatestUrl,
@@ -148,8 +420,18 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
     setFilterMode('configured');
     setStatusNotice({
       type: 'success',
-      text: `「${nextItem.label}」の状況・材料メモを保存しました。記事やSNS投稿作成の材料としても参照されます。`,
+      text: `「${nextItem.label}」を保存し、両画面へ反映しました。`,
     });
+
+    if (normalizedUrl && (urlChanged || !nextItem.fetchedAt)) {
+      const fetchRes = await fetchSnapshotForAccount(nextItem, nextList, { silentNotice: true });
+      if (fetchRes.supported) {
+        setStatusNotice({
+          type: 'success',
+          text: `「${nextItem.label}」を保存し、一番最近の投稿も取得しました。`,
+        });
+      }
+    }
     setTimeout(() => setStatusNotice(null), 4000);
   };
 
@@ -158,80 +440,75 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
     const res = await onSaveAccounts(nextList);
     if (res.ok) {
       setEditingAccount(null);
+      if (inspectingAccountId === id) setInspectingAccountId(null);
       setStatusNotice({ type: 'info', text: `「${label}」を一覧から削除しました。` });
     }
   };
 
-  const handleFetchSnapshot = async (account: SnsAccountProfile) => {
-    const targetUrl = normalizeSnsUrl(account.url);
-    if (!targetUrl) {
-      setStatusNotice({ type: 'error', text: '先にアカウントのURLを登録してください。' });
+  // URLを開いたときの「最新投稿・材料ビュー」を開く
+  const handleOpenInspector = (account: SnsAccountProfile) => {
+    setInspectingAccountId(account.id);
+    setInspectFetchNotice(null);
+    setManualPostBody('');
+    setManualPostUrl('');
+    if (isSafeExternalHttpUrl(account.url) && !account.fetchedAt) {
+      void fetchSnapshotForAccount(account, accounts, { silentNotice: true });
+    }
+  };
+
+  // 手動で貼り付けた最新投稿を保存（ログイン制限SNS用）
+  const handleSaveManualLatestPost = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inspectingAccount) return;
+    const bodyText = manualPostBody.trim();
+    const postUrl = manualPostUrl.trim() ? normalizeSnsUrl(manualPostUrl.trim()) : '';
+    if (!bodyText && !postUrl) return;
+
+    if (manualPostUrl.trim() && !postUrl) {
+      setInspectFetchNotice('投稿URLの形式が正しくありません（https://... で入力してください）。');
       return;
     }
 
-    setFetchingId(account.id);
-    setStatusNotice(null);
+    setSavingManualPost(true);
+    const firstLine = bodyText.split('\n').map((l) => l.trim()).find(Boolean) || `${inspectingAccount.label}の最新投稿`;
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const newItem: SnsRecentPostItem = {
+      title: firstLine.slice(0, 60),
+      url: postUrl || inspectingAccount.url,
+      publishedAt: todayStr,
+      excerpt: bodyText.slice(0, 800),
+    };
 
-    try {
-      const authHeaders = await getAuthHeaders();
-      const res = await fetch('/api/marketing/fetch-sns-status', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders },
-        body: JSON.stringify({ url: targetUrl, platform: account.platform }),
-      });
-      const data = await res.json();
+    const existingRecent = inspectingAccount.recentPosts || [];
+    const nextRecent = [
+      newItem,
+      ...existingRecent.filter((p) => p.excerpt !== newItem.excerpt || p.title !== newItem.title),
+    ].slice(0, 5);
 
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || '情報の取得に失敗しました。');
-      }
+    const nowIso = new Date().toISOString();
+    const nextList = accounts.map((a) =>
+      a.id === inspectingAccount.id
+        ? {
+            ...a,
+            latestPostTitle: newItem.title,
+            latestPostExcerpt: newItem.excerpt,
+            latestPostDate: todayStr,
+            latestPostUrl: postUrl || a.latestPostUrl,
+            lastPostedAt: todayStr,
+            recentPosts: nextRecent,
+            recentInsightsMemo: a.recentInsightsMemo.trim()
+              ? a.recentInsightsMemo
+              : bodyText.slice(0, 500),
+            updatedAt: nowIso,
+          }
+        : a
+    );
 
-      if (!data.supported) {
-        setStatusNotice({
-          type: 'info',
-          text: data.reason || 'このSNSは自動取得に対応していないため、手動メモ欄をご活用ください。',
-        });
-        return;
-      }
-
-      const nextList = accounts.map((a) =>
-        a.id === account.id
-          ? {
-              ...a,
-              fetchedTitle: data.title || a.fetchedTitle,
-              fetchedSummary: data.summary || a.fetchedSummary,
-              fetchedAt: data.fetchedAt || new Date().toISOString(),
-              updatedAt: new Date().toISOString(),
-            }
-          : a
-      );
-
-      await onSaveAccounts(nextList);
-      if (editingAccount?.id === account.id) {
-        setEditingAccount((prev) =>
-          prev
-            ? {
-                ...prev,
-                fetchedTitle: data.title || prev.fetchedTitle,
-                fetchedSummary: data.summary || prev.fetchedSummary,
-                fetchedAt: data.fetchedAt || new Date().toISOString(),
-              }
-            : null
-        );
-      }
-
-      setStatusNotice({
-        type: 'success',
-        text: `「${account.label}」の公開情報を更新しました。そのまま記事・投稿作成の材料に使えます。`,
-      });
-      setTimeout(() => setStatusNotice(null), 4000);
-    } catch (err: any) {
-      setStatusNotice({
-        type: 'error',
-        text: err?.message || '公開情報の取得に失敗しました。',
-      });
-    } finally {
-      setFetchingId(null);
-    }
+    await onSaveAccounts(nextList);
+    setSavingManualPost(false);
+    setManualPostBody('');
+    setManualPostUrl('');
+    setInspectFetchNotice('最新投稿を取り込みました。下のボタンからそのままSNS投稿やHP記事の材料にできます。');
   };
 
   const handleCopyUrl = (id: string, url: string) => {
@@ -243,25 +520,25 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
 
   return (
     <section className="rounded-2xl border border-slate-200 bg-white">
-      {/* ヘッダーバー（常時視認） */}
+      {/* ヘッダーバー */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
         <div className="min-w-0">
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <h3 className="text-sm font-semibold text-slate-900">
               {variant === 'links_hub'
-                ? '発信SNSアカウントURL・現在状況（コンテンツ作成タブと共有）'
-                : '登録SNSアカウント状況・発信ナレッジ'}
+                ? '発信SNSアカウントURL・最新投稿（コンテンツ作成タブと双方向同期）'
+                : '登録SNSアカウント・最新投稿（集客導線・公式URLと双方向同期）'}
             </h3>
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 tabular-nums">
               <span>登録URL {registeredUrlCount}件</span>
               <span aria-hidden="true">·</span>
               <span>運用中 {activeCount}件</span>
               <span aria-hidden="true">·</span>
-              <span>OS保存ストック {totalSavedStocks}件</span>
+              <span>OS保存 {totalSavedStocks}件</span>
             </div>
           </div>
           <p className="mt-0.5 text-xs text-slate-500">
-            各SNSのURLと現在の反応メモ・テーマを登録すると、1クリック確認と同時にHP記事・SNS投稿のAI材料として自動活用されます。
+            URLを貼るだけで両画面に自動反映され、「開く」から一番最近の投稿を確認してそのままSNS投稿・HP記事の材料にできます。
           </p>
         </div>
 
@@ -269,7 +546,10 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
           <div className="inline-flex items-center rounded-lg bg-slate-100 p-0.5 text-xs">
             <button
               type="button"
-              onClick={() => setFilterMode('configured')}
+              onClick={() => {
+                userChangedFilterRef.current = true;
+                setFilterMode('configured');
+              }}
               className={`px-2.5 py-1 rounded-md font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
                 filterMode === 'configured'
                   ? 'bg-white text-slate-900 shadow-2xs'
@@ -280,7 +560,10 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setFilterMode('all')}
+              onClick={() => {
+                userChangedFilterRef.current = true;
+                setFilterMode('all');
+              }}
               className={`px-2.5 py-1 rounded-md font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
                 filterMode === 'all'
                   ? 'bg-white text-slate-900 shadow-2xs'
@@ -297,12 +580,15 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
             className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 transition cursor-pointer whitespace-nowrap shrink-0"
           >
             <Plus className="h-3.5 w-3.5" />
-            <span>SNS追加</span>
+            <span>詳細付きで追加</span>
           </button>
 
           <button
             type="button"
-            onClick={() => setExpanded((v) => !v)}
+            onClick={() => {
+              userToggledExpandRef.current = true;
+              setExpanded((v) => !v);
+            }}
             className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-700 transition cursor-pointer whitespace-nowrap shrink-0"
           >
             {expanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
@@ -311,44 +597,70 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
         </div>
       </div>
 
+      {/* URLだけのシンプル登録バー（常時利用可能） */}
+      <form
+        onSubmit={handleQuickRegisterUrl}
+        className="border-t border-slate-100 bg-slate-50/70 px-4 py-2.5 sm:px-5 flex flex-wrap sm:flex-nowrap items-center gap-2"
+      >
+        <div className="relative flex-1 min-w-[220px]">
+          <Link2 className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+          <input
+            type="text"
+            value={quickUrlInput}
+            onChange={(e) => setQuickUrlInput(e.target.value)}
+            placeholder="SNSのURLを貼り付けて登録（例: https://www.youtube.com/@... / threads.net/@... / note.com/...）"
+            className="w-full rounded-lg border border-slate-300 bg-white pl-8 pr-3 py-1.5 text-xs font-mono text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:border-purple-500 focus:outline-none"
+          />
+        </div>
+        <button
+          type="submit"
+          disabled={quickSaving || !quickUrlInput.trim()}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 px-3.5 py-1.5 text-xs font-semibold text-white transition cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          <span>{quickSaving ? '登録中…' : 'URLを登録'}</span>
+        </button>
+      </form>
+
       {/* 折りたたみ時のコンパクト常時サマリー行 */}
       {!expanded && (
         <div className="border-t border-slate-100 px-4 py-2.5 sm:px-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
           {configuredAccounts.length === 0 ? (
             <div className="flex items-center justify-between w-full gap-3 text-slate-500">
-              <span>まだSNSのURLが登録されていません。運用中のSNSを登録するとここからすぐ開けます。</span>
+              <span>上の入力欄にSNSのURLを貼るだけで登録できます。</span>
               <button
                 type="button"
                 onClick={() => {
+                  userToggledExpandRef.current = true;
+                  userChangedFilterRef.current = true;
                   setExpanded(true);
                   setFilterMode('all');
                 }}
                 className="text-purple-700 font-semibold hover:underline whitespace-nowrap shrink-0 cursor-pointer"
               >
-                SNSを登録する
+                媒体一覧を見る
               </button>
             </div>
           ) : (
             configuredAccounts.map((acc) => {
-              const osCount = assetCounts[acc.platform]?.count || 0;
+              const latest = resolveLatestPostDisplay(acc);
+              const hasUrl = isSafeExternalHttpUrl(acc.url);
               return (
                 <div key={acc.id} className="inline-flex items-center gap-2 text-slate-700">
                   <span className="font-semibold text-slate-900">{acc.label}</span>
-                  <span className="text-slate-500 tabular-nums">
-                    {SNS_STATUS_LABELS[acc.status]}
-                    {acc.followerCount ? ` · ${acc.followerCount}` : ''}
-                    {osCount > 0 ? ` · 保存${osCount}` : ''}
-                  </span>
-                  {isSafeExternalHttpUrl(acc.url) && (
-                    <a
-                      href={acc.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-purple-700 hover:text-purple-900 inline-flex items-center gap-0.5 font-medium whitespace-nowrap"
+                  {latest?.title && (
+                    <span className="text-slate-500 truncate max-w-[160px]" title={latest.title}>
+                      最新: {latest.title}
+                    </span>
+                  )}
+                  {hasUrl && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenInspector(acc)}
+                      className="text-purple-700 hover:text-purple-900 inline-flex items-center gap-0.5 font-medium whitespace-nowrap cursor-pointer"
                     >
                       <span>開く</span>
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
+                    </button>
                   )}
                 </div>
               );
@@ -360,7 +672,7 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
       {/* ステータス通知 */}
       {statusNotice && (
         <div
-          className={`mx-4 mb-3 sm:mx-5 rounded-lg border px-3 py-2 text-xs flex items-start justify-between gap-2 ${
+          className={`mx-4 my-2.5 sm:mx-5 rounded-lg border px-3 py-2 text-xs flex items-start justify-between gap-2 ${
             statusNotice.type === 'error'
               ? 'border-rose-200 bg-rose-50 text-rose-800'
               : statusNotice.type === 'success'
@@ -380,7 +692,7 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
         </div>
       )}
 
-      {/* 展開時の詳細テーブル・リスト */}
+      {/* 展開時の詳細リスト */}
       {expanded && (
         <div className="border-t border-slate-100">
           {loading ? (
@@ -391,11 +703,14 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
           ) : visibleAccounts.length === 0 ? (
             <div className="px-4 py-6 sm:px-5 text-center space-y-2">
               <p className="text-xs text-slate-600">
-                登録済みのSNSアカウントがまだありません。運用中の媒体を選んでURLを登録してください。
+                登録済みのSNSアカウントがまだありません。上の欄にURLを貼るか、下のボタンから媒体を選んで登録できます。
               </p>
               <button
                 type="button"
-                onClick={() => setFilterMode('all')}
+                onClick={() => {
+                  userChangedFilterRef.current = true;
+                  setFilterMode('all');
+                }}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 px-3.5 py-1.5 text-xs font-semibold text-white transition cursor-pointer"
               >
                 全SNSの登録リストを表示
@@ -406,6 +721,10 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
               {visibleAccounts.map((acc) => {
                 const stock = assetCounts[acc.platform];
                 const hasUrl = isSafeExternalHttpUrl(acc.url);
+                const latestPost = resolveLatestPostDisplay(acc);
+                const osPosts = getOsSavedPostsForPlatform(acc.platform);
+                const fallbackLatest = latestPost || osPosts[0] || null;
+
                 const statusColor =
                   acc.status === 'active'
                     ? 'text-emerald-700'
@@ -415,7 +734,6 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
                 const memoPreview =
                   acc.recentInsightsMemo.trim() ||
                   acc.themeDirection.trim() ||
-                  acc.fetchedSummary?.trim() ||
                   '';
 
                 return (
@@ -423,12 +741,12 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
                     key={acc.id}
                     className="px-4 py-3 sm:px-5 hover:bg-slate-50/70 transition-colors flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3"
                   >
-                    {/* 左: 媒体名・メタ情報・URL・メモ要約 */}
+                    {/* 左: 媒体名・URL・一番最近の投稿サマリー */}
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
                         <span className="text-sm font-semibold text-slate-900">
                           {acc.label}
-                          {acc.accountName ? ` (${acc.accountName})` : ''}
+                          {acc.accountName ? ` (${acc.accountName})` : acc.fetchedTitle && !acc.label.includes(acc.fetchedTitle) ? ` · ${acc.fetchedTitle}` : ''}
                         </span>
                         <span className={`text-xs font-medium ${statusColor}`}>
                           {SNS_STATUS_LABELS[acc.status]}
@@ -437,21 +755,15 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
                           {acc.followerCount && (
                             <>
                               <span aria-hidden="true">·</span>
-                              <span>登録者/フォロワー {acc.followerCount}</span>
-                            </>
-                          )}
-                          {acc.postingCadence && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span>{acc.postingCadence}</span>
+                              <span>フォロワー {acc.followerCount}</span>
                             </>
                           )}
                           <span aria-hidden="true">·</span>
                           <span>OS保存 {stock?.count || 0}件</span>
-                          {acc.lastPostedAt && (
+                          {(fallbackLatest?.publishedAt || acc.lastPostedAt) && (
                             <>
                               <span aria-hidden="true">·</span>
-                              <span>最終投稿 {acc.lastPostedAt}</span>
+                              <span>最新 {fallbackLatest?.publishedAt || acc.lastPostedAt}</span>
                             </>
                           )}
                         </div>
@@ -459,38 +771,66 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
 
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                         {hasUrl ? (
-                          <span className="font-mono text-slate-600 truncate max-w-md">{acc.url}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenInspector(acc)}
+                            className="font-mono text-purple-700 hover:underline truncate max-w-md text-left cursor-pointer"
+                            title="クリックして一番最近の投稿を確認・材料にする"
+                          >
+                            {acc.url}
+                          </button>
                         ) : (
-                          <span className="text-slate-400">URL未登録（「URL・状況編集」から設定できます）</span>
+                          <span className="text-slate-400">URL未登録（「URLを登録」からURLだけで登録できます）</span>
                         )}
                       </div>
 
-                      {memoPreview && (
+                      {fallbackLatest ? (
+                        <div className="rounded-lg bg-slate-50 border border-slate-200/80 px-2.5 py-1.5 text-xs space-y-0.5">
+                          <div className="flex items-center gap-1.5 text-slate-800 font-medium truncate">
+                            <span className="text-[10px] font-bold text-purple-700 shrink-0">一番最近の投稿</span>
+                            <span className="truncate">{fallbackLatest.title}</span>
+                          </div>
+                          {fallbackLatest.excerpt && (
+                            <p className="text-[11px] text-slate-600 line-clamp-1">
+                              {fallbackLatest.excerpt.replace(/\s+/g, ' ')}
+                            </p>
+                          )}
+                        </div>
+                      ) : memoPreview ? (
                         <p className="text-xs text-slate-600 line-clamp-1">
-                          材料メモ: {memoPreview.replace(/\s+/g, ' ')}
+                          メモ: {memoPreview.replace(/\s+/g, ' ')}
                         </p>
-                      )}
+                      ) : null}
                     </div>
 
-                    {/* 右: 実用アクションボタン（1行・折り返しなし） */}
+                    {/* 右: アクションボタン */}
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                       {hasUrl && (
                         <>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenInspector(acc)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-purple-200 bg-purple-50 hover:bg-purple-100 px-2.5 py-1.5 text-xs font-semibold text-purple-800 transition cursor-pointer whitespace-nowrap shrink-0"
+                            title="URLを開いて一番最近の投稿を確認し、投稿や記事の材料にします"
+                          >
+                            <FileText className="h-3.5 w-3.5" />
+                            <span>開く（最新投稿）</span>
+                          </button>
+
                           <a
                             href={acc.url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition whitespace-nowrap shrink-0"
-                            title="登録したSNSページを新しいタブで開く"
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-2 py-1.5 text-xs font-medium text-slate-600 transition whitespace-nowrap shrink-0"
+                            title="SNSページを別タブで直接開く"
                           >
-                            <ExternalLink className="h-3.5 w-3.5 text-slate-500" />
-                            <span>開く</span>
+                            <ExternalLink className="h-3.5 w-3.5" />
                           </a>
 
                           <button
                             type="button"
                             onClick={() => handleCopyUrl(acc.id, acc.url)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-600 transition cursor-pointer whitespace-nowrap shrink-0"
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-2 py-1.5 text-xs font-medium text-slate-600 transition cursor-pointer whitespace-nowrap shrink-0"
                             title="アカウントURLをコピー"
                           >
                             {copiedId === acc.id ? (
@@ -498,25 +838,7 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
                             ) : (
                               <Copy className="h-3.5 w-3.5 text-slate-400" />
                             )}
-                            <span>{copiedId === acc.id ? '済' : 'URL'}</span>
                           </button>
-
-                          {variant === 'studio' && (
-                            <button
-                              type="button"
-                              disabled={fetchingId === acc.id}
-                              onClick={() => void handleFetchSnapshot(acc)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-                              title="YouTube / note / 公開ページの最新状況を取得"
-                            >
-                              <RefreshCw
-                                className={`h-3.5 w-3.5 text-slate-500 ${
-                                  fetchingId === acc.id ? 'animate-spin' : ''
-                                }`}
-                              />
-                              <span>{fetchingId === acc.id ? '確認中' : '公開情報更新'}</span>
-                            </button>
-                          )}
                         </>
                       )}
 
@@ -526,27 +848,27 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
                         className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-800 transition cursor-pointer whitespace-nowrap shrink-0"
                       >
                         <Pencil className="h-3.5 w-3.5 text-slate-500" />
-                        <span>{hasUrl ? '状況・材料編集' : 'URLを登録'}</span>
+                        <span>{hasUrl ? '編集' : 'URLを登録'}</span>
                       </button>
 
-                      {variant === 'studio' && onUseForSnsPost && isSnsAccountConfigured(acc) && (
+                      {onUseForSnsPost && isSnsAccountConfigured(acc) && (
                         <button
                           type="button"
-                          onClick={() => onUseForSnsPost(acc)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-purple-200 bg-purple-50 hover:bg-purple-100 px-2.5 py-1.5 text-xs font-semibold text-purple-800 transition cursor-pointer whitespace-nowrap shrink-0"
-                          title="このSNSの方針・メモを材料にして次の投稿案を作成"
+                          onClick={() => onUseForSnsPost(acc, fallbackLatest || undefined)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-purple-200 bg-white hover:bg-purple-50 px-2.5 py-1.5 text-xs font-semibold text-purple-800 transition cursor-pointer whitespace-nowrap shrink-0"
+                          title="一番最近の投稿・運用メモを材料にしてSNS投稿を作成"
                         >
                           <Sparkles className="h-3.5 w-3.5" />
-                          <span>投稿作成</span>
+                          <span>材料にして投稿作成</span>
                         </button>
                       )}
 
-                      {variant === 'studio' && onUseForHpArticle && isSnsAccountConfigured(acc) && (
+                      {onUseForHpArticle && isSnsAccountConfigured(acc) && (
                         <button
                           type="button"
-                          onClick={() => onUseForHpArticle(acc)}
+                          onClick={() => onUseForHpArticle(acc, fallbackLatest || undefined)}
                           className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 transition cursor-pointer whitespace-nowrap shrink-0"
-                          title="このSNSのメモ・最新状況をHP長文記事の材料として送る"
+                          title="一番最近の投稿・メモをHP長文記事の材料として送る"
                         >
                           <Globe className="h-3.5 w-3.5" />
                           <span>HP記事の材料へ</span>
@@ -561,17 +883,293 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
         </div>
       )}
 
-      {/* 編集・登録モーダル */}
-      {editingAccount && (
+      {/* ── モーダル1: URLを開いたときの「一番最近の投稿・材料プレビュー」 ── */}
+      {inspectingAccount && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
           <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xl space-y-4">
             <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h4 className="text-base font-bold text-slate-900">
+                    {inspectingAccount.label}
+                    {inspectingAccount.fetchedTitle ? ` — ${inspectingAccount.fetchedTitle}` : ''}
+                  </h4>
+                  <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                    {SNS_STATUS_LABELS[inspectingAccount.status]}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs font-mono text-slate-500 truncate">{inspectingAccount.url}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectingAccountId(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                aria-label="閉じる"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* ツールバー: 最新取得 / 別タブで開く */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={fetchingId === inspectingAccount.id}
+                  onClick={() => void fetchSnapshotForAccount(inspectingAccount, accounts)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${fetchingId === inspectingAccount.id ? 'animate-spin' : ''}`}
+                  />
+                  <span>{fetchingId === inspectingAccount.id ? '最新投稿を取得中…' : '最新投稿を再取得'}</span>
+                </button>
+
+                {isSafeExternalHttpUrl(inspectingAccount.url) && (
+                  <a
+                    href={inspectingAccount.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    <span>実際のSNSページを別タブで開く</span>
+                  </a>
+                )}
+              </div>
+
+              {inspectingAccount.fetchedAt && (
+                <span className="text-[11px] text-slate-400 tabular-nums">
+                  取得: {new Date(inspectingAccount.fetchedAt).toLocaleString('ja-JP')}
+                </span>
+              )}
+            </div>
+
+            {inspectFetchNotice && (
+              <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700 leading-relaxed">
+                {inspectFetchNotice}
+              </div>
+            )}
+
+            {/* 一番最近の投稿（メイン表示） */}
+            {(() => {
+              const latest = resolveLatestPostDisplay(inspectingAccount);
+              const recentList = inspectingAccount.recentPosts || (latest ? [latest] : []);
+              const osSavedList = getOsSavedPostsForPlatform(inspectingAccount.platform);
+
+              return (
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <div className="text-xs font-bold text-slate-800">一番最近の投稿</div>
+                    {latest ? (
+                      <div className="rounded-xl border border-purple-200 bg-purple-50/40 p-4 space-y-2.5">
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                          <h5 className="text-sm font-bold text-slate-900">{latest.title}</h5>
+                          {latest.publishedAt && (
+                            <span className="text-[11px] text-slate-500 tabular-nums">{latest.publishedAt}</span>
+                          )}
+                        </div>
+                        {latest.excerpt && (
+                          <p className="text-xs text-slate-700 whitespace-pre-wrap leading-relaxed max-h-48 overflow-y-auto">
+                            {latest.excerpt}
+                          </p>
+                        )}
+                        {latest.url && isSafeExternalHttpUrl(latest.url) && (
+                          <div>
+                            <a
+                              href={latest.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-xs font-medium text-purple-700 hover:underline"
+                            >
+                              <span>この投稿ページを開く</span>
+                              <ExternalLink className="h-3 w-3" />
+                            </a>
+                          </div>
+                        )}
+                        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-purple-200/70">
+                          {onUseForSnsPost && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onUseForSnsPost(inspectingAccount, latest);
+                                setInspectingAccountId(null);
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 px-3.5 py-2 text-xs font-semibold text-white transition cursor-pointer"
+                            >
+                              <Sparkles className="h-3.5 w-3.5" />
+                              <span>この投稿を材料にSNS投稿を作成</span>
+                            </button>
+                          )}
+                          {onUseForHpArticle && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onUseForHpArticle(inspectingAccount, latest);
+                                setInspectingAccountId(null);
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 px-3.5 py-2 text-xs font-semibold text-emerald-800 transition cursor-pointer"
+                            >
+                              <Globe className="h-3.5 w-3.5" />
+                              <span>この投稿を材料にHP記事を作成</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600 leading-relaxed">
+                        まだ最新投稿が取得されていません。上の「最新投稿を再取得」を押すか、このSNSページを別タブで開いて一番最近の投稿を下の枠に貼り付けてください。
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 2番目以降の直近投稿 */}
+                  {recentList.length > 1 && (
+                    <div className="space-y-2">
+                      <div className="text-xs font-bold text-slate-700">その他の直近投稿（クリックで材料にする）</div>
+                      <div className="space-y-1.5">
+                        {recentList.slice(1).map((post, idx) => (
+                          <div
+                            key={`${post.url || post.title}_${idx}`}
+                            className="rounded-lg border border-slate-200 bg-white p-3 flex flex-wrap items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-semibold text-slate-900 truncate">{post.title}</div>
+                              {post.publishedAt && (
+                                <span className="text-[11px] text-slate-400 tabular-nums">{post.publishedAt}</span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {onUseForSnsPost && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onUseForSnsPost(inspectingAccount, post);
+                                    setInspectingAccountId(null);
+                                  }}
+                                  className="rounded-lg border border-purple-200 bg-purple-50 hover:bg-purple-100 px-2.5 py-1 text-[11px] font-semibold text-purple-800 cursor-pointer"
+                                >
+                                  SNS投稿の材料へ
+                                </button>
+                              )}
+                              {onUseForHpArticle && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onUseForHpArticle(inspectingAccount, post);
+                                    setInspectingAccountId(null);
+                                  }}
+                                  className="rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 cursor-pointer"
+                                >
+                                  HP記事の材料へ
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* OS内で作成・保存した直近の投稿 */}
+                  {osSavedList.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="text-xs font-bold text-slate-700">OS保管庫に保存済みの投稿（{osSavedList.length}件）</div>
+                      <div className="space-y-1.5">
+                        {osSavedList.map((post, idx) => (
+                          <div
+                            key={`os_${idx}_${post.title}`}
+                            className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 flex flex-wrap items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-semibold text-slate-900 truncate">{post.title}</div>
+                              {post.excerpt && (
+                                <p className="text-[11px] text-slate-500 line-clamp-1">{post.excerpt}</p>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {onUseForSnsPost && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onUseForSnsPost(inspectingAccount, post);
+                                    setInspectingAccountId(null);
+                                  }}
+                                  className="rounded-lg border border-purple-200 bg-white hover:bg-purple-50 px-2.5 py-1 text-[11px] font-semibold text-purple-800 cursor-pointer"
+                                >
+                                  SNS投稿の材料へ
+                                </button>
+                              )}
+                              {onUseForHpArticle && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onUseForHpArticle(inspectingAccount, post);
+                                    setInspectingAccountId(null);
+                                  }}
+                                  className="rounded-lg border border-emerald-200 bg-white hover:bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 cursor-pointer"
+                                >
+                                  HP記事の材料へ
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ログイン制限SNSや手動反映用：最新投稿を貼り付けて取り込む */}
+                  <form
+                    onSubmit={handleSaveManualLatestPost}
+                    className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5 text-xs"
+                  >
+                    <div className="font-semibold text-slate-800">
+                      一番最近の投稿を貼り付けて取り込む（Threads / Instagram / X など自動取得できない場合）
+                    </div>
+                    <textarea
+                      rows={3}
+                      value={manualPostBody}
+                      onChange={(e) => setManualPostBody(e.target.value)}
+                      placeholder="SNSページで一番最近の投稿文をコピーしてここに貼り付けると、上の「一番最近の投稿」として保存され、そのまま材料にできます。"
+                      className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-xs text-slate-900 focus:border-purple-500 focus:outline-none leading-relaxed"
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        value={manualPostUrl}
+                        onChange={(e) => setManualPostUrl(e.target.value)}
+                        placeholder="個別投稿のURL（任意: https://...）"
+                        className="flex-1 min-w-[200px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono text-slate-900 placeholder:font-sans focus:border-purple-500 focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={savingManualPost || (!manualPostBody.trim() && !manualPostUrl.trim())}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 px-3.5 py-1.5 text-xs font-semibold text-white transition cursor-pointer disabled:opacity-50"
+                      >
+                        <Save className="h-3.5 w-3.5" />
+                        <span>{savingManualPost ? '保存中…' : '最新投稿として保存'}</span>
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
+      {/* ── モーダル2: シンプルなURL登録・編集モーダル ── */}
+      {editingAccount && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xl space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
               <div>
                 <h4 className="text-base font-bold text-slate-900">
-                  {isNewAccount ? 'SNSアカウントを新規追加' : `${editingAccount.label} のURL・現在状況・材料メモ`}
+                  {isNewAccount ? 'SNSのURLを登録' : `${editingAccount.label} のURL登録・編集`}
                 </h4>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  登録したURL・運用テーマ・直近の反応メモは、HP記事やSNS投稿をAIで作る際の参照材料として使えます。
+                  まずはURLだけ入力して保存できます。保存すると両画面に反映され、最新投稿も自動で確認します。
                 </p>
               </div>
               <button
@@ -585,233 +1183,181 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
             </div>
 
             <form onSubmit={handleSaveEditor} className="space-y-4 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">媒体種別</label>
-                  <select
-                    value={editingAccount.platform}
-                    onChange={(e) => {
-                      const nextPlatform = e.target.value as SnsPlatformId;
-                      setEditingAccount((prev) =>
-                        prev
-                          ? {
-                              ...prev,
-                              platform: nextPlatform,
-                              label:
-                                isNewAccount || prev.label === SNS_PLATFORM_LABELS[prev.platform]
-                                  ? SNS_PLATFORM_LABELS[nextPlatform]
-                                  : prev.label,
-                            }
-                          : null
-                      );
-                    }}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-purple-500 focus:outline-none"
-                  >
-                    {(Object.keys(SNS_PLATFORM_LABELS) as SnsPlatformId[]).map((pid) => (
-                      <option key={pid} value={pid}>
-                        {SNS_PLATFORM_LABELS[pid]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">表示名・ラベル</label>
-                  <input
-                    type="text"
-                    required
-                    value={editingAccount.label}
-                    onChange={(e) =>
-                      setEditingAccount((prev) => (prev ? { ...prev, label: e.target.value } : null))
-                    }
-                    placeholder="例: Threads（代表アカウント）"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-purple-500 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">運用状態</label>
-                  <select
-                    value={editingAccount.status}
-                    onChange={(e) =>
-                      setEditingAccount((prev) =>
-                        prev ? { ...prev, status: e.target.value as SnsAccountStatus } : null
-                      )
-                    }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-purple-500 focus:outline-none"
-                  >
-                    <option value="active">運用中</option>
-                    <option value="preparing">準備中</option>
-                    <option value="paused">休止中</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">アカウントURL（プロフィール・チャンネルURL）</label>
-                  <div className="flex gap-1.5">
-                    <input
-                      type="text"
-                      value={editingAccount.url}
-                      onChange={(e) =>
-                        setEditingAccount((prev) => (prev ? { ...prev, url: e.target.value } : null))
-                      }
-                      placeholder="https://www.threads.net/@your_account"
-                      className="flex-1 min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-mono text-slate-900 focus:border-purple-500 focus:outline-none"
-                    />
-                    {normalizeSnsUrl(editingAccount.url) && (
-                      <button
-                        type="button"
-                        disabled={fetchingId === editingAccount.id}
-                        onClick={() => void handleFetchSnapshot(editingAccount)}
-                        className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-2.5 py-2 text-xs font-medium text-slate-700 cursor-pointer disabled:opacity-50"
-                        title="YouTube・note・公開URLなら最新情報を取得します"
-                      >
-                        <RefreshCw
-                          className={`h-3.5 w-3.5 ${fetchingId === editingAccount.id ? 'animate-spin' : ''}`}
-                        />
-                        <span>取得</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">アカウント名 / ID（任意）</label>
-                  <input
-                    type="text"
-                    value={editingAccount.accountName}
-                    onChange={(e) =>
-                      setEditingAccount((prev) => (prev ? { ...prev, accountName: e.target.value } : null))
-                    }
-                    placeholder="例: @mst_corp / 有限会社MST公式"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-purple-500 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">現在のフォロワー・登録者数</label>
-                  <input
-                    type="text"
-                    value={editingAccount.followerCount}
-                    onChange={(e) =>
-                      setEditingAccount((prev) => (prev ? { ...prev, followerCount: e.target.value } : null))
-                    }
-                    placeholder="例: 1,240"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs tabular-nums text-slate-900 focus:border-purple-500 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">目標・投稿頻度</label>
-                  <input
-                    type="text"
-                    value={editingAccount.postingCadence}
-                    onChange={(e) =>
-                      setEditingAccount((prev) => (prev ? { ...prev, postingCadence: e.target.value } : null))
-                    }
-                    placeholder="例: 週2〜3回"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-purple-500 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">最終投稿日</label>
-                  <input
-                    type="date"
-                    value={editingAccount.lastPostedAt}
-                    onChange={(e) =>
-                      setEditingAccount((prev) => (prev ? { ...prev, lastPostedAt: e.target.value } : null))
-                    }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs tabular-nums text-slate-900 focus:border-purple-500 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">直近・注目の投稿URL（任意）</label>
-                <input
-                  type="text"
-                  value={editingAccount.latestPostUrl}
-                  onChange={(e) =>
-                    setEditingAccount((prev) => (prev ? { ...prev, latestPostUrl: e.target.value } : null))
-                  }
-                  placeholder="https://..."
-                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-mono text-slate-900 focus:border-purple-500 focus:outline-none"
-                />
-              </div>
-
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  このSNSの発信テーマ・トーン（記事・SNS作成時のAI材料になります）
+                  SNSのURL <span className="text-rose-500">*</span>
                 </label>
-                <textarea
-                  rows={2}
-                  value={editingAccount.themeDirection}
-                  onChange={(e) =>
-                    setEditingAccount((prev) => (prev ? { ...prev, themeDirection: e.target.value } : null))
-                  }
-                  placeholder="例: 中小企業社長向けに「現場から抜けるための仕組み化」を実例ベース・飾らない言葉で発信"
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-purple-500 focus:outline-none leading-relaxed"
+                <input
+                  type="text"
+                  autoFocus
+                  value={editingAccount.url}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const detected = detectSnsPlatformFromUrl(val);
+                    setEditingAccount((prev) => {
+                      if (!prev) return null;
+                      const nextPlatform =
+                        (isNewAccount || prev.platform === 'other') && detected
+                          ? detected
+                          : prev.platform;
+                      const nextLabel =
+                        (isNewAccount || prev.label === SNS_PLATFORM_LABELS.other) && detected
+                          ? SNS_PLATFORM_LABELS[detected]
+                          : prev.label;
+                      return {
+                        ...prev,
+                        url: val,
+                        platform: nextPlatform,
+                        label: nextLabel,
+                      };
+                    });
+                  }}
+                  placeholder="https://www.threads.net/@your_account"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-xs font-mono text-slate-900 focus:border-purple-500 focus:outline-none"
                 />
               </div>
 
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <label className="font-semibold text-slate-700">
-                    直近の投稿内容・反応メモ・現場の気づき（HP記事や投稿作成の一次情報材料）
-                  </label>
-                  {editingAccount.fetchedSummary && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setEditingAccount((prev) =>
-                          prev
-                            ? {
-                                ...prev,
-                                recentInsightsMemo: [prev.recentInsightsMemo.trim(), prev.fetchedSummary]
-                                  .filter(Boolean)
-                                  .join('\n\n'),
-                              }
-                            : null
-                        )
-                      }
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-purple-700 hover:underline cursor-pointer"
-                    >
-                      <FileText className="h-3 w-3" />
-                      <span>取得した公開情報をメモに追記</span>
-                    </button>
-                  )}
-                </div>
-                <textarea
-                  rows={4}
-                  value={editingAccount.recentInsightsMemo}
-                  onChange={(e) =>
-                    setEditingAccount((prev) => (prev ? { ...prev, recentInsightsMemo: e.target.value } : null))
-                  }
-                  placeholder="例: 先週の「会議を減らすルール3選」の投稿が保存数・相談反応が良かった。特に「議事録の型」への質問が多いのでHP記事でも深掘りしたい。"
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-purple-500 focus:outline-none leading-relaxed"
-                />
-              </div>
+              {/* 詳細設定・運用メモは折りたたみ */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70">
+                <button
+                  type="button"
+                  onClick={() => setShowDetailFields((v) => !v)}
+                  className="w-full flex items-center justify-between px-3.5 py-2.5 text-xs font-semibold text-slate-700 hover:text-purple-700 cursor-pointer"
+                >
+                  <span>詳細設定・運用メモも入力する（任意）</span>
+                  {showDetailFields ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                </button>
 
-              {editingAccount.fetchedSummary && (
-                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1">
-                  <div className="flex items-center justify-between text-[11px] text-slate-500">
-                    <span className="font-semibold text-slate-700">取得済みの公開情報スナップショット</span>
-                    {editingAccount.fetchedAt && (
-                      <span className="tabular-nums">
-                        取得: {new Date(editingAccount.fetchedAt).toLocaleString('ja-JP')}
-                      </span>
-                    )}
+                {showDetailFields && (
+                  <div className="border-t border-slate-200 bg-white p-3.5 space-y-3 rounded-b-xl">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">媒体種別</label>
+                        <select
+                          value={editingAccount.platform}
+                          onChange={(e) => {
+                            const nextPlatform = e.target.value as SnsPlatformId;
+                            setEditingAccount((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    platform: nextPlatform,
+                                    label:
+                                      isNewAccount || prev.label === SNS_PLATFORM_LABELS[prev.platform]
+                                        ? SNS_PLATFORM_LABELS[nextPlatform]
+                                        : prev.label,
+                                  }
+                                : null
+                            );
+                          }}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-purple-500 focus:outline-none"
+                        >
+                          {(Object.keys(SNS_PLATFORM_LABELS) as SnsPlatformId[]).map((pid) => (
+                            <option key={pid} value={pid}>
+                              {SNS_PLATFORM_LABELS[pid]}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">表示名</label>
+                        <input
+                          type="text"
+                          value={editingAccount.label}
+                          onChange={(e) =>
+                            setEditingAccount((prev) => (prev ? { ...prev, label: e.target.value } : null))
+                          }
+                          placeholder="例: Threads公式"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-purple-500 focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">運用状態</label>
+                        <select
+                          value={editingAccount.status}
+                          onChange={(e) =>
+                            setEditingAccount((prev) =>
+                              prev ? { ...prev, status: e.target.value as SnsAccountStatus } : null
+                            )
+                          }
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-purple-500 focus:outline-none"
+                        >
+                          <option value="active">運用中</option>
+                          <option value="preparing">準備中</option>
+                          <option value="paused">休止中</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">アカウント名 / ID</label>
+                        <input
+                          type="text"
+                          value={editingAccount.accountName}
+                          onChange={(e) =>
+                            setEditingAccount((prev) =>
+                              prev ? { ...prev, accountName: e.target.value } : null
+                            )
+                          }
+                          placeholder="例: @mst_corp"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-purple-500 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">フォロワー・登録者数</label>
+                        <input
+                          type="text"
+                          value={editingAccount.followerCount}
+                          onChange={(e) =>
+                            setEditingAccount((prev) =>
+                              prev ? { ...prev, followerCount: e.target.value } : null
+                            )
+                          }
+                          placeholder="例: 1,240"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs tabular-nums text-slate-900 focus:border-purple-500 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        発信テーマ・トーン（AI材料）
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={editingAccount.themeDirection}
+                        onChange={(e) =>
+                          setEditingAccount((prev) =>
+                            prev ? { ...prev, themeDirection: e.target.value } : null
+                          )
+                        }
+                        placeholder="例: 中小企業社長向けに「仕組み化」の実例を発信"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-purple-500 focus:outline-none leading-relaxed"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        直近の反応メモ・材料メモ
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={editingAccount.recentInsightsMemo}
+                        onChange={(e) =>
+                          setEditingAccount((prev) =>
+                            prev ? { ...prev, recentInsightsMemo: e.target.value } : null
+                          )
+                        }
+                        placeholder="例: 先週の「会議を減らすルール3選」の保存数が多かった"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-purple-500 focus:outline-none leading-relaxed"
+                      />
+                    </div>
                   </div>
-                  <pre className="whitespace-pre-wrap text-[11px] text-slate-700 font-sans leading-relaxed max-h-36 overflow-y-auto">
-                    {editingAccount.fetchedSummary}
-                  </pre>
-                </div>
-              )}
+                )}
+              </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
                 <div>

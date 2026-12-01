@@ -10,6 +10,11 @@ import { MarketingQuickLinksHub } from './MarketingQuickLinksHub';
 import { SocialMediaBroadcastStudio } from './SocialMediaBroadcastStudio';
 import type { VideoToArticleDraftPayload } from '../../utils/videoSocialLink';
 import type { ArticleToSnsDraftPayload } from '../../utils/articleSnsLink';
+import {
+  buildArticleDraftFromSnsAccount,
+  type SnsAccountProfile,
+  type SnsRecentPostItem,
+} from '../../utils/snsAccountsRegistry';
 
 type RecordType = 'strategy' | 'content' | 'social' | 'video' | 'ad' | 'media' | 'funnel' | 'result' | 'proposal';
 type ViewTab = RecordType | 'analysis' | 'media' | 'assets' | 'social_studio';
@@ -250,6 +255,10 @@ export const AIAcquisitionOperationsView: React.FC<{
   const [pendingToolDrafts, setPendingToolDrafts] = useState<Array<{ record_type: RecordType; title: string; payload: Record<string, string> }>>([]);
   const [pendingArticleDraft, setPendingArticleDraft] = useState<VideoToArticleDraftPayload | null>(null);
   const [pendingSnsSourceArticle, setPendingSnsSourceArticle] = useState<ArticleToSnsDraftPayload | null>(null);
+  const [pendingSnsMaterial, setPendingSnsMaterial] = useState<{
+    account: SnsAccountProfile;
+    selectedPost?: SnsRecentPostItem;
+  } | null>(null);
 
   const executeLoad = async (silent = false) => {
     const db = getSupabase();
@@ -279,7 +288,7 @@ export const AIAcquisitionOperationsView: React.FC<{
       setLoading(false);
       return;
     }
-    const nextRecords = ((savedRecords.data || []) as AcquisitionRecord[]).filter((record) => !(['media', 'article', 'seo', 'rewrite', 'attribution', 'funnel_hub_config'] as string[]).includes(record.record_type));
+    const nextRecords = ((savedRecords.data || []) as AcquisitionRecord[]).filter((record) => !(['media', 'article', 'seo', 'rewrite', 'attribution', 'funnel_hub_config', 'social_account_hub'] as string[]).includes(record.record_type));
     const nextProducts = !savedProducts.error ? ((savedProducts.data || []) as Product[]) : products;
     const nextSegments = !savedSegments.error ? (((savedSegments.data || []) as AudienceSegment[]).filter((segment) => Boolean(segment.conditions?.field?.trim()))) : segments;
     setRecords(nextRecords);
@@ -1105,7 +1114,18 @@ export const AIAcquisitionOperationsView: React.FC<{
 
           {activeTab === 'funnel' && (
             <section className="space-y-4">
-              <MarketingQuickLinksHub />
+              <MarketingQuickLinksHub
+                onUseSnsForPost={(account, selectedPost) => {
+                  setPendingSnsMaterial({ account, selectedPost });
+                  setActiveTab('social_studio');
+                  try { localStorage.setItem('ai_acquisition_active_tab', 'social_studio'); } catch {}
+                }}
+                onUseSnsForHpArticle={(account, selectedPost) => {
+                  setPendingArticleDraft(buildArticleDraftFromSnsAccount(account, selectedPost));
+                  setActiveTab('media');
+                  try { localStorage.setItem('ai_acquisition_active_tab', 'media'); } catch {}
+                }}
+              />
             </section>
           )}
 
@@ -1124,6 +1144,8 @@ export const AIAcquisitionOperationsView: React.FC<{
               }}
               initialArticleForSns={pendingSnsSourceArticle}
               onConsumeInitialArticleForSns={() => setPendingSnsSourceArticle(null)}
+              initialSnsMaterial={pendingSnsMaterial}
+              onConsumeInitialSnsMaterial={() => setPendingSnsMaterial(null)}
             />
           )}
 

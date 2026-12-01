@@ -1,7 +1,11 @@
 import { MarketingScenario, OfficialLinkItem } from '../types/marketing';
+import { getSupabase, getSessionUserFast } from '../lib/supabaseClient';
 
 const STORAGE_KEY = 'mst_marketing_scenarios_v1';
 const OFFICIAL_LINKS_KEY = 'mst_marketing_official_links_v2';
+export const OFFICIAL_HUB_LINKS_RECORD_ID = 'mst_official_hub_links';
+export const OFFICIAL_HUB_LINKS_RECORD_TYPE = 'funnel_hub_config';
+export const OFFICIAL_LINKS_UPDATED_EVENT = 'mst:official-links-updated';
 
 const OFFICIAL_STORY_EPISODE_NAMES: Record<number, string> = {
   1: '【第1話】大橋の原体験：FC本部突然倒産の危機',
@@ -95,6 +99,63 @@ export const OFFICIAL_VERCEL_URLS = {
   media_top: 'https://corp.mstcorp.info/',
 } as const;
 
+export const DEFAULT_OFFICIAL_LINKS: OfficialLinkItem[] = [
+  {
+    id: 'diagnosis',
+    title: '3分無料ボトルネック診断',
+    description: '公式HP上の自動診断フォーム（経営・業務の急所と改善処方箋を特定）',
+    url: OFFICIAL_VERCEL_URLS.diagnosis,
+    badge: '高成約率',
+    badgeColor: 'bg-purple-50 text-purple-700 border-purple-200',
+    iconName: 'sparkles',
+  },
+  {
+    id: 'care_consult',
+    title: '介護保険外サービス開業・個別相談',
+    description: '介護保険外開業パッケージ専用LP・お申し込みページ',
+    url: OFFICIAL_VERCEL_URLS.care_consult,
+    badge: '高額パッケージ直結',
+    badgeColor: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    iconName: 'file-text',
+  },
+  {
+    id: 'booking',
+    title: '30分無料作戦会議（面談日程予約）',
+    description: '対面営業や相談後に案内するオンライン面談カレンダー',
+    url: 'https://timerex.net/s/mstcorp/c3dd3eea',
+    badge: '商談直行',
+    badgeColor: 'bg-cyan-50 text-cyan-700 border-cyan-200',
+    iconName: 'calendar',
+  },
+  {
+    id: 'material_download',
+    title: '経営改善実務ガイド 資料請求',
+    description: '公式HPの資料ダウンロード・会社概要請求ページ',
+    url: OFFICIAL_VERCEL_URLS.material_download,
+    badge: '資料請求',
+    badgeColor: 'bg-amber-50 text-amber-700 border-amber-200',
+    iconName: 'file-text',
+  },
+  {
+    id: 'line_add',
+    title: '公式LINE 友だち追加リンク',
+    description: 'LINE公式アカウント友だち追加（※流入元計測不可）',
+    url: 'https://line.me/R/ti/p/@mst_management',
+    badge: '友だち追加',
+    badgeColor: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    iconName: 'message-circle',
+  },
+  {
+    id: 'media_top',
+    title: '自社オウンドメディア / コーポレートHP',
+    description: '会社概要・専門コラム・デジタル商品の本拠地',
+    url: OFFICIAL_VERCEL_URLS.media_top,
+    badge: 'HP直接',
+    badgeColor: 'bg-purple-50 text-purple-700 border-purple-200',
+    iconName: 'globe',
+  },
+];
+
 export function upgradeLegacyMstUrl(rawUrl: string, linkId?: string): string {
   const trimmed = (rawUrl || '').trim();
   if (!trimmed) return trimmed;
@@ -171,6 +232,100 @@ export function clearStoredOfficialLinks(): void {
     localStorage.removeItem(OFFICIAL_LINKS_KEY);
   } catch (error) {
     console.warn('Could not clear official links locally:', error);
+  }
+}
+
+export function dispatchOfficialLinksUpdated(links: OfficialLinkItem[]): void {
+  if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(OFFICIAL_LINKS_UPDATED_EVENT, { detail: links }));
+  }
+}
+
+export async function fetchOfficialHubLinks(): Promise<OfficialLinkItem[]> {
+  const localStored = loadStoredOfficialLinks();
+  const baseLinks = localStored && localStored.length > 0 ? localStored : DEFAULT_OFFICIAL_LINKS.map((d) => ({ ...d }));
+
+  const supabase = getSupabase();
+  if (!supabase) return baseLinks;
+
+  try {
+    const user = await getSessionUserFast(supabase);
+    if (!user) return baseLinks;
+
+    const { data, error } = await supabase
+      .from('mst_ai_acquisition_records')
+      .select('payload, updated_at')
+      .eq('user_id', user.id)
+      .eq('id', OFFICIAL_HUB_LINKS_RECORD_ID)
+      .eq('record_type', OFFICIAL_HUB_LINKS_RECORD_TYPE)
+      .maybeSingle();
+
+    if (!error && data?.payload?.links && Array.isArray(data.payload.links)) {
+      const { links: migratedLinks, changed } = migrateOfficialLinks(data.payload.links as OfficialLinkItem[]);
+      const remoteUpdatedAt = data.updated_at ? Date.parse(data.updated_at) : 0;
+      const localMaxUpdatedAt = (localStored || []).reduce((max, item) => {
+        const ts = item.updatedAt ? Date.parse(item.updatedAt) : 0;
+        return Number.isFinite(ts) && ts > max ? ts : max;
+      }, 0);
+
+      if (localStored && localMaxUpdatedAt > remoteUpdatedAt + 2000) {
+        return localStored;
+      }
+
+      saveStoredOfficialLinks(migratedLinks);
+      if (changed) {
+        await supabase.from('mst_ai_acquisition_records').upsert(
+          {
+            user_id: user.id,
+            id: OFFICIAL_HUB_LINKS_RECORD_ID,
+            record_type: OFFICIAL_HUB_LINKS_RECORD_TYPE,
+            title: '集客動線公式URLハブ設定',
+            payload: { links: migratedLinks },
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'user_id,id' }
+        );
+      }
+      return migratedLinks;
+    }
+  } catch (err) {
+    console.warn('Failed to load official hub links from remote DB:', err);
+  }
+
+  return baseLinks;
+}
+
+export async function persistOfficialHubLinks(
+  links: OfficialLinkItem[]
+): Promise<{ ok: boolean; error?: string }> {
+  saveStoredOfficialLinks(links);
+  dispatchOfficialLinksUpdated(links);
+
+  const supabase = getSupabase();
+  if (!supabase) return { ok: true };
+
+  try {
+    const user = await getSessionUserFast(supabase);
+    if (!user) return { ok: true };
+
+    const { error } = await supabase.from('mst_ai_acquisition_records').upsert(
+      {
+        user_id: user.id,
+        id: OFFICIAL_HUB_LINKS_RECORD_ID,
+        record_type: OFFICIAL_HUB_LINKS_RECORD_TYPE,
+        title: '集客動線公式URLハブ設定',
+        payload: { links },
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'user_id,id' }
+    );
+
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+    return { ok: true };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || '公式URL保存エラー' };
   }
 }
 

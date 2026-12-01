@@ -24,7 +24,14 @@ import {
 import { getSupabase, getAuthHeaders } from '../../lib/supabaseClient';
 import { createMarketingAsset, fetchMarketingAssets, MarketingAsset } from '../../services/marketingAssetService';
 import { loadKnowledgeItems } from '../../utils/storage';
-import { OFFICIAL_VERCEL_URLS } from '../../utils/marketingStorage';
+import {
+  DEFAULT_OFFICIAL_LINKS,
+  OFFICIAL_LINKS_UPDATED_EVENT,
+  OFFICIAL_VERCEL_URLS,
+  fetchOfficialHubLinks,
+  loadStoredOfficialLinks,
+} from '../../utils/marketingStorage';
+import type { OfficialLinkItem } from '../../types/marketing';
 import type { KnowledgeItem } from '../../types/ai-president';
 import { SocialDmSalesStudio } from './SocialDmSalesStudio';
 import {
@@ -49,13 +56,23 @@ import {
   type ArticleToSnsDraftPayload,
 } from '../../utils/articleSnsLink';
 import {
+  SNS_ACCOUNTS_UPDATED_EVENT,
   buildArticleDraftFromSnsAccount,
   buildSnsPostDraftContextFromAccount,
   fetchSnsAccountsRegistry,
   loadLocalSnsAccounts,
-  persistSnsAccountsRegistry,
+  normalizeSnsUrl,
   type SnsAccountProfile,
+  type SnsRecentPostItem,
 } from '../../utils/snsAccountsRegistry';
+import {
+  detectSnsPlatformFromUrl,
+  isSnsHubLink,
+  saveOfficialLinksAndSyncSns,
+  saveSnsAccountsAndSyncLinks,
+  syncOfficialLinksWithSnsAccounts,
+  syncSnsAccountsWithOfficialLinks,
+} from '../../utils/snsHubSync';
 import { SnsAccountsStatusPanel } from './SnsAccountsStatusPanel';
 
 export interface SocialPlatformConfig {
@@ -182,12 +199,16 @@ export const SocialMediaBroadcastStudio: React.FC<{
   onCreateHpArticleFromSns?: (draft: VideoToArticleDraftPayload) => void;
   initialArticleForSns?: ArticleToSnsDraftPayload | null;
   onConsumeInitialArticleForSns?: () => void;
+  initialSnsMaterial?: { account: SnsAccountProfile; selectedPost?: SnsRecentPostItem } | null;
+  onConsumeInitialSnsMaterial?: () => void;
 }> = ({
   onNavigateTab,
   onCreateHpArticleFromVideo,
   onCreateHpArticleFromSns,
   initialArticleForSns,
   onConsumeInitialArticleForSns,
+  initialSnsMaterial,
+  onConsumeInitialSnsMaterial,
 }) => {
   // 2つのシンプルモード: ① SNS投稿・動画作成 / ② 営業DMテンプレート
   const [studioMode, setStudioMode] = useState<'content_creation' | 'dm_templates'>(() => {
@@ -250,11 +271,35 @@ export const SocialMediaBroadcastStudio: React.FC<{
 
   // マスターデータ
   const [products, setProducts] = useState<Array<ResearchProduct>>([]);
-  const [hpUrls, setHpUrls] = useState<Array<{ label: string; url: string }>>([
-    { label: '公式コーポレートHP', url: OFFICIAL_VERCEL_URLS.media_top },
-    { label: '介護保険外開業LP', url: OFFICIAL_VERCEL_URLS.care_consult },
-    { label: '3分無料経営診断', url: OFFICIAL_VERCEL_URLS.diagnosis },
-  ]);
+  const [officialHubLinks, setOfficialHubLinks] = useState<OfficialLinkItem[]>(() => {
+    const stored = loadStoredOfficialLinks();
+    return stored && stored.length > 0 ? stored : DEFAULT_OFFICIAL_LINKS.map((d) => ({ ...d }));
+  });
+  const [mediaUrls, setMediaUrls] = useState<Array<{ label: string; url: string }>>([]);
+  const hpUrls = useMemo(() => {
+    const seen = new Set<string>();
+    const list: Array<{ label: string; url: string }> = [];
+    for (const u of mediaUrls) {
+      if (u.url && !seen.has(u.url)) {
+        seen.add(u.url);
+        list.push(u);
+      }
+    }
+    for (const link of officialHubLinks) {
+      if (!isSnsHubLink(link) && link.url && !seen.has(link.url)) {
+        seen.add(link.url);
+        list.push({ label: link.title, url: link.url });
+      }
+    }
+    if (list.length === 0) {
+      return [
+        { label: '公式コーポレートHP', url: OFFICIAL_VERCEL_URLS.media_top },
+        { label: '介護保険外開業LP', url: OFFICIAL_VERCEL_URLS.care_consult },
+        { label: '3分無料経営診断', url: OFFICIAL_VERCEL_URLS.diagnosis },
+      ];
+    }
+    return list;
+  }, [mediaUrls, officialHubLinks]);
   const [strategyRecords, setStrategyRecords] = useState<any[]>([]);
   const [selectedStrategyId, setSelectedStrategyId] = useState<string>('');
 
@@ -280,6 +325,27 @@ export const SocialMediaBroadcastStudio: React.FC<{
   const [snsAccounts, setSnsAccounts] = useState<SnsAccountProfile[]>(() => loadLocalSnsAccounts());
 
   useEffect(() => {
+    const handleSnsUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<SnsAccountProfile[]>).detail;
+      if (Array.isArray(detail)) {
+        setSnsAccounts(detail);
+      }
+    };
+    const handleLinksUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<OfficialLinkItem[]>).detail;
+      if (Array.isArray(detail)) {
+        setOfficialHubLinks(detail);
+      }
+    };
+    window.addEventListener(SNS_ACCOUNTS_UPDATED_EVENT, handleSnsUpdate);
+    window.addEventListener(OFFICIAL_LINKS_UPDATED_EVENT, handleLinksUpdate);
+    return () => {
+      window.removeEventListener(SNS_ACCOUNTS_UPDATED_EVENT, handleSnsUpdate);
+      window.removeEventListener(OFFICIAL_LINKS_UPDATED_EVENT, handleLinksUpdate);
+    };
+  }, []);
+
+  useEffect(() => {
     // ローカルナレッジを即座に読み込み
     const localKnowledge = loadKnowledgeItems();
     if (localKnowledge.length > 0) {
@@ -288,8 +354,24 @@ export const SocialMediaBroadcastStudio: React.FC<{
     }
 
     const loadMasterData = async () => {
-      const syncedAccounts = await fetchSnsAccountsRegistry();
-      setSnsAccounts(syncedAccounts);
+      const [syncedAccounts, syncedLinks] = await Promise.all([
+        fetchSnsAccountsRegistry(),
+        fetchOfficialHubLinks(),
+      ]);
+
+      const snsFromLinks = syncSnsAccountsWithOfficialLinks(syncedAccounts, syncedLinks);
+      const reconciledSns = snsFromLinks.accounts;
+      const linksFromSns = syncOfficialLinksWithSnsAccounts(syncedLinks, reconciledSns);
+      const reconciledLinks = linksFromSns.links;
+
+      setSnsAccounts(reconciledSns);
+      setOfficialHubLinks(reconciledLinks);
+
+      if (snsFromLinks.changed) {
+        void saveSnsAccountsAndSyncLinks(reconciledSns, reconciledLinks);
+      } else if (linksFromSns.changed) {
+        void saveOfficialLinksAndSyncSns(reconciledLinks, reconciledSns);
+      }
 
       const db = getSupabase();
       if (!db) return;
@@ -356,17 +438,7 @@ export const SocialMediaBroadcastStudio: React.FC<{
               url: String(m.payload.url),
             }));
           if (extraUrls.length > 0) {
-            setHpUrls((prev) => {
-              const seen = new Set(prev.map((p) => p.url));
-              const merged = [...prev];
-              extraUrls.forEach((u) => {
-                if (!seen.has(u.url)) {
-                  seen.add(u.url);
-                  merged.unshift(u);
-                }
-              });
-              return merged;
-            });
+            setMediaUrls(extraUrls);
           }
         }
 
@@ -1443,15 +1515,18 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
 
   const handleSaveSnsAccounts = async (updated: SnsAccountProfile[]) => {
     setSnsAccounts(updated);
-    return await persistSnsAccountsRegistry(updated);
+    const res = await saveSnsAccountsAndSyncLinks(updated, officialHubLinks);
+    setOfficialHubLinks(res.links);
+    return { ok: res.ok, error: res.error };
   };
 
-  const handleUseAccountForSnsPost = (account: SnsAccountProfile) => {
-    const ctx = buildSnsPostDraftContextFromAccount(account);
+  const handleUseAccountForSnsPost = (account: SnsAccountProfile, selectedPost?: SnsRecentPostItem) => {
+    const ctx = buildSnsPostDraftContextFromAccount(account, selectedPost);
     const targetPlatforms = ctx.targetPlatform
       ? Array.from(new Set([ctx.targetPlatform, ...selectedPlatforms]))
       : selectedPlatforms;
 
+    setStudioMode('content_creation');
     setCreationKind('sns');
     setInputSourceType('freeform');
     setFreeformType('insight');
@@ -1465,17 +1540,65 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
       inputContext: ctx.inputContext,
       campaignSlug: ctx.campaignSlug,
       platforms: targetPlatforms,
-      noticeMessage: `「${account.label}」の登録情報・運用メモを材料にして投稿案を作成中…`,
+      noticeMessage: selectedPost
+        ? `「${account.label}」の直近投稿「${selectedPost.title.slice(0, 28)}」を材料にして投稿案を作成中…`
+        : `「${account.label}」の登録情報・最新投稿を材料にして投稿案を作成中…`,
     });
   };
 
-  const handleUseAccountForHpArticle = (account: SnsAccountProfile) => {
-    const draft = buildArticleDraftFromSnsAccount(account);
+  const handleUseAccountForHpArticle = (account: SnsAccountProfile, selectedPost?: SnsRecentPostItem) => {
+    const draft = buildArticleDraftFromSnsAccount(account, selectedPost);
     if (onCreateHpArticleFromSns) {
       onCreateHpArticleFromSns(draft);
       return;
     }
     onNavigateTab?.('acquisition', { subTab: 'media' });
+  };
+
+  useEffect(() => {
+    if (!initialSnsMaterial) return;
+    handleUseAccountForSnsPost(initialSnsMaterial.account, initialSnsMaterial.selectedPost);
+    onConsumeInitialSnsMaterial?.();
+  }, [initialSnsMaterial]);
+
+  const handleRegisterDestinationToOfficialHub = async () => {
+    const normalized = normalizeSnsUrl(destinationUrl);
+    if (!normalized) {
+      setFeedback({ type: 'error', message: '有効なURL（https://...）を入力してから登録してください。' });
+      return;
+    }
+    const alreadyExists = officialHubLinks.some((l) => normalizeSnsUrl(l.url) === normalized);
+    if (alreadyExists) {
+      setFeedback({ type: 'info', message: 'このURLはすでに「集客導線・公式URL」に登録されています。' });
+      setTimeout(() => setFeedback(null), 2500);
+      return;
+    }
+    let hostLabel = '登録公式URL';
+    try {
+      const parsed = new URL(normalized);
+      const detected = detectSnsPlatformFromUrl(normalized);
+      hostLabel = detected
+        ? `${detected.toUpperCase()}（公式）`
+        : `${parsed.hostname.replace(/^www\./, '')}${parsed.pathname !== '/' ? parsed.pathname.slice(0, 18) : ''}`;
+    } catch {}
+    const newItem: OfficialLinkItem = {
+      id: `custom_link_${Date.now()}`,
+      title: hostLabel,
+      description: 'SNS運用画面から追加したURL',
+      url: normalized,
+      badge: detectSnsPlatformFromUrl(normalized) ? 'SNS' : '連携URL',
+      badgeColor: 'bg-sky-50 text-sky-700 border-sky-200',
+      iconName: 'link',
+      isCustom: true,
+      updatedAt: new Date().toISOString(),
+    };
+    const nextLinks = [...officialHubLinks, newItem];
+    setOfficialHubLinks(nextLinks);
+    const res = await saveOfficialLinksAndSyncSns(nextLinks, snsAccounts);
+    setSnsAccounts(res.accounts);
+    setDestinationUrl(normalized);
+    setFeedback({ type: 'success', message: '「集客導線・公式URL」にも反映しました。' });
+    setTimeout(() => setFeedback(null), 3000);
   };
 
   // 作成した動画（台本・URL）を自社メディア（HP記事）の作成画面へそのまま投げる
@@ -2162,14 +2285,48 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
                       </select>
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">誘導先URL（任意）</label>
-                      <input
-                        type="url"
-                        value={destinationUrl}
-                        onChange={(e) => setDestinationUrl(e.target.value)}
-                        placeholder="https://corp.mstcorp.info/diagnosis"
-                        className="w-full rounded-xl border border-slate-300 bg-white p-2 text-xs text-slate-900 font-mono focus:border-purple-500 focus:outline-none"
-                      />
+                      <div className="flex items-center justify-between gap-1 mb-1">
+                        <label className="block text-[11px] font-semibold text-slate-700">誘導先URL（任意）</label>
+                        {officialHubLinks.length > 0 && (
+                          <select
+                            aria-label="集客導線・公式URLから選ぶ"
+                            value=""
+                            onChange={(e) => {
+                              if (e.target.value) setDestinationUrl(e.target.value);
+                            }}
+                            className="max-w-[140px] rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] text-slate-600 focus:border-purple-500 focus:outline-none"
+                          >
+                            <option value="">公式URLから選ぶ…</option>
+                            {officialHubLinks
+                              .filter((l) => !isSnsHubLink(l))
+                              .map((l) => (
+                                <option key={l.id} value={l.url}>
+                                  {l.title}
+                                </option>
+                              ))}
+                          </select>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="url"
+                          value={destinationUrl}
+                          onChange={(e) => setDestinationUrl(e.target.value)}
+                          placeholder="https://corp.mstcorp.info/diagnosis"
+                          className="flex-1 min-w-0 rounded-xl border border-slate-300 bg-white p-2 text-xs text-slate-900 font-mono focus:border-purple-500 focus:outline-none"
+                        />
+                        {normalizeSnsUrl(destinationUrl) &&
+                          !officialHubLinks.some((l) => normalizeSnsUrl(l.url) === normalizeSnsUrl(destinationUrl)) && (
+                            <button
+                              type="button"
+                              onClick={() => void handleRegisterDestinationToOfficialHub()}
+                              title="集客導線・公式URL一覧にも追加する"
+                              className="shrink-0 rounded-lg border border-purple-200 bg-purple-50 hover:bg-purple-100 px-2 py-2 text-[10px] font-bold text-purple-800 transition cursor-pointer"
+                            >
+                              公式URLへ反映
+                            </button>
+                          )}
+                      </div>
                     </div>
                   </div>
 
