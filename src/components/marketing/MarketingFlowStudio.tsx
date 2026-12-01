@@ -3671,7 +3671,8 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
                               </span>
                             )}
                             <span className="text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 font-mono">
-                              {scenario.waitMinutes === 0 ? '即時実行' : `${Math.round(scenario.waitMinutes / 1440)}日後`}
+                              {scenario.waitMinutes === 0 ? '即時実行' : formatScenarioWaitMinutes(scenario.waitMinutes)}
+                              {scenario.waitMinutes >= 1440 && scenario.waitMinutes % 1440 === 0 && scenario.preferredSendTime ? ` (${scenario.preferredSendTime}頃)` : ''}
                             </span>
                             {scenario.trigger === 'tag_added' && scenario.targetTag && (
                               <span className="text-[10px] px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-mono">
@@ -4042,7 +4043,8 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
                                 </span>
                               )}
                               <span className="text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 font-mono">
-                                {scenario.waitMinutes === 0 ? '即時実行' : `${Math.round(scenario.waitMinutes / 1440)}日後`}
+                                {scenario.waitMinutes === 0 ? '即時実行' : formatScenarioWaitMinutes(scenario.waitMinutes)}
+                                {scenario.waitMinutes >= 1440 && scenario.waitMinutes % 1440 === 0 && scenario.preferredSendTime ? ` (${scenario.preferredSendTime}頃)` : ''}
                               </span>
                               {scenario.trigger === 'tag_added' && scenario.targetTag ? (
                                 <span className="text-[10px] px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-mono">
@@ -4674,7 +4676,8 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
                             <div className="flex items-center gap-2 flex-wrap">
                               <span className="font-bold text-slate-900 text-sm">{scenario.name}</span>
                               <span className="text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 font-mono">
-                                {scenario.waitMinutes === 0 ? '即時実行' : `${Math.round(scenario.waitMinutes / 1440)}日後`}
+                                {scenario.waitMinutes === 0 ? '即時実行' : formatScenarioWaitMinutes(scenario.waitMinutes)}
+                                {scenario.waitMinutes >= 1440 && scenario.waitMinutes % 1440 === 0 && scenario.preferredSendTime ? ` (${scenario.preferredSendTime}頃)` : ''}
                               </span>
                               {scenario.trigger === 'tag_added' && scenario.targetTag && (
                                 <span className="text-[10px] px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-mono">
@@ -4968,7 +4971,8 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="text-[11px] px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold font-mono">
-                              {scenario.waitMinutes === 0 ? '即時' : `${Math.round(scenario.waitMinutes / 1440)}日後`}
+                              {formatScenarioWaitMinutes(scenario.waitMinutes)}
+                              {scenario.waitMinutes >= 1440 && scenario.waitMinutes % 1440 === 0 && scenario.preferredSendTime ? ` (${scenario.preferredSendTime}頃)` : ''}
                             </span>
                             <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 font-semibold">
                               {scenario.channel === 'line'
@@ -5460,8 +5464,8 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
                           </span>
                           <span className="font-bold text-slate-900 text-sm">{scenario.name}</span>
                           <span className="text-[10px] px-2 py-0.5 rounded bg-white text-slate-700 border border-slate-200 font-mono">
-                            {scenario.waitMinutes === 0 ? '即時' : `${Math.round(scenario.waitMinutes / 1440)}日後`}
-                            {scenario.preferredSendTime ? ` (${scenario.preferredSendTime}頃)` : ''}
+                            {formatScenarioWaitMinutes(scenario.waitMinutes)}
+                            {scenario.waitMinutes >= 1440 && scenario.waitMinutes % 1440 === 0 && scenario.preferredSendTime ? ` (${scenario.preferredSendTime}頃)` : ''}
                           </span>
                           <span className="text-[10px] px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200 font-medium">
                             {scenario.channel === 'both' ? 'LINE優先（メール補完）' : scenario.channel === 'email' ? 'メールのみ' : 'LINEのみ'}
@@ -5608,12 +5612,7 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
                       : scenario.trigger === 'proposal_approved'
                       ? '提案書承認時'
                       : '手動';
-                  const waitText =
-                    scenario.waitMinutes === 0
-                      ? '即時'
-                      : scenario.waitMinutes < 1440
-                      ? `${Math.max(1, Math.round(scenario.waitMinutes / 60))}時間後`
-                      : `${Math.round(scenario.waitMinutes / 1440)}日後`;
+                  const waitText = formatScenarioWaitMinutes(scenario.waitMinutes);
                   return (
                     <div
                       key={scenario.id}
@@ -5631,7 +5630,7 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
                             </span>
                             <span className="text-[10px] px-2 py-0.5 rounded bg-white text-slate-700 border border-slate-200 font-mono">
                               {waitText}
-                              {scenario.waitMinutes >= 1440 && scenario.preferredSendTime ? ` (${scenario.preferredSendTime}頃)` : ''}
+                              {scenario.waitMinutes >= 1440 && scenario.waitMinutes % 1440 === 0 && scenario.preferredSendTime ? ` (${scenario.preferredSendTime}頃)` : ''}
                             </span>
                             <span className="text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 font-medium">
                               {scenario.channel === 'both' ? 'LINE＋メール' : scenario.channel === 'email' ? 'メールのみ' : 'LINEのみ'}

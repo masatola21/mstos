@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { getSupabase } from '../../lib/supabaseClient';
 import { MarketingScenario } from '../../types/marketing';
+import { formatScenarioWaitMinutes } from '../../utils/followupStarterScenarios';
 
 interface SimulatedJob {
   channel: 'line' | 'email';
@@ -337,7 +338,7 @@ export const ScenarioDryRunModal: React.FC<Props> = ({ scenario, isOpen, onClose
                     <span>
                       {result.timing.waitMinutes === 0
                         ? '即時配信（0分）'
-                        : `${Math.round(result.timing.waitMinutes / 1440) || result.timing.waitMinutes + '分'}後 (${new Date(result.timing.scheduledTime).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })}${result.timing.preferredSendTime ? ` · 希望 ${result.timing.preferredSendTime}` : ''})`}
+                        : `${formatScenarioWaitMinutes(result.timing.waitMinutes)} (${new Date(result.timing.scheduledTime).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })}${result.timing.preferredSendTime ? ` · 希望 ${result.timing.preferredSendTime}` : ''})`}
                     </span>
                   </div>
                 </div>

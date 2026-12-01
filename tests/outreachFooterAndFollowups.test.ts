@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   appendEmailFooter,
   appendHtmlEmailFooter,
@@ -29,7 +30,13 @@ import {
   PRIORITY_INDUSTRY_KEYS,
   INDUSTRY_MESSAGES,
 } from '../src/utils/salesOutreachTemplates';
-import { calculateDueAt } from '../src/utils/automationRuleUtils';
+import {
+  calculateDueAt,
+  composeWaitMinutes,
+  decomposeWaitMinutes,
+  MAX_SCENARIO_WAIT_DAYS,
+  MAX_SCENARIO_WAIT_HOURS,
+} from '../src/utils/automationRuleUtils';
 import {
   MST_CARE_STARTER_SCENARIOS,
   MST_CONSULT_STARTER_SCENARIOS,
@@ -1029,6 +1036,42 @@ assert.equal(formatJobActionLabel({ eventKey: 'prospect_monitor_one_shot:p1:c1:2
 assert.equal(formatJobActionLabel({ eventKey: 'booking_created:c1:s1:email' }), '面談予約確定');
 assert.equal(formatJobActionLabel({ eventKey: 'tag_added:c1:s1:line', scenarioTrigger: 'tag_added', scenarioTargetTag: '選択:診断' }), 'タグ「選択:診断」');
 assert.equal(formatJobActionLabel({ scenarioTrigger: 'meeting_completed' }), '面談完了時');
+console.log('  ✓ passed');
+
+console.log('Test 40: Wait timing supports minutes/hours/up to 365 days & preferredSendTime is available for tag_added');
+assert.equal(MAX_SCENARIO_WAIT_DAYS, 365);
+assert.equal(MAX_SCENARIO_WAIT_HOURS, 8760);
+assert.deepEqual(decomposeWaitMinutes(0), { unit: 'immediate', value: 0 });
+assert.deepEqual(decomposeWaitMinutes(45), { unit: 'minutes', value: 45 });
+assert.deepEqual(decomposeWaitMinutes(120), { unit: 'hours', value: 2 });
+assert.deepEqual(decomposeWaitMinutes(2160), { unit: 'hours', value: 36 });
+assert.deepEqual(decomposeWaitMinutes(180 * 1440), { unit: 'days', value: 180 });
+assert.deepEqual(decomposeWaitMinutes(365 * 1440), { unit: 'days', value: 365 });
+
+assert.equal(composeWaitMinutes('immediate', 10), 0);
+assert.equal(composeWaitMinutes('hours', 36), 2160);
+assert.equal(composeWaitMinutes('days', 180), 180 * 1440);
+assert.equal(composeWaitMinutes('days', 500), 365 * 1440);
+assert.equal(composeWaitMinutes('hours', 99999), 365 * 1440);
+
+assert.equal(formatScenarioWaitMinutes(2160), '36時間後');
+assert.equal(formatScenarioWaitMinutes(180 * 1440), '180日後');
+assert.equal(formatScenarioWaitMinutes(365 * 1440), '365日後');
+
+// 180 days from 2026-11-10 JST at 10:00 JST
+assert.equal(
+  calculateDueAt(180 * 1440, '10:00', new Date('2026-11-10T08:30:00+09:00')),
+  new Date('2027-05-09T10:00:00+09:00').toISOString()
+);
+
+const inspectorSource = readFileSync(
+  new URL('../src/components/marketing/FlowStepInspectorModal.tsx', import.meta.url),
+  'utf-8'
+);
+assert.ok(inspectorSource.includes('decomposeWaitMinutes'));
+assert.ok(inspectorSource.includes('composeWaitMinutes'));
+assert.ok(inspectorSource.includes('MAX_SCENARIO_WAIT_DAYS'));
+assert.ok(inspectorSource.includes('タグ付与を含む1日以上のステップで、指定時刻（JST）に予約します'));
 console.log('  ✓ passed');
 
 console.log('=== All Outreach Footer & Follow-up Tests Passed! ===');

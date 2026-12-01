@@ -168,6 +168,48 @@ export function calculateDueAt(
   return new Date(jstIso).toISOString();
 }
 
+export const MAX_SCENARIO_WAIT_DAYS = 365;
+export const MAX_SCENARIO_WAIT_HOURS = MAX_SCENARIO_WAIT_DAYS * 24;
+export const MAX_SCENARIO_WAIT_MINUTES = MAX_SCENARIO_WAIT_DAYS * 1440;
+export type WaitTimingUnit = 'immediate' | 'minutes' | 'hours' | 'days';
+
+/**
+ * waitMinutes をUI編集用の単位（即時 / 分後 / 時間後 / 日後）と数値へ分解する。
+ */
+export function decomposeWaitMinutes(waitMinutes?: number | null): {
+  unit: WaitTimingUnit;
+  value: number;
+} {
+  const raw = Number(waitMinutes || 0);
+  if (!Number.isFinite(raw) || raw <= 0) {
+    return { unit: 'immediate', value: 0 };
+  }
+  const clamped = Math.min(MAX_SCENARIO_WAIT_MINUTES, Math.round(raw));
+  if (clamped % 1440 === 0) {
+    return { unit: 'days', value: Math.max(1, Math.round(clamped / 1440)) };
+  }
+  if (clamped % 60 === 0) {
+    return { unit: 'hours', value: Math.max(1, Math.round(clamped / 60)) };
+  }
+  return { unit: 'minutes', value: clamped };
+}
+
+/**
+ * UI編集用の単位と数値を waitMinutes（分）へ合成する。最大365日（525,600分）。
+ */
+export function composeWaitMinutes(unit: WaitTimingUnit, value: number): number {
+  if (unit === 'immediate') return 0;
+  const safe = Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
+  if (safe <= 0) return 0;
+  if (unit === 'days') {
+    return Math.min(MAX_SCENARIO_WAIT_MINUTES, safe * 1440);
+  }
+  if (unit === 'hours') {
+    return Math.min(MAX_SCENARIO_WAIT_MINUTES, safe * 60);
+  }
+  return Math.min(MAX_SCENARIO_WAIT_MINUTES, safe);
+}
+
 /**
  * 配信停止（opted_out）などの送信除外条件を判定
  */

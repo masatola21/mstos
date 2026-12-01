@@ -36,7 +36,15 @@ import {
 import { EmailHtmlPreviewCard } from '../common/EmailHtmlPreviewCard';
 import { PlaceholderAssist } from '../common/PlaceholderAssist';
 import { ScenarioDryRunModal } from './ScenarioDryRunModal';
-import { inferScenarioTargetMaterial } from '../../utils/followupStarterScenarios';
+import { formatScenarioWaitMinutes, inferScenarioTargetMaterial } from '../../utils/followupStarterScenarios';
+import {
+  composeWaitMinutes,
+  decomposeWaitMinutes,
+  MAX_SCENARIO_WAIT_DAYS,
+  MAX_SCENARIO_WAIT_HOURS,
+  MAX_SCENARIO_WAIT_MINUTES,
+  type WaitTimingUnit,
+} from '../../utils/automationRuleUtils';
 
 interface FlowStepInspectorModalProps {
   isOpen: boolean;
@@ -99,7 +107,9 @@ export const FlowStepInspectorModal: React.FC<FlowStepInspectorModalProps> = ({
   const [targetMaterial, setTargetMaterial] = useState<'all' | 'management' | 'care'>(
     inferScenarioTargetMaterial(scenario)
   );
-  const [waitDaysInput, setWaitDaysInput] = useState(Math.round((scenario.waitMinutes || 0) / 1440));
+  const initialTiming = decomposeWaitMinutes(scenario.waitMinutes);
+  const [waitUnit, setWaitUnit] = useState<WaitTimingUnit>(initialTiming.unit);
+  const [waitValue, setWaitValue] = useState<number>(initialTiming.value);
   const [sendTimeWindow, setSendTimeWindow] = useState(scenario.sendTimeWindow || '09:00-20:00');
   const [preferredSendTime, setPreferredSendTime] = useState(scenario.preferredSendTime || '');
   const [automationEnabled, setAutomationEnabled] = useState(scenario.automationEnabled || false);
@@ -202,7 +212,9 @@ export const FlowStepInspectorModal: React.FC<FlowStepInspectorModalProps> = ({
     setTrigger(scenario.trigger);
     setTargetTag(scenario.targetTag || '');
     setTargetMaterial(inferScenarioTargetMaterial(scenario));
-    setWaitDaysInput(Math.round((scenario.waitMinutes || 0) / 1440));
+    const syncedTiming = decomposeWaitMinutes(scenario.waitMinutes);
+    setWaitUnit(syncedTiming.unit);
+    setWaitValue(syncedTiming.value);
     setSendTimeWindow(scenario.sendTimeWindow || '09:00-20:00');
     setPreferredSendTime(scenario.preferredSendTime || '');
     setAutomationEnabled(scenario.automationEnabled || false);
@@ -269,12 +281,34 @@ export const FlowStepInspectorModal: React.FC<FlowStepInspectorModalProps> = ({
     return urls;
   }, [flexButtonUrl, messageBody, emailBody]);
 
+  const handleWaitUnitChange = (nextUnit: WaitTimingUnit) => {
+    if (nextUnit === 'immediate') {
+      setWaitUnit('immediate');
+      setWaitValue(0);
+      return;
+    }
+    const currentMinutes = composeWaitMinutes(waitUnit, waitValue);
+    if (nextUnit === 'days') {
+      const nextDays = currentMinutes > 0 ? Math.max(1, Math.round(currentMinutes / 1440)) : 1;
+      setWaitUnit('days');
+      setWaitValue(Math.min(MAX_SCENARIO_WAIT_DAYS, nextDays));
+      return;
+    }
+    if (nextUnit === 'hours') {
+      const nextHours = currentMinutes > 0 ? Math.max(1, Math.round(currentMinutes / 60)) : 1;
+      setWaitUnit('hours');
+      setWaitValue(Math.min(MAX_SCENARIO_WAIT_HOURS, nextHours));
+      return;
+    }
+    const nextMins = currentMinutes > 0 ? Math.max(1, currentMinutes) : 30;
+    setWaitUnit('minutes');
+    setWaitValue(Math.min(MAX_SCENARIO_WAIT_MINUTES, nextMins));
+  };
+
+  const resolvedWaitMinutesPreview = composeWaitMinutes(waitUnit, waitValue);
+
   const handleSave = () => {
-    const initialDays = Math.round((scenario.waitMinutes || 0) / 1440);
-    const resolvedWaitMinutes =
-      waitDaysInput === initialDays && (scenario.waitMinutes || 0) > 0 && (scenario.waitMinutes || 0) < 1440
-        ? scenario.waitMinutes
-        : waitDaysInput * 1440;
+    const resolvedWaitMinutes = composeWaitMinutes(waitUnit, waitValue);
     const updated: MarketingScenario = {
       ...scenario,
       name: name.trim() || scenario.name,
@@ -634,7 +668,12 @@ export const FlowStepInspectorModal: React.FC<FlowStepInspectorModalProps> = ({
               <span>·</span>
               <span>{channel === 'line' ? 'LINE' : channel === 'email' ? 'メール' : 'LINE優先（メール補完）'}</span>
               <span>·</span>
-              <span>{waitDaysInput === 0 ? '即時' : `${waitDaysInput}日後`}</span>
+              <span>
+                {formatScenarioWaitMinutes(resolvedWaitMinutesPreview)}
+                {resolvedWaitMinutesPreview >= 1440 && resolvedWaitMinutesPreview % 1440 === 0 && preferredSendTime
+                  ? ` (${preferredSendTime}頃)`
+                  : ''}
+              </span>
             </div>
             <h3 className="text-base font-bold text-slate-900 truncate mt-0.5">
               {name || 'ステップ設定'}
@@ -705,7 +744,7 @@ export const FlowStepInspectorModal: React.FC<FlowStepInspectorModalProps> = ({
             {/* Compact Top Settings Strip */}
             <div className="px-6 py-3 border-b border-slate-200 bg-slate-50/40 shrink-0 space-y-2.5 text-xs">
               <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-                <div className="md:col-span-5">
+                <div className="md:col-span-4">
                   <label className="text-slate-600 font-semibold block mb-1">ステップ名</label>
                   <input
                     type="text"
@@ -728,24 +767,52 @@ export const FlowStepInspectorModal: React.FC<FlowStepInspectorModalProps> = ({
                   </select>
                 </div>
 
-                <div className="md:col-span-2">
-                  <label className="text-slate-600 font-semibold block mb-1">タイミング</label>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="number"
-                      min={0}
-                      max={90}
-                      value={waitDaysInput}
-                      onChange={(e) => setWaitDaysInput(Math.max(0, parseInt(e.target.value) || 0))}
-                      className="w-16 bg-white border border-slate-200 rounded-lg px-2 py-1.5 text-xs text-slate-900 font-mono text-center font-bold focus:outline-none focus:border-purple-500"
-                    />
-                    <span className="text-slate-600 whitespace-nowrap">
-                      {waitDaysInput === 0 && (scenario.waitMinutes || 0) > 0 && (scenario.waitMinutes || 0) < 1440
-                        ? `${Math.max(1, Math.round((scenario.waitMinutes || 0) / 60))}時間後`
-                        : waitDaysInput === 0
-                        ? '日後（即時）'
-                        : '日後'}
+                <div className="md:col-span-3">
+                  <label className="text-slate-600 font-semibold block mb-1">
+                    タイミング
+                    <span className="ml-1 text-[10px] font-normal text-slate-400">
+                      （時間・最大365日可）
                     </span>
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    {waitUnit !== 'immediate' && (
+                      <input
+                        type="number"
+                        min={1}
+                        max={
+                          waitUnit === 'days'
+                            ? MAX_SCENARIO_WAIT_DAYS
+                            : waitUnit === 'hours'
+                            ? MAX_SCENARIO_WAIT_HOURS
+                            : MAX_SCENARIO_WAIT_MINUTES
+                        }
+                        value={waitValue}
+                        onChange={(e) => {
+                          const maxLimit =
+                            waitUnit === 'days'
+                              ? MAX_SCENARIO_WAIT_DAYS
+                              : waitUnit === 'hours'
+                              ? MAX_SCENARIO_WAIT_HOURS
+                              : MAX_SCENARIO_WAIT_MINUTES;
+                          const parsed = parseInt(e.target.value, 10);
+                          setWaitValue(
+                            Number.isFinite(parsed) ? Math.min(maxLimit, Math.max(0, parsed)) : 0
+                          );
+                        }}
+                        className="w-20 bg-white border border-slate-200 rounded-lg px-2 py-1.5 text-xs text-slate-900 font-mono text-center font-bold focus:outline-none focus:border-purple-500"
+                      />
+                    )}
+                    <select
+                      aria-label="待機時間の単位"
+                      value={waitUnit}
+                      onChange={(e) => handleWaitUnitChange(e.target.value as WaitTimingUnit)}
+                      className="flex-1 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 font-semibold cursor-pointer focus:outline-none focus:border-purple-500"
+                    >
+                      <option value="immediate">即時（0分）</option>
+                      <option value="hours">時間後</option>
+                      <option value="days">日後</option>
+                      <option value="minutes">分後</option>
+                    </select>
                   </div>
                 </div>
 
@@ -764,89 +831,95 @@ export const FlowStepInspectorModal: React.FC<FlowStepInspectorModalProps> = ({
               {/* Collapsible Advanced Trigger & Stop Conditions */}
               {showAdvanced && (
                 <div className="pt-2.5 border-t border-slate-200 grid grid-cols-1 md:grid-cols-4 gap-3 bg-white p-3 rounded-xl border border-slate-200">
-                  <div>
-                    <label className="text-slate-600 font-semibold block mb-1">開始トリガー</label>
-                    <select
-                      value={trigger}
-                      onChange={(e) => setTrigger(e.target.value as MarketingTrigger)}
-                      className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:border-purple-500"
-                    >
-                      <option value="tag_added">指定タグが付いた時</option>
-                      <option value="line_registered">LINE登録された時 ＋ フォロー4日後</option>
-                      <option value="diagnosis_completed">無料診断の回答完了時</option>
-                      <option value="material_requested">資料請求フォーム送信時</option>
-                      <option value="meeting_completed">面談完了時</option>
-                      <option value="report_or_proposal_sent">ご提案書（診断結果含む）・レポート送付時（統合）</option>
-                      <option value="report_approved">診断レポート承認時</option>
-                      <option value="report_sent">診断レポート送付時</option>
-                      <option value="proposal_approved">提案書承認時</option>
-                      <option value="proposal_sent">提案書送付時</option>
-                      <option value="lead_created">見込み客登録時</option>
-                      <option value="outreach_first_sent">営業メール第1通送信時</option>
-                      <option value="booking_created">個別相談予約時</option>
-                      <option value="manual">手動開始</option>
-                    </select>
-                    {trigger === 'line_registered' && (
-                      <p className="mt-1 text-[10px] text-indigo-700 leading-relaxed">
-                        ※ 無反応は2日後〜、LINE分岐（B/C）・人の返信後・診断/資料請求後は各フォロー完了の約4日後から自動合流します（LINE未連携時はメール配信）。
-                      </p>
+                  <div className="space-y-2">
+                    <div>
+                      <label className="text-slate-600 font-semibold block mb-1">開始トリガー</label>
+                      <select
+                        value={trigger}
+                        onChange={(e) => setTrigger(e.target.value as MarketingTrigger)}
+                        className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:border-purple-500"
+                      >
+                        <option value="tag_added">指定タグが付いた時</option>
+                        <option value="line_registered">LINE登録された時 ＋ フォロー4日後</option>
+                        <option value="diagnosis_completed">無料診断の回答完了時</option>
+                        <option value="material_requested">資料請求フォーム送信時</option>
+                        <option value="meeting_completed">面談完了時</option>
+                        <option value="report_or_proposal_sent">ご提案書（診断結果含む）・レポート送付時（統合）</option>
+                        <option value="report_approved">診断レポート承認時</option>
+                        <option value="report_sent">診断レポート送付時</option>
+                        <option value="proposal_approved">提案書承認時</option>
+                        <option value="proposal_sent">提案書送付時</option>
+                        <option value="lead_created">見込み客登録時</option>
+                        <option value="outreach_first_sent">営業メール第1通送信時</option>
+                        <option value="booking_created">個別相談予約時</option>
+                        <option value="manual">手動開始</option>
+                      </select>
+                      {trigger === 'line_registered' && (
+                        <p className="mt-1 text-[10px] text-indigo-700 leading-relaxed">
+                          ※ 無反応は2日後〜、LINE分岐（B/C）・人の返信後・診断/資料請求後は各フォロー完了の約4日後から自動合流します（LINE未連携時はメール配信）。
+                        </p>
+                      )}
+                    </div>
+
+                    {trigger === 'tag_added' && (
+                      <div>
+                        <label className="text-slate-600 font-semibold block mb-1">対象タグ</label>
+                        <select
+                          value={targetTag}
+                          onChange={(e) => setTargetTag(e.target.value)}
+                          className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:border-purple-500"
+                        >
+                          <option value="">すべてのタグ</option>
+                          {UNIFIED_TAG_MASTER.map((t) => (
+                            <option key={t.id} value={t.name}>
+                              {t.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    {trigger === 'material_requested' && (
+                      <div>
+                        <label className="text-slate-600 font-semibold block mb-1">対象資料パターン</label>
+                        <select
+                          value={targetMaterial}
+                          onChange={(e) => setTargetMaterial(e.target.value as 'all' | 'management' | 'care')}
+                          className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:border-purple-500"
+                        >
+                          <option value="management">経営改善実務ガイド向け</option>
+                          <option value="care">介護保険外開業向け</option>
+                          <option value="all">両方の資料（共通）</option>
+                        </select>
+                      </div>
                     )}
                   </div>
 
-                  {trigger === 'tag_added' ? (
-                    <div>
-                      <label className="text-slate-600 font-semibold block mb-1">対象タグ</label>
-                      <select
-                        value={targetTag}
-                        onChange={(e) => setTargetTag(e.target.value)}
-                        className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:border-purple-500"
-                      >
-                        <option value="">すべてのタグ</option>
-                        {UNIFIED_TAG_MASTER.map((t) => (
-                          <option key={t.id} value={t.name}>
-                            {t.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      {trigger === 'material_requested' && (
-                        <div>
-                          <label className="text-slate-600 font-semibold block mb-1">対象資料パターン</label>
-                          <select
-                            value={targetMaterial}
-                            onChange={(e) => setTargetMaterial(e.target.value as 'all' | 'management' | 'care')}
-                            className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:border-purple-500"
-                          >
-                            <option value="management">経営改善実務ガイド向け</option>
-                            <option value="care">介護保険外開業向け</option>
-                            <option value="all">両方の資料（共通）</option>
-                          </select>
-                        </div>
+                  <div>
+                    <label className="text-slate-600 font-semibold block mb-1">希望配信時刻（JST）</label>
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="time"
+                        value={preferredSendTime}
+                        onChange={(e) => setPreferredSendTime(e.target.value)}
+                        className="flex-1 bg-white border border-slate-200 rounded-lg px-2 py-1.5 text-xs text-slate-900 font-mono focus:outline-none focus:border-purple-500"
+                      />
+                      {preferredSendTime && (
+                        <button
+                          type="button"
+                          onClick={() => setPreferredSendTime('')}
+                          className="px-2 py-1.5 text-[11px] rounded-lg border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                        >
+                          解除
+                        </button>
                       )}
-                      <div>
-                        <label className="text-slate-600 font-semibold block mb-1">希望配信時刻（JST）</label>
-                        <div className="flex items-center gap-1">
-                          <input
-                            type="time"
-                            value={preferredSendTime}
-                            onChange={(e) => setPreferredSendTime(e.target.value)}
-                            className="flex-1 bg-white border border-slate-200 rounded-lg px-2 py-1.5 text-xs text-slate-900 font-mono focus:outline-none focus:border-purple-500"
-                          />
-                          {preferredSendTime && (
-                            <button
-                              type="button"
-                              onClick={() => setPreferredSendTime('')}
-                              className="px-2 py-1.5 text-[11px] rounded-lg border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 cursor-pointer"
-                            >
-                              解除
-                            </button>
-                          )}
-                        </div>
-                      </div>
                     </div>
-                  )}
+                    <p className="mt-1 text-[10px] text-slate-500 leading-relaxed">
+                      {resolvedWaitMinutesPreview > 0 && resolvedWaitMinutesPreview % 1440 === 0
+                        ? '※ タグ付与を含む1日以上のステップで、指定時刻（JST）に予約します。'
+                        : '※ 1日後以上のステップに適用（即時・時間/分指定では経過時間＋時間帯ガードを使用）。'}
+                    </p>
+                  </div>
 
                   <div>
                     <label className="text-slate-600 font-semibold block mb-1">配信時間帯ガード</label>
@@ -857,6 +930,9 @@ export const FlowStepInspectorModal: React.FC<FlowStepInspectorModalProps> = ({
                       placeholder="09:00-20:00"
                       className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 font-mono focus:outline-none focus:border-purple-500"
                     />
+                    <p className="mt-1 text-[10px] text-slate-500 leading-relaxed">
+                      ※ JST時間外なら次の開始時刻へ自動で繰り越します。
+                    </p>
                   </div>
 
                   <div className="flex flex-col justify-center gap-1.5">
@@ -1347,7 +1423,9 @@ export const FlowStepInspectorModal: React.FC<FlowStepInspectorModalProps> = ({
             name,
             channel,
             trigger,
-            waitMinutes: waitDaysInput * 1440,
+            targetTag: trigger === 'tag_added' ? targetTag.trim() || undefined : undefined,
+            targetMaterial: trigger === 'material_requested' ? targetMaterial : undefined,
+            waitMinutes: composeWaitMinutes(waitUnit, waitValue),
             emailSubject,
             emailBody,
             messageBody,

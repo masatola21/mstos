@@ -502,7 +502,9 @@ export function formatScenarioWaitMinutes(waitMinutes?: number | null): string {
   const mins = Number(waitMinutes || 0);
   if (!Number.isFinite(mins) || mins <= 0) return '即時';
   if (mins < 60) return `${Math.round(mins)}分後`;
-  if (mins < 1440) return `${Math.round(mins / 60)}時間後`;
+  if (mins % 1440 === 0) return `${Math.round(mins / 1440)}日後`;
+  if (mins % 60 === 0) return `${Math.round(mins / 60)}時間後`;
+  if (mins < 1440) return `${Math.round(mins)}分後`;
   return `${Math.round(mins / 1440)}日後`;
 }
 
