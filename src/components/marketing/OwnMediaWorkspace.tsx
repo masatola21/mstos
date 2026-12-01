@@ -3,7 +3,17 @@ import { getSupabase, getAuthHeaders, getSessionUserFast } from '../../lib/supab
 import { Plus, Save, Trash2, Sparkles, RefreshCw, Globe, ExternalLink, Send, CheckCircle2, AlertCircle, Wrench, FileText, ArrowRight, Code2, Zap, Layers, Pencil, TrendingUp, BarChart2, Edit3, ChevronRight, Upload, Key, FileSpreadsheet, HelpCircle, X, Film, BookOpen, Image as ImageIcon } from 'lucide-react';
 import { MEDIA_TEMPLATE_ARTICLES } from '../../data/mediaTemplateArticles';
 import { HpProductListingManager } from './HpProductListingManager';
-import { parseSeoCsv, resolvePageInfo, type ParseCsvResult } from '../../utils/seoCsvParser';
+import {
+  buildCanonicalHpUrl,
+  buildDeterministicSeoRecordId,
+  deduplicateStoredSeoRecords,
+  getSeoRecordDedupKey,
+  mergeIncomingSeoRows,
+  parseSeoCsv,
+  resolvePageInfo,
+  type MergeableSeoItem,
+  type ParseCsvResult,
+} from '../../utils/seoCsvParser';
 import { parseVideoEmbed } from '../../utils/mediaVideoEmbed';
 import type { VideoToArticleDraftPayload } from '../../utils/videoSocialLink';
 import { loadKnowledgeItems } from '../../utils/storage';
@@ -181,6 +191,7 @@ export const OwnMediaWorkspace: React.FC<{
   // Google Search Console 同期用ステート
   const [gscSyncing, setGscSyncing] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [cleaningSeoDupes, setCleaningSeoDupes] = useState(false);
 
   // Vercel Deploy Hook テスト状態
   const [testingDeployHook, setTestingDeployHook] = useState(false);
@@ -457,7 +468,25 @@ export const OwnMediaWorkspace: React.FC<{
   }, [DEFAULT_OFFICIAL_MEDIA, rows, customSiteUrl, customMediaUrl]);
 
   const articles = useMemo(() => rows.filter((r) => r.record_type === 'article'), [rows]);
+  const publishedArticles = useMemo(
+    () => articles.filter((a) => ['公開', 'published', '公開済み'].includes(a.status || a.payload?.publishStatus || '')),
+    [articles],
+  );
+  const publishedProducts = useMemo(
+    () =>
+      rows.filter(
+        (r) =>
+          r.record_type === 'product' &&
+          ['公開', 'published', '公開済み'].includes(r.status || r.payload?.publishStatus || ''),
+      ),
+    [rows],
+  );
+  const hasDeployHook = useMemo(
+    () => Boolean(media[0]?.payload?.vercelDeployHook?.startsWith('https://')),
+    [media],
+  );
   const seoList = useMemo(() => rows.filter((r) => r.record_type === 'seo'), [rows]);
+  const dedupedSeo = useMemo(() => deduplicateStoredSeoRecords(seoList, articles), [seoList, articles]);
   const rewriteList = useMemo(() => rows.filter((r) => r.record_type === 'rewrite'), [rows]);
 
   const reset = () => {
@@ -726,6 +755,18 @@ export const OwnMediaWorkspace: React.FC<{
     setRows((p) => [{ ...row } as Row, ...p.filter((r) => r.id !== id)]);
     setForm(false);
     setEditing(null);
+
+    if (currentRecordType === 'article' && status === '公開') {
+      const deployRes = await kickDeployHook(payloadToSave.mediaId);
+      setNotice(
+        '保存しました。' +
+          (deployRes.triggered
+            ? '（HPの静的HTML / サイトマップ更新デプロイも自動送信しました）'
+            : '（HPのブラウザ表示には即時反映されます）'),
+      );
+      return;
+    }
+
     setNotice('保存しました。');
   };
 
@@ -766,9 +807,20 @@ export const OwnMediaWorkspace: React.FC<{
     setCsvError('');
     try {
       const today = new Date().toISOString().slice(0, 10);
-      const newRows: Row[] = csvParsed.rows.map((row, idx) => {
-        const id = `seo-csv-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
-        const displayLabel = row.resolvedTitle || (row.targetType === 'query' ? `🔍 ${row.target}` : (row.matchedArticleTitle || row.target));
+      const nowIso = new Date().toISOString();
+      const mergedRows = mergeIncomingSeoRows(csvParsed.rows, articles);
+      const obsoleteIdSet = new Set<string>();
+
+      const newRows: Row[] = mergedRows.map((item) => {
+        const existingPrimary = dedupedSeo.keyToRecord.get(item.targetKey);
+        const id = existingPrimary?.id || buildDeterministicSeoRecordId(item.targetKey);
+        seoList.forEach((existing) => {
+          if (existing.id !== id && getSeoRecordDedupKey(existing, articles) === item.targetKey) {
+            obsoleteIdSet.add(existing.id);
+          }
+        });
+        const displayLabel = item.resolvedTitle || (item.targetType === 'query' ? `🔍 ${item.target}` : (item.matchedArticleTitle || item.target));
+        const pageUrl = item.targetType === 'page' ? (item.canonicalUrl || buildCanonicalHpUrl(item.target, customSiteUrl || 'https://corp.mstcorp.info') || item.target) : '';
         return {
           user_id: userId,
           id,
@@ -777,30 +829,37 @@ export const OwnMediaWorkspace: React.FC<{
           product_id: null,
           status: null,
           payload: {
-            articleId: row.matchedArticleId || '',
-            impressions: String(row.impressions),
-            clicks: String(row.clicks),
-            avgPosition: String(row.avgPosition),
-            ctr: `${row.ctr}%`,
+            ...(existingPrimary?.payload?.leads ? { leads: existingPrimary.payload.leads } : {}),
+            articleId: item.matchedArticleId || existingPrimary?.payload?.articleId || '',
+            impressions: String(item.impressions),
+            clicks: String(item.clicks),
+            avgPosition: String(item.avgPosition),
+            ctr: `${item.ctr}%`,
             source: 'csv',
-            pageUrl: row.targetType === 'page' ? row.target : '',
-            cleanPath: row.cleanPath || '',
-            query: row.targetType === 'query' ? row.target : '',
+            pageUrl,
+            cleanPath: item.cleanPath || '',
+            query: item.targetType === 'query' ? item.target : '',
             resolvedTitle: displayLabel,
-            memo: `Search Console CSVより一括取り込み（${row.targetType === 'query' ? '検索クエリ' : 'ページ別'}）`,
+            memo: `Search Console CSVより一括取り込み（${item.targetType === 'query' ? '検索クエリ' : 'ページ別'}）`,
           },
-          updated_at: new Date().toISOString(),
+          updated_at: nowIso,
         };
       });
 
       const { error: upsertErr } = await db.from('mst_ai_acquisition_records').upsert(newRows, { onConflict: 'user_id,id' });
       if (upsertErr) throw upsertErr;
 
-      setRows((prev) => [...newRows, ...prev]);
+      const obsoleteIds = Array.from(obsoleteIdSet);
+      if (obsoleteIds.length > 0) {
+        await db.from('mst_ai_acquisition_records').delete().eq('user_id', userId).in('id', obsoleteIds);
+      }
+
+      const replaceOrRemoveIds = new Set([...newRows.map((n) => n.id), ...obsoleteIds]);
+      setRows((prev) => [...newRows, ...prev.filter((r) => !replaceOrRemoveIds.has(r.id))]);
       setShowCsvModal(false);
       setCsvParsed(null);
       setCsvFile(null);
-      setNotice(`${newRows.length} 件のSEO実績データを一括登録しました！`);
+      setNotice(`${newRows.length} 件のSEO実績データを反映しました（同一ページ・クエリは重複せず最新値に更新）。`);
     } catch (err: any) {
       setCsvError('取り込みに失敗しました: ' + (err?.message || err));
     } finally {
@@ -859,10 +918,38 @@ export const OwnMediaWorkspace: React.FC<{
       const db = getSupabase();
       if (!db || !userId) throw new Error('Supabaseに接続してください。');
       const today = new Date().toISOString().slice(0, 10);
-      const newRows: Row[] = data.rows.map((r, idx) => {
+      const nowIso = new Date().toISOString();
+
+      const rawItems: MergeableSeoItem[] = data.rows.map((r) => {
         const target = r.keys?.[0] || '';
         const resolved = resolvePageInfo(target, articles);
-        const id = `seo-gsc-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
+        return {
+          target,
+          targetType: resolved.pageType === 'query' ? 'query' : 'page',
+          impressions: r.impressions,
+          clicks: r.clicks,
+          avgPosition: r.position,
+          ctr: r.ctr,
+          matchedArticleId: resolved.matchedArticleId,
+          matchedArticleTitle: resolved.matchedArticleTitle,
+          resolvedTitle: resolved.displayName,
+          cleanPath: resolved.cleanPath,
+        };
+      });
+
+      const mergedRows = mergeIncomingSeoRows(rawItems, articles);
+      const obsoleteIdSet = new Set<string>();
+
+      const newRows: Row[] = mergedRows.map((item) => {
+        const existingPrimary = dedupedSeo.keyToRecord.get(item.targetKey);
+        const id = existingPrimary?.id || buildDeterministicSeoRecordId(item.targetKey);
+        seoList.forEach((existing) => {
+          if (existing.id !== id && getSeoRecordDedupKey(existing, articles) === item.targetKey) {
+            obsoleteIdSet.add(existing.id);
+          }
+        });
+        const pageUrl = item.canonicalUrl || buildCanonicalHpUrl(item.target, customSiteUrl || 'https://corp.mstcorp.info') || item.target;
+        const resolved = resolvePageInfo(pageUrl, articles);
         return {
           user_id: userId,
           id,
@@ -871,32 +958,66 @@ export const OwnMediaWorkspace: React.FC<{
           product_id: null,
           status: null,
           payload: {
-            articleId: resolved.matchedArticleId || '',
-            impressions: String(r.impressions),
-            clicks: String(r.clicks),
-            avgPosition: String(r.position),
-            ctr: `${r.ctr}%`,
+            ...(existingPrimary?.payload?.leads ? { leads: existingPrimary.payload.leads } : {}),
+            articleId: item.matchedArticleId || resolved.matchedArticleId || existingPrimary?.payload?.articleId || '',
+            impressions: String(item.impressions),
+            clicks: String(item.clicks),
+            avgPosition: String(item.avgPosition),
+            ctr: `${item.ctr}%`,
             source: 'gsc_api',
-            pageUrl: target,
+            pageUrl,
             cleanPath: resolved.cleanPath,
             pageType: resolved.pageType,
             resolvedTitle: resolved.displayName,
             memo: `Search Console API自動同期（${data.startDate}〜${data.endDate}）`,
           },
-          updated_at: new Date().toISOString(),
+          updated_at: nowIso,
         };
       });
+
       if (newRows.length > 0) {
         await db.from('mst_ai_acquisition_records').upsert(newRows, { onConflict: 'user_id,id' });
-        setRows((prev) => [...newRows, ...prev.filter((r) => !newRows.find((n) => n.id === r.id))]);
+        const obsoleteIds = Array.from(obsoleteIdSet);
+        if (obsoleteIds.length > 0) {
+          await db.from('mst_ai_acquisition_records').delete().eq('user_id', userId).in('id', obsoleteIds);
+        }
+        const replaceOrRemoveIds = new Set([...newRows.map((n) => n.id), ...obsoleteIds]);
+        setRows((prev) => [...newRows, ...prev.filter((r) => !replaceOrRemoveIds.has(r.id))]);
       }
       const syncTime = new Date().toLocaleString('ja-JP');
       setLastSyncedAt(syncTime);
-      setNotice(`✅ ${newRows.length} 件のSEO実績をSearch Consoleから自動取得しました！（${data.startDate}〜${data.endDate}）`);
+      setNotice(`✅ ${newRows.length} 件のSEO実績をSearch Consoleから同期・更新しました！（${data.startDate}〜${data.endDate}）`);
     } catch (err: any) {
       alert('同期エラー: ' + (err?.message || String(err)));
     } finally {
       setGscSyncing(false);
+    }
+  };
+
+  const cleanupDuplicateSeoRecords = async () => {
+    if (dedupedSeo.duplicateIds.length === 0) return;
+    const db = getSupabase();
+    if (!db || !userId) {
+      setError('Supabaseに接続してログインしてください。');
+      return;
+    }
+    setCleaningSeoDupes(true);
+    setError('');
+    try {
+      const ids = dedupedSeo.duplicateIds;
+      const { error: delErr } = await db
+        .from('mst_ai_acquisition_records')
+        .delete()
+        .eq('user_id', userId)
+        .in('id', ids);
+      if (delErr) throw delErr;
+      const idSet = new Set(ids);
+      setRows((prev) => prev.filter((r) => !idSet.has(r.id)));
+      setNotice(`重複していたSEO実績データ ${ids.length} 件を整理し、最新データのみ残しました。`);
+    } catch (err: any) {
+      setError('重複データの整理に失敗しました: ' + (err?.message || String(err)));
+    } finally {
+      setCleaningSeoDupes(false);
     }
   };
 
@@ -2073,7 +2194,11 @@ export const OwnMediaWorkspace: React.FC<{
                         className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-700 shadow-xs transition cursor-pointer"
                       >
                         <Save className="h-4 w-4" />
-                        {saving ? '保存中…' : '下書きとして保存'}
+                        {saving
+                          ? '保存中…'
+                          : editing && (editing.status === '公開' || payload.publishStatus === '公開')
+                          ? '変更を保存（公開維持）'
+                          : '下書きとして保存'}
                       </button>
                       <button
                         type="button"
@@ -2623,7 +2748,37 @@ export const OwnMediaWorkspace: React.FC<{
                 <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600 leading-relaxed">
                   <span className="font-bold text-slate-800">📋 使い方：</span>
                   月1回 <a href="https://search.google.com/search-console" target="_blank" rel="noreferrer" className="text-purple-700 underline font-semibold">Google Search Console</a> で記事別のデータを確認
-                  → 「CSV一括取り込み」または「SEO実績を記録」で数値を反映 → 順位・CTRが低い記事を「リライトタスク」に登録して改善管理。
+                  → 「CSV一括取り込み」または「Googleと同期」で数値を反映（同一ページは重複せず更新） → 順位・CTRが低い記事を「リライトタスク」に登録して改善管理。
+                </div>
+
+                {/* HPページ更新・SEO反映状況 */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-700">
+                    <span className="font-bold text-slate-900 flex items-center gap-1.5">
+                      <Globe className="h-3.5 w-3.5 text-purple-600" />
+                      HP更新・SEO反映状況
+                    </span>
+                    <span className="text-[11px] text-slate-600">
+                      公開記事: <strong className="text-slate-900">{publishedArticles.length}件</strong> / 公開商品・ツール: <strong className="text-slate-900">{publishedProducts.length}件</strong>
+                    </span>
+                    <span className="text-[11px] text-emerald-700 font-semibold">
+                      ● ブラウザ表示は公開・編集・削除時に即反映
+                    </span>
+                    <span className={`text-[11px] font-semibold ${hasDeployHook ? 'text-emerald-700' : 'text-amber-700'}`}>
+                      {hasDeployHook
+                        ? '● 静的SEO / サイトマップ自動再構築ON'
+                        : '▲ 静的SEO再構築フック未設定（公開・編集時はライブ表示のみ更新）'}
+                    </span>
+                  </div>
+                  {!hasDeployHook && (
+                    <button
+                      type="button"
+                      onClick={() => setTab('settings')}
+                      className="rounded-lg border border-amber-300 bg-white hover:bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800 cursor-pointer transition"
+                    >
+                      自社HP・連携設定でフック設定
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -2636,7 +2791,7 @@ export const OwnMediaWorkspace: React.FC<{
                 >
                   <BarChart2 className="h-3.5 w-3.5" />
                   SEO実績データ
-                  {seoList.length > 0 && <span className="rounded-full bg-purple-100 text-purple-700 px-1.5 py-0.5 text-[10px] font-bold">{seoList.length}</span>}
+                  {dedupedSeo.unique.length > 0 && <span className="rounded-full bg-purple-100 text-purple-700 px-1.5 py-0.5 text-[10px] font-bold">{dedupedSeo.unique.length}</span>}
                 </button>
                 <button
                   type="button"
@@ -2724,8 +2879,24 @@ export const OwnMediaWorkspace: React.FC<{
                     </form>
                   )}
 
+                  {!form && dedupedSeo.duplicateIds.length > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                      <span className="font-semibold">
+                        同じページ・クエリの重複データが {dedupedSeo.duplicateIds.length} 件あります（画面では最新のみ統合表示しています）。
+                      </span>
+                      <button
+                        type="button"
+                        disabled={cleaningSeoDupes}
+                        onClick={() => void cleanupDuplicateSeoRecords()}
+                        className="rounded-lg border border-amber-300 bg-white hover:bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900 cursor-pointer disabled:opacity-50 transition"
+                      >
+                        {cleaningSeoDupes ? '整理中…' : `重複データを整理（${dedupedSeo.duplicateIds.length}件削除）`}
+                      </button>
+                    </div>
+                  )}
+
                   {!form && (
-                    seoList.length === 0 ? (
+                    dedupedSeo.unique.length === 0 ? (
                       <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center shadow-xs space-y-3">
                         <BarChart2 className="mx-auto h-8 w-8 text-slate-300" />
                         <div>
@@ -2755,7 +2926,7 @@ export const OwnMediaWorkspace: React.FC<{
                       </div>
                     ) : (
                       <div className="space-y-3">
-                        {seoList.map((r) => {
+                        {dedupedSeo.unique.map((r) => {
                           const linkedArticle = articles.find((a) => a.id === r.payload.articleId);
                           const resolved = resolvePageInfo(r.payload.pageUrl || r.payload.query || r.title, articles);
                           const finalArticle = linkedArticle || (resolved.matchedArticleId ? articles.find((a) => a.id === resolved.matchedArticleId) : undefined);
@@ -2781,6 +2952,8 @@ export const OwnMediaWorkspace: React.FC<{
                               ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
                               : resolved.pageType === 'service'
                               ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : resolved.pageType === 'product'
+                              ? 'bg-teal-50 text-teal-700 border-teal-200'
                               : resolved.pageType === 'query'
                               ? 'bg-amber-50 text-amber-700 border-amber-200'
                               : 'bg-slate-100 text-slate-700 border-slate-200';

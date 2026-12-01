@@ -61,7 +61,11 @@ const articles = await getLiveArticles();
       </div>
 
       <!-- 記事グリッド -->
-      <div id="live-media-grid" data-initial-slugs={JSON.stringify(articles.map((a) => a.slug))} class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+      <div
+        id="live-media-grid"
+        data-initial-signature={JSON.stringify(articles.map((a) => [a.slug, a.title, a.category, a.summary, a.heroImage, a.publishedAt]))}
+        class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8"
+      >
         {articles.map((article) => (
           <article data-category={article.categorySlug} class="bg-white rounded-2xl border border-sand-300 shadow-sm overflow-hidden flex flex-col justify-between hover:border-brand-500 hover:shadow-xl transition-all duration-200 group">
             <!-- 視覚的識別サムネイル（16:9比率） -->
@@ -328,11 +332,11 @@ const articles = await getLiveArticles();
     if (!grid) return;
     try {
       const live = await getLiveArticles();
-      const initialRaw = grid.getAttribute('data-initial-slugs') || '[]';
-      const nextSlugs = JSON.stringify(live.map((a) => a.slug));
-      if (initialRaw === nextSlugs) return;
+      const initialRaw = grid.getAttribute('data-initial-signature') || '[]';
+      const nextSignature = JSON.stringify(live.map((a) => [a.slug, a.title, a.category, a.summary, a.heroImage, a.publishedAt]));
+      if (initialRaw === nextSignature) return;
       grid.replaceChildren(...live.map(buildMediaCard));
-      grid.setAttribute('data-initial-slugs', nextSlugs);
+      grid.setAttribute('data-initial-signature', nextSignature);
       applyCategoryFilter(activeCategory);
     } catch {
       // Keep build-time static cards if offline

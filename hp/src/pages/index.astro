@@ -1046,7 +1046,11 @@ const steps = [
         </a>
       </div>
 
-      <div id="live-home-articles-grid" data-initial-slugs={JSON.stringify(liveArticles.slice(0, 3).map((a) => a.slug))} class="grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8">
+      <div
+        id="live-home-articles-grid"
+        data-initial-signature={JSON.stringify(liveArticles.slice(0, 3).map((a) => [a.slug, a.title, a.category, a.summary, a.heroImage, a.publishedAt]))}
+        class="grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8"
+      >
         {liveArticles.slice(0, 3).map((art) => (
           <a
             href={`/media/${art.slug}/`}
@@ -1404,10 +1408,10 @@ const steps = [
     if (!grid) return;
     try {
       const top3 = (await getLiveArticles()).slice(0, 3);
-      const nextSlugs = JSON.stringify(top3.map((a) => a.slug));
-      if (grid.getAttribute('data-initial-slugs') === nextSlugs) return;
+      const nextSignature = JSON.stringify(top3.map((a) => [a.slug, a.title, a.category, a.summary, a.heroImage, a.publishedAt]));
+      if (grid.getAttribute('data-initial-signature') === nextSignature) return;
       grid.replaceChildren(...top3.map(buildHomeArticleCard));
-      grid.setAttribute('data-initial-slugs', nextSlugs);
+      grid.setAttribute('data-initial-signature', nextSignature);
     } catch {
       // Keep build-time static cards if offline
     }

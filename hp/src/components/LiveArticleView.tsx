@@ -89,10 +89,27 @@ export const LiveArticleView: React.FC = () => {
         }
         setArticle(found);
         setStatus('ready');
-        document.title = `${found.title} | 有限会社MST 自社メディア`;
-        const metaDesc = document.querySelector('meta[name="description"]');
-        if (metaDesc && found.summary) {
-          metaDesc.setAttribute('content', found.summary);
+        const fullTitle = `${found.title} | 有限会社MST 自社メディア`;
+        const canonicalUrl = `https://corp.mstcorp.info/media/${encodeURIComponent(found.slug)}/`;
+        document.title = fullTitle;
+        const setMeta = (selector: string, attr: string, value: string) => {
+          const el = document.querySelector(selector);
+          if (el && value) el.setAttribute(attr, value);
+        };
+        setMeta('link[rel="canonical"]', 'href', canonicalUrl);
+        setMeta('meta[name="robots"]', 'content', 'index, follow');
+        if (found.summary) {
+          setMeta('meta[name="description"]', 'content', found.summary);
+          setMeta('meta[property="og:description"]', 'content', found.summary);
+          setMeta('meta[name="twitter:description"]', 'content', found.summary);
+        }
+        setMeta('meta[property="og:title"]', 'content', fullTitle);
+        setMeta('meta[name="twitter:title"]', 'content', fullTitle);
+        setMeta('meta[property="og:url"]', 'content', canonicalUrl);
+        if (found.heroImage) {
+          const imgAbs = found.heroImage.startsWith('/') ? `https://corp.mstcorp.info${found.heroImage}` : found.heroImage;
+          setMeta('meta[property="og:image"]', 'content', imgAbs);
+          setMeta('meta[name="twitter:image"]', 'content', imgAbs);
         }
       })
       .catch(() => {

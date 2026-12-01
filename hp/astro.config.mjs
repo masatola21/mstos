@@ -15,6 +15,8 @@ export default defineConfig({
       applyBaseStyles: false,
     }),
     react(),
-    sitemap(),
+    sitemap({
+      filter: (page) => !page.endsWith('/media/view/') && !page.endsWith('/404/'),
+    }),
   ],
 });

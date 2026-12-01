@@ -35,7 +35,11 @@ const products = await getLiveProducts();
       {products.length === 0 && (
         <p class="text-center text-sm text-gray-500 py-12">現在掲載中の商品・ツールはありません。新着はMST公式LINEでご案内します。</p>
       )}
-      <div id="live-products-grid" data-initial-titles={JSON.stringify(products.map((p) => p.title))} class="grid grid-cols-1 md:grid-cols-2 gap-8">
+      <div
+        id="live-products-grid"
+        data-initial-signature={JSON.stringify(products.map((p) => [p.title, p.category, p.status, p.statusType, p.desc, p.price, p.href || '']))}
+        class="grid grid-cols-1 md:grid-cols-2 gap-8"
+      >
         {products.map((p) => (
           <div class="bg-sand-50 rounded-2xl border border-sand-300 p-8 flex flex-col justify-between hover:shadow-lg transition">
             <div class="space-y-4">
@@ -184,11 +188,11 @@ const products = await getLiveProducts();
     if (!grid) return;
     try {
       const live = await getLiveProducts();
-      const initialRaw = grid.getAttribute('data-initial-titles') || '[]';
-      const nextTitles = JSON.stringify(live.map((p) => p.title));
-      if (initialRaw === nextTitles) return;
+      const initialRaw = grid.getAttribute('data-initial-signature') || '[]';
+      const nextSignature = JSON.stringify(live.map((p) => [p.title, p.category, p.status, p.statusType, p.desc, p.price, p.href || '']));
+      if (initialRaw === nextSignature) return;
       grid.replaceChildren(...live.map(buildProductCard));
-      grid.setAttribute('data-initial-titles', nextTitles);
+      grid.setAttribute('data-initial-signature', nextSignature);
     } catch {
       // Keep build-time static cards if offline
     }
