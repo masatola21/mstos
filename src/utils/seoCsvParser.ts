@@ -659,3 +659,79 @@ export function parseSeoCsv(
     errors: [],
   };
 }
+
+export interface ArticleSeoReadiness {
+  score: number;
+  titleLength: number;
+  hasMetaDescription: boolean;
+  hasSlug: boolean;
+  hasEyecatch: boolean;
+  hasKeyword: boolean;
+  issues: string[];
+}
+
+export function evaluateArticleSeoReadiness(article: {
+  title: string;
+  payload?: Record<string, string>;
+}): ArticleSeoReadiness {
+  const p = article.payload || {};
+  const titleLength = (article.title || '').trim().length;
+  const hasTitle = titleLength > 0;
+  const hasMetaDescription = Boolean((p.metaDescription || p.excerpt || '').trim());
+  const hasSlug = Boolean((p.slug || '').trim());
+  const hasEyecatch = Boolean((p.heroImage || p.thumbnailUrl || p.thumbnail || p.image || '').trim());
+  const hasKeyword = Boolean((p.keyword || '').trim());
+
+  const issues: string[] = [];
+  if (!hasTitle) issues.push('タイトル未設定');
+  if (!hasMetaDescription) issues.push('メタ説明未設定');
+  if (!hasSlug) issues.push('スラッグ未設定');
+  if (!hasEyecatch) issues.push('OGP画像未指定');
+  if (!hasKeyword) issues.push('狙うKW未設定');
+
+  const score =
+    (hasTitle ? 25 : 0) +
+    (hasMetaDescription ? 25 : 0) +
+    (hasSlug ? 15 : 0) +
+    (hasEyecatch ? 20 : 0) +
+    (hasKeyword ? 15 : 0);
+
+  return {
+    score,
+    titleLength,
+    hasMetaDescription,
+    hasSlug,
+    hasEyecatch,
+    hasKeyword,
+    issues,
+  };
+}
+
+export function findSeoRecordForArticle<T extends StoredSeoRecordLike>(
+  seoRecords: T[],
+  article: { id: string; title: string; payload?: { slug?: string } },
+): T | undefined {
+  return seoRecords.find((record) => {
+    if (record.payload?.articleId && record.payload.articleId === article.id) {
+      return true;
+    }
+    const target = (record.payload?.pageUrl || record.payload?.cleanPath || '').trim();
+    if (!target) return false;
+    const resolved = resolvePageInfo(target, [article]);
+    return resolved.matchedArticleId === article.id;
+  });
+}
+
+export function findSeoRecordForPath<T extends StoredSeoRecordLike>(
+  seoRecords: T[],
+  targetPath: string,
+): T | undefined {
+  const normalizedTarget = canonicalizePathname(targetPath);
+  return seoRecords.find((record) => {
+    const raw = (record.payload?.pageUrl || record.payload?.cleanPath || '').trim();
+    if (!raw) return false;
+    const resolved = resolvePageInfo(raw);
+    return resolved.cleanPath.toLowerCase() === normalizedTarget.toLowerCase();
+  });
+}
+

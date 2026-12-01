@@ -7,6 +7,9 @@ import {
   buildCanonicalHpUrl,
   buildDeterministicSeoRecordId,
   deduplicateStoredSeoRecords,
+  evaluateArticleSeoReadiness,
+  findSeoRecordForArticle,
+  findSeoRecordForPath,
   getSeoRecordDedupKey,
   mergeIncomingSeoRows,
   parseSeoCsv,
@@ -117,8 +120,8 @@ export const OwnMediaWorkspace: React.FC<{
   const [form, setForm] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // SEO分析＆リライト統合タブ用: サブモード ('seo' | 'rewrite')
-  const [seoSubMode, setSeoSubMode] = useState<'seo' | 'rewrite'>('seo');
+  // SEO分析＆リライト統合タブ用: サブモード ('seo' | 'content' | 'rewrite')
+  const [seoSubMode, setSeoSubMode] = useState<'seo' | 'content' | 'rewrite'>('seo');
 
   // 記事作成の材料・SNS連携・AI生成状態
   const [knowledgeItems, setKnowledgeItems] = useState<KnowledgeItem[]>(() => loadKnowledgeItems());
@@ -472,14 +475,21 @@ export const OwnMediaWorkspace: React.FC<{
     () => articles.filter((a) => ['公開', 'published', '公開済み'].includes(a.status || a.payload?.publishStatus || '')),
     [articles],
   );
+  const allProducts = useMemo(
+    () =>
+      rows
+        .filter((r) => r.record_type === 'product')
+        .sort(
+          (a, b) =>
+            Number(a.payload?.sortOrder || 999) - Number(b.payload?.sortOrder || 999) ||
+            String(b.updated_at || '').localeCompare(String(a.updated_at || '')),
+        ),
+    [rows],
+  );
   const publishedProducts = useMemo(
     () =>
-      rows.filter(
-        (r) =>
-          r.record_type === 'product' &&
-          ['公開', 'published', '公開済み'].includes(r.status || r.payload?.publishStatus || ''),
-      ),
-    [rows],
+      allProducts.filter((r) => ['公開', 'published', '公開済み'].includes(r.status || r.payload?.publishStatus || '')),
+    [allProducts],
   );
   const hasDeployHook = useMemo(
     () => Boolean(media[0]?.payload?.vercelDeployHook?.startsWith('https://')),
@@ -732,7 +742,7 @@ export const OwnMediaWorkspace: React.FC<{
     setSaving(true);
     setError('');
     const id = editing?.id || `${tab === 'settings' ? 'media' : tab === 'articles' ? 'article' : tab}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const currentRecordType: Kind = tab === 'settings' ? 'media' : tab === 'articles' ? 'article' : tab === 'seo' ? seoSubMode : (tab as Kind);
+    const currentRecordType: Kind = tab === 'settings' ? 'media' : tab === 'articles' ? 'article' : tab === 'seo' ? (seoSubMode === 'rewrite' ? 'rewrite' : 'seo') : (tab as Kind);
     const status = currentRecordType === 'article' ? payloadToSave.publishStatus || '下書き' : payloadToSave.status || null;
 
     const row = {
@@ -2752,38 +2762,43 @@ export const OwnMediaWorkspace: React.FC<{
                 </div>
 
                 {/* HPページ更新・SEO反映状況 */}
-                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-700">
-                    <span className="font-bold text-slate-900 flex items-center gap-1.5">
-                      <Globe className="h-3.5 w-3.5 text-purple-600" />
-                      HP更新・SEO反映状況
-                    </span>
-                    <span className="text-[11px] text-slate-600">
-                      公開記事: <strong className="text-slate-900">{publishedArticles.length}件</strong> / 公開商品・ツール: <strong className="text-slate-900">{publishedProducts.length}件</strong>
-                    </span>
-                    <span className="text-[11px] text-emerald-700 font-semibold">
-                      ● ブラウザ表示は公開・編集・削除時に即反映
-                    </span>
-                    <span className={`text-[11px] font-semibold ${hasDeployHook ? 'text-emerald-700' : 'text-amber-700'}`}>
-                      {hasDeployHook
-                        ? '● 静的SEO / サイトマップ自動再構築ON'
-                        : '▲ 静的SEO再構築フック未設定（公開・編集時はライブ表示のみ更新）'}
-                    </span>
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-700">
+                      <span className="font-bold text-slate-900 flex items-center gap-1.5">
+                        <Globe className="h-3.5 w-3.5 text-purple-600" />
+                        HP更新・SEO反映状況
+                      </span>
+                      <span className="text-[11px] text-slate-600">
+                        公開記事: <strong className="text-slate-900">{publishedArticles.length}件</strong> / 公開商品・ツール: <strong className="text-slate-900">{publishedProducts.length}件</strong>
+                      </span>
+                      <span className="text-[11px] text-emerald-700 font-semibold">
+                        ● 記事・商品ツールの変更は「公開コンテンツSEO」へ即時反映
+                      </span>
+                      <span className={`text-[11px] font-semibold ${hasDeployHook ? 'text-emerald-700' : 'text-amber-700'}`}>
+                        {hasDeployHook
+                          ? '● 静的SEO / サイトマップ自動再構築ON'
+                          : '▲ 静的SEO再構築フック未設定'}
+                      </span>
+                    </div>
+                    {!hasDeployHook && (
+                      <button
+                        type="button"
+                        onClick={() => setTab('settings')}
+                        className="rounded-lg border border-amber-300 bg-white hover:bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800 cursor-pointer transition"
+                      >
+                        自社HP・連携設定でフック設定
+                      </button>
+                    )}
                   </div>
-                  {!hasDeployHook && (
-                    <button
-                      type="button"
-                      onClick={() => setTab('settings')}
-                      className="rounded-lg border border-amber-300 bg-white hover:bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800 cursor-pointer transition"
-                    >
-                      自社HP・連携設定でフック設定
-                    </button>
-                  )}
+                  <p className="text-[11px] text-slate-500">
+                    ※ 記事や商品・ツールを更新するとOS内のSEO診断・紐付け表示は即座に最新化されます。検索順位・表示回数・クリック数はGoogle側の再クロール後に「Googleと同期」またはCSV取り込みで反映されます。
+                  </p>
                 </div>
               </div>
 
-              {/* サブタブ切替: SEO実績 ↔ リライトタスク */}
-              <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 w-fit">
+              {/* サブタブ切替: SEO実績 ↔ 公開コンテンツSEO ↔ リライトタスク */}
+              <div className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 w-fit">
                 <button
                   type="button"
                   onClick={() => { setSeoSubMode('seo'); setForm(false); }}
@@ -2792,6 +2807,17 @@ export const OwnMediaWorkspace: React.FC<{
                   <BarChart2 className="h-3.5 w-3.5" />
                   SEO実績データ
                   {dedupedSeo.unique.length > 0 && <span className="rounded-full bg-purple-100 text-purple-700 px-1.5 py-0.5 text-[10px] font-bold">{dedupedSeo.unique.length}</span>}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setSeoSubMode('content'); setForm(false); }}
+                  className={`flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition cursor-pointer ${seoSubMode === 'content' ? 'bg-white text-purple-700 shadow-2xs border border-purple-200' : 'text-slate-600 hover:text-slate-900'}`}
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  公開コンテンツSEO（記事・商品）
+                  <span className="rounded-full bg-emerald-100 text-emerald-700 px-1.5 py-0.5 text-[10px] font-bold">
+                    {articles.length + (allProducts.length > 0 ? 1 : 0)}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -2966,6 +2992,15 @@ export const OwnMediaWorkspace: React.FC<{
                                     <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-bold ${badgeStyle}`}>
                                       {finalArticle ? '自社記事' : resolved.typeLabel}
                                     </span>
+                                    {finalArticle && (
+                                      <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-bold ${
+                                        ['公開', 'published', '公開済み'].includes(finalArticle.status || finalArticle.payload?.publishStatus || '')
+                                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                          : 'bg-slate-100 text-slate-600 border-slate-200'
+                                      }`}>
+                                        {['公開', 'published', '公開済み'].includes(finalArticle.status || finalArticle.payload?.publishStatus || '') ? '公開中' : '下書き'}
+                                      </span>
+                                    )}
                                     {recordDate && (
                                       <span className="text-[11px] font-mono text-slate-400">
                                         {recordDate}
@@ -3009,8 +3044,34 @@ export const OwnMediaWorkspace: React.FC<{
                                       )}
                                     </div>
                                   )}
+                                  {resolved.pageType === 'product' && (
+                                    <p className="mt-1.5 text-[11px] text-teal-700 bg-teal-50/70 border border-teal-200/70 rounded-lg px-2.5 py-1">
+                                      現在HP掲載中の商品・ツール（{publishedProducts.length}件）: {publishedProducts.length > 0 ? publishedProducts.map((p) => p.title).join(' / ') : '未掲載'}
+                                    </p>
+                                  )}
                                 </div>
                                 <div className="flex gap-2 shrink-0">
+                                  {finalArticle && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setTab('articles');
+                                        edit(finalArticle);
+                                      }}
+                                      className="rounded-lg border border-purple-200 bg-purple-50 px-2 py-1 text-[11px] font-semibold text-purple-700 hover:bg-purple-100 cursor-pointer"
+                                    >
+                                      記事編集
+                                    </button>
+                                  )}
+                                  {resolved.pageType === 'product' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setTab('settings')}
+                                      className="rounded-lg border border-teal-200 bg-teal-50 px-2 py-1 text-[11px] font-semibold text-teal-700 hover:bg-teal-100 cursor-pointer"
+                                    >
+                                      商品管理
+                                    </button>
+                                  )}
                                   {needsRewrite && !form && (
                                     <button
                                       type="button"
@@ -3059,6 +3120,252 @@ export const OwnMediaWorkspace: React.FC<{
                   )}
                 </div>
               )}
+
+              {/* ===== 公開コンテンツSEO（記事・商品ツール連動）サブパネル ===== */}
+              {seoSubMode === 'content' && (() => {
+                const baseSiteUrl = (media[0]?.payload?.url || customSiteUrl || 'https://corp.mstcorp.info').replace(/\/+$/, '');
+                const baseMediaDir = (media[0]?.payload?.mediaUrl || customMediaUrl || `${baseSiteUrl}/media`).replace(/\/+$/, '');
+                const productsSeo = findSeoRecordForPath(dedupedSeo.unique, '/products');
+                const sortedArticles = [...articles].sort((a, b) => {
+                  const aPub = ['公開', 'published', '公開済み'].includes(a.status || a.payload?.publishStatus || '') ? 1 : 0;
+                  const bPub = ['公開', 'published', '公開済み'].includes(b.status || b.payload?.publishStatus || '') ? 1 : 0;
+                  if (aPub !== bPub) return bPub - aPub;
+                  return String(b.updated_at || '').localeCompare(String(a.updated_at || ''));
+                });
+
+                return (
+                  <div className="space-y-4">
+                    {/* 商品・ツール一覧ページ (/products/) SEOカード */}
+                    <article className="rounded-2xl border border-teal-200 bg-white p-4 shadow-xs space-y-3">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 flex-wrap mb-1">
+                            <span className="inline-flex items-center rounded-md border border-teal-200 bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-700">
+                              商品・ツール一覧ページ
+                            </span>
+                            <span className="text-[11px] font-semibold text-slate-600">
+                              公開中 {publishedProducts.length}件 / 全 {allProducts.length}件
+                            </span>
+                          </div>
+                          <h4 className="font-bold text-slate-900 text-sm">🛠️ 業務改善ツール・自社商品一覧</h4>
+                          <div className="flex items-center gap-2 mt-0.5 text-[11px] text-slate-500">
+                            <span className="font-mono">/products/</span>
+                            <a
+                              href={`${baseSiteUrl}/products/`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-0.5 text-purple-600 hover:underline"
+                            >
+                              <ExternalLink className="h-3 w-3" />
+                              ページを開く
+                            </a>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setTab('settings')}
+                          className="rounded-lg border border-teal-300 bg-teal-50 hover:bg-teal-100 px-3 py-1.5 text-xs font-bold text-teal-800 cursor-pointer"
+                        >
+                          商品・ツールを編集
+                        </button>
+                      </div>
+
+                      {productsSeo ? (
+                        <div className="grid grid-cols-4 gap-2">
+                          {[
+                            { label: '表示回数', value: `${Number(productsSeo.payload.impressions || 0).toLocaleString()}回` },
+                            { label: 'クリック', value: `${Number(productsSeo.payload.clicks || 0).toLocaleString()}回` },
+                            {
+                              label: 'CTR',
+                              value:
+                                Number(productsSeo.payload.impressions || 0) > 0
+                                  ? ((Number(productsSeo.payload.clicks || 0) / Number(productsSeo.payload.impressions || 1)) * 100).toFixed(1) + '%'
+                                  : '-',
+                            },
+                            {
+                              label: '平均順位',
+                              value: productsSeo.payload.avgPosition ? `${Number(productsSeo.payload.avgPosition).toFixed(1)}位` : '-',
+                            },
+                          ].map((stat) => (
+                            <div key={stat.label} className="rounded-lg border border-slate-200 bg-slate-50 p-2 text-center">
+                              <p className="text-[10px] text-slate-500">{stat.label}</p>
+                              <p className="text-sm font-bold text-slate-900">{stat.value}</p>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-slate-500 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2">
+                          Search Consoleの `/products/` 実績はまだ同期されていません（「Googleと同期」またはCSV取り込みで数値が紐付きます）。
+                        </p>
+                      )}
+
+                      {allProducts.length > 0 && (
+                        <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-slate-50/50">
+                          {allProducts.map((prod) => {
+                            const isPub = ['公開', 'published', '公開済み'].includes(prod.status || prod.payload?.publishStatus || '');
+                            const hasDesc = Boolean((prod.payload?.desc || '').trim());
+                            const updatedLabel = prod.updated_at ? prod.updated_at.slice(0, 10) : '';
+                            return (
+                              <div key={prod.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className={`rounded px-1.5 py-0.2 text-[10px] font-bold border ${isPub ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
+                                      {isPub ? 'HP掲載中' : '非公開'}
+                                    </span>
+                                    <span className="font-semibold text-slate-800">{prod.title}</span>
+                                    {prod.payload?.category && (
+                                      <span className="text-[10px] text-slate-500">[{prod.payload.category}]</span>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-2 text-[11px]">
+                                  <span className={hasDesc ? 'text-emerald-700' : 'text-amber-700 font-semibold'}>
+                                    {hasDesc ? '説明文OK' : '説明文未設定'}
+                                  </span>
+                                  {updatedLabel && <span className="font-mono text-slate-400">{updatedLabel}</span>}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </article>
+
+                    {/* 記事別SEOチェック＆Search Console実績連動 */}
+                    {sortedArticles.length === 0 ? (
+                      <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center shadow-xs space-y-2">
+                        <p className="text-sm font-semibold text-slate-700">記事がまだ登録されていません</p>
+                        <button
+                          type="button"
+                          onClick={() => setTab('articles')}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 px-4 py-2 text-xs font-bold text-white cursor-pointer"
+                        >
+                          記事作成・HP公開タブへ
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {sortedArticles.map((article) => {
+                          const isPub = ['公開', 'published', '公開済み'].includes(article.status || article.payload?.publishStatus || '');
+                          const slug = (article.payload?.slug || '').trim() || article.id.replace(/^article-/, '');
+                          const articleUrl = `${baseMediaDir}/${slug}/`;
+                          const readiness = evaluateArticleSeoReadiness(article);
+                          const matchedSeo = findSeoRecordForArticle(dedupedSeo.unique, article);
+                          const imp = matchedSeo ? Number(matchedSeo.payload.impressions || 0) : 0;
+                          const clicks = matchedSeo ? Number(matchedSeo.payload.clicks || 0) : 0;
+                          const ctr = imp > 0 ? ((clicks / imp) * 100).toFixed(1) + '%' : '-';
+                          const pos = matchedSeo?.payload.avgPosition ? `${Number(matchedSeo.payload.avgPosition).toFixed(1)}位` : '-';
+
+                          return (
+                            <article key={article.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs space-y-3">
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5 flex-wrap mb-1">
+                                    <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-bold ${isPub ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
+                                      {isPub ? '公開中' : '下書き'}
+                                    </span>
+                                    <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-bold ${
+                                      readiness.score >= 85
+                                        ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                        : 'bg-amber-50 text-amber-700 border-amber-200'
+                                    }`}>
+                                      SEO設定 {readiness.score}/100
+                                    </span>
+                                    {article.updated_at && (
+                                      <span className="text-[11px] font-mono text-slate-400">
+                                        更新: {article.updated_at.slice(0, 10)}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <h4 className="font-bold text-slate-900 text-sm leading-snug">{article.title}</h4>
+                                  <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-400">
+                                    <span className="font-mono text-slate-500 truncate max-w-[320px]">/media/{slug}/</span>
+                                    {isPub && (
+                                      <a
+                                        href={articleUrl}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="inline-flex items-center gap-0.5 text-purple-600 hover:underline shrink-0"
+                                      >
+                                        <ExternalLink className="h-3 w-3" />
+                                        ページを開く
+                                      </a>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setTab('articles');
+                                      edit(article);
+                                    }}
+                                    className="rounded-lg border border-purple-200 bg-purple-50 hover:bg-purple-100 px-2.5 py-1 text-xs font-semibold text-purple-700 cursor-pointer"
+                                  >
+                                    記事を編集
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSeoSubMode('rewrite');
+                                      setTitle(`【リライト】${article.title}`);
+                                      setPayload({
+                                        articleId: article.id,
+                                        change: readiness.issues.length > 0 ? `未設定項目あり: ${readiness.issues.join('・')}` : '',
+                                      });
+                                      setEditing(null);
+                                      setForm(true);
+                                    }}
+                                    className="rounded-lg border border-orange-200 bg-orange-50 hover:bg-orange-100 px-2.5 py-1 text-xs font-semibold text-orange-700 cursor-pointer"
+                                  >
+                                    リライト登録
+                                  </button>
+                                </div>
+                              </div>
+
+                              {/* オンページSEO設定状況 */}
+                              <div className="flex flex-wrap gap-1.5 text-[11px]">
+                                <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-slate-700">
+                                  タイトル: {readiness.titleLength}字
+                                </span>
+                                <span className={`rounded-md border px-2 py-0.5 ${readiness.hasMetaDescription ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-800 font-semibold'}`}>
+                                  {readiness.hasMetaDescription ? 'メタ説明: 設定済み' : 'メタ説明: 未設定'}
+                                </span>
+                                <span className={`rounded-md border px-2 py-0.5 ${readiness.hasEyecatch ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-50 text-slate-600'}`}>
+                                  {readiness.hasEyecatch ? 'OGP画像: 個別設定' : 'OGP画像: ジャンル自動'}
+                                </span>
+                                <span className={`rounded-md border px-2 py-0.5 ${readiness.hasKeyword ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-800 font-semibold'}`}>
+                                  {readiness.hasKeyword ? `KW: ${article.payload?.keyword}` : '狙うKW: 未設定'}
+                                </span>
+                              </div>
+
+                              {matchedSeo ? (
+                                <div className="grid grid-cols-4 gap-2">
+                                  {[
+                                    { label: '表示回数', value: `${imp.toLocaleString()}回` },
+                                    { label: 'クリック', value: `${clicks.toLocaleString()}回` },
+                                    { label: 'CTR', value: ctr },
+                                    { label: '平均順位', value: pos },
+                                  ].map((stat) => (
+                                    <div key={stat.label} className="rounded-lg border border-slate-200 bg-slate-50 p-2 text-center">
+                                      <p className="text-[10px] text-slate-500">{stat.label}</p>
+                                      <p className="text-sm font-bold text-slate-900">{stat.value}</p>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <p className="text-[11px] text-slate-500 rounded-lg bg-slate-50 border border-slate-200 px-3 py-1.5">
+                                  Search Console実績未連携（Google側のインデックス後に「Googleと同期」またはCSV取り込みで検索順位・クリック数が紐付きます）
+                                </p>
+                              )}
+                            </article>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* ===== リライトタスクサブパネル ===== */}
               {seoSubMode === 'rewrite' && (

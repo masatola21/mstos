@@ -4,6 +4,9 @@ import {
   buildCanonicalHpUrl,
   buildDeterministicSeoRecordId,
   deduplicateStoredSeoRecords,
+  evaluateArticleSeoReadiness,
+  findSeoRecordForArticle,
+  findSeoRecordForPath,
   mergeIncomingSeoRows,
   parseSeoCsv,
   resolvePageInfo,
@@ -174,4 +177,45 @@ test('parseSeoCsv merges duplicate URL variants in exported CSV and generates st
     buildDeterministicSeoRecordId('page:/media/gross-margin-guide'),
     buildDeterministicSeoRecordId('page:/media/gross-margin-guide'),
   );
+});
+
+test('evaluateArticleSeoReadiness and SEO lookup reflect live article and /products updates', () => {
+  const fullArticle = {
+    id: 'article-1700000001-abc123',
+    title: '製造業の粗利改善ガイド（実践編）',
+    payload: {
+      slug: 'gross-margin-guide',
+      metaDescription: '粗利率を改善するための具体的な手順を解説します。',
+      heroImage: 'https://example.com/img.webp',
+      keyword: '製造業 粗利改善',
+    },
+  };
+  const complete = evaluateArticleSeoReadiness(fullArticle);
+  assert.equal(complete.score, 100);
+  assert.deepEqual(complete.issues, []);
+
+  const sparse = evaluateArticleSeoReadiness({
+    title: '下書き記事',
+    payload: {},
+  });
+  assert.equal(sparse.score, 25);
+  assert.equal(sparse.issues.length, 4);
+
+  const seoRecords: StoredSeoRecordLike[] = [
+    {
+      id: 'seo-art-1',
+      title: '2026-12-01 article',
+      payload: { pageUrl: 'https://corp.mstcorp.info/media/gross-margin-guide/', clicks: '22' },
+      updated_at: '2026-12-01T00:00:00Z',
+    },
+    {
+      id: 'seo-prod-1',
+      title: '2026-12-01 products',
+      payload: { pageUrl: 'https://corp.mstcorp.info/products/', clicks: '11' },
+      updated_at: '2026-12-01T00:00:00Z',
+    },
+  ];
+
+  assert.equal(findSeoRecordForArticle(seoRecords, fullArticle)?.id, 'seo-art-1');
+  assert.equal(findSeoRecordForPath(seoRecords, '/products')?.id, 'seo-prod-1');
 });
