@@ -59,6 +59,40 @@ interface FetchSnsStatusResponse {
   error?: string;
 }
 
+function getSnsPanelExpandStorageKey(variant: 'studio' | 'links_hub'): string {
+  return `mst_sns_panel_expanded:${variant}`;
+}
+
+function getSnsPanelFilterStorageKey(variant: 'studio' | 'links_hub'): string {
+  return `mst_sns_panel_filter:${variant}`;
+}
+
+function readStoredPanelBool(key: string): boolean | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const val = window.localStorage.getItem(key);
+    if (val === 'true') return true;
+    if (val === 'false') return false;
+  } catch {}
+  return null;
+}
+
+function writeStoredPanelPref(key: string, value: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {}
+}
+
+function readStoredPanelFilter(key: string): 'configured' | 'all' | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const val = window.localStorage.getItem(key);
+    if (val === 'configured' || val === 'all') return val;
+  } catch {}
+  return null;
+}
+
 export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
   accounts,
   assets,
@@ -68,16 +102,38 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
   onUseForHpArticle,
   variant = 'studio',
 }) => {
+  const expandStorageKey = getSnsPanelExpandStorageKey(variant);
+  const filterStorageKey = getSnsPanelFilterStorageKey(variant);
   const hasConfiguredInitially = accounts.some((a) => isSnsAccountConfigured(a));
-  const [expanded, setExpanded] = useState<boolean>(
-    variant === 'studio' || hasConfiguredInitially
-  );
-  const userToggledExpandRef = useRef<boolean>(false);
 
-  const [filterMode, setFilterMode] = useState<'configured' | 'all'>(() =>
-    hasConfiguredInitially ? 'configured' : 'all'
-  );
-  const userChangedFilterRef = useRef<boolean>(false);
+  const [expanded, setExpanded] = useState<boolean>(() => {
+    const saved = readStoredPanelBool(expandStorageKey);
+    if (saved !== null) return saved;
+    return variant === 'studio' || hasConfiguredInitially;
+  });
+  const userToggledExpandRef = useRef<boolean>(readStoredPanelBool(expandStorageKey) !== null);
+
+  const [filterMode, setFilterMode] = useState<'configured' | 'all'>(() => {
+    const saved = readStoredPanelFilter(filterStorageKey);
+    if (saved !== null) return saved;
+    return hasConfiguredInitially ? 'configured' : 'all';
+  });
+  const userChangedFilterRef = useRef<boolean>(readStoredPanelFilter(filterStorageKey) !== null);
+
+  const setExpandedAndPersist = (next: boolean | ((prev: boolean) => boolean)) => {
+    userToggledExpandRef.current = true;
+    setExpanded((prev) => {
+      const resolved = typeof next === 'function' ? next(prev) : next;
+      writeStoredPanelPref(expandStorageKey, String(resolved));
+      return resolved;
+    });
+  };
+
+  const setFilterModeAndPersist = (next: 'configured' | 'all') => {
+    userChangedFilterRef.current = true;
+    writeStoredPanelPref(filterStorageKey, next);
+    setFilterMode(next);
+  };
 
   // 1行シンプルURL登録バー
   const [quickUrlInput, setQuickUrlInput] = useState<string>('');
@@ -113,7 +169,21 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
     [accounts]
   );
 
-  // 非同期ロードで登録済みアカウントが届いた場合に自動で表示状態を合わせる
+  // variant が切り替わった場合に保存済みの開閉状態を復元
+  useEffect(() => {
+    const savedExpand = readStoredPanelBool(expandStorageKey);
+    userToggledExpandRef.current = savedExpand !== null;
+    if (savedExpand !== null) {
+      setExpanded(savedExpand);
+    }
+    const savedFilter = readStoredPanelFilter(filterStorageKey);
+    userChangedFilterRef.current = savedFilter !== null;
+    if (savedFilter !== null) {
+      setFilterMode(savedFilter);
+    }
+  }, [expandStorageKey, filterStorageKey]);
+
+  // 非同期ロードで登録済みアカウントが届いた場合に自動で表示状態を合わせる（ユーザー手動操作が未設定の場合のみ）
   useEffect(() => {
     if (configuredAccounts.length > 0) {
       if (!userChangedFilterRef.current) {
@@ -349,8 +419,8 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
     }
 
     setQuickUrlInput('');
-    setExpanded(true);
-    setFilterMode('configured');
+    setExpandedAndPersist(true);
+    setFilterModeAndPersist('configured');
     setStatusNotice({
       type: 'success',
       text: `「${targetAccount.label}」のURLを登録し、コンテンツ作成・集客導線の両方に反映しました。最新投稿を確認中…`,
@@ -582,10 +652,7 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
           <div className="inline-flex items-center rounded-lg bg-slate-100 p-0.5 text-xs">
             <button
               type="button"
-              onClick={() => {
-                userChangedFilterRef.current = true;
-                setFilterMode('configured');
-              }}
+              onClick={() => setFilterModeAndPersist('configured')}
               className={`px-2.5 py-1 rounded-md font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
                 filterMode === 'configured'
                   ? 'bg-white text-slate-900 shadow-2xs'
@@ -596,10 +663,7 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => {
-                userChangedFilterRef.current = true;
-                setFilterMode('all');
-              }}
+              onClick={() => setFilterModeAndPersist('all')}
               className={`px-2.5 py-1 rounded-md font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
                 filterMode === 'all'
                   ? 'bg-white text-slate-900 shadow-2xs'
@@ -621,10 +685,7 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
 
           <button
             type="button"
-            onClick={() => {
-              userToggledExpandRef.current = true;
-              setExpanded((v) => !v);
-            }}
+            onClick={() => setExpandedAndPersist((v) => !v)}
             className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-700 transition cursor-pointer whitespace-nowrap shrink-0"
           >
             {expanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
@@ -667,10 +728,8 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  userToggledExpandRef.current = true;
-                  userChangedFilterRef.current = true;
-                  setExpanded(true);
-                  setFilterMode('all');
+                  setExpandedAndPersist(true);
+                  setFilterModeAndPersist('all');
                 }}
                 className="text-purple-700 font-semibold hover:underline whitespace-nowrap shrink-0 cursor-pointer"
               >

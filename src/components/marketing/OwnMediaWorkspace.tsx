@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { getSupabase, getAuthHeaders, getSessionUserFast } from '../../lib/supabaseClient';
 import { Plus, Save, Trash2, Sparkles, RefreshCw, Globe, ExternalLink, Send, CheckCircle2, AlertCircle, Wrench, FileText, ArrowRight, Code2, Zap, Layers, Pencil, TrendingUp, BarChart2, Edit3, ChevronRight, Upload, Key, FileSpreadsheet, HelpCircle, X, Film, BookOpen, Image as ImageIcon } from 'lucide-react';
 import { MEDIA_TEMPLATE_ARTICLES } from '../../data/mediaTemplateArticles';
@@ -26,6 +26,14 @@ import {
 } from '../../utils/snsAccountsRegistry';
 import { loadMasterProductsForMarketing } from '../../utils/marketingProductsLoader';
 import { extractJsonObjectFromAiText, readAiChatResponseText } from '../../utils/aiChatResponse';
+import {
+  MAX_ARTICLE_IMAGE_BYTES,
+  MAX_ARTICLE_IMAGE_SERVER_BYTES,
+  OWN_MEDIA_IMAGES_BUCKET,
+  buildArticleImageStoragePath,
+  extensionForArticleImageMime,
+  normalizeArticleImageMimeType,
+} from '../../utils/articleImageUpload';
 
 type Kind = 'media' | 'article' | 'product' | 'seo' | 'rewrite' | 'attribution';
 type Row = {
@@ -122,6 +130,12 @@ export const OwnMediaWorkspace: React.FC<{
   // CMS投稿状態
   const [cmsPosting, setCmsPosting] = useState<string | null>(null);
   const [cmsResult, setCmsResult] = useState<{ id: string; success: boolean; message: string; url?: string } | null>(null);
+
+  // アイキャッチ画像アップロード状態
+  const articleImageInputRef = useRef<HTMLInputElement | null>(null);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [imageUploadError, setImageUploadError] = useState('');
+  const [showManualImageUrl, setShowManualImageUrl] = useState(false);
 
   // 自社公式HP / オウンドメディア URL設定（localStorage & Supabase連動）
   // メイン公式URL: https://corp.mstcorp.info / https://corp.mstcorp.info/media
@@ -490,6 +504,8 @@ export const OwnMediaWorkspace: React.FC<{
     setAiNotice('');
     setAiError('');
     setCmsResult(null);
+    setImageUploadError('');
+    setShowManualImageUrl(false);
   };
 
   const edit = (r: Row) => {
@@ -512,6 +528,142 @@ export const OwnMediaWorkspace: React.FC<{
     setAiNotice('');
     setAiError('');
     setCmsResult(null);
+    setImageUploadError('');
+    setShowManualImageUrl(false);
+  };
+
+  const readBlobAsDataUrl = (blob: Blob): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('画像ファイルの読み込みに失敗しました。'));
+      reader.readAsDataURL(blob);
+    });
+
+  const optimizeArticleImageIfNeeded = async (
+    file: File,
+  ): Promise<{ blob: Blob; mimeType: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif'; ext: 'jpg' | 'png' | 'webp' | 'gif' }> => {
+    const normalized = normalizeArticleImageMimeType(file.type);
+    if (!normalized) {
+      throw new Error('対応している画像形式は JPG / PNG / WebP / GIF です。');
+    }
+
+    if (normalized === 'image/gif' || file.size <= 2.4 * 1024 * 1024) {
+      if (file.size > MAX_ARTICLE_IMAGE_BYTES) {
+        throw new Error('画像サイズは10MB以下にしてください。');
+      }
+      return {
+        blob: file,
+        mimeType: normalized,
+        ext: extensionForArticleImageMime(normalized),
+      };
+    }
+
+    if (typeof document === 'undefined' || typeof createImageBitmap === 'undefined') {
+      if (file.size > MAX_ARTICLE_IMAGE_BYTES) {
+        throw new Error('画像サイズは10MB以下にしてください。');
+      }
+      return {
+        blob: file,
+        mimeType: normalized,
+        ext: extensionForArticleImageMime(normalized),
+      };
+    }
+
+    const bitmap = await createImageBitmap(file);
+    try {
+      const maxDim = 1600;
+      const scale = Math.min(1, maxDim / Math.max(bitmap.width || 1, bitmap.height || 1));
+      const width = Math.max(1, Math.round((bitmap.width || maxDim) * scale));
+      const height = Math.max(1, Math.round((bitmap.height || maxDim) * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        return { blob: file, mimeType: normalized, ext: extensionForArticleImageMime(normalized) };
+      }
+      ctx.drawImage(bitmap, 0, 0, width, height);
+
+      const targetMime: 'image/webp' | 'image/jpeg' = normalized === 'image/png' ? 'image/webp' : 'image/jpeg';
+      const targetExt = extensionForArticleImageMime(targetMime);
+      const compressed = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob((b) => resolve(b), targetMime, 0.86),
+      );
+      if (compressed && compressed.size > 0 && compressed.size < file.size) {
+        return { blob: compressed, mimeType: targetMime, ext: targetExt };
+      }
+      return { blob: file, mimeType: normalized, ext: extensionForArticleImageMime(normalized) };
+    } finally {
+      bitmap.close?.();
+    }
+  };
+
+  const handleArticleImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setUploadingImage(true);
+    setImageUploadError('');
+
+    try {
+      const prepared = await optimizeArticleImageIfNeeded(file);
+      const db = getSupabase();
+      let uploadedUrl = '';
+      let directErrorMessage = '';
+
+      // 1. 認証済みクライアントから直接 Supabase 公開バケットへアップロード
+      if (db && userId) {
+        const storagePath = buildArticleImageStoragePath(
+          userId,
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : Math.random().toString(36).slice(2, 10),
+          prepared.ext,
+        );
+        const { error: storageErr } = await db.storage
+          .from(OWN_MEDIA_IMAGES_BUCKET)
+          .upload(storagePath, prepared.blob, {
+            contentType: prepared.mimeType,
+            upsert: false,
+          });
+        if (!storageErr) {
+          const { data: pubData } = db.storage.from(OWN_MEDIA_IMAGES_BUCKET).getPublicUrl(storagePath);
+          if (pubData?.publicUrl) {
+            uploadedUrl = pubData.publicUrl;
+          }
+        } else {
+          directErrorMessage = storageErr.message || '';
+        }
+      }
+
+      // 2. バケット未作成等の場合はサーバー経由で公開バケット自動作成＋保存
+      if (!uploadedUrl) {
+        if (prepared.blob.size > MAX_ARTICLE_IMAGE_SERVER_BYTES) {
+          throw new Error('サーバー経由でのアップロード上限（3MB）を超えています。少し小さめの画像をお選びください。');
+        }
+        const dataUrl = await readBlobAsDataUrl(prepared.blob);
+        const authHeaders = await getAuthHeaders();
+        const res = await fetch('/api/marketing/upload-article-image', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...authHeaders },
+          body: JSON.stringify({ dataUrl, filename: file.name }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.success || !data?.url) {
+          throw new Error(data?.error || directErrorMessage || '画像のアップロードに失敗しました。');
+        }
+        uploadedUrl = data.url;
+      }
+
+      setPayload((p) => ({ ...p, thumbnailUrl: uploadedUrl, heroImage: uploadedUrl }));
+      setNotice('アイキャッチ画像をアップロードしました。');
+    } catch (err: any) {
+      setImageUploadError(err?.message || '画像のアップロードに失敗しました。');
+    } finally {
+      setUploadingImage(false);
+    }
   };
 
   const save = async (e?: React.FormEvent, customPayload?: Record<string, string>) => {
@@ -1403,7 +1555,7 @@ export const OwnMediaWorkspace: React.FC<{
                     </div>
                   </div>
 
-                  {/* アイキャッチ画像（個別指定 / カテゴリ自動割り当て） */}
+                  {/* アイキャッチ画像（直接アップロード / HP標準プリセット / カテゴリ自動割り当て） */}
                   {(() => {
                     const customThumb = (payload.thumbnailUrl || '').trim();
                     const categoryDefaultPath = ARTICLE_CATEGORY_DEFAULT_IMAGE[payload.category || '経営改善・利益改善'] || '/images/hero-consulting.jpg';
@@ -1411,6 +1563,7 @@ export const OwnMediaWorkspace: React.FC<{
                     const siteBase = (customSiteUrl || 'https://corp.mstcorp.info').replace(/\/+$/, '');
                     const previewSrc = activeImgPath.startsWith('/') ? `${siteBase}${activeImgPath}` : activeImgPath;
                     const matchedPreset = HP_ARTICLE_PRESET_IMAGES.some((item) => item.value === customThumb) ? customThumb : '';
+                    const isUploadedStorageImage = Boolean(customThumb && !matchedPreset && customThumb.includes('/storage/v1/object/public/'));
 
                     return (
                       <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
@@ -1424,71 +1577,106 @@ export const OwnMediaWorkspace: React.FC<{
                               ? 'bg-purple-50 border-purple-200 text-purple-700'
                               : 'bg-white border-slate-200 text-slate-600'
                           }`}>
-                            {customThumb ? '個別画像を指定中' : `自動割り当て: ${payload.category || '経営改善・利益改善'}`}
+                            {isUploadedStorageImage
+                              ? 'アップロード画像を設定中'
+                              : customThumb
+                              ? '個別画像を指定中'
+                              : `自動割り当て: ${payload.category || '経営改善・利益改善'}`}
                           </span>
                         </div>
 
-                        <div className="grid gap-3 md:grid-cols-[160px_1fr] items-start">
-                          <div className="h-24 w-full rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
+                        <div className="grid gap-3 md:grid-cols-[176px_1fr] items-start">
+                          <div className="h-28 w-full rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
                             <img
                               src={previewSrc}
                               alt="アイキャッチ画像プレビュー"
                               className="h-full w-full object-cover"
                             />
                           </div>
-                          <div className="space-y-2">
-                            <div className="grid gap-2 sm:grid-cols-2">
-                              <div>
-                                <label className="block text-[11px] font-medium text-slate-600">
-                                  HP内の画像プリセットから選択
-                                </label>
-                                <select
-                                  value={matchedPreset}
+                          <div className="space-y-2.5">
+                            <input
+                              ref={articleImageInputRef}
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp,image/gif"
+                              onChange={handleArticleImageFileChange}
+                              className="hidden"
+                            />
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={uploadingImage}
+                                onClick={() => articleImageInputRef.current?.click()}
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition disabled:opacity-50 cursor-pointer"
+                              >
+                                <Upload className="h-3.5 w-3.5" />
+                                {uploadingImage ? '画像をアップロード中…' : '画像をアップロード（JPG / PNG / WebP）'}
+                              </button>
+                              {customThumb && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPayload((p) => ({ ...p, thumbnailUrl: '', heroImage: '' }));
+                                    setImageUploadError('');
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-600 cursor-pointer"
+                                  title="個別指定をクリアしてカテゴリ自動画像に戻す"
+                                >
+                                  自動画像に戻す
+                                </button>
+                              )}
+                            </div>
+
+                            <div className="max-w-md">
+                              <label className="block text-[11px] font-medium text-slate-600">
+                                または HP内の標準画像から選ぶ
+                              </label>
+                              <select
+                                value={matchedPreset}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setPayload((p) => ({ ...p, thumbnailUrl: val, heroImage: val }));
+                                  setImageUploadError('');
+                                }}
+                                className={cls}
+                              >
+                                <option value="">カテゴリ別の画像を自動使用（標準）</option>
+                                {HP_ARTICLE_PRESET_IMAGES.map((preset) => (
+                                  <option key={preset.value} value={preset.value}>
+                                    {preset.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            {imageUploadError && (
+                              <p className="text-[11px] font-semibold text-rose-700">{imageUploadError}</p>
+                            )}
+
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                                <span>パソコンやスマホの画像をそのまま登録できます（空欄時はカテゴリ別の画像を自動表示）。</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setShowManualImageUrl((prev) => !prev)}
+                                  className="text-purple-700 hover:underline font-medium cursor-pointer"
+                                >
+                                  {showManualImageUrl ? 'URL入力欄を閉じる' : '外部の画像URLを直接貼る場合'}
+                                </button>
+                              </div>
+
+                              {(showManualImageUrl || (customThumb && !matchedPreset && !isUploadedStorageImage)) && (
+                                <input
+                                  type="text"
+                                  value={payload.thumbnailUrl || ''}
                                   onChange={(e) => {
                                     const val = e.target.value;
                                     setPayload((p) => ({ ...p, thumbnailUrl: val, heroImage: val }));
                                   }}
+                                  placeholder={`例: https://... （空欄時は ${categoryDefaultPath}）`}
                                   className={cls}
-                                >
-                                  <option value="">カテゴリ別の画像を自動使用（標準）</option>
-                                  {HP_ARTICLE_PRESET_IMAGES.map((preset) => (
-                                    <option key={preset.value} value={preset.value}>
-                                      {preset.label}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-                              <div>
-                                <label className="block text-[11px] font-medium text-slate-600">
-                                  画像URLを直接指定（https://... または /images/...）
-                                </label>
-                                <div className="flex items-center gap-1.5">
-                                  <input
-                                    type="text"
-                                    value={payload.thumbnailUrl || ''}
-                                    onChange={(e) => {
-                                      const val = e.target.value;
-                                      setPayload((p) => ({ ...p, thumbnailUrl: val, heroImage: val }));
-                                    }}
-                                    placeholder={`未入力時は ${categoryDefaultPath}`}
-                                    className={cls}
-                                  />
-                                  {customThumb && (
-                                    <button
-                                      type="button"
-                                      onClick={() => setPayload((p) => ({ ...p, thumbnailUrl: '', heroImage: '' }))}
-                                      className="mt-1 shrink-0 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 px-2.5 py-2 text-[11px] font-semibold text-slate-600 cursor-pointer"
-                                      title="個別指定をクリアしてカテゴリ自動画像に戻す"
-                                    >
-                                      自動に戻す
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
+                                />
+                              )}
                             </div>
-                            <p className="text-[11px] text-slate-500">
-                              空欄のままにすると、選択した「自社メディア カテゴリ」に応じた画像が自動設定されます。個別の画像を使いたい場合はプリセットまたは外部画像URLを指定してください。
-                            </p>
                           </div>
                         </div>
                       </div>

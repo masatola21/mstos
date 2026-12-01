@@ -38,6 +38,14 @@ import {
   sanitizeOutboundFilename,
 } from './src/utils/outboundEmailAttachments.js';
 import {
+  ALLOWED_ARTICLE_IMAGE_MIME_TYPES,
+  MAX_ARTICLE_IMAGE_BYTES,
+  MAX_ARTICLE_IMAGE_SERVER_BYTES,
+  OWN_MEDIA_IMAGES_BUCKET,
+  buildArticleImageStoragePath,
+  parseArticleImageDataUrl,
+} from './src/utils/articleImageUpload.js';
+import {
   isTimeRexEmail,
   parseTimeRexEmail,
   diagnoseTimeRexParseFailure,
@@ -5534,6 +5542,77 @@ const handleMediaUpload = async (req: express.Request, res: express.Response) =>
 
 app.post('/api/marketing/upload-media', requireAuth, handleMediaUpload);
 app.post('/api/marketing/upload-image', requireAuth, handleMediaUpload);
+
+// オウンドメディア記事アイキャッチ画像アップロード（公式HP公開表示用の公開バケットへ保存）
+app.post('/api/marketing/upload-article-image', requireAuth, async (req, res) => {
+  if (!lineSupabase) {
+    return res.status(503).json({ success: false, error: '画像保存用のSupabase設定が見つかりません。' });
+  }
+  const user = (req as any).user;
+  if (!user?.id) {
+    return res.status(401).json({ success: false, error: 'ログイン状態を確認できません。' });
+  }
+
+  const parsed = parseArticleImageDataUrl(req.body?.dataUrl, MAX_ARTICLE_IMAGE_SERVER_BYTES);
+  if (parsed.ok === false) {
+    return res.status(400).json({ success: false, error: parsed.error });
+  }
+
+  const storagePath = buildArticleImageStoragePath(user.id, crypto.randomUUID(), parsed.ext);
+  const fileBuffer = Buffer.from(parsed.bytes);
+
+  try {
+    let uploadRes = await lineSupabase.storage
+      .from(OWN_MEDIA_IMAGES_BUCKET)
+      .upload(storagePath, fileBuffer, { contentType: parsed.mimeType, upsert: false });
+
+    if (uploadRes.error && /bucket.*not.*found|not found/i.test(uploadRes.error.message || '')) {
+      const { error: bucketErr } = await lineSupabase.storage.createBucket(OWN_MEDIA_IMAGES_BUCKET, {
+        public: true,
+        fileSizeLimit: MAX_ARTICLE_IMAGE_BYTES,
+        allowedMimeTypes: [...ALLOWED_ARTICLE_IMAGE_MIME_TYPES],
+      });
+      if (!bucketErr || /already exists/i.test(bucketErr.message || '')) {
+        uploadRes = await lineSupabase.storage
+          .from(OWN_MEDIA_IMAGES_BUCKET)
+          .upload(storagePath, fileBuffer, { contentType: parsed.mimeType, upsert: false });
+      }
+    }
+
+    if (uploadRes.error) {
+      const hasServiceRole = Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY?.trim());
+      const hint = !hasServiceRole
+        ? '（Supabase側で 20261201120000_own_media_public_images_bucket.sql を適用するか、サーバーの SUPABASE_SERVICE_ROLE_KEY を設定してください）'
+        : '';
+      return res.status(500).json({
+        success: false,
+        error: `画像の保存に失敗しました: ${uploadRes.error.message}${hint}`,
+      });
+    }
+
+    const { data: pubData } = lineSupabase.storage
+      .from(OWN_MEDIA_IMAGES_BUCKET)
+      .getPublicUrl(storagePath);
+
+    if (!pubData?.publicUrl) {
+      return res.status(500).json({ success: false, error: '公開画像URLの生成に失敗しました。' });
+    }
+
+    return res.json({
+      success: true,
+      url: pubData.publicUrl,
+      storagePath,
+      mimeType: parsed.mimeType,
+      size: fileBuffer.length,
+    });
+  } catch (err: any) {
+    console.error('Article image upload failed:', err);
+    return res.status(500).json({
+      success: false,
+      error: err?.message || '記事画像のアップロードに失敗しました。',
+    });
+  }
+});
 
 // WordPress REST API 自動投稿プロキシ
 app.post('/api/cms/wordpress-post', requireAuth, async (req, res) => {
