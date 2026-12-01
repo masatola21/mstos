@@ -8,6 +8,7 @@ import {
   formatStrategyContextForArticle,
 } from '../src/utils/articleSnsLink.js';
 import type { KnowledgeItem } from '../src/types/ai-president.js';
+import { loadMasterProductsForMarketing } from '../src/utils/marketingProductsLoader.js';
 
 const now = Date.now();
 const sampleKnowledge: KnowledgeItem[] = [
@@ -159,5 +160,69 @@ describe('OwnMedia Article Enrichment & Bidirectional SNS Sync Tests', () => {
     assert.ok(studioSource.includes('handleSendSnsToHpArticle'));
     assert.ok(studioSource.includes('HP長文記事へ展開'));
     assert.ok(studioSource.includes('initialArticleForSns'));
+
+    // Regression guard: neither AIAcquisitionOperationsView nor OwnMediaWorkspace selects nonexistent columns from public.products
+    assert.ok(!opsSource.includes('description,summary,features,target_customer'));
+    assert.ok(opsSource.includes('loadMasterProductsForMarketing'));
+    assert.ok(ownMediaSource.includes('loadMasterProductsForMarketing'));
+  });
+
+  it('loads official products from public.products cleanly and enriches optional details from mst_managed_products', async () => {
+    const mockDb = {
+      from(table: string) {
+        if (table === 'products') {
+          return {
+            select(cols: string) {
+              assert.equal(cols, '*');
+              return {
+                order() {
+                  return Promise.resolve({
+                    data: [
+                      {
+                        id: 'prd-1',
+                        product_name: '経営OS伴走プラン',
+                        product_type: '顧問',
+                        description: '月次で業務を仕組み化する支援プラン',
+                        initial_fee: 100000,
+                        monthly_fee: 50000,
+                      },
+                    ],
+                    error: null,
+                  });
+                },
+              };
+            },
+          };
+        }
+        return {
+          select() {
+            return Promise.resolve({
+              data: [
+                {
+                  id: 'prd-1',
+                  name: '経営OS伴走プラン',
+                  payload: {
+                    summary: '経営者の現場離脱を実現する伴走サービス',
+                    features: ['会議削減設計', 'マニュアル整備'],
+                    targetCustomer: '年商1〜5億円の中小企業',
+                  },
+                },
+              ],
+              error: null,
+            });
+          },
+        };
+      },
+    } as any;
+
+    const res = await loadMasterProductsForMarketing(mockDb);
+    assert.equal(res.error, undefined);
+    assert.equal(res.products.length, 1);
+    assert.equal(res.products[0].product_name, '経営OS伴走プラン');
+    assert.equal(res.products[0].summary, '経営者の現場離脱を実現する伴走サービス');
+    assert.equal(res.products[0].features, '会議削減設計 / マニュアル整備');
+    assert.equal(res.products[0].target_customer, '年商1〜5億円の中小企業');
+    assert.equal(res.products[0].initial_fee, 100000);
+    assert.equal(res.products[0].monthly_fee, 50000);
   });
 });

@@ -15,6 +15,7 @@ import {
   type SnsAccountProfile,
   type SnsRecentPostItem,
 } from '../../utils/snsAccountsRegistry';
+import { loadMasterProductsForMarketing } from '../../utils/marketingProductsLoader';
 
 type RecordType = 'strategy' | 'content' | 'social' | 'video' | 'ad' | 'media' | 'funnel' | 'result' | 'proposal';
 type ViewTab = RecordType | 'analysis' | 'media' | 'assets' | 'social_studio';
@@ -278,7 +279,7 @@ export const AIAcquisitionOperationsView: React.FC<{
     setUserId(currentUser.id);
     const [savedRecords, savedProducts, savedSegments] = await Promise.all([
       db.from('mst_ai_acquisition_records').select('*').eq('user_id', currentUser.id).order('updated_at', { ascending: false }),
-      db.from('products').select('id,product_name,description,summary,features,target_customer,initial_fee,monthly_fee').order('product_name'),
+      loadMasterProductsForMarketing(db),
       db.from('crm_segments').select('id,name,entity_type,conditions').order('name'),
     ]);
     if (savedRecords.error) {
@@ -289,7 +290,7 @@ export const AIAcquisitionOperationsView: React.FC<{
       return;
     }
     const nextRecords = ((savedRecords.data || []) as AcquisitionRecord[]).filter((record) => !(['media', 'article', 'seo', 'rewrite', 'attribution', 'funnel_hub_config', 'social_account_hub'] as string[]).includes(record.record_type));
-    const nextProducts = !savedProducts.error ? ((savedProducts.data || []) as Product[]) : products;
+    const nextProducts = !savedProducts.error ? (savedProducts.products as Product[]) : products;
     const nextSegments = !savedSegments.error ? (((savedSegments.data || []) as AudienceSegment[]).filter((segment) => Boolean(segment.conditions?.field?.trim()))) : segments;
     setRecords(nextRecords);
     if (!savedProducts.error) setProducts(nextProducts);

@@ -19,6 +19,7 @@ import {
   loadLocalSnsAccounts,
   type SnsAccountProfile,
 } from '../../utils/snsAccountsRegistry';
+import { loadMasterProductsForMarketing } from '../../utils/marketingProductsLoader';
 
 type Kind = 'media' | 'article' | 'product' | 'seo' | 'rewrite' | 'attribution';
 type Row = {
@@ -52,7 +53,7 @@ export const OwnMediaWorkspace: React.FC<{
   onConsumeInitialArticleDraft?: () => void;
   onCreateSnsFromArticle?: (article: ArticleToSnsDraftPayload) => void;
 }> = ({
-  products,
+  products: propProducts,
   onAskAI,
   strategyContext = '',
   userId: propUserId,
@@ -60,6 +61,7 @@ export const OwnMediaWorkspace: React.FC<{
   onConsumeInitialArticleDraft,
   onCreateSnsFromArticle,
 }) => {
+  const [products, setProducts] = useState<Product[]>(propProducts || []);
   const [tab, setTab] = useState<Tab>('articles');
   const [rows, setRows] = useState<Row[]>([]);
   const [userId, setUserId] = useState(propUserId || '');
@@ -194,13 +196,17 @@ export const OwnMediaWorkspace: React.FC<{
       return;
     }
     setUserId(user.id);
-    const [saved, knowRes, assetsRes, syncedSns] = await Promise.all([
+    const [saved, knowRes, assetsRes, syncedSns, masterProdRes] = await Promise.all([
       db.from('mst_ai_acquisition_records').select('*').eq('user_id', user.id).in('record_type', kinds).order('updated_at', { ascending: false }),
       db.from('mst_ai_knowledge_items').select('payload').eq('user_id', user.id).order('updated_at', { ascending: false }),
       fetchMarketingAssets(user.id),
       fetchSnsAccountsRegistry(),
+      loadMasterProductsForMarketing(db),
     ]);
     setSnsAccounts(syncedSns);
+    if (!masterProdRes.error) {
+      setProducts(masterProdRes.products);
+    }
     const { data, error: e } = saved;
     if (e) {
       setError('自社メディアデータを読み込めませんでした: ' + e.message);
@@ -247,6 +253,12 @@ export const OwnMediaWorkspace: React.FC<{
   useEffect(() => {
     void load();
   }, []);
+
+  useEffect(() => {
+    if (Array.isArray(propProducts) && propProducts.length > 0) {
+      setProducts(propProducts);
+    }
+  }, [propProducts]);
 
   useEffect(() => {
     const handleSnsUpdate = (e: Event) => {
