@@ -1,6 +1,9 @@
 ---
+export const prerender = false;
 import Layout from '../layouts/Layout.astro';
 import { getLiveProducts } from '../data/products';
+
+Astro.response.headers.set('Cache-Control', 'public, max-age=0, must-revalidate');
 
 const products = await getLiveProducts();
 ---

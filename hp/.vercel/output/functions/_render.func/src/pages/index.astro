@@ -1,0 +1,1341 @@
+---
+export const prerender = false;
+import Layout from '../layouts/Layout.astro';
+import MobileStickyCta from '../components/MobileStickyCta.astro';
+import { getLiveArticles } from '../data/articles';
+
+Astro.response.headers.set('Cache-Control', 'public, max-age=0, must-revalidate');
+
+const liveArticles = await getLiveArticles();
+
+// ファーストビュー背景用スライドショー（高精細ズーム＆クロスフェード）
+const heroSlides = [
+  {
+    image: '/images/hero-consulting.jpg',
+    alt: 'MST 経営戦略・利益改善コンサルティングミーティング',
+    caption: 'STRATEGY & ADVISORY',
+  },
+  {
+    image: '/images/system-blueprint.jpg',
+    alt: 'パソコン画面での業務フロー設計図・システム自動化設計',
+    caption: 'WORKFLOW & ARCHITECTURE',
+  },
+  {
+    image: '/images/service-system.jpg',
+    alt: 'GAS・専用Webアプリ・API連携の直接開発・実装',
+    caption: 'BESPOKE AUTOMATION',
+  },
+  {
+    image: '/images/service-it-dx.jpg',
+    alt: '現場のIT・DX・生成AIワークフロー運用定着支援',
+    caption: 'DX & AI INTEGRATION',
+  },
+];
+
+// 4大主力支援メニュー（顧問 ＆ 実装構築）
+const allServices = [
+  {
+    num: '01',
+    category: '主力顧問',
+    title: '経営戦略・利益改善顧問',
+    badge: '経営・粗利改善',
+    image: '/images/service-strategy.jpg',
+    imageAlt: '経営戦略・利益構造分析と意思決定支援の顧問セッション風景',
+    desc: '社長の右腕として、案件別・現場別の粗利管理や採算構造の可視化を支援。どんぶり勘定から脱却し、利益を意識した意思決定ができる体制をつくります。',
+    target: '建設・工事・清掃・請負など、「忙しいのに手元にお金が残らない」「案件ごとの原価が正確に掴めない」企業様',
+    href: '/services/strategy/',
+  },
+  {
+    num: '02',
+    category: '主力顧問',
+    title: '業務改善・IT・DX・AI顧問',
+    badge: '属人化・業務標準化',
+    image: '/images/service-it-dx.jpg',
+    imageAlt: '現場のIT・DX・生成AIワークフロー設計と運用定着支援風景',
+    desc: '業務プロセスの棚卸しと標準化を行い、社長や特定スタッフへの依存を解消。身の丈に合ったIT・AI活用と現場の自走定着を継続支援します。',
+    target: '「社長が現場管理から事務まで兼任してパンクしている」「社員が増えても業務が回らない」現場・人材活用型企業様',
+    href: '/services/it-dx/',
+  },
+  {
+    num: '03',
+    category: '構築・実行支援',
+    title: 'システム構築・業務自動化',
+    badge: '手作業・二重転記を削減',
+    image: '/images/service-system.jpg',
+    imageAlt: 'GAS・専用Webアプリ・API連携による業務自動化システムの開発風景',
+    desc: 'Googleスプレッドシート/GASから現場専用Webアプリ、API連携まで。Excelやツールの分断を解消し、手作業・二重転記を減らす仕組みを直接開発。',
+    target: '「既存システムはあるが連携していない」「現場と事務所で二重入力が発生している」企業様',
+    href: '/services/system/',
+  },
+  {
+    num: '04',
+    category: '集客・LTV改善',
+    title: 'マーケティング・集客導線構築',
+    badge: '自社集客・LINE自動化',
+    image: '/images/service-marketing.jpg',
+    imageAlt: 'マルチチャネル集客・公式LINE・成約ファネルの導線設計風景',
+    desc: 'ポータルサイトや紹介頼みから脱却し、LINE公式・Web集客・成約ファネルを設計。見込み客獲得からリピート・LTV向上までを仕組み化します。',
+    target: 'エステ・美容・整体・ジムなど、「広告費が高止まりしている」「リピート率を高めたい」店舗型サービス企業様',
+    href: '/services/marketing/',
+  },
+];
+
+// 主な支援対象業界（重点5大業種）
+const targetIndustries = [
+  {
+    category: '工事業',
+    title: '建設・設備・リフォームなどの工事業',
+    sub: '建築 / 設備工事 / 電気工事 / 塗装 / リフォーム / 内装 / 外構など',
+    icon: '🏗️',
+    issues: [
+      '月末や決算を迎えるまで案件ごとの粗利がわからない',
+      '材料費・外注費・現場工数が分散しリアルタイム管理できない',
+      '見積もり・受注・施工・請求で二重入力や転記ミスが頻発する',
+    ],
+    solution: '案件別原価・粗利の可視化 ＆ 見積〜請求データ連携による手作業の削減',
+  },
+  {
+    category: '店舗サービス業',
+    title: 'エステ・美容・整体などの店舗型サービス業',
+    sub: 'エステ・脱毛 / 美容室・理容室 / 整体・接骨院 / パーソナルジム等（※複数店舗・スタッフ雇用企業）',
+    icon: '💆',
+    badge: '代表自らもエステサロンを直営・現役経営中',
+    issues: [
+      '大手集客ポータルに依存し、高い広告掲載料・手数料が重い',
+      '問い合わせから来店までの導線やLINEフォローが仕組み化されていない',
+      'スタッフ別・店舗別の売上や稼働率、利益管理が属人化している',
+    ],
+    solution: '自社集客導線（Web・LINE自動化）の構築 ＆ リピート率・LTV改善（自社の介護保険外サービスでの運用経験をもとにしたノウハウ）',
+  },
+  {
+    category: '清掃・保守業',
+    title: '清掃・メンテナンス業',
+    sub: 'ビル清掃 / ハウスクリーニング / 住宅管理 / 建物メンテナンス / 設備点検',
+    icon: '🧹',
+    issues: [
+      '定期契約とスポット案件のスケジュール調整・スタッフ配置が煩雑',
+      '現場ごとの収益・スタッフ稼働率が把握できていない',
+      '作業報告・検収・請求業務が紙や手作業でタイムラグが大きい',
+    ],
+    solution: '定期契約・人員稼働の一元管理 ＆ スマホ報告・請求自動連動',
+  },
+  {
+    category: '介護・福祉業',
+    title: '介護・福祉・生活支援業',
+    sub: '介護事業 / 訪問系サービス / 生活支援 / 介護保険外サービス等',
+    icon: '🤝',
+    issues: [
+      '人員配置やシフト・稼働率の管理が逼迫している',
+      '記録・報告・事務作業に追われ、本来のケアや人材育成に時間が割けない',
+      '制度改正に左右されない「第2の収益の柱」や新規事業の立ち上げ課題',
+    ],
+    solution: '業務標準化・効率化 ＆ 介護保険外生活支援パッケージによる新規事業開発',
+  },
+  {
+    category: '専門請負業',
+    title: '専門サービス・作業請負業',
+    sub: '造園 / 害虫駆除 / 特殊清掃 / 設備点検 / 各種専門作業請負など',
+    icon: '🛠️',
+    issues: [
+      '案件ごとの見積もりや原価・利益の計算が社長の頭の中にしかない',
+      '職人・スタッフごとの作業手順が属人化し、業務標準化が進まない',
+      '過去の顧客履歴や保守・点検履歴が引き継がれず機会損失が発生',
+    ],
+    solution: '見積・原価ロジックの標準化 ＆ 顧客・案件台帳のクラウド一元管理',
+  },
+];
+
+const steps = [
+  {
+    num: '01',
+    title: '無料診断・無料ヒアリング',
+    desc: 'まずは3分無料診断またはフォーム/LINEよりご連絡ください。現在の経営状況や業務の分断箇所を整理します（初回無料）。',
+  },
+  {
+    num: '02',
+    title: 'ボトルネックの特定と数値化',
+    desc: '案件別採算・業務フロー・情報管理の課題を棚卸しし、利益が残らない原因や社長依存の急所を明確にします。',
+  },
+  {
+    num: '03',
+    title: '改善方針・現実的ロードマップのご提案',
+    desc: '貴社の予算やリソースに合わせ、まずは業務整理・標準化から着手する顧問プラン、または必要に応じた構築プランを提示。',
+  },
+  {
+    num: '04',
+    title: '顧問契約 または 構築着手',
+    desc: 'ご納得いただいた上でスタート。助言・設計（顧問）とツール開発（構築）の区分を明確にし、透明性高く進めます。',
+  },
+  {
+    num: '05',
+    title: '現場定着・月次改善・自走化',
+    desc: '一度きりで終わらせず、月次ミーティングを通じて現場が自走し、利益が手元に残る体質への定着を支援します。',
+  },
+];
+---
+
+<Layout
+  title="有限会社MST｜岐阜県大垣市の経営改善・業務DX・システム自動化支援（全国対応）"
+  description="岐阜県大垣市を拠点に全国オンライン対応。建設・工事・清掃・介護・店舗サービス業の粗利管理・業務標準化・生成AI活用・システム自動化を戦略から現場実装まで伴走支援。大垣・西濃・岐阜エリアは対面訪問相談も対応。"
+>
+  <!-- ① ファーストビュー（情報過多を解消：3秒で伝わるキャッチ＋サブ＋主CTA） -->
+  <section class="relative bg-brand-950 text-white pt-24 pb-20 sm:pt-32 sm:pb-32 overflow-hidden min-h-[580px] lg:min-h-[640px] flex items-center">
+    
+    <!-- 背景スライドショーコンテナ（高精細ズーム＆クロスフェード） -->
+    <div class="absolute inset-0 z-0 overflow-hidden" id="hero-slider-container">
+      {heroSlides.map((slide, idx) => (
+        <div
+          class={`hero-slide absolute inset-0 transition-opacity duration-1000 ease-in-out ${idx === 0 ? 'opacity-100 z-10 active-slide' : 'opacity-0 z-0'}`}
+          data-slide-index={idx}
+        >
+          <img
+            src={idx === 0 ? slide.image : undefined}
+            data-src={idx > 0 ? slide.image : undefined}
+            alt={slide.alt}
+            fetchpriority={idx === 0 ? 'high' : undefined}
+            decoding="async"
+            class="hero-slide-img w-full h-full object-cover object-right lg:object-center filter contrast-105 brightness-95 transition-transform duration-[6000ms] ease-out"
+          />
+        </div>
+      ))}
+      
+      <!-- テキスト可読性グラデーションオーバーレイ -->
+      <div class="absolute inset-0 bg-gradient-to-r from-brand-950/95 via-brand-950/75 to-brand-950/30 z-20 pointer-events-none"></div>
+      <div class="absolute inset-0 bg-gradient-to-b from-brand-950/50 via-transparent to-brand-950/90 z-20 pointer-events-none"></div>
+    </div>
+
+    <!-- 光彩ブラー装飾 -->
+    <div class="absolute -top-40 -right-40 w-96 h-96 bg-brand-500/20 rounded-full blur-3xl pointer-events-none z-10"></div>
+    <div class="absolute top-1/2 right-1/4 w-80 h-80 bg-cyan-500/15 rounded-full blur-3xl pointer-events-none z-10"></div>
+
+    <div class="relative z-30 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+        
+        <!-- 左側：キャッチコピー ＆ メインCTA（3秒で誰の何を解決するか伝える） -->
+        <div class="lg:col-span-7 space-y-6">
+          
+          <!-- ターゲット明示バッジ -->
+          <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-brand-900/90 border border-brand-400/40 text-brand-200 text-xs sm:text-sm font-medium backdrop-blur-md shadow-sm">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span>現場・店舗サービス業専門｜経営の仕組み化 × 利益改善パートナー</span>
+          </div>
+
+          <!-- メインキャッチコピー -->
+          <h1 class="text-3xl sm:text-5xl lg:text-6xl font-bold font-serif tracking-tight leading-[1.25] sm:leading-[1.2] text-white drop-shadow-sm">
+            経営の仕組み化で、<br />
+            <span class="text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-amber-200 to-amber-400">
+              利益が残る会社
+            </span>へ。
+          </h1>
+
+          <!-- サブコピー（過度な圧迫感を排し、共感と安心感のある問いかけへ） -->
+          <div class="space-y-2.5">
+            <p class="text-base sm:text-lg font-bold text-amber-200 font-serif">
+              業務の属人化や、利益・管理体制の仕組み化に悩む経営者様へ。
+            </p>
+            <p class="text-xs sm:text-sm text-slate-200 font-light leading-relaxed max-w-xl">
+              社長依存やExcel・手作業の分散管理から脱却。<br class="hidden sm:inline" />
+              粗利の見える化と業務プロセスの標準化で、現場が自走し「利益が手元に残る組織」をつくります。
+            </p>
+          </div>
+
+          <!-- CTAエリア（メインCTAを「無料経営ボトルネック診断」に一本化） -->
+          <div class="pt-2 space-y-3">
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5 sm:gap-4">
+              <!-- 主CTA: 無料経営ボトルネック診断 -->
+              <a
+                href="/diagnosis/"
+                class="px-8 py-4 rounded-xl bg-gradient-to-r from-amber-400 via-amber-500 to-amber-600 hover:from-amber-300 hover:to-amber-500 text-slate-950 font-black text-sm sm:text-base text-center shadow-xl hover:shadow-2xl hover:scale-[1.02] transition-all duration-200 flex items-center justify-center gap-2.5 active:scale-[0.99] group"
+              >
+                <span>無料経営ボトルネック診断（3分・全5問）</span>
+                <svg class="w-4 h-4 shrink-0 group-hover:translate-x-1 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M14 5l7 7m0 0l-7 7m7-7H3" />
+                </svg>
+              </a>
+
+              <!-- 副導線: 個別相談・お問い合わせ -->
+              <a
+                href="/contact/"
+                class="px-6 py-4 rounded-xl bg-white/10 hover:bg-white/20 border border-white/25 text-white font-medium text-xs sm:text-sm text-center shadow transition-all duration-200 flex items-center justify-center gap-2 backdrop-blur-md active:scale-[0.99]"
+              >
+                <span>個別相談・お問い合わせ</span>
+              </a>
+            </div>
+
+            <!-- 安心の注記（シンプルに1行で安心感を提示） -->
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] sm:text-xs text-slate-300 pt-1 font-light">
+              <span class="flex items-center gap-1">✓ 登録不要・その場で結果判定</span>
+              <span class="flex items-center gap-1">✓ 強引な営業は一切行いません</span>
+              <span class="flex items-center gap-1">✓ 岐阜県大垣市拠点（対面相談可）・全国オンライン対応</span>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- 右側：シンプルな仕組み化プレビューカード（要素過多を解消し1枚に凝縮） -->
+        <div class="hidden lg:block lg:col-span-5">
+          <div class="bg-gradient-to-b from-white/10 to-slate-900/90 backdrop-blur-xl rounded-3xl border border-white/20 p-6 shadow-2xl space-y-4">
+            
+            <div class="flex items-center justify-between border-b border-white/10 pb-3">
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                <span class="text-xs font-bold tracking-widest text-brand-200 uppercase">MST BUSINESS ARCHITECTURE</span>
+              </div>
+              <span class="text-[11px] text-amber-300 bg-amber-950/80 border border-amber-500/40 px-2.5 py-0.5 rounded-full font-medium">
+                利益改善 × 自動化設計
+              </span>
+            </div>
+
+            <div class="relative rounded-2xl overflow-hidden border border-brand-500/40 shadow-lg group">
+              <img
+                src="/images/system-blueprint.jpg"
+                alt="パソコン画面での業務フロー設計図・システム自動化"
+                loading="lazy"
+                decoding="async"
+                class="w-full h-52 object-cover object-center group-hover:scale-105 transition-transform duration-500"
+              />
+              <div class="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/30 to-transparent"></div>
+              
+              <div class="absolute top-3 right-3 bg-brand-950/85 backdrop-blur-md border border-brand-400/40 px-2.5 py-1 rounded-lg text-[10px] text-brand-200 font-semibold flex items-center gap-1.5 shadow">
+                <span class="relative flex h-2 w-2">
+                  <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                  <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                </span>
+                案件・原価・顧客データ連動中
+              </div>
+
+              <div class="absolute bottom-3 left-3 right-3 text-white">
+                <div class="text-[10px] text-brand-300 font-bold uppercase tracking-wider">PROCESS & PROFIT PIPELINE</div>
+                <div class="text-sm font-bold font-serif">属人化の解消と業務の自動化を設計</div>
+              </div>
+            </div>
+
+            <div class="p-3 rounded-xl bg-slate-900/90 border border-brand-500/30 text-xs text-slate-300 leading-relaxed font-light text-center">
+              助言（コンサル）だけでなく、現場で動くシステム・業務フローを直接実装します
+            </div>
+
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- ①-B MSTが選ばれる3つの強み（FVから切り出し、ゆったりと配置） -->
+  <section class="py-12 sm:py-16 bg-brand-900 border-b border-brand-800 text-white relative">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8">
+        
+        <div class="bg-brand-950/70 p-6 sm:p-7 rounded-2xl border border-brand-700/60 shadow-md space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-amber-400 tracking-wider">STRENGTH 01</span>
+            <span class="text-lg">🏢</span>
+          </div>
+          <div class="text-xl font-bold font-serif text-white">実業主義</div>
+          <p class="text-xs sm:text-sm text-slate-300 leading-relaxed font-light">
+            自社でも事業を創業・経営しているからこそ、机上の空論ではない「現場の生々しい実態」に即した実現可能な解決策を提示します。
+          </p>
+          <div class="flex items-center gap-3 pt-2.5 border-t border-brand-800/80">
+            <img
+              src="/images/representative.webp"
+              alt="有限会社MST 代表取締役 大橋真人"
+              loading="lazy"
+              decoding="async"
+              class="w-9 h-9 rounded-full object-cover border border-amber-400/60 shadow shrink-0"
+              width="36"
+              height="36"
+            />
+            <div class="text-[11px] leading-tight text-slate-300">
+              <span class="font-bold text-white block">代表 大橋 真人</span>
+              <span class="text-amber-300">自らもエステサロンや生活支援事業を現役経営・伴走</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-brand-950/70 p-6 sm:p-7 rounded-2xl border border-brand-700/60 shadow-md flex flex-col justify-between">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-amber-400 tracking-wider">STRENGTH 02</span>
+              <span class="text-lg">⚙️</span>
+            </div>
+            <div class="text-xl font-bold font-serif text-white">助言 × 現場実装</div>
+            <p class="text-xs sm:text-sm text-slate-300 leading-relaxed font-light">
+              口を出すだけで終わらせず、GAS・専用Webアプリ・API連携など、現場で実際に機能する仕組みまで自ら手を動かして開発・実装します。
+            </p>
+          </div>
+          <div class="pt-2.5 border-t border-brand-800/80 mt-3 sm:mt-0">
+            <a href="/company/#practice" class="text-xs font-bold text-amber-300 hover:text-amber-200 hover:underline inline-flex items-center gap-2">
+              <img
+                src="/images/mst-os-icon.svg"
+                alt=""
+                width="28"
+                height="28"
+                loading="lazy"
+                decoding="async"
+                class="w-7 h-7 shrink-0"
+              />
+              <span>自社でも運用している、実際の画面を見る →</span>
+            </a>
+          </div>
+        </div>
+
+        <div class="bg-brand-950/70 p-6 sm:p-7 rounded-2xl border border-brand-700/60 shadow-md space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-amber-400 tracking-wider">STRENGTH 03</span>
+            <span class="text-lg">🤝</span>
+          </div>
+          <div class="text-xl font-bold font-serif text-white">伴走型定着</div>
+          <p class="text-xs sm:text-sm text-slate-300 leading-relaxed font-light">
+            作って終わりにせず、現場の従業員が迷わず自走できるまで粘り強く伴走。属人化を根本から防ぎ、継続して利益が残る体制をつくります。
+          </p>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- ①-C 主な対象業界（5大重点業種） -->
+  <section class="py-16 sm:py-24 bg-sand-50 border-b border-sand-200 relative">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      
+      <div class="text-center max-w-3xl mx-auto space-y-3 mb-12 sm:mb-16">
+        <span class="text-xs font-bold text-brand-700 uppercase tracking-widest bg-brand-50 px-3.5 py-1.5 rounded-full border border-brand-200">
+          TARGET INDUSTRIES
+        </span>
+        <h2 class="text-2xl sm:text-4xl font-black font-serif text-slate-900 tracking-tight leading-snug">
+          主な支援対象業界
+        </h2>
+        <p class="text-xs sm:text-sm text-gray-600 leading-relaxed font-light">
+          「仕事や売上はあるが、経営の仕組みが追いついていない会社」へ。<br class="hidden sm:inline" />
+          現場・人材の稼働が売上の源泉となる業界に特化し、利益と余白を生み出す仕組みを導入します。
+        </p>
+      </div>
+
+      <!-- 5大業種カードグリッド -->
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {targetIndustries.map((ind, i) => (
+          <div class={`bg-white rounded-3xl border border-sand-300 p-6 sm:p-7 flex flex-col justify-between shadow-sm hover:shadow-lg transition-all duration-300 group ${i === 4 ? 'md:col-span-2 lg:col-span-1' : ''}`}>
+            <div class="space-y-4">
+              <div class="flex items-center justify-between">
+                <span class="text-2xl">{ind.icon}</span>
+                <div class="flex flex-col items-end gap-1">
+                  <span class="text-[11px] font-bold text-brand-700 bg-brand-50 border border-brand-200 px-2.5 py-0.5 rounded-full">
+                    {ind.category}
+                  </span>
+                  {ind.badge && (
+                    <span class="text-[10px] font-bold text-amber-900 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-md shadow-xs">
+                      ✨ {ind.badge}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <h3 class="text-lg font-bold font-serif text-slate-900 group-hover:text-brand-600 transition-colors">
+                  {ind.title}
+                </h3>
+                <p class="text-[11px] text-gray-400 font-light mt-1">
+                  {ind.sub}
+                </p>
+              </div>
+
+              <div class="space-y-2 pt-2 border-t border-sand-200">
+                <div class="text-[11px] font-bold text-rose-700">よくある経営・現場の課題：</div>
+                <ul class="space-y-1.5">
+                  {ind.issues.map((iss) => (
+                    <li class="text-xs text-gray-600 flex items-start gap-1.5 font-light">
+                      <span class="text-rose-400 shrink-0 font-bold">・</span>
+                      <span>{iss}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            <div class="pt-4 border-t border-sand-200 mt-5">
+              <div class="text-[10px] font-bold text-emerald-800 uppercase tracking-wider">MSTの解決アプローチ</div>
+              <p class="text-xs font-medium text-slate-800 mt-0.5 leading-snug">
+                {ind.solution}
+              </p>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <!-- MSTとの相性・適合基準コールアウト -->
+      <div class="mt-12 bg-white rounded-3xl border-2 border-dashed border-sand-300 p-6 sm:p-8 max-w-4xl mx-auto shadow-sm space-y-4">
+        <div class="flex items-center gap-2 text-brand-900 font-bold text-sm sm:text-base font-serif">
+          <span class="text-lg">🎯</span>
+          <span>MSTがもっとも大きな改善成果を出せる企業様の特徴</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-gray-600 font-light">
+          <div class="flex items-start gap-2">
+            <span class="text-emerald-600 font-bold shrink-0">✓</span>
+            <span>代表者と現場責任者が直接連携し、経営判断のスピードが速い会社</span>
+          </div>
+          <div class="flex items-start gap-2">
+            <span class="text-emerald-600 font-bold shrink-0">✓</span>
+            <span>売上や仕事はあるが、社長が現場・事務・営業を兼任してパンクしている</span>
+          </div>
+          <div class="flex items-start gap-2">
+            <span class="text-emerald-600 font-bold shrink-0">✓</span>
+            <span>Excelや既存システムはあるが、情報が分断して経営判断に活かせていない</span>
+          </div>
+          <div class="flex items-start gap-2">
+            <span class="text-emerald-600 font-bold shrink-0">✓</span>
+            <span>単なるIT導入ではなく、経営・粗利・業務を根本から仕組み化したい</span>
+          </div>
+        </div>
+        <p class="text-[11px] text-gray-400 font-light border-t border-sand-200 pt-3 text-center sm:text-left">
+          ※ 従業員規模（目安5〜50名）や売上規模だけで判断せず、経営者様の想いや改善への本気度を最重視してお応えします。
+        </p>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- OWNERSONE風 スライドショースクリプト -->
+  <script is:inline>
+    document.addEventListener('DOMContentLoaded', () => {
+      const slides = document.querySelectorAll('.hero-slide');
+      if (!slides.length) return;
+
+      let currentIdx = 0;
+      const total = slides.length;
+      const intervalMs = 5000;
+
+      const hydrateSlideImage = (slideEl) => {
+        if (!slideEl) return;
+        const img = slideEl.querySelector('.hero-slide-img');
+        if (img && !img.getAttribute('src') && img.dataset && img.dataset.src) {
+          img.setAttribute('src', img.dataset.src);
+          img.removeAttribute('data-src');
+        }
+      };
+
+      const firstImg = slides[0].querySelector('.hero-slide-img');
+      if (firstImg) {
+        firstImg.style.transform = 'scale(1.08)';
+      }
+
+      // 初期表示完了後に2枚目以降のスライド画像を順次読み込み
+      window.addEventListener('load', () => {
+        setTimeout(() => {
+          hydrateSlideImage(slides[1]);
+        }, 1200);
+      }, { once: true });
+
+      setInterval(() => {
+        const nextIdx = (currentIdx + 1) % total;
+        const upcomingIdx = (nextIdx + 1) % total;
+        hydrateSlideImage(slides[nextIdx]);
+        hydrateSlideImage(slides[upcomingIdx]);
+
+        slides[currentIdx].classList.remove('opacity-100', 'z-10', 'active-slide');
+        slides[currentIdx].classList.add('opacity-0', 'z-0');
+        const curImg = slides[currentIdx].querySelector('.hero-slide-img');
+        if (curImg) {
+          curImg.style.transform = 'scale(1.0)';
+        }
+
+        slides[nextIdx].classList.remove('opacity-0', 'z-0');
+        slides[nextIdx].classList.add('opacity-100', 'z-10', 'active-slide');
+        const nextImg = slides[nextIdx].querySelector('.hero-slide-img');
+        if (nextImg) {
+          nextImg.style.transform = 'scale(1.08)';
+        }
+
+        currentIdx = nextIdx;
+      }, intervalMs);
+    });
+  </script>
+
+  <!-- ② 経営者が抱える課題（BEFORE / AFTER：業種別のリアルな痛みを直撃） -->
+  <section class="bg-white border-b border-sand-200">
+    <!-- セクションヘッダー -->
+    <div class="py-14 sm:py-18 bg-slate-900 text-white text-center px-4">
+      <span class="text-xs font-bold text-amber-300 uppercase tracking-widest bg-amber-400/10 px-3 py-1 rounded-full border border-amber-400/30 mb-3 inline-block">
+        BOTTLENECK & SOLUTION
+      </span>
+      <h2 class="mt-2 text-2xl sm:text-4xl md:text-5xl font-black font-serif tracking-tight leading-tight">
+        現場の頑張り頼みから、<br class="hidden sm:inline" />
+        利益が残る「仕組み経営」へ。
+      </h2>
+      <p class="mt-4 text-xs sm:text-base text-slate-300 max-w-2xl mx-auto font-light leading-relaxed">
+        多くの企業で起きているのは「やる気」や「能力」の問題ではなく、<br class="hidden sm:inline" />
+        <span class="text-amber-300 font-bold">構造・フロー・情報分断のボトルネック</span>です。
+      </p>
+    </div>
+
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-24 space-y-12">
+      
+      <!-- 課題 01: 案件別・現場別の粗利が見えない（建設・工事・清掃・請負） -->
+      <div class="border border-sand-300 rounded-3xl overflow-hidden shadow-sm bg-white">
+        <div class="bg-brand-900 text-white px-6 py-4 flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <span class="text-xs font-mono font-bold bg-amber-400 text-slate-950 px-2.5 py-0.5 rounded-full">ISSUE 01</span>
+            <span class="font-bold font-serif text-sm sm:text-base">案件別・現場別の粗利が不透明（建設・工事・清掃等）</span>
+          </div>
+          <span class="text-xs text-brand-300 font-light">採算管理の仕組み化</span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-sand-200">
+          <div class="p-6 sm:p-8 bg-rose-50/30 space-y-3">
+            <div class="inline-flex items-center gap-2 text-xs font-bold text-rose-700 bg-rose-100 px-3 py-1 rounded-full">
+              <span>✕ BEFORE：現状の課題</span>
+            </div>
+            <h3 class="text-base sm:text-lg font-bold text-slate-900 font-serif">
+              月末・決算を迎えるまで案件ごとの利益がわからない
+            </h3>
+            <p class="text-xs sm:text-sm text-gray-600 leading-relaxed font-light">
+              資材費・外注費・現場工数が案件ごとに把握できず、忙しく働いたのに手元に利益が残らない。不採算案件の判別や値上げ交渉の根拠データがない状態。
+            </p>
+          </div>
+          <div class="p-6 sm:p-8 bg-emerald-50/30 space-y-3">
+            <div class="inline-flex items-center gap-2 text-xs font-bold text-emerald-800 bg-emerald-100 px-3 py-1 rounded-full">
+              <span>✓ AFTER：仕組み化後</span>
+            </div>
+            <h3 class="text-base sm:text-lg font-bold text-slate-900 font-serif">
+              見積・原価・粗利が案件ごとにリアルタイムで見える化
+            </h3>
+            <p class="text-xs sm:text-sm text-gray-600 leading-relaxed font-light">
+              現場ごとの進捗・採算がスマホやダッシュボードで一目瞭然に。高粗利案件へリソースを集中し、手元資金を意識した経営判断ができる体質づくりを支援します。
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 課題 02: 業務の属人化・社長依存（現場・人材活用型） -->
+      <div class="border border-sand-300 rounded-3xl overflow-hidden shadow-sm bg-white">
+        <div class="bg-brand-900 text-white px-6 py-4 flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <span class="text-xs font-mono font-bold bg-amber-400 text-slate-950 px-2.5 py-0.5 rounded-full">ISSUE 02</span>
+            <span class="font-bold font-serif text-sm sm:text-base">社長や特定スタッフへの過度な依存・属人化</span>
+          </div>
+          <span class="text-xs text-brand-300 font-light">業務プロセスの標準化</span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-sand-200">
+          <div class="p-6 sm:p-8 bg-rose-50/30 space-y-3">
+            <div class="inline-flex items-center gap-2 text-xs font-bold text-rose-700 bg-rose-100 px-3 py-1 rounded-full">
+              <span>✕ BEFORE：現状の課題</span>
+            </div>
+            <h3 class="text-base sm:text-lg font-bold text-slate-900 font-serif">
+              社長が営業・現場管理・事務まで兼任して毎日パンク
+            </h3>
+            <p class="text-xs sm:text-sm text-gray-600 leading-relaxed font-light">
+              手順や判断基準が頭の中にしかなく、現場からの問い合わせや指示出しに追われる。採用しても教育に手が回らず、人が定着しない悪循環。
+            </p>
+          </div>
+          <div class="p-6 sm:p-8 bg-emerald-50/30 space-y-3">
+            <div class="inline-flex items-center gap-2 text-xs font-bold text-emerald-800 bg-emerald-100 px-3 py-1 rounded-full">
+              <span>✓ AFTER：仕組み化後</span>
+            </div>
+            <h3 class="text-base sm:text-lg font-bold text-slate-900 font-serif">
+              業務フローとマニュアルが整備され、現場が自律自走
+            </h3>
+            <p class="text-xs sm:text-sm text-gray-600 leading-relaxed font-light">
+              誰が担当しても同じ品質で回る体制を構築。社長は現場の実務から解放され、営業戦略や新規事業など「本来の経営の仕事」に集中できます。
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 課題 03: Excelやツールの分断・二重転記（IT活用の課題） -->
+      <div class="border border-sand-300 rounded-3xl overflow-hidden shadow-sm bg-white">
+        <div class="bg-brand-900 text-white px-6 py-4 flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <span class="text-xs font-mono font-bold bg-amber-400 text-slate-950 px-2.5 py-0.5 rounded-full">ISSUE 03</span>
+            <span class="font-bold font-serif text-sm sm:text-base">Excelや複数システムの情報分断・二重入力</span>
+          </div>
+          <span class="text-xs text-brand-300 font-light">データ連携・自動化</span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-sand-200">
+          <div class="p-6 sm:p-8 bg-rose-50/30 space-y-3">
+            <div class="inline-flex items-center gap-2 text-xs font-bold text-rose-700 bg-rose-100 px-3 py-1 rounded-full">
+              <span>✕ BEFORE：現状の課題</span>
+            </div>
+            <h3 class="text-base sm:text-lg font-bold text-slate-900 font-serif">
+              システムはあるのに情報が連携せず、手作業でコピペ
+            </h3>
+            <p class="text-xs sm:text-sm text-gray-600 leading-relaxed font-light">
+              現場報告、見積、請求がバラバラのExcelやツールで管理され、二重入力の手間とミス・請求漏れが多発。情報が散らばり経営判断に使えない。
+            </p>
+          </div>
+          <div class="p-6 sm:p-8 bg-emerald-50/30 space-y-3">
+            <div class="inline-flex items-center gap-2 text-xs font-bold text-emerald-800 bg-emerald-100 px-3 py-1 rounded-full">
+              <span>✓ AFTER：仕組み化後</span>
+            </div>
+            <h3 class="text-base sm:text-lg font-bold text-slate-900 font-serif">
+              GASや現場専用アプリで自動連携、手作業を削減
+            </h3>
+            <p class="text-xs sm:text-sm text-gray-600 leading-relaxed font-light">
+              既存ツールをAPIやGASでつなぎ、現場入力から請求データ生成までの流れを自動化。転記や入力の手間を減らし、転記ミスが起きにくい形に整えます。
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 課題 04: 新規集客・顧客管理がポータルや紹介頼み（店舗・サービス型） -->
+      <div class="border border-sand-300 rounded-3xl overflow-hidden shadow-sm bg-white">
+        <div class="bg-brand-900 text-white px-6 py-4 flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <span class="text-xs font-mono font-bold bg-amber-400 text-slate-950 px-2.5 py-0.5 rounded-full">ISSUE 04</span>
+            <span class="font-bold font-serif text-sm sm:text-base">ポータル・紹介依存とリピート率の低迷（店舗・サービス業）</span>
+          </div>
+          <span class="text-xs text-brand-300 font-light">集客ファネル・LTV改善</span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-sand-200">
+          <div class="p-6 sm:p-8 bg-rose-50/30 space-y-3">
+            <div class="inline-flex items-center gap-2 text-xs font-bold text-rose-700 bg-rose-100 px-3 py-1 rounded-full">
+              <span>✕ BEFORE：現状の課題</span>
+            </div>
+            <h3 class="text-base sm:text-lg font-bold text-slate-900 font-serif">
+              広告手数料ばかり膨らみ、顧客データが蓄積されない
+            </h3>
+            <p class="text-xs sm:text-sm text-gray-600 leading-relaxed font-light">
+              大手集客ポータルに毎月多額の手数料を支払っているが、価格目当ての客が多く定着しない。LINEや顧客リストを活用したリピート仕組みがない。
+            </p>
+          </div>
+          <div class="p-6 sm:p-8 bg-emerald-50/30 space-y-3">
+            <div class="inline-flex items-center gap-2 text-xs font-bold text-emerald-800 bg-emerald-100 px-3 py-1 rounded-full">
+              <span>✓ AFTER：仕組み化後</span>
+            </div>
+            <h3 class="text-base sm:text-lg font-bold text-slate-900 font-serif">
+              自社オウンド集客 ＆ LINE自動フォローでLTV改善
+            </h3>
+            <p class="text-xs sm:text-sm text-gray-600 leading-relaxed font-light">
+              自社の強みを打ち出したWeb導線とLINEステップ配信を構築。次回予約やリピート施策を自動化し、手数料に依存しない安定した収益モデルづくりを支援します。
+            </p>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ⑦ 【訴求強化セクション】3分無料経営ボトルネック診断（具体例・サンプルレポートの明示） -->
+  <section class="py-20 sm:py-28 bg-gradient-to-br from-brand-950 via-slate-900 to-sky-950 text-white relative overflow-hidden border-b border-brand-800">
+    <div class="absolute inset-0 bg-[radial-gradient(#38bdf8_1px,transparent_1px)] [background-size:24px_24px] opacity-10 pointer-events-none"></div>
+
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+      <div class="max-w-5xl mx-auto bg-white/5 backdrop-blur-md rounded-3xl border border-white/15 p-8 sm:p-12 lg:p-14 shadow-2xl space-y-10">
+        
+        <div class="text-center max-w-3xl mx-auto space-y-4">
+          <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/40 text-xs font-bold uppercase tracking-wider">
+            <span class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
+            <span>所要時間 約3分・全5問の選択式問診（完全無料）</span>
+          </div>
+
+          <h2 class="text-2xl sm:text-4xl font-bold font-serif text-white leading-snug">
+            貴社が今、最優先で手を打つべき<br />
+            <span class="text-amber-300">「真のボトルネック」</span>を3分で可視化
+          </h2>
+
+          <p class="text-xs sm:text-sm text-slate-300 leading-relaxed font-light">
+            売上が伸び悩む理由、利益が残らない原因、社長が雑務に忙殺される構造。<br class="hidden sm:inline" />
+            わずか5問に答えるだけで、診断レポートと具体的な改善指針をその場でご確認いただけます。
+          </p>
+        </div>
+
+        <!-- 診断で手に入る3大レポートの具体例（項目7の強化） -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-5 pt-2">
+          
+          <div class="bg-slate-900/90 rounded-2xl border border-brand-500/30 p-5 space-y-3">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-bold text-amber-300">REPORT 01</span>
+              <span class="text-base">📊</span>
+            </div>
+            <div class="font-bold font-serif text-white text-base">ボトルネックの目安</div>
+            <div class="bg-slate-950/80 p-3 rounded-xl border border-slate-800 text-[11px] text-slate-300 space-y-1.5 font-mono">
+              <div class="flex justify-between"><span>案件別採算性:</span><span class="text-amber-400 font-bold">★★☆☆☆ 要改善</span></div>
+              <div class="flex justify-between"><span>業務フロー標準化:</span><span class="text-rose-400 font-bold">★☆☆☆☆ 深刻</span></div>
+            </div>
+            <p class="text-[11px] text-slate-400 font-light leading-relaxed">
+              ご回答から、改善の目安を表示します。詳細は商談でお伺いします。
+            </p>
+          </div>
+
+          <div class="bg-slate-900/90 rounded-2xl border border-brand-500/30 p-5 space-y-3">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-bold text-amber-300">REPORT 02</span>
+              <span class="text-base">🎯</span>
+            </div>
+            <div class="font-bold font-serif text-white text-base">最初に着手したい候補</div>
+            <div class="bg-slate-950/80 p-3 rounded-xl border border-slate-800 text-[11px] text-slate-300 space-y-1 font-mono">
+              <div class="text-slate-400">診断結果の例</div>
+              <div class="text-xs text-slate-200 leading-relaxed">最初の候補は、請求・見積・顧客情報など、複数の場所に同じ内容を入力している作業の見直しです。</div>
+            </div>
+            <p class="text-[11px] text-slate-400 font-light leading-relaxed">
+              回答内容に合わせて、商談で最初にお伺いしたいテーマの候補をお示しします。
+            </p>
+          </div>
+
+          <div class="bg-slate-900/90 rounded-2xl border border-brand-500/30 p-5 space-y-3">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-bold text-amber-300">REPORT 03</span>
+              <span class="text-base">🗺️</span>
+            </div>
+            <div class="font-bold font-serif text-white text-base">進め方のイメージ(詳細は商談で決定)</div>
+            <div class="bg-slate-950/80 p-3.5 rounded-xl border border-slate-800 text-[11px] text-slate-300 space-y-1.5 leading-snug">
+              <div>
+                <div class="text-amber-300 font-bold">STEP 1：現状の整理</div>
+                <div class="text-slate-300 font-normal">商談で現状と優先順位をお伺いし、着手する範囲を決めます</div>
+              </div>
+              <div>
+                <div class="text-amber-200 font-bold">STEP 2：仕組みづくり</div>
+                <div class="text-slate-300 font-normal">決めた範囲について、手作業や属人化を減らす仕組みを整えます</div>
+              </div>
+              <div>
+                <div class="text-amber-100 font-bold">STEP 3：定着と自走</div>
+                <div class="text-slate-300 font-normal">社内で運用できる状態をめざして定着させます</div>
+              </div>
+            </div>
+            <p class="text-[11px] text-slate-400 font-light leading-relaxed">
+              期間や進め方は、商談で貴社の状況をお伺いしたうえで決めます。
+            </p>
+          </div>
+
+        </div>
+
+        <!-- 診断CTAボタン -->
+        <div class="text-center pt-2 space-y-3">
+          <a
+            href="/diagnosis/"
+            class="inline-flex items-center justify-center gap-3 px-10 py-5 bg-gradient-to-r from-amber-400 via-amber-500 to-amber-600 hover:from-amber-300 hover:to-amber-500 text-slate-950 font-black rounded-2xl text-base sm:text-lg transition shadow-2xl hover:scale-[1.02] active:scale-[0.99] group"
+          >
+            <span>無料で自社のボトルネックを診断する（3分）</span>
+            <span class="text-xl group-hover:translate-x-1.5 transition-transform">→</span>
+          </a>
+
+          <div class="text-xs text-slate-400 space-y-1">
+            <div>✓ 面倒な登録なし・その場で判定結果を表示</div>
+            <div>✓ しつこい営業電話や強引な勧誘は一切行いません</div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- ③ MSTの提供価値と支援方針 -->
+  <section class="py-20 sm:py-28 bg-white border-b border-sand-200 relative">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="text-center max-w-3xl mx-auto space-y-3 mb-16">
+        <span class="text-xs font-bold text-brand-700 uppercase tracking-widest bg-brand-50 px-3 py-1 rounded-full border border-brand-200">
+          PHILOSOPHY & VALUE
+        </span>
+        <h2 class="text-2xl sm:text-4xl font-black font-serif text-slate-900 tracking-tight leading-snug">
+          MSTの提供価値と支援方針
+        </h2>
+        <p class="text-sm text-gray-600 leading-relaxed font-light">
+          主力商品は「継続的な顧問支援」。<br class="hidden sm:inline" />
+          課題整理・設計・方針策定を中心とし、システム開発や大規模な実装は必要に応じて透明性高くご提案します。
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-8 max-w-5xl mx-auto">
+        <div class="p-8 rounded-3xl bg-sand-50/80 border border-sand-300 space-y-4">
+          <div class="inline-flex items-center gap-2 text-xs font-bold text-brand-700 bg-brand-100 px-3 py-1 rounded-full">
+            <span>方針 01</span>
+          </div>
+          <h3 class="text-xl font-bold font-serif text-slate-900">
+            助言だけでなく「実装まで責任を持つ」
+          </h3>
+          <p class="text-xs sm:text-sm text-gray-600 leading-relaxed font-light">
+            綺麗なレポートを納品して終わるコンサルティングは行いません。必要であれば現場の業務フローに入り込み、Google Workspace/GASや専用Webアプリを直接構築。現場が定着するまで伴走します。
+          </p>
+        </div>
+
+        <div class="p-8 rounded-3xl bg-sand-50/80 border border-sand-300 space-y-4">
+          <div class="inline-flex items-center gap-2 text-xs font-bold text-brand-700 bg-brand-100 px-3 py-1 rounded-full">
+            <span>方針 02</span>
+          </div>
+          <h3 class="text-xl font-bold font-serif text-slate-900">
+            顧問とシステム開発の「明確な役割区分」
+          </h3>
+          <p class="text-xs sm:text-sm text-gray-600 leading-relaxed font-light">
+            すべての企業にシステム開発を強制することはありません。業務整理やルール化だけで解決する場合は顧問支援のみで対応。開発が必要な場合も、目的と費用を明確に分けてご提案します。
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ④ 【ページ長最適化】6大支援サービス一覧（要約＋下層リンクに集約） -->
+  <section class="py-20 sm:py-28 bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 text-white border-y border-slate-800 relative overflow-hidden">
+    <div class="absolute -top-40 left-1/2 -translate-x-1/2 w-[800px] h-[350px] bg-brand-500/10 rounded-full blur-3xl pointer-events-none"></div>
+
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+      <div class="text-center max-w-3xl mx-auto space-y-4 mb-16">
+        <span class="text-xs font-black tracking-widest text-amber-300 uppercase bg-amber-400/10 px-4 py-1.5 rounded-full border border-amber-400/30">
+          SERVICES OVERVIEW
+        </span>
+        <h2 class="text-2xl sm:text-3xl lg:text-4xl font-black font-serif text-white tracking-tight leading-snug">
+          MSTの支援メニュー
+        </h2>
+        <p class="text-xs sm:text-sm text-slate-300 leading-relaxed font-light">
+          経営課題の整理・戦略立案から、業務の標準化、専用システムの実装、新規事業開発まで。<br class="hidden sm:inline" />
+          貴社の現状のフェーズに合わせ、必要なメニューを柔軟に組み合わせてご提供します。
+        </p>
+      </div>
+
+      <!-- 4大主力支援サービス グリッドカード -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8 max-w-5xl mx-auto">
+        {allServices.map((s) => (
+          <div class="bg-slate-900/90 rounded-2xl border border-slate-800 p-6 sm:p-7 flex flex-col justify-between hover:border-brand-400 hover:shadow-xl transition-all duration-300 group relative">
+            <div class="space-y-4">
+              <div class="relative h-40 rounded-xl overflow-hidden border border-slate-800">
+                <img
+                  src={s.image}
+                  alt={s.imageAlt}
+                  loading="lazy"
+                  decoding="async"
+                  class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                />
+                <div class="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-transparent"></div>
+                <div class="absolute top-3 left-3">
+                  <span class="text-[11px] font-bold text-slate-950 bg-amber-400 px-2.5 py-0.5 rounded-full shadow">
+                    {s.badge}
+                  </span>
+                </div>
+                <div class="absolute bottom-2 right-3">
+                  <span class="text-2xl font-black font-serif text-white/80">
+                    {s.num}
+                  </span>
+                </div>
+              </div>
+
+              <div class="space-y-2">
+                <span class="text-[10px] font-bold text-brand-300 tracking-wider uppercase">{s.category}</span>
+                <h3 class="text-lg sm:text-xl font-bold font-serif text-white group-hover:text-amber-300 transition-colors">
+                  {s.title}
+                </h3>
+                <p class="text-xs text-slate-300 leading-relaxed font-light">
+                  {s.desc}
+                </p>
+              </div>
+
+              <div class="pt-3 border-t border-slate-800/80">
+                <div class="text-[10px] text-amber-300/90 font-medium">こんなお悩みに：</div>
+                <div class="text-xs text-slate-400 font-light mt-0.5 leading-snug">{s.target}</div>
+              </div>
+            </div>
+
+            <div class="pt-5 border-t border-slate-800 mt-5 flex items-center justify-between">
+              <a
+                href={s.href}
+                class="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300 hover:text-amber-200 group-hover:translate-x-1 transition-all"
+              >
+                <span>詳しく見る</span>
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
+              </a>
+              <a
+                href="/contact/"
+                data-track-service={s.num}
+                class="text-xs font-bold text-slate-950 bg-white hover:bg-amber-300 px-3 py-1.5 rounded-lg transition duration-200 shadow-sm"
+              >
+                相談する
+              </a>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <!-- 専門商品：介護保険外サービス開業パッケージ（専用LP導線） -->
+      <div class="mt-10 bg-gradient-to-br from-brand-900 via-slate-900 to-brand-950 text-white rounded-3xl p-7 sm:p-9 border border-brand-700 shadow-2xl max-w-5xl mx-auto">
+        <div class="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
+          <div class="space-y-3 max-w-2xl">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-xs font-bold text-amber-300 bg-amber-400/20 px-3 py-1 rounded-full border border-amber-400/30">
+                新規事業・多角化パッケージ
+              </span>
+              <span class="text-xs text-brand-300 font-bold">新しい事業を、ゼロから作らない。</span>
+            </div>
+            <h3 class="text-xl sm:text-2xl font-bold font-serif text-white">
+              介護保険外サービス開業パッケージ
+            </h3>
+            <p class="text-xs sm:text-sm text-slate-300 leading-relaxed font-light">
+              自社直営「アシスタ大垣」の実践基盤をそのまま提供。FC加盟金不要で、シニア生活支援事業の立ち上げに必要な「事業設計」「集客導線」「業務基盤」「全10回の開業・運営サポート」をオールインワンで提供します。
+            </p>
+          </div>
+          <div class="flex flex-col sm:flex-row gap-3 shrink-0 w-full lg:w-auto">
+            <a
+              href="https://business.mstcorp.info/"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="py-4 px-6 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black text-xs sm:text-sm rounded-xl text-center transition shadow-lg flex items-center justify-center gap-2 group"
+            >
+              <span>専用ページを見る</span>
+              <svg class="w-4 h-4 group-hover:translate-x-1 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
+            </a>
+            <a
+              href="/services/care-package/"
+              class="py-4 px-5 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold rounded-xl text-center transition border border-white/20 flex items-center justify-center"
+            >
+              サイト内概要
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <!-- 柔軟な実装アプローチの案内バナー -->
+      <div class="mt-8 p-6 rounded-2xl bg-brand-950/80 border border-brand-800 text-center max-w-5xl mx-auto space-y-2">
+        <div class="text-xs font-bold text-brand-300">💡 特定ツールに依存しない柔軟な開発設計</div>
+        <p class="text-xs sm:text-sm text-slate-300 font-light">
+          Google Workspace / GAS を活用した低コスト自動化から、現場専用Webアプリ構築まで、貴社の規模・IT成熟度に応じた最適な技術構成をご提案します。
+        </p>
+        <div class="pt-2">
+          <a href="/services/system/" class="text-xs font-bold text-amber-300 hover:underline">
+            システム構築・自動化の実装詳細はこちら →
+          </a>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ⑤ 支援の進め方（STEP 01〜05） -->
+  <section class="py-20 sm:py-28 bg-sand-100 border-b border-sand-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="text-center max-w-3xl mx-auto space-y-3 mb-16">
+        <span class="text-xs font-bold text-brand-700 uppercase tracking-widest bg-white px-3 py-1 rounded-full border border-sand-300">
+          PROCESS
+        </span>
+        <h2 class="text-2xl sm:text-4xl font-bold font-serif text-slate-900">
+          支援の進め方
+        </h2>
+        <p class="text-sm text-gray-600">
+          初回の無料診断・相談から継続改善まで、透明性の高いステップで進めます。
+        </p>
+      </div>
+
+      <div class="max-w-4xl mx-auto space-y-4">
+        {steps.map((step) => (
+          <div class="bg-white p-6 sm:p-7 rounded-2xl border border-sand-300 flex flex-col sm:flex-row items-start sm:items-center gap-4 sm:gap-6 shadow-sm">
+            <span class="text-2xl font-bold font-serif text-brand-600 shrink-0">
+              {step.num}
+            </span>
+            <div class="space-y-1">
+              <h3 class="text-base sm:text-lg font-bold font-serif text-slate-900">
+                {step.title}
+              </h3>
+              <p class="text-xs sm:text-sm text-gray-600 leading-relaxed font-light">
+                {step.desc}
+              </p>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <!-- ⑥ お役立ち情報・最新記事 -->
+  <section class="py-20 sm:py-28 bg-white border-b border-sand-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between mb-12 gap-4">
+        <div>
+          <span class="text-xs font-bold text-brand-700 uppercase tracking-widest bg-brand-50 px-3 py-1 rounded-full border border-brand-200">
+            KNOWLEDGE & MEDIA
+          </span>
+          <h2 class="text-2xl sm:text-4xl font-bold font-serif text-slate-900 mt-2">
+            お役立ち情報・最新記事
+          </h2>
+        </div>
+        <a
+          href="/media/"
+          class="text-xs sm:text-sm font-bold text-brand-700 hover:text-brand-900 inline-flex items-center gap-1 group"
+        >
+          <span>すべての記事を見る</span>
+          <span class="group-hover:translate-x-1 transition-transform">→</span>
+        </a>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8">
+        {liveArticles.slice(0, 3).map((art) => (
+          <a
+            href={`/media/${art.slug}/`}
+            class="bg-sand-50 rounded-2xl border border-sand-300 overflow-hidden hover:shadow-lg transition-all group flex flex-col justify-between"
+          >
+            <div class="relative h-48 overflow-hidden border-b border-sand-200 bg-sand-200">
+              <img
+                src={art.heroImage || '/images/hero-consulting.jpg'}
+                alt={art.title}
+                class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                loading="lazy"
+                decoding="async"
+                onerror="this.onerror=null; this.src='/images/hero-consulting.jpg';"
+              />
+              <div class="absolute inset-0 bg-gradient-to-t from-slate-950/40 via-transparent to-transparent pointer-events-none"></div>
+              <div class="absolute top-3 left-3">
+                <span class="text-[11px] font-bold text-brand-900 bg-white/95 backdrop-blur-sm px-2.5 py-0.5 rounded-full shadow-sm">
+                  {art.category}
+                </span>
+              </div>
+            </div>
+
+            <div class="p-5 flex-1 flex flex-col justify-between space-y-3">
+              <h3 class="text-sm sm:text-base font-bold font-serif text-slate-900 group-hover:text-brand-600 transition-colors line-clamp-2">
+                {art.title}
+              </h3>
+              <p class="text-xs text-gray-600 line-clamp-2 font-light">
+                {art.summary || art.description}
+              </p>
+              <div class="pt-2 text-[11px] text-gray-400">
+                {art.publishedAt || art.date}
+              </div>
+            </div>
+          </a>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <!-- ⑦ 【CTA整理】選べる3つの無料スタート（診断をメイン、他をサブ導線化） -->
+  <section class="py-20 sm:py-28 bg-sand-100 border-b border-sand-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="text-center max-w-3xl mx-auto space-y-3 mb-16">
+        <span class="text-xs font-bold text-brand-700 uppercase tracking-widest bg-white px-3.5 py-1.5 rounded-full border border-sand-300">
+          FREE RESOURCES
+        </span>
+        <h2 class="text-xl sm:text-3xl lg:text-4xl font-bold font-serif text-slate-900 leading-snug">
+          まずは無料でお試しいただける、3つの導線
+        </h2>
+        <p class="text-xs sm:text-sm text-gray-600 leading-relaxed font-light">
+          「自社の課題を数値で知りたい」「じっくり資料を読みたい」「直接プロに相談したい」など、貴社のペースに合わせてお選びいただけます。
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 max-w-6xl mx-auto">
+        
+        <!-- スタート①：3分無料診断（メインCTA：最も目立たせる） -->
+        <div class="bg-gradient-to-b from-amber-50 to-white p-7 sm:p-8 rounded-3xl border-2 border-amber-400 shadow-md flex flex-col justify-between hover:shadow-xl transition group relative">
+          <div class="absolute -top-3.5 left-6">
+            <span class="text-xs font-black text-slate-950 bg-gradient-to-r from-amber-400 to-amber-500 px-3.5 py-1 rounded-full shadow-md">
+              ★ 一番おすすめ・所要3分
+            </span>
+          </div>
+
+          <div class="space-y-4 pt-2">
+            <div class="w-12 h-12 rounded-2xl bg-amber-100 border border-amber-300 text-amber-800 flex items-center justify-center text-xl shadow-sm">
+              📊
+            </div>
+            <div>
+              <span class="text-xs font-bold text-amber-800 bg-amber-100/90 px-2.5 py-0.5 rounded">選択式問診（全5問）</span>
+              <h3 class="text-lg sm:text-xl font-bold font-serif text-slate-900 mt-2">
+                無料経営ボトルネック診断
+              </h3>
+            </div>
+            <p class="text-xs text-gray-600 leading-relaxed font-light">
+              人と話さず、まず自社の課題を整理したい方へ。全5問の診断で、会社の属人化リスク・手作業・利益改善の急所を即時判定します。
+            </p>
+          </div>
+
+          <div class="pt-6 border-t border-amber-200 mt-6">
+            <a
+              href="/diagnosis/"
+              class="block w-full py-4 bg-gradient-to-r from-amber-400 via-amber-500 to-amber-600 hover:from-amber-300 hover:to-amber-500 text-slate-950 text-xs sm:text-sm font-black text-center rounded-xl transition shadow-md hover:scale-[1.02]"
+            >
+              診断を開始する（無料・3分） →
+            </a>
+          </div>
+        </div>
+
+        <!-- スタート②：資料請求（サブ導線） -->
+        <div class="bg-white p-7 sm:p-8 rounded-3xl border border-sand-300 shadow-sm flex flex-col justify-between hover:shadow-md transition group">
+          <div class="space-y-4">
+            <div class="w-12 h-12 rounded-2xl bg-brand-50 border border-brand-200 text-brand-700 flex items-center justify-center text-xl">
+              📑
+            </div>
+            <div>
+              <span class="text-xs font-bold text-brand-700 bg-brand-50 px-2.5 py-0.5 rounded border border-brand-200">PDF即時ダウンロード</span>
+              <h3 class="text-lg sm:text-xl font-bold font-serif text-slate-900 mt-2">
+                実務ガイド・サービス資料請求
+              </h3>
+            </div>
+            <p class="text-xs text-gray-600 leading-relaxed font-light">
+              事例や支援内容をじっくり読みたい方へ。「経営改善実務ガイド（要点スライド）」および「介護保険外サービス開業資料」をご用意。
+            </p>
+          </div>
+
+          <div class="pt-6 border-t border-sand-200 mt-6">
+            <a
+              href="/materials/"
+              class="block w-full py-3.5 bg-brand-900 hover:bg-brand-800 text-white text-xs font-bold text-center rounded-xl transition shadow"
+            >
+              資料をダウンロード（無料） →
+            </a>
+          </div>
+        </div>
+
+        <!-- スタート③：直接個別面談 ＆ LINE（サブ導線） -->
+        <div class="bg-white p-7 sm:p-8 rounded-3xl border border-sand-300 shadow-sm flex flex-col justify-between hover:shadow-md transition group">
+          <div class="space-y-4">
+            <div class="w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center text-xl">
+              ☕
+            </div>
+            <div>
+              <span class="text-xs font-bold text-emerald-800 bg-emerald-50 px-2.5 py-0.5 rounded border border-emerald-200">Zoom対応・初回無料</span>
+              <h3 class="text-lg sm:text-xl font-bold font-serif text-slate-900 mt-2">
+                30分オンライン無料個別相談
+              </h3>
+            </div>
+            <p class="text-xs text-gray-600 leading-relaxed font-light">
+              現状の課題を直接プロに相談したい方へ。代表または専任コンサルタントが貴社の業務や課題を伺い、優先順位をアドバイスします。
+            </p>
+          </div>
+
+          <div class="pt-6 border-t border-sand-200 mt-6 space-y-2">
+            <a
+              href="https://timerex.net/s/mstcorp/c3dd3eea"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="block w-full py-3.5 bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold text-center rounded-xl transition shadow flex items-center justify-center gap-1.5 group"
+            >
+              <span>カレンダーから面談日程を選ぶ（無料・30分）</span>
+              <span class="group-hover:translate-x-1 transition-transform">→</span>
+            </a>
+            <a
+              href="https://lin.ee/qWsuD6f"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="block w-full py-2.5 bg-[#06C755] hover:opacity-95 text-white text-[11px] font-bold text-center rounded-xl transition shadow flex items-center justify-center gap-1.5"
+            >
+              <span>LINEで気軽に質問・事前相談する</span>
+            </a>
+            <div class="text-[10px] text-gray-400 text-center pt-1 font-light">
+              ※事前にお問い合わせ内容を送信したい方は <a href="/contact/" class="text-brand-700 underline">フォーム</a> からも受付中
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- ⑧ 代表プロフィール・会社情報 -->
+  <section class="py-20 sm:py-28 bg-white border-b border-sand-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="max-w-4xl mx-auto space-y-12">
+        <div class="flex flex-col md:flex-row items-center gap-8 bg-sand-50 p-8 sm:p-10 rounded-3xl border border-sand-300">
+          <div class="w-36 h-36 sm:w-44 sm:h-44 rounded-2xl overflow-hidden bg-sand-200 shrink-0 shadow-md border-2 border-white">
+            <img
+              src="/images/representative.webp"
+              alt="有限会社MST 代表取締役 大橋真人"
+              loading="lazy"
+              decoding="async"
+              class="w-full h-full object-cover object-top"
+              width="176"
+              height="176"
+            />
+          </div>
+          <div class="space-y-3 text-center md:text-left">
+            <div>
+              <span class="text-xs font-bold text-brand-700 bg-brand-50 px-2.5 py-0.5 rounded border border-brand-200">代表プロフィール</span>
+              <h3 class="text-2xl font-bold font-serif text-slate-900 mt-1">大橋 真人</h3>
+              <p class="text-xs text-gray-500">有限会社MST 代表取締役</p>
+            </div>
+            <div class="text-xs sm:text-sm text-gray-600 space-y-2 leading-relaxed font-light">
+              <p>
+                25歳でのWeb事業立ち上げを皮切りに、スクール運営、自動車流通、M&Aによる事業承継、実店舗サロン経営、介護保険外サービス「アシスタ大垣」の直営など、自ら多様な現場で事業の立ち上げと経営改善を実践。
+              </p>
+              <p>
+                「良い戦略だけでなく、実行できる仕組みがなければ事業は成長しない」という現場実感のもと、経営課題の整理から利益改善、業務プロセスの標準化、IT・AI活用、システム構築まで、中小企業の持続的な成長を一貫して支援している。
+              </p>
+            </div>
+            
+            <div class="pt-3 border-t border-sand-200">
+              <a
+                href="/company/"
+                class="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-brand-700 hover:text-brand-900 group"
+              >
+                <span>代表メッセージ・創業からの詳しい歩みはこちら（会社概要）</span>
+                <span class="group-hover:translate-x-1 transition-transform font-sans">→</span>
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <!-- 会社概要テーブル -->
+        <div class="pt-6 border-t border-sand-200">
+          <h2 class="text-xl sm:text-2xl font-bold font-serif text-slate-900 mb-6 text-center">
+            有限会社MST 会社概要
+          </h2>
+          <div class="bg-sand-50 rounded-2xl border border-sand-300 overflow-hidden divide-y divide-sand-200 text-xs sm:text-sm">
+            <div class="grid grid-cols-1 sm:grid-cols-3 p-4">
+              <span class="font-bold text-gray-700">会社名</span>
+              <span class="sm:col-span-2 text-gray-600">有限会社MST（MST Co., Ltd.）</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 p-4">
+              <span class="font-bold text-gray-700">設立</span>
+              <span class="sm:col-span-2 text-gray-600">2005年6月16日</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 p-4">
+              <span class="font-bold text-gray-700">代表取締役</span>
+              <span class="sm:col-span-2 text-gray-600">大橋 真人</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 p-4">
+              <span class="font-bold text-gray-700">所在地</span>
+              <span class="sm:col-span-2 text-gray-600">〒503-0981 岐阜県大垣市桧町127番地</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 p-4">
+              <span class="font-bold text-gray-700">対応エリア</span>
+              <span class="sm:col-span-2 text-gray-600">
+                岐阜県大垣市・西濃地域・岐阜・東海エリア（対面訪問・来社相談対応）／日本全国（オンライン対応）
+                <a href="/ogaki/" class="ml-2 text-brand-700 underline font-semibold whitespace-nowrap">大垣市・西濃の対面支援詳細 →</a>
+              </span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 p-4">
+              <span class="font-bold text-gray-700">事業内容</span>
+              <span class="sm:col-span-2 text-gray-600">経営戦略・利益改善顧問、業務標準化・IT/DX導入支援、システム構築・業務自動化、高齢者生活支援事業の開業・運営支援</span>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- ⑨ 最終CTAセクション（下部にスマホ固定フッター用余白 pb-28 を付与） -->
+  <section class="py-20 pb-28 sm:py-28 bg-gradient-to-b from-brand-950 via-brand-900 to-slate-900 text-white relative">
+    <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-6">
+      <span class="text-xs font-bold text-amber-300 uppercase tracking-widest bg-amber-400/10 px-3 py-1 rounded-full border border-amber-400/30">
+        GET IN TOUCH
+      </span>
+      <h2 class="text-2xl sm:text-4xl font-bold font-serif text-white leading-snug">
+        まずは経営・業務改善について<br class="hidden sm:inline" />
+        お気軽にご相談ください
+      </h2>
+      <p class="text-xs sm:text-sm text-slate-300 font-light max-w-2xl mx-auto leading-relaxed">
+        「自社の粗利構造を整理したい」「どこから手をつければいいかわからない」という段階でも大歓迎です。強引な営業は一切行いません。
+      </p>
+
+      <div class="pt-4 flex flex-col sm:flex-row justify-center items-center gap-4">
+        <!-- メインCTA -->
+        <a
+          href="/diagnosis/"
+          class="w-full sm:w-auto px-8 py-4 bg-gradient-to-r from-amber-400 via-amber-500 to-amber-600 hover:from-amber-300 hover:to-amber-500 text-slate-950 font-black rounded-xl text-sm sm:text-base transition shadow-xl hover:scale-[1.02] flex items-center justify-center gap-2"
+        >
+          <span>無料経営ボトルネック診断（3分）</span>
+          <span>→</span>
+        </a>
+
+        <!-- サブ導線: LINE -->
+        <a
+          href="https://lin.ee/qWsuD6f"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="w-full sm:w-auto px-6 py-4 bg-[#06C755] hover:opacity-95 text-white font-bold rounded-xl text-xs sm:text-sm transition shadow flex items-center justify-center gap-2"
+        >
+          <span>LINEで気軽に質問する</span>
+        </a>
+      </div>
+
+      <div class="pt-2 text-[11px] text-slate-400">
+        面談日程を直接カレンダーで選びたい方は <a href="https://timerex.net/s/mstcorp/c3dd3eea" target="_blank" rel="noopener noreferrer" class="text-amber-300 underline">オンライン面談予約（TimeRex）</a>、文字でのお問い合わせ・資料請求をご希望の方は <a href="/contact/" class="text-amber-300 underline">お問い合わせフォーム</a> または <a href="/materials/" class="text-amber-300 underline">資料請求ページ</a> をご利用ください。
+      </div>
+    </div>
+  </section>
+
+  <!-- スマホ追従固定CTAバー（項目2） -->
+  <MobileStickyCta />
+
+</Layout>

@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+
+# APIエンドポイントのみクロール除外
+Disallow: /api/
+
+Sitemap: https://corp.mstcorp.info/sitemap-index.xml

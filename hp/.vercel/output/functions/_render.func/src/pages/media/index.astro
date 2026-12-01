@@ -1,0 +1,165 @@
+---
+export const prerender = false;
+import Layout from '../../layouts/Layout.astro';
+import { getLiveArticles } from '../../data/articles';
+
+Astro.response.headers.set('Cache-Control', 'public, max-age=0, must-revalidate');
+
+const categories = [
+  { name: 'すべて', slug: 'all' },
+  { name: '経営改善・利益改善', slug: 'management' },
+  { name: '業務改善・業務効率化', slug: 'operations' },
+  { name: 'マーケティング・集客', slug: 'marketing' },
+  { name: 'IT・DX・AI活用', slug: 'it-dx' },
+  { name: '新規事業・事業づくり', slug: 'new-business' },
+];
+
+const articles = await getLiveArticles();
+---
+
+<Layout
+  title="お役立ち情報・自社メディア｜岐阜県大垣市の有限会社MST（全国対応）"
+  description="岐阜県大垣市から全国の中小企業へ発信。経営改善、業務効率化、IT・AI活用、マーケティング導線、新規事業立ち上げに役立つ実務ノウハウを配信するMST公式メディア。"
+  breadcrumbs={[
+    { name: 'ホーム', url: '/' },
+    { name: 'お役立ち情報・自社メディア', url: '/media/' },
+  ]}
+>
+  <!-- ページヘッダー -->
+  <section class="bg-gradient-to-b from-brand-950 via-brand-900 to-slate-900 text-white py-16 sm:py-24 border-b border-brand-800">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-4">
+      <span class="text-xs font-bold text-brand-300 tracking-widest uppercase bg-brand-800 px-3.5 py-1.5 rounded-full border border-brand-700">
+        OWN MEDIA & INSIGHTS
+      </span>
+      <h1 class="text-3xl sm:text-5xl font-bold font-serif text-white">
+        お役立ち情報・自社メディア
+      </h1>
+      <p class="text-sm sm:text-base text-slate-300 max-w-2xl mx-auto leading-relaxed font-light">
+        机上の空論ではない、現場の実践と検証から得られた<br class="hidden sm:inline" />
+        「経営の仕組み化」と「利益改善」の実務ノウハウをお届けします。
+      </p>
+    </div>
+  </section>
+
+  <!-- 記事一覧 -->
+  <section class="py-16 sm:py-24 bg-sand-50">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      
+      <!-- カテゴリ切り替えボタン -->
+      <div class="flex items-center gap-2 overflow-x-auto pb-4 mb-10 border-b border-sand-300 scrollbar-none">
+        {categories.map((c, idx) => (
+          <button
+            class={`px-4 py-2 rounded-full text-xs font-bold shrink-0 transition-all ${
+              idx === 0 
+                ? 'bg-brand-900 text-white shadow-sm' 
+                : 'bg-white text-gray-700 hover:bg-sand-200 border border-sand-300'
+            }`}
+          >
+            {c.name}
+          </button>
+        ))}
+      </div>
+
+      <!-- 記事グリッド -->
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+        {articles.map((article) => (
+          <article class="bg-white rounded-2xl border border-sand-300 shadow-sm overflow-hidden flex flex-col justify-between hover:border-brand-500 hover:shadow-xl transition-all duration-200 group">
+            <!-- 視覚的識別サムネイル（16:9比率） -->
+            <div class="relative h-44 overflow-hidden border-b border-sand-200 bg-sand-200">
+              <img
+                src={article.heroImage || '/images/hero-consulting.jpg'}
+                alt={article.title}
+                class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                loading="lazy"
+                onerror="this.onerror=null; this.src='/images/hero-consulting.jpg';"
+              />
+              <div class="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/25 to-transparent"></div>
+              <div class="flex items-center justify-between absolute top-3 left-3 right-3 z-10">
+                <span class="text-[11px] font-bold tracking-wider text-white/95 bg-slate-900/80 backdrop-blur-md px-2.5 py-0.5 rounded shadow-sm">
+                  {article.category}
+                </span>
+                <span class={`text-[11px] font-serif font-bold ${article.thumbnailTheme?.accentColor || 'text-brand-300'} drop-shadow`}>
+                  MST MEDIA
+                </span>
+              </div>
+              <div class="absolute bottom-3 left-3 z-10 flex items-center gap-2 text-white/90">
+                <div class="w-6 h-6 rounded-md bg-white/20 backdrop-blur-sm border border-white/30 flex items-center justify-center text-white">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z"/></svg>
+                </div>
+                <span class="text-xs font-medium drop-shadow">実務解説コラム</span>
+              </div>
+            </div>
+
+            <div class="p-6 sm:p-8 space-y-4 flex-grow flex flex-col justify-between">
+              <div class="space-y-3">
+                <div class="flex items-center justify-between text-xs text-gray-500">
+                  <span class="font-semibold text-brand-700">
+                    {article.category}
+                  </span>
+                  <time>{article.publishedAt}</time>
+                </div>
+
+                <h2 class="text-lg font-bold font-serif text-slate-900 group-hover:text-brand-600 transition-colors leading-snug">
+                  <a href={`/media/${article.slug}/`}>
+                    {article.title}
+                  </a>
+                </h2>
+
+                <p class="text-xs text-gray-600 leading-relaxed line-clamp-3">
+                  {article.summary}
+                </p>
+              </div>
+
+              <div class="pt-4 border-t border-sand-100 flex items-center justify-between mt-auto">
+                <span class="text-xs text-gray-500">
+                  関連: <strong class="text-slate-800">{article.relatedService.name}</strong>
+                </span>
+                <a
+                  href={`/media/${article.slug}/`}
+                  class="inline-flex items-center gap-1 text-xs font-bold text-brand-700 group-hover:translate-x-1 transition-transform"
+                >
+                  <span>記事を読む</span>
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
+                </a>
+              </div>
+            </div>
+          </article>
+        ))}
+      </div>
+
+    </div>
+  </section>
+
+  <!-- 無料診断・資料請求バナー -->
+  <section class="py-16 bg-white border-t border-sand-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="bg-sand-100 rounded-3xl p-8 sm:p-12 border border-sand-300 flex flex-col lg:flex-row items-center justify-between gap-8">
+        <div class="space-y-2 text-center lg:text-left">
+          <span class="text-xs font-bold text-brand-700 bg-white px-3 py-1 rounded-full border border-sand-300">
+            ACTION
+          </span>
+          <h3 class="text-2xl font-bold font-serif text-slate-900">
+            自社の現状ボトルネックを3分で診断しませんか？
+          </h3>
+          <p class="text-xs sm:text-sm text-gray-600">
+            全5問の診断で、改善優先度と仕組み化スコアを判定します。初回相談も無料でお受けしています。
+          </p>
+        </div>
+        <div class="flex flex-col sm:flex-row gap-4 shrink-0">
+          <a
+            href="/diagnosis/"
+            class="px-6 py-3.5 bg-brand-900 hover:bg-brand-800 text-white font-bold rounded-xl text-xs sm:text-sm shadow transition text-center"
+          >
+            無料ボトルネック診断
+          </a>
+          <a
+            href="/materials/"
+            class="px-6 py-3.5 bg-white hover:bg-sand-50 text-slate-900 font-bold rounded-xl text-xs sm:text-sm border border-sand-300 transition text-center"
+          >
+            経営改善資料請求
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+</Layout>

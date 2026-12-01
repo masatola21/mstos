@@ -1,7 +1,10 @@
 ---
+export const prerender = false;
 import Layout from '../layouts/Layout.astro';
 import MobileStickyCta from '../components/MobileStickyCta.astro';
 import { getLiveArticles } from '../data/articles';
+
+Astro.response.headers.set('Cache-Control', 'public, max-age=0, must-revalidate');
 
 const liveArticles = await getLiveArticles();
 

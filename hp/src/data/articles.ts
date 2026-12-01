@@ -140,6 +140,18 @@ export async function getLiveArticles(): Promise<Article[]> {
   return remoteArticles;
 }
 
+export async function getLiveArticleBySlug(slug: string): Promise<Article | null> {
+  const clean = (slug || '').trim().replace(/^\/+|\/+$/g, '');
+  if (!clean) return null;
+  const articles = await getLiveArticles();
+  const normalized = clean.toLowerCase();
+  return (
+    articles.find((a) => a.slug === clean || a.slug.toLowerCase() === normalized) ||
+    articles.find((a) => a.id === clean) ||
+    null
+  );
+}
+
 function normalizeInternalHref(href: string): string {
   if (!href.startsWith('/')) return href;
   const [pathAndQuery, hash = ''] = href.split('#');

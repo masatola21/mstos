@@ -84,7 +84,9 @@ describe('Own Media Article Video Embed Tests', () => {
     assert.ok(workspaceSource.includes('parseVideoEmbed'));
 
     const slugAstroSource = readFileSync(new URL('../hp/src/pages/media/[slug].astro', import.meta.url), 'utf-8');
+    const articleBodySource = readFileSync(new URL('../hp/src/lib/articleBody.ts', import.meta.url), 'utf-8');
     assert.ok(slugAstroSource.includes('leadVideo'));
-    assert.ok(slugAstroSource.includes('extractVideoFromParagraph'));
+    assert.ok(slugAstroSource.includes('parseArticleBlocks'));
+    assert.ok(articleBodySource.includes('extractVideoFromParagraph'));
   });
 });

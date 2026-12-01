@@ -940,16 +940,30 @@ export const OwnMediaWorkspace: React.FC<{
 
     try {
       let cleanSlug = (articlePayload.slug || '').trim();
+      if (/^https?:\/\//i.test(cleanSlug)) {
+        try {
+          const parsedUrl = new URL(cleanSlug);
+          const segments = parsedUrl.pathname.split('/').filter(Boolean);
+          cleanSlug = segments[segments.length - 1] || '';
+        } catch {
+          cleanSlug = cleanSlug.replace(/^https?:\/\/[^/]+/i, '');
+        }
+      }
       if (!cleanSlug) {
         cleanSlug = (articleId || `article-${Date.now().toString(36)}`).replace(/^article-/, '');
       }
-      cleanSlug = cleanSlug.toLowerCase().replace(/[^a-z0-9_-]/g, '-').replace(/-+/g, '-');
-      if (!cleanSlug || cleanSlug === '-') cleanSlug = `insight-${Date.now().toString(36)}`;
+      cleanSlug = cleanSlug
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]/g, '-')
+        .replace(/-+/g, '-')
+        .replace(/^-+|-+$/g, '');
+      if (!cleanSlug) cleanSlug = `insight-${Date.now().toString(36)}`;
 
       const targetMediaId = (articlePayload as Record<string, any>).mediaId || payload.mediaId;
       const activeMedia = media.find((m) => m.id === targetMediaId) || media[0] || DEFAULT_OFFICIAL_MEDIA;
       const baseMediaUrl = (activeMedia?.payload?.mediaUrl || customMediaUrl || `${(activeMedia?.payload?.url || customSiteUrl).replace(/\/$/, '')}/media`).replace(/\/$/, '');
-      const hpUrl = `${baseMediaUrl}/${cleanSlug}`;
+      const hpUrl = `${baseMediaUrl}/${cleanSlug}/`;
+      const resolvedProductId = articleRow ? (articleRow.product_id || null) : (productId || null);
 
       const updatedPayload = {
         ...articlePayload,
@@ -970,7 +984,7 @@ export const OwnMediaWorkspace: React.FC<{
         id: rowId,
         record_type: 'article',
         title: articleTitle,
-        product_id: productId || null,
+        product_id: resolvedProductId,
         status: newStatus,
         payload: updatedPayload,
         updated_at: new Date().toISOString(),
@@ -983,7 +997,7 @@ export const OwnMediaWorkspace: React.FC<{
           id: rowId,
           record_type: 'article',
           title: articleTitle,
-          product_id: productId || null,
+          product_id: resolvedProductId,
           status: newStatus,
           payload: updatedPayload,
           updated_at: new Date().toISOString(),
@@ -994,16 +1008,16 @@ export const OwnMediaWorkspace: React.FC<{
       let deployNotice = '';
       const deployRes = await kickDeployHook(activeMedia?.id);
       if (deployRes.triggered) {
-        deployNotice = '（Vercel再デプロイを自動キックしました）';
+        deployNotice = '（Vercel再デプロイも自動送信しました）';
       } else {
-        deployNotice = '（※HPに反映するには再デプロイが必要です）';
+        deployNotice = '（SSR対応版HPでは即時反映されます。未反映の場合はHP側の最新デプロイをご確認ください）';
       }
 
       setCmsResult({
         id: rowId,
         success: true,
         message: newStatus === '公開'
-          ? `🎉 自社公式HP（Astro + Supabase: ${hpUrl}）に即時公開しました！${deployNotice}`
+          ? `🎉 自社公式HP（${hpUrl}）に公開しました！${deployNotice}`
           : '📁 記事を「下書き」に戻しました。',
         url: newStatus === '公開' ? hpUrl : undefined,
       });
@@ -1213,14 +1227,17 @@ export const OwnMediaWorkspace: React.FC<{
                   <div className="grid gap-4 md:grid-cols-2">
                     <div>
                       <label className="block text-xs font-semibold text-slate-700">
-                        公式HP URLスラッグ（半角英数ハイフン）
+                        公式HP URLスラッグ（末尾の英数字のみ・空欄で自動生成）
                       </label>
                       <input
                         value={payload.slug || ''}
                         onChange={(e) => setPayload((p) => ({ ...p, slug: e.target.value }))}
-                        placeholder="例: ai-automation-roadmap"
+                        placeholder="例: ai-automation-roadmap（URL全体ではなく末尾のみ）"
                         className={cls}
                       />
+                      <p className="mt-1 text-[11px] text-slate-500 font-mono truncate">
+                        公開URL: {customMediaUrl.replace(/\/+$/, '')}/{(payload.slug || '').trim() ? (payload.slug || '').trim().replace(/^https?:\/\/[^/]+\/?(media\/)?/i, '').toLowerCase().replace(/[^a-z0-9_-]/g, '-').replace(/-+/g, '-').replace(/^-+|-+$/g, '') || 'auto-slug' : (editing?.id ? editing.id.replace(/^article-/, '') : '自動生成')}/
+                      </p>
                     </div>
 
                     <div>
