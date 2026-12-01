@@ -18,6 +18,7 @@ import {
   Film,
   Lightbulb,
   Clock,
+  ArrowRight,
 } from 'lucide-react';
 import { getSupabase, getAuthHeaders } from '../../lib/supabaseClient';
 import { createMarketingAsset, fetchMarketingAssets, MarketingAsset } from '../../services/marketingAssetService';
@@ -31,6 +32,12 @@ import {
   type ResearchProduct,
   type ResearchReference,
 } from '../../utils/contentResearchContext';
+import {
+  collectLinkedVideoSources,
+  buildVideoLinkedSnsContext,
+  resolvePlatformsForLinkedVideo,
+  type LinkedVideoSource,
+} from '../../utils/videoSocialLink';
 
 export interface SocialPlatformConfig {
   id: 'threads' | 'facebook' | 'linkedin' | 'instagram' | 'x' | 'youtube';
@@ -142,10 +149,11 @@ export interface GeneratedVideoDraft {
   ctaLine: string;
   captionText: string;   // 動画投稿時のSNSキャプション文
   imagePrompt: string;   // サムネイル・添え画像のAI生成指示文
+  videoUrl?: string;     // 撮影・公開後の動画URL（任意）
   savedAssetId?: string;
 }
 
-type InputSourceType = 'auto' | 'knowledge' | 'website' | 'article_asset' | 'freeform';
+type InputSourceType = 'auto' | 'video_link' | 'knowledge' | 'website' | 'article_asset' | 'freeform';
 
 export const SocialMediaBroadcastStudio: React.FC<{
   onNavigateTab?: (tab: string, options?: any) => void;
@@ -162,7 +170,7 @@ export const SocialMediaBroadcastStudio: React.FC<{
   // 作成タイプ: ① SNSテキスト投稿 / ② 動画構成案・アイデア
   const [creationKind, setCreationKind] = useState<'sns' | 'video'>('sns');
 
-  // 入力元: ⓪ テーマから自動収集（既定） ① 社内ナレッジ ② ホームページ/URL ③ 記事・登録資料 ④ 自由メモ
+  // 入力元: ⓪ テーマから自動収集（既定） 🎬 作った動画 ① 社内ナレッジ ② ホームページ/URL ③ 記事・登録資料 ④ 自由メモ
   const [inputSourceType, setInputSourceType] = useState<InputSourceType>('auto');
 
   // ⓪ テーマ・タイトルを入れるだけで、OS内の情報をAIが自分で集めて使う
@@ -170,6 +178,12 @@ export const SocialMediaBroadcastStudio: React.FC<{
   const [autoAngle, setAutoAngle] = useState<string>('');
   const [referencedSources, setReferencedSources] = useState<ResearchReference[]>([]);
   const [referenceNote, setReferenceNote] = useState<string>('');
+
+  // 🎬 作った動画からSNS連動
+  const [videoRecords, setVideoRecords] = useState<any[]>([]);
+  const [selectedVideoSourceKey, setSelectedVideoSourceKey] = useState<string>('');
+  const [manualVideoUrl, setManualVideoUrl] = useState<string>('');
+  const [manualVideoNotes, setManualVideoNotes] = useState<string>('');
 
   // ① 社内ナレッジ
   const [knowledgeItems, setKnowledgeItems] = useState<KnowledgeItem[]>([]);
@@ -249,11 +263,12 @@ export const SocialMediaBroadcastStudio: React.FC<{
         const { data: auth } = await db.auth.getUser();
         const userId = auth?.user?.id;
 
-        const [prodRes, artRes, stratRes, mediaRes, knowRes, assetsRes] = await Promise.all([
+        const [prodRes, artRes, stratRes, mediaRes, videoRes, knowRes, assetsRes] = await Promise.all([
           db.from('products').select('*').order('product_name'),
           db.from('mst_ai_acquisition_records').select('*').eq('record_type', 'article').order('updated_at', { ascending: false }).limit(50),
           db.from('mst_ai_acquisition_records').select('*').eq('record_type', 'strategy').order('updated_at', { ascending: false }).limit(10),
           db.from('mst_ai_acquisition_records').select('*').eq('record_type', 'media').order('updated_at', { ascending: false }).limit(10),
+          db.from('mst_ai_acquisition_records').select('*').eq('record_type', 'video').order('updated_at', { ascending: false }).limit(30),
           userId
             ? db.from('mst_ai_knowledge_items').select('payload').eq('user_id', userId).order('updated_at', { ascending: false })
             : Promise.resolve({ data: null }),
@@ -285,6 +300,10 @@ export const SocialMediaBroadcastStudio: React.FC<{
         if (artRes.data && artRes.data.length > 0) {
           setArticleRecords(artRes.data);
           setSelectedArticleOrAssetKey((curr) => curr || `article:${artRes.data[0].id}`);
+        }
+
+        if (videoRes.data && videoRes.data.length > 0) {
+          setVideoRecords(videoRes.data);
         }
 
         if (assetsRes.assets && assetsRes.assets.length > 0) {
@@ -393,6 +412,33 @@ export const SocialMediaBroadcastStudio: React.FC<{
     [strategyRecords, selectedStrategyId]
   );
 
+  const linkedVideoSources = useMemo<LinkedVideoSource[]>(
+    () =>
+      collectLinkedVideoSources({
+        videoDrafts,
+        videoRecords,
+        assetRecords,
+        articleRecords,
+      }),
+    [videoDrafts, videoRecords, assetRecords, articleRecords]
+  );
+
+  useEffect(() => {
+    if (selectedVideoSourceKey === 'manual_url') return;
+    if (linkedVideoSources.length > 0 && !linkedVideoSources.some((s) => s.key === selectedVideoSourceKey)) {
+      setSelectedVideoSourceKey(linkedVideoSources[0].key);
+    } else if (linkedVideoSources.length === 0 && !selectedVideoSourceKey) {
+      setSelectedVideoSourceKey('manual_url');
+    }
+  }, [linkedVideoSources, selectedVideoSourceKey]);
+
+  const activeLinkedVideoSource = useMemo(
+    () => (selectedVideoSourceKey && selectedVideoSourceKey !== 'manual_url'
+      ? linkedVideoSources.find((s) => s.key === selectedVideoSourceKey) || null
+      : null),
+    [linkedVideoSources, selectedVideoSourceKey]
+  );
+
   const strategyDirectionText = useMemo(() => {
     if (!activeStrategyPolicy) return '';
     const p = activeStrategyPolicy.payload || {};
@@ -451,7 +497,42 @@ export const SocialMediaBroadcastStudio: React.FC<{
     setReferencedSources([]);
     setReferenceNote('');
 
-    if (inputSourceType === 'knowledge') {
+    if (inputSourceType === 'video_link') {
+      const targetUrl = (manualVideoUrl.trim() || activeLinkedVideoSource?.videoUrl || '').trim();
+      let fetchedUrlSummary = '';
+      if (targetUrl && /^https?:\/\//i.test(targetUrl) && !activeLinkedVideoSource?.scriptOrOutline && !manualVideoNotes.trim()) {
+        try {
+          const authHeaders = await getAuthHeaders();
+          const res = await fetch('/api/marketing/fetch-url-context', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...authHeaders },
+            body: JSON.stringify({ url: targetUrl }),
+          });
+          const data = await res.json();
+          if (res.ok && data?.success) {
+            fetchedUrlSummary = [data.title ? `タイトル: ${data.title}` : '', data.description || '', data.text || '']
+              .filter(Boolean)
+              .join('\n');
+          }
+        } catch {
+          // URLスクレイピング不可でもURL・手入力内容で続行
+        }
+      }
+
+      const linkedCtx = buildVideoLinkedSnsContext({
+        selectedSource: activeLinkedVideoSource,
+        manualVideoUrl,
+        manualVideoNotes,
+        fetchedUrlSummary,
+      });
+
+      if (!linkedCtx.hasContent) {
+        throw new Error('連動する動画を選ぶか、公開動画URL・動画の内容メモを入力してください。');
+      }
+
+      inputContext = linkedCtx.inputContext;
+      campaignSlug = linkedCtx.campaignSlug;
+    } else if (inputSourceType === 'knowledge') {
       if (!selectedKnowledge) {
         throw new Error('参照する社内ナレッジを選択してください（まだ未登録の場合は「自由メモ」や「HP・URL」から作成できます）。');
       }
@@ -513,17 +594,40 @@ export const SocialMediaBroadcastStudio: React.FC<{
   };
 
   // 1. SNSテキスト投稿 AI一括生成
-  const handleGeneratePostDrafts = async () => {
-    if (aiGenerating || selectedPlatforms.length === 0) return;
+  const handleGeneratePostDrafts = async (override?: {
+    inputContext: string;
+    campaignSlug: string;
+    knowledgeContextStr?: string;
+    platforms?: Array<'threads' | 'facebook' | 'linkedin' | 'instagram' | 'x' | 'youtube'>;
+  }) => {
+    const targetPlatforms = override?.platforms || selectedPlatforms;
+    if (aiGenerating || targetPlatforms.length === 0) return;
     setAiGenerating(true);
-    setFeedback({ type: 'info', message: 'AIが選んだ情報をもとに各SNS向けの投稿案を作成中…' });
+    setFeedback({
+      type: 'info',
+      message: override
+        ? '作成した動画の内容に連動して、各SNS向けの投稿案を作成中…'
+        : 'AIが選んだ情報をもとに各SNS向けの投稿案を作成中…',
+    });
 
     try {
-      const { inputContext, campaignSlug, knowledgeContextStr } = await resolveInputContext();
+      const resolved = override
+        ? {
+            inputContext: override.inputContext,
+            campaignSlug: override.campaignSlug,
+            knowledgeContextStr:
+              override.knowledgeContextStr ||
+              knowledgeItems
+                .slice(0, 3)
+                .map((k) => `・${k.title}: ${(k.content || '').slice(0, 300)}`)
+                .join('\n'),
+          }
+        : await resolveInputContext();
+      const { inputContext, campaignSlug, knowledgeContextStr } = resolved;
       const selectedProd = products.find((p) => p.id === selectedProductId);
 
       const prompt = `あなたはBtoB集客・SNSライティングの専門家です。
-以下の情報と集客戦略の方向性をもとに、指定されたSNS媒体（${selectedPlatforms.join(', ')}）それぞれの読まれ方に合わせて投稿案を作成してください。
+以下の情報と集客戦略の方向性をもとに、指定されたSNS媒体（${targetPlatforms.join(', ')}）それぞれの読まれ方に合わせて投稿案を作成してください。
 
 ${inputContext}
 ${strategyDirectionText ? `\n【集客戦略・施策方針（方向性）】\n${strategyDirectionText}` : ''}
@@ -581,7 +685,7 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針（方向性）】\n$
 
       const nextCandidates: Record<string, GeneratedPostCandidate> = { ...candidates };
       for (const item of rawCandidates) {
-        if (item.platform && selectedPlatforms.includes(item.platform)) {
+        if (item.platform && targetPlatforms.includes(item.platform)) {
           nextCandidates[item.platform] = {
             platform: item.platform,
             text: item.text || '',
@@ -593,11 +697,16 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針（方向性）】\n$
       }
 
       setCandidates(nextCandidates);
-      if (!selectedPlatforms.includes(previewTab) && selectedPlatforms.length > 0) {
-        setPreviewTab(selectedPlatforms[0]);
+      if (!targetPlatforms.includes(previewTab) && targetPlatforms.length > 0) {
+        setPreviewTab(targetPlatforms[0]);
       }
 
-      setFeedback({ type: 'success', message: '各SNS向けの投稿案を作成しました。右側で自由に手動修正・保存できます。' });
+      setFeedback({
+        type: 'success',
+        message: override
+          ? '作成した動画に連動した各SNS向け投稿案を作成しました。右側で自由に調整・保存できます。'
+          : '各SNS向けの投稿案を作成しました。右側で自由に手動修正・保存できます。',
+      });
       setTimeout(() => setFeedback(null), 4000);
     } catch (err: any) {
       setFeedback({ type: 'error', message: err.message || '生成に失敗しました。' });
@@ -699,6 +808,7 @@ ${formatDescriptions}
               ctaLine: item.ctaLine || '',
               captionText: item.captionText || '',
               imagePrompt: item.imagePrompt || '',
+              videoUrl: item.videoUrl || nextDrafts[item.format as VideoFormatId]?.videoUrl || '',
             };
           }
         }
@@ -941,6 +1051,7 @@ ${activeVideoDraft.scriptBody}
     return [
       `【動画種別】${fmt?.name || draft.format}（${fmt?.badge || ''}）`,
       draft.titleHook.trim() ? `【タイトル・冒頭フック】\n${draft.titleHook.trim()}` : '',
+      draft.videoUrl?.trim() ? `【公開・共有動画URL】\n${draft.videoUrl.trim()}` : '',
       draft.scriptBody.trim() ? `【構成案・台本・アイデア】\n${draft.scriptBody.trim()}` : '',
       draft.visualNotes.trim() ? `【映像・テロップ・サムネイルメモ】\n${draft.visualNotes.trim()}` : '',
       draft.ctaLine.trim() ? `【締めの誘導CTA】\n${draft.ctaLine.trim()}` : '',
@@ -967,15 +1078,16 @@ ${activeVideoDraft.scriptBody}
       const rawTitle = activeVideoDraft.titleHook.trim() || activeVideoDraft.scriptBody.slice(0, 28).replace(/\n/g, ' ');
       const title = `【動画案:${fmt?.name || videoPreviewTab}】${rawTitle}`;
       const notes = buildVideoFullText(activeVideoDraft);
+      const videoUrl = activeVideoDraft.videoUrl?.trim() || '';
 
       const res = await createMarketingAsset({
         title,
-        asset_type: 'draft',
+        asset_type: videoUrl ? 'video' : 'draft',
         status: 'draft',
         notes,
         strategy_record_id: selectedStrategyId || undefined,
         product_id: selectedProductId || undefined,
-        external_url: destinationUrl.trim() || OFFICIAL_VERCEL_URLS.media_top,
+        external_url: videoUrl || destinationUrl.trim() || OFFICIAL_VERCEL_URLS.media_top,
       });
 
       if (!res.asset) {
@@ -983,6 +1095,7 @@ ${activeVideoDraft.scriptBody}
       }
 
       updateActiveVideoDraft({ savedAssetId: res.asset.id });
+      setAssetRecords((prev) => [res.asset!, ...prev.filter((item) => item.id !== res.asset!.id)]);
       setFeedback({ type: 'success', message: `「${fmt?.name}」の構成案を「資料・成果物保管庫」に保存しました。` });
       setTimeout(() => setFeedback(null), 3500);
     } catch (err: any) {
@@ -990,6 +1103,53 @@ ${activeVideoDraft.scriptBody}
     } finally {
       setSavingVideoFormat(null);
     }
+  };
+
+  // 作成した動画から連動SNSテキストを直接作成する
+  const handleCreateSnsFromActiveVideo = () => {
+    const fmtLabel = VIDEO_FORMATS.find((f) => f.id === videoPreviewTab)?.name || videoPreviewTab;
+    const draftSource = {
+      key: `draft:${videoPreviewTab}`,
+      sourceKind: 'current_draft' as const,
+      label: `🎬 [作成中] ${fmtLabel}`,
+      title: activeVideoDraft.titleHook.trim() || `${fmtLabel}案`,
+      formatLabel: fmtLabel,
+      formatKey: videoPreviewTab,
+      scriptOrOutline: activeVideoDraft.scriptBody.trim(),
+      visualNotes: activeVideoDraft.visualNotes.trim() || undefined,
+      ctaLine: activeVideoDraft.ctaLine.trim() || undefined,
+      captionHint: activeVideoDraft.captionText?.trim() || undefined,
+      videoUrl: activeVideoDraft.videoUrl?.trim() || undefined,
+      campaignSlug: `video_${videoPreviewTab}`,
+    };
+
+    const linkedCtx = buildVideoLinkedSnsContext({
+      selectedSource: draftSource,
+      manualVideoUrl: activeVideoDraft.videoUrl,
+    });
+
+    if (!linkedCtx.hasContent) {
+      setFeedback({ type: 'error', message: '先に動画のタイトル・構成案・動画URLのいずれかを入力してください。' });
+      return;
+    }
+
+    const basePlatforms = selectedPlatforms.length > 0 ? selectedPlatforms : (['threads', 'facebook', 'x'] as const);
+    const targetPlatforms = resolvePlatformsForLinkedVideo([...basePlatforms], {
+      formatKey: videoPreviewTab,
+      videoUrl: activeVideoDraft.videoUrl,
+    });
+
+    setSelectedPlatforms(targetPlatforms);
+    setInputSourceType('video_link');
+    setSelectedVideoSourceKey(`draft:${videoPreviewTab}`);
+    setManualVideoUrl(activeVideoDraft.videoUrl?.trim() || '');
+    setCreationKind('sns');
+
+    void handleGeneratePostDrafts({
+      inputContext: linkedCtx.inputContext,
+      campaignSlug: linkedCtx.campaignSlug,
+      platforms: targetPlatforms,
+    });
   };
 
   const handleOpenPlatformIntent = () => {
@@ -1178,10 +1338,11 @@ ${activeVideoDraft.scriptBody}
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-200 text-xs">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-200 text-xs">
                   {(
                     [
                       { id: 'auto', label: '🔎 テーマから自動' },
+                      { id: 'video_link', label: '🎬 作った動画' },
                       { id: 'knowledge', label: '社内ナレッジ' },
                       { id: 'website', label: 'HP・URL' },
                       { id: 'article_asset', label: '記事・資料' },
@@ -1202,6 +1363,87 @@ ${activeVideoDraft.scriptBody}
                     </button>
                   ))}
                 </div>
+
+                {/* 🎬 作った動画から連動作成 */}
+                {inputSourceType === 'video_link' && (
+                  <div className="space-y-2.5 pt-1">
+                    <div className="rounded-xl bg-purple-50 border border-purple-200 p-2.5 text-[11px] text-purple-900 leading-relaxed flex items-start justify-between gap-2">
+                      <span>
+                        作成した動画の台本・保存済み動画企画・公開URL（YouTube等）をもとに、内容に連動したSNS投稿やYouTube概要欄を作成します。
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setCreationKind('video')}
+                        className="shrink-0 rounded-lg bg-white border border-purple-200 px-2 py-1 text-[10px] font-bold text-purple-700 hover:bg-purple-100 transition cursor-pointer"
+                      >
+                        動画作成へ
+                      </button>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        連動する動画を選ぶ（作成中台本・保管庫・記事内動画）
+                      </label>
+                      <select
+                        value={selectedVideoSourceKey}
+                        onChange={(e) => {
+                          const nextKey = e.target.value;
+                          setSelectedVideoSourceKey(nextKey);
+                          const matched = linkedVideoSources.find((s) => s.key === nextKey);
+                          if (matched?.videoUrl && !manualVideoUrl.trim()) {
+                            setManualVideoUrl(matched.videoUrl);
+                          }
+                        }}
+                        className="w-full rounded-xl border border-slate-300 bg-white p-2 text-xs text-slate-900 focus:border-purple-500 focus:outline-none"
+                      >
+                        {linkedVideoSources.map((src) => (
+                          <option key={src.key} value={src.key}>
+                            {src.label}
+                          </option>
+                        ))}
+                        <option value="manual_url">🔗 外部の動画URL・内容を直接指定する</option>
+                      </select>
+                    </div>
+
+                    {activeLinkedVideoSource && (
+                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-[11px] text-slate-700 space-y-1 max-h-32 overflow-y-auto">
+                        <div className="font-bold text-slate-900">{activeLinkedVideoSource.title}</div>
+                        {activeLinkedVideoSource.scriptOrOutline && (
+                          <div className="whitespace-pre-wrap text-slate-600 leading-relaxed">
+                            {activeLinkedVideoSource.scriptOrOutline.slice(0, 260)}
+                            {activeLinkedVideoSource.scriptOrOutline.length > 260 ? '…' : ''}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        公開動画URL（YouTube / Vimeo 等・任意）
+                      </label>
+                      <input
+                        type="url"
+                        value={manualVideoUrl}
+                        onChange={(e) => setManualVideoUrl(e.target.value)}
+                        placeholder={activeLinkedVideoSource?.videoUrl || 'https://www.youtube.com/watch?v=...'}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 font-mono focus:border-purple-500 focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        SNS向けの補足・伝えたい一言（任意）
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={manualVideoNotes}
+                        onChange={(e) => setManualVideoNotes(e.target.value)}
+                        placeholder="例: 本日公開した動画の見どころを2点紹介／来週の無料相談会にもつなげたい"
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-purple-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
 
                 {/* ⓪ テーマから自動収集 */}
                 {inputSourceType === 'auto' && (
@@ -1999,6 +2241,18 @@ ${activeVideoDraft.scriptBody}
                       className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-blue-400 focus:outline-none"
                     />
                   </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      公開・共有動画URL（撮影後のYouTube URL等・任意）
+                    </label>
+                    <input
+                      type="url"
+                      value={activeVideoDraft.videoUrl || ''}
+                      onChange={(e) => updateActiveVideoDraft({ videoUrl: e.target.value })}
+                      placeholder="https://www.youtube.com/watch?v=...（入力するとSNS連動投稿や保管庫保存に引き継がれます）"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 font-mono focus:border-blue-400 focus:outline-none"
+                    />
+                  </div>
                 </div>
 
                 {/* 動画向けAIブラッシュアップバー */}
@@ -2050,31 +2304,49 @@ ${activeVideoDraft.scriptBody}
 
                 {/* 動画構成アクション */}
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                  <button
-                    type="button"
-                    disabled={!activeVideoDraft.scriptBody.trim() && !activeVideoDraft.titleHook.trim()}
-                    onClick={handleCopyVideoDraft}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-800 transition cursor-pointer disabled:opacity-40"
-                  >
-                    {copiedKey === `video_${videoPreviewTab}` ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-600" />
-                    ) : (
-                      <Copy className="h-3.5 w-3.5 text-slate-500" />
-                    )}
-                    <span>{copiedKey === `video_${videoPreviewTab}` ? 'コピー済み' : '動画構成・台本を一括コピー'}</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={!activeVideoDraft.scriptBody.trim() && !activeVideoDraft.titleHook.trim()}
+                      onClick={handleCopyVideoDraft}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-800 transition cursor-pointer disabled:opacity-40"
+                    >
+                      {copiedKey === `video_${videoPreviewTab}` ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5 text-slate-500" />
+                      )}
+                      <span>{copiedKey === `video_${videoPreviewTab}` ? 'コピー済み' : '動画構成・台本を一括コピー'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={
+                        (!activeVideoDraft.scriptBody.trim() && !activeVideoDraft.titleHook.trim()) ||
+                        savingVideoFormat === videoPreviewTab
+                      }
+                      onClick={() => void handleSaveVideoToLibrary()}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50 hover:bg-purple-100 px-3.5 py-2 text-xs font-bold text-purple-800 transition cursor-pointer disabled:opacity-40"
+                    >
+                      <Bookmark className="h-3.5 w-3.5" />
+                      <span>{savingVideoFormat === videoPreviewTab ? '保存中…' : '保管庫に保存'}</span>
+                    </button>
+                  </div>
 
                   <button
                     type="button"
                     disabled={
-                      (!activeVideoDraft.scriptBody.trim() && !activeVideoDraft.titleHook.trim()) ||
-                      savingVideoFormat === videoPreviewTab
+                      aiGenerating ||
+                      (!activeVideoDraft.scriptBody.trim() &&
+                        !activeVideoDraft.titleHook.trim() &&
+                        !activeVideoDraft.videoUrl?.trim())
                     }
-                    onClick={() => void handleSaveVideoToLibrary()}
+                    onClick={handleCreateSnsFromActiveVideo}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 px-4 py-2 text-xs font-bold text-white shadow-xs transition cursor-pointer disabled:opacity-40"
                   >
-                    <Bookmark className="h-3.5 w-3.5" />
-                    <span>{savingVideoFormat === videoPreviewTab ? '保存中…' : '資料・成果物保管庫に保存'}</span>
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>この動画に連動したSNS投稿を作成</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
