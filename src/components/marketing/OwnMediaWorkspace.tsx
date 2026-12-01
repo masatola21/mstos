@@ -1057,25 +1057,32 @@ export const OwnMediaWorkspace: React.FC<{
 
       if (upsertErr) throw upsertErr;
 
+      const savedRow: Row = {
+        id: rowId,
+        record_type: 'article',
+        title: articleTitle,
+        product_id: resolvedProductId,
+        status: newStatus,
+        payload: updatedPayload,
+        updated_at: new Date().toISOString(),
+      };
+
       setRows((prev) => [
-        {
-          id: rowId,
-          record_type: 'article',
-          title: articleTitle,
-          product_id: resolvedProductId,
-          status: newStatus,
-          payload: updatedPayload,
-          updated_at: new Date().toISOString(),
-        } as Row,
+        savedRow,
         ...prev.filter((r) => r.id !== rowId),
       ]);
+
+      if (!articleRow) {
+        setForm(false);
+        setEditing(null);
+      }
 
       let deployNotice = '';
       const deployRes = await kickDeployHook(activeMedia?.id);
       if (deployRes.triggered) {
         deployNotice = '（Vercel再デプロイも自動送信しました）';
       } else {
-        deployNotice = '（SSR対応版HPでは即時反映されます。未反映の場合はHP側の最新デプロイをご確認ください）';
+        deployNotice = '（HP側にも即時反映されます）';
       }
 
       setCmsResult({
@@ -1156,15 +1163,30 @@ export const OwnMediaWorkspace: React.FC<{
             </div>
           </div>
           {cmsResult.url && (
-            <a
-              href={cmsResult.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-purple-700 shadow-xs"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              投稿記事を確認
-            </a>
+            <div className="flex flex-wrap items-center gap-2">
+              {onCreateSnsFromArticle && cmsResult.success && (() => {
+                const publishedRow = rows.find((r) => r.id === cmsResult.id);
+                return publishedRow ? (
+                  <button
+                    type="button"
+                    onClick={() => triggerCreateSnsFromArticle(publishedRow)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-purple-200 bg-white hover:bg-purple-50 px-3 py-1.5 text-xs font-semibold text-purple-800 shadow-xs transition cursor-pointer"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    この記事からSNS投稿を作成
+                  </button>
+                ) : null;
+              })()}
+              <a
+                href={cmsResult.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-purple-700 shadow-xs"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                投稿記事を確認
+              </a>
+            </div>
           )}
         </div>
       )}
