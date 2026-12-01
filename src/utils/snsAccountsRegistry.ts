@@ -1,6 +1,7 @@
 import { getSupabase, getSessionUserFast } from '../lib/supabaseClient';
 import type { MarketingAsset } from '../services/marketingAssetService';
 import type { VideoToArticleDraftPayload } from './videoSocialLink';
+import { decodeHtmlEntities } from './htmlEntityDecoder';
 
 export type SnsPlatformId =
   | 'threads'
@@ -247,32 +248,32 @@ function sanitizeAccount(raw: any): SnsAccountProfile | null {
         .filter((p: any) => p && typeof p === 'object' && (p.title || p.excerpt || p.url))
         .slice(0, 5)
         .map((p: any) => ({
-          title: String(p.title || '').trim(),
+          title: decodeHtmlEntities(String(p.title || '')).trim(),
           url: normalizeSnsUrl(String(p.url || '')),
           publishedAt: p.publishedAt ? String(p.publishedAt).trim() : undefined,
-          excerpt: p.excerpt ? String(p.excerpt).trim() : undefined,
+          excerpt: p.excerpt ? decodeHtmlEntities(String(p.excerpt)).trim() : undefined,
         }))
     : undefined;
 
   return {
     id: String(raw.id || `sns_${platform}_${Math.random().toString(36).slice(2, 7)}`),
     platform,
-    label: String(raw.label || SNS_PLATFORM_LABELS[platform] || 'SNS'),
-    accountName: String(raw.accountName || ''),
+    label: decodeHtmlEntities(String(raw.label || SNS_PLATFORM_LABELS[platform] || 'SNS')),
+    accountName: decodeHtmlEntities(String(raw.accountName || '')),
     url: normalizeSnsUrl(String(raw.url || '')),
     status,
     followerCount: String(raw.followerCount || ''),
     postingCadence: String(raw.postingCadence || ''),
     lastPostedAt: String(raw.lastPostedAt || ''),
     latestPostUrl: normalizeSnsUrl(String(raw.latestPostUrl || '')),
-    latestPostTitle: raw.latestPostTitle ? String(raw.latestPostTitle) : undefined,
-    latestPostExcerpt: raw.latestPostExcerpt ? String(raw.latestPostExcerpt) : undefined,
+    latestPostTitle: raw.latestPostTitle ? decodeHtmlEntities(String(raw.latestPostTitle)) : undefined,
+    latestPostExcerpt: raw.latestPostExcerpt ? decodeHtmlEntities(String(raw.latestPostExcerpt)) : undefined,
     latestPostDate: raw.latestPostDate ? String(raw.latestPostDate) : undefined,
     recentPosts: recentPosts && recentPosts.length > 0 ? recentPosts : undefined,
     themeDirection: String(raw.themeDirection || ''),
     recentInsightsMemo: String(raw.recentInsightsMemo || ''),
-    fetchedTitle: raw.fetchedTitle ? String(raw.fetchedTitle) : undefined,
-    fetchedSummary: raw.fetchedSummary ? String(raw.fetchedSummary) : undefined,
+    fetchedTitle: raw.fetchedTitle ? decodeHtmlEntities(String(raw.fetchedTitle)) : undefined,
+    fetchedSummary: raw.fetchedSummary ? decodeHtmlEntities(String(raw.fetchedSummary)) : undefined,
     fetchedAt: raw.fetchedAt ? String(raw.fetchedAt) : undefined,
     linkedOfficialLinkId: raw.linkedOfficialLinkId ? String(raw.linkedOfficialLinkId) : undefined,
     updatedAt: String(raw.updatedAt || ''),

@@ -15,6 +15,7 @@ import {
   type SnsAccountProfile,
   type SnsPlatformId,
 } from './snsAccountsRegistry';
+import { decodeHtmlEntities } from './htmlEntityDecoder';
 
 export const SNS_LINK_ID_PREFIX = 'sns_link_';
 export const SNS_FROM_LINK_ID_PREFIX = 'sns_from_link_';
@@ -51,14 +52,16 @@ function buildOfficialLinkFromSnsAccount(
   acc: SnsAccountProfile,
   existing?: OfficialLinkItem
 ): OfficialLinkItem {
+  const cleanFetchedTitle = acc.fetchedTitle ? decodeHtmlEntities(acc.fetchedTitle).trim() : '';
+  const cleanLatestTitle = acc.latestPostTitle ? decodeHtmlEntities(acc.latestPostTitle).trim() : '';
   const defaultTitle = acc.accountName.trim()
     ? `${acc.label}（${acc.accountName.trim()}）`
-    : acc.fetchedTitle?.trim() && acc.fetchedTitle.trim().length <= 40
-    ? `${acc.label}（${acc.fetchedTitle.trim()}）`
+    : cleanFetchedTitle && cleanFetchedTitle.length <= 40
+    ? `${acc.label}（${cleanFetchedTitle}）`
     : `${acc.label}（SNS公式）`;
 
   const descParts = [
-    acc.latestPostTitle?.trim() ? `最新: ${acc.latestPostTitle.trim()}` : '',
+    cleanLatestTitle ? `最新: ${cleanLatestTitle}` : '',
     acc.themeDirection.trim() ? acc.themeDirection.trim().slice(0, 45) : '',
   ].filter(Boolean);
 

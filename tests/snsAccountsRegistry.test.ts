@@ -23,6 +23,11 @@ import { DEFAULT_OFFICIAL_LINKS } from '../src/utils/marketingStorage.js';
 import { buildAutoContentContext } from '../src/utils/contentResearchContext.js';
 import { buildOwnMediaArticlePrompt } from '../src/utils/articleSnsLink.js';
 import type { MarketingAsset } from '../src/services/marketingAssetService.js';
+import {
+  decodeHtmlEntities,
+  decodeHttpResponseBuffer,
+  stripHtmlTagsAndDecode,
+} from '../src/utils/htmlEntityDecoder.js';
 
 const sampleAccount: SnsAccountProfile = {
   id: 'sns_threads',
@@ -253,5 +258,45 @@ describe('SNS Accounts Registry & Knowledge Material Integration Tests', () => {
     const hpDraft = buildArticleDraftFromSnsAccount(ytAcc, recentPost);
     assert.equal(hpDraft.title, '中小企業でまず捨てるべき会議3選');
     assert.match(hpDraft.sourceMemo || '', /https:\/\/note\.com\/mst_media\/n\/n12345/);
+  });
+
+  it('decodes Meta/Threads hex/decimal HTML entities, double-encoded entities, and repairs saved garbled SNS accounts', () => {
+    const threadsOgTitle =
+      'Instagram(&#064;instagram) &#x2022; Threads&#x3067;&#x3082;&#x3063;&#x3068;&#x8a9e;&#x308d;&#x3046;';
+    assert.equal(decodeHtmlEntities(threadsOgTitle), 'Instagram(@instagram) • Threadsでもっと語ろう');
+
+    const linkedinDesc = 'It isn&amp;#39;t garbled &amp; works&#x2026;';
+    assert.equal(decodeHtmlEntities(linkedinDesc), "It isn't garbled & works…");
+
+    const htmlFrag = '<p>最新記事<br/>&#x30d5;&#x30a9;&#x30ed;&#x30ef;&#x30fc;</p>';
+    assert.equal(stripHtmlTagsAndDecode(htmlFrag), '最新記事\nフォロワー');
+
+    const repaired = mergeSnsAccountsWithDefaults([
+      {
+        ...sampleAccount,
+        fetchedTitle: threadsOgTitle,
+        latestPostTitle: '&#x30d5;&#x30a9;&#x30ed;&#x30ef;&#x30fc;1,000&#x4eba;',
+        latestPostExcerpt: '&#x6700;&#x65b0;&#x6295;&#x7a3f;&#x30c6;&#x30b9;&#x30c8;',
+        fetchedSummary: '&#x6982;&#x8981;: &#x30c6;&#x30b9;&#x30c8;',
+      },
+    ]);
+    const threads = repaired.find((a) => a.id === 'sns_threads');
+    assert.equal(threads?.fetchedTitle, 'Instagram(@instagram) • Threadsでもっと語ろう');
+    assert.equal(threads?.latestPostTitle, 'フォロワー1,000人');
+    assert.equal(threads?.latestPostExcerpt, '最新投稿テスト');
+    assert.equal(threads?.fetchedSummary, '概要: テスト');
+  });
+
+  it('decodes Shift_JIS and UTF-8 HTTP buffers cleanly via Content-Type or meta charset', () => {
+    // Shift_JIS bytes for "<meta charset=\"shift_jis\"><title>テスト</title>"
+    // テ=0x83 0x65, ス=0x83 0x58, ト=0x83 0x67
+    const prefix = Buffer.from('<meta charset="shift_jis"><title>', 'ascii');
+    const sjisText = Buffer.from([0x83, 0x65, 0x83, 0x58, 0x83, 0x67]);
+    const suffix = Buffer.from('</title>', 'ascii');
+    const combined = Buffer.concat([prefix, sjisText, suffix]);
+    const ab = combined.buffer.slice(combined.byteOffset, combined.byteOffset + combined.byteLength);
+
+    const decoded = decodeHttpResponseBuffer(ab, 'text/html');
+    assert.match(decoded, /<title>テスト<\/title>/);
   });
 });

@@ -48,6 +48,11 @@ import {
   reconcileCompanyCrmDuplicates,
 } from './server/timerexSyncService.js';
 import { calculateBillingAmount, determineContractMonthlyFee, isContractAlreadyBilled, getEndOfNextMonthDate } from './src/utils/billingUtils.js';
+import {
+  decodeHtmlEntities,
+  decodeHttpResponseBuffer,
+  stripHtmlTagsAndDecode,
+} from './src/utils/htmlEntityDecoder.js';
 import { calculateExponentialBackoff, shouldSkipAutomationDelivery, checkSendTimeWindow, calculateDueAt, type SendTimeWindowCheck } from './src/utils/automationRuleUtils.js';
 import {
   ONE_SHOT_SCENARIO_ID,
@@ -5010,25 +5015,9 @@ app.post('/api/marketing/fetch-sns-status', requireAuth, async (req, res) => {
   ];
   const isLoginWalled = loginWalledHosts.some((h) => hostname === h || hostname.endsWith(`.${h}`));
 
-  const decodeEntities = (str: string) =>
-    str
-      .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
-      .replace(/&nbsp;/gi, ' ')
-      .replace(/&amp;/gi, '&')
-      .replace(/&lt;/gi, '<')
-      .replace(/&gt;/gi, '>')
-      .replace(/&quot;/gi, '"')
-      .replace(/&#39;/g, "'")
-      .replace(/&#x27;/gi, "'");
+  const decodeEntities = (str: string) => decodeHtmlEntities(str);
 
-  const stripHtmlTags = (str: string) =>
-    decodeEntities(str)
-      .replace(/<br\s*\/?>/gi, '\n')
-      .replace(/<\/(p|div|li|h[1-6])>/gi, '\n')
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/[ \t]+/g, ' ')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim();
+  const stripHtmlTags = (str: string) => stripHtmlTagsAndDecode(str);
 
   const extractMetaTag = (html: string, attrName: string, attrValue: string): string => {
     const escaped = attrValue.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -5039,10 +5028,10 @@ app.post('/api/marketing/fetch-sns-status', requireAuth, async (req, res) => {
   };
 
   const isGenericLoginBoilerplate = (text: string): boolean => {
-    const lower = text.toLowerCase();
+    const lower = decodeEntities(text).toLowerCase();
     return (
-      !text.trim() ||
-      /log\s*in|sign\s*in|sign\s*up|create an account|javascript is not available|enable javascript|ログイン|アカウントを作成|登録またはログイン/.test(
+      !lower.trim() ||
+      /log\s*in|sign\s*in|sign\s*up|create an account|javascript is not available|enable javascript|ログイン|アカウントを作成|登録またはログイン|threadsに参加して|instagramアカウントでログイン|instagramの写真と動画/.test(
         lower
       )
     );
@@ -5080,7 +5069,10 @@ app.post('/api/marketing/fetch-sns-status', requireAuth, async (req, res) => {
       });
     }
 
-    const html = await response.text();
+    const html = decodeHttpResponseBuffer(
+      await response.arrayBuffer(),
+      response.headers.get('content-type')
+    );
     const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
     const pageTitle = titleMatch ? decodeEntities(titleMatch[1].replace(/\s+/g, ' ').trim()) : '';
     const ogTitle = extractMetaTag(html, 'property', 'og:title');
@@ -5137,7 +5129,10 @@ app.post('/api/marketing/fetch-sns-status', requireAuth, async (req, res) => {
           try {
             const rssRes = await fetch(rssUrl, { signal: AbortSignal.timeout(8000) });
             if (rssRes.ok) {
-              const xml = await rssRes.text();
+              const xml = decodeHttpResponseBuffer(
+                await rssRes.arrayBuffer(),
+                rssRes.headers.get('content-type')
+              );
               const entries = Array.from(xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)).slice(0, 5);
               const recentPosts = entries
                 .map((m) => {
@@ -5200,7 +5195,10 @@ app.post('/api/marketing/fetch-sns-status', requireAuth, async (req, res) => {
         try {
           const rssRes = await fetch(rssUrl, { signal: AbortSignal.timeout(8000) });
           if (rssRes.ok) {
-            const xml = await rssRes.text();
+            const xml = decodeHttpResponseBuffer(
+              await rssRes.arrayBuffer(),
+              rssRes.headers.get('content-type')
+            );
             const items = Array.from(xml.matchAll(/<item>([\s\S]*?)<\/item>/g)).slice(0, 5);
             const recentPosts = items
               .map((m) => {
@@ -5260,7 +5258,10 @@ app.post('/api/marketing/fetch-sns-status', requireAuth, async (req, res) => {
         if (isSafePublicHttpsUrl(resolvedFeedUrl).safe) {
           const feedRes = await fetch(resolvedFeedUrl, { signal: AbortSignal.timeout(7000) });
           if (feedRes.ok) {
-            const xml = await feedRes.text();
+            const xml = decodeHttpResponseBuffer(
+              await feedRes.arrayBuffer(),
+              feedRes.headers.get('content-type')
+            );
             const entries = Array.from(xml.matchAll(/<(?:item|entry)>([\s\S]*?)<\/(?:item|entry)>/g)).slice(0, 5);
             const recentPosts = entries
               .map((m) => {
@@ -5315,7 +5316,7 @@ app.post('/api/marketing/fetch-sns-status', requireAuth, async (req, res) => {
       }
     }
 
-    const bodyText = decodeEntities(
+    const bodyText = stripHtmlTags(
       html
         .replace(/<script[\s\S]*?<\/script>/gi, ' ')
         .replace(/<style[\s\S]*?<\/style>/gi, ' ')
@@ -5323,11 +5324,6 @@ app.post('/api/marketing/fetch-sns-status', requireAuth, async (req, res) => {
         .replace(/<svg[\s\S]*?<\/svg>/gi, ' ')
         .replace(/<nav[\s\S]*?<\/nav>/gi, ' ')
         .replace(/<footer[\s\S]*?<\/footer>/gi, ' ')
-        .replace(/<\/(p|div|h1|h2|h3|h4|li|tr|section|article|br)>/gi, '\n')
-        .replace(/<[^>]+>/g, ' ')
-        .replace(/[ \t]+/g, ' ')
-        .replace(/\n{3,}/g, '\n\n')
-        .trim()
     ).slice(0, 1400);
 
     const summary = [
