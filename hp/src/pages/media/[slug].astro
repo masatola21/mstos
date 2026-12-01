@@ -1,6 +1,7 @@
 ---
 import Layout from '../../layouts/Layout.astro';
 import { getLiveArticles, type Article } from '../../data/articles';
+import { parseVideoEmbed, extractVideoFromParagraph } from '../../lib/videoEmbed';
 
 export async function getStaticPaths() {
   const articles = await getLiveArticles();
@@ -35,6 +36,7 @@ const relatedService = article.relatedService || {
   name: '経営戦略・利益改善顧問',
   href: '/services/strategy/',
 };
+const leadVideo = parseVideoEmbed(article.videoUrl);
 
 const articleJsonLd = {
   "@context": "https://schema.org",
@@ -123,11 +125,54 @@ const articleJsonLd = {
         {article.summary}
       </div>
 
+      <!-- 解説動画（動画URL設定時） -->
+      {leadVideo && (
+        <div class="mb-12">
+          {leadVideo.kind === 'iframe' ? (
+            <div class={`${leadVideo.isVertical ? 'max-w-sm mx-auto aspect-[9/16]' : 'aspect-video w-full'} rounded-2xl overflow-hidden border border-sand-300 shadow-sm bg-slate-950`}>
+              <iframe
+                src={leadVideo.embedUrl}
+                title={`${article.title} 解説動画`}
+                class="w-full h-full"
+                loading="lazy"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                referrerpolicy="strict-origin-when-cross-origin"
+                allowfullscreen
+              />
+            </div>
+          ) : (
+            <div class="rounded-2xl overflow-hidden border border-sand-300 shadow-sm bg-slate-950">
+              <video src={leadVideo.videoUrl} controls playsinline preload="metadata" class="w-full max-h-[540px]" />
+            </div>
+          )}
+        </div>
+      )}
+
       <!-- 本文段落 -->
       <div class="space-y-6 text-sm sm:text-base text-gray-800 leading-relaxed font-light">
-        {article.content.map((p) => (
-          <p>{p}</p>
-        ))}
+        {article.content.map((p) => {
+          const inlineVideo = extractVideoFromParagraph(p);
+          if (inlineVideo) {
+            return inlineVideo.kind === 'iframe' ? (
+              <div class={`my-6 ${inlineVideo.isVertical ? 'max-w-sm mx-auto aspect-[9/16]' : 'aspect-video w-full'} rounded-2xl overflow-hidden border border-sand-300 shadow-sm bg-slate-950`}>
+                <iframe
+                  src={inlineVideo.embedUrl}
+                  title={`${article.title} 埋め込み動画`}
+                  class="w-full h-full"
+                  loading="lazy"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  referrerpolicy="strict-origin-when-cross-origin"
+                  allowfullscreen
+                />
+              </div>
+            ) : (
+              <div class="my-6 rounded-2xl overflow-hidden border border-sand-300 shadow-sm bg-slate-950">
+                <video src={inlineVideo.videoUrl} controls playsinline preload="metadata" class="w-full max-h-[540px]" />
+              </div>
+            );
+          }
+          return <p>{p}</p>;
+        })}
       </div>
 
       <!-- 設計書指定：記事末尾に設置する各種CTA導線群 -->

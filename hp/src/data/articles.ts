@@ -13,6 +13,7 @@ export interface Article {
   description?: string;
   content: string[];
   heroImage: string;
+  videoUrl?: string;
   thumbnailTheme?: {
     bgGradient: string;
     icon: string;
@@ -117,6 +118,7 @@ export async function getLiveArticles(): Promise<Article[]> {
         summary,
         description: summary,
         heroImage,
+        videoUrl: typeof p.videoUrl === 'string' && p.videoUrl.trim() ? p.videoUrl.trim() : undefined,
         content: contentLines.length > 0 ? contentLines : [p.body || ''],
         thumbnailTheme: {
           bgGradient: (CATEGORY_THEME[categorySlug] || DEFAULT_THEME).bgGradient,

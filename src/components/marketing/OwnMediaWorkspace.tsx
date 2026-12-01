@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { getSupabase, getAuthHeaders, getSessionUserFast } from '../../lib/supabaseClient';
-import { Plus, Save, Trash2, Sparkles, RefreshCw, Globe, ExternalLink, Send, CheckCircle2, AlertCircle, Wrench, FileText, ArrowRight, Code2, Zap, Layers, Pencil, TrendingUp, BarChart2, Edit3, ChevronRight, Upload, Key, FileSpreadsheet, HelpCircle, X } from 'lucide-react';
+import { Plus, Save, Trash2, Sparkles, RefreshCw, Globe, ExternalLink, Send, CheckCircle2, AlertCircle, Wrench, FileText, ArrowRight, Code2, Zap, Layers, Pencil, TrendingUp, BarChart2, Edit3, ChevronRight, Upload, Key, FileSpreadsheet, HelpCircle, X, Film } from 'lucide-react';
 import { MEDIA_TEMPLATE_ARTICLES } from '../../data/mediaTemplateArticles';
 import { HpProductListingManager } from './HpProductListingManager';
 import { parseSeoCsv, resolvePageInfo, type ParseCsvResult } from '../../utils/seoCsvParser';
+import { parseVideoEmbed } from '../../utils/mediaVideoEmbed';
 
 type Kind = 'media' | 'article' | 'product' | 'seo' | 'rewrite' | 'attribution';
 type Row = {
@@ -311,6 +312,7 @@ export const OwnMediaWorkspace: React.FC<{
             metaDescription: '',
             keyword: '',
             thumbnailUrl: '',
+            videoUrl: '',
           }
         : tab === 'settings'
         ? {
@@ -662,6 +664,7 @@ export const OwnMediaWorkspace: React.FC<{
         `- 対象商品・サービス: ${selectedProduct?.product_name || '自社サービス'}`,
         `- メディア情報: ${targetMedia?.title || '自社オウンドメディア'} (${targetMedia?.payload?.target || 'ビジネスパーソン'})`,
         `- 集客戦略の文脈: ${strategyContext || '質の高い見込み客獲得'}`,
+        ...(payload.videoUrl?.trim() ? [`- 記事内の解説動画URL: ${payload.videoUrl.trim()}（本文の適切な箇所で「あわせて解説動画もご覧ください」等と自然に案内してください）`] : []),
         '',
         '【出力JSONフォーマット】',
         '{',
@@ -1076,6 +1079,61 @@ export const OwnMediaWorkspace: React.FC<{
                     </div>
                   </div>
 
+                  {/* 動画埋め込み（YouTube・Vimeo・MP4） */}
+                  {(() => {
+                    const parsedVideo = parseVideoEmbed(payload.videoUrl);
+                    return (
+                      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                            <Film className="h-4 w-4 text-purple-600" />
+                            記事に埋め込む動画URL（YouTube / Vimeo / MP4・任意）
+                          </label>
+                          {parsedVideo && (
+                            <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                              ✓ 記事上部へ動画プレイヤーを自動埋め込み
+                            </span>
+                          )}
+                        </div>
+                        <input
+                          type="url"
+                          value={payload.videoUrl || ''}
+                          onChange={(e) => setPayload((p) => ({ ...p, videoUrl: e.target.value }))}
+                          placeholder="例: https://www.youtube.com/watch?v=... または https://youtu.be/..."
+                          className={cls}
+                        />
+                        <p className="text-[11px] text-slate-500 leading-relaxed">
+                          ここに貼った動画は記事の冒頭（リード文の下）に表示されます。記事の途中に別の動画を入れたい場合は、下の「記事本文」内で空行を挟んでYouTube等のURLを1行だけ貼り付けても自動で動画プレイヤーになります。
+                        </p>
+                        {payload.videoUrl?.trim() && !parsedVideo && (
+                          <p className="text-[11px] text-amber-700">
+                            ※ 対応形式: YouTube（通常・Shorts・youtu.be）、Vimeo、または https:// で始まる .mp4 / .webm URL
+                          </p>
+                        )}
+                        {parsedVideo && (
+                          <div className="pt-1">
+                            {parsedVideo.kind === 'iframe' ? (
+                              <div className={`${parsedVideo.isVertical ? 'max-w-[240px] aspect-[9/16]' : 'max-w-lg aspect-video'} rounded-xl overflow-hidden border border-slate-300 bg-slate-950 shadow-2xs`}>
+                                <iframe
+                                  src={parsedVideo.embedUrl}
+                                  title="動画プレビュー"
+                                  className="w-full h-full"
+                                  loading="lazy"
+                                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                                  allowFullScreen
+                                />
+                              </div>
+                            ) : (
+                              <div className="max-w-lg rounded-xl overflow-hidden border border-slate-300 bg-slate-950 shadow-2xs">
+                                <video src={parsedVideo.videoUrl} controls playsInline preload="metadata" className="w-full max-h-72" />
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
                   {/* AI一括自動生成バナー */}
                   <div className="rounded-xl border border-purple-200 bg-purple-50/50 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1105,9 +1163,9 @@ export const OwnMediaWorkspace: React.FC<{
                   {/* 記事本文 & 見出し構成 */}
                   <div className="space-y-4">
                     <div>
-                      <div className="flex items-center justify-between mb-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                         <label className="text-xs font-semibold text-slate-700">
-                          記事本文（HTMLまたはMarkdown）
+                          記事本文（HTMLまたはMarkdown／空行を挟んでYouTube URLを1行貼ると動画埋め込み可）
                         </label>
                         <span className="text-[11px] text-slate-500">
                           文字数: {(payload.body || '').length} 文字
@@ -1117,7 +1175,7 @@ export const OwnMediaWorkspace: React.FC<{
                         value={payload.body || ''}
                         onChange={(e) => setPayload((p) => ({ ...p, body: e.target.value }))}
                         rows={14}
-                        placeholder="AI一括生成ボタンを押すか、外部で作成した文章を貼り付けてください。見出しタグ（<h2>, <h3>）やMarkdown（##, ###）に対応しています。"
+                        placeholder="AI一括生成ボタンを押すか、外部で作成した文章を貼り付けてください。見出しタグ（<h2>, <h3>）やMarkdown（##, ###）に対応しています。本文途中に動画を入れたい場合は空行を挟んでYouTube等のURLを1行だけ貼り付けてください。"
                         className="w-full rounded-xl border border-slate-300 bg-white p-3 text-xs text-slate-900 font-mono leading-relaxed focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500"
                       />
                     </div>
@@ -1216,6 +1274,12 @@ export const OwnMediaWorkspace: React.FC<{
                                 ) : (
                                   <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
                                     下書き
+                                  </span>
+                                )}
+                                {parseVideoEmbed(art.payload.videoUrl) && (
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 border border-rose-200 px-2.5 py-0.5 text-[11px] font-semibold text-rose-700">
+                                    <Film className="h-3 w-3" />
+                                    動画あり
                                   </span>
                                 )}
                               </div>
