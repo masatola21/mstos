@@ -33,6 +33,7 @@ import {
   type SnsRecentPostItem,
 } from '../../utils/snsAccountsRegistry';
 import { detectSnsPlatformFromUrl, upsertQuickSnsUrl } from '../../utils/snsHubSync';
+import { isAutoBioSavedAsLatestPost } from '../../utils/snsFeedExtractor';
 
 interface SnsAccountsStatusPanelProps {
   accounts: SnsAccountProfile[];
@@ -47,6 +48,7 @@ interface SnsAccountsStatusPanelProps {
 interface FetchSnsStatusResponse {
   success?: boolean;
   supported?: boolean;
+  profileOnly?: boolean;
   url?: string;
   title?: string;
   summary?: string;
@@ -211,6 +213,39 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
       }
 
       if (!data.supported) {
+        const nowIso = data.fetchedAt || new Date().toISOString();
+        if (data.title || data.summary) {
+          const applyProfileOnly = (item: SnsAccountProfile): SnsAccountProfile => {
+            const shouldClearBioPost = isAutoBioSavedAsLatestPost({
+              ...item,
+              fetchedTitle: data.title || item.fetchedTitle,
+              fetchedSummary: data.summary || item.fetchedSummary,
+            });
+            return {
+              ...item,
+              fetchedTitle: data.title || item.fetchedTitle,
+              fetchedSummary: data.summary || item.fetchedSummary,
+              fetchedAt: nowIso,
+              ...(shouldClearBioPost
+                ? {
+                    latestPostTitle: undefined,
+                    latestPostExcerpt: undefined,
+                    latestPostDate: undefined,
+                    latestPostUrl: '',
+                    recentPosts: undefined,
+                  }
+                : {}),
+              updatedAt: nowIso,
+            };
+          };
+          const currentList = baseList || accountsRef.current;
+          const nextList = currentList.map((a) => (a.id === account.id ? applyProfileOnly(a) : a));
+          await onSaveAccounts(nextList);
+          if (editingAccount?.id === account.id) {
+            setEditingAccount((prev) => (prev ? applyProfileOnly(prev) : null));
+          }
+        }
+
         const reasonMsg =
           data.reason ||
           'このSNSはログイン制限のため自動取得できません。一番最近の投稿を下の欄に貼り付けて取り込めます。';
@@ -451,7 +486,8 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
     setInspectFetchNotice(null);
     setManualPostBody('');
     setManualPostUrl('');
-    if (isSafeExternalHttpUrl(account.url) && !account.fetchedAt) {
+    const needsThreadUpgrade = account.platform === 'threads' && !account.latestPostDate;
+    if (isSafeExternalHttpUrl(account.url) && (!account.fetchedAt || needsThreadUpgrade)) {
       void fetchSnapshotForAccount(account, accounts, { silentNotice: true });
     }
   };
@@ -796,6 +832,11 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
                             </p>
                           )}
                         </div>
+                      ) : acc.fetchedSummary?.trim() ? (
+                        <div className="rounded-lg bg-slate-50/70 border border-slate-200/60 px-2.5 py-1.5 text-[11px] text-slate-600 flex items-center gap-2 truncate">
+                          <span className="font-semibold text-slate-500 shrink-0">プロフィールのみ取得（最新投稿は「開く」から取込可）</span>
+                          <span className="truncate">{acc.fetchedSummary.replace(/\s+/g, ' ')}</span>
+                        </div>
                       ) : memoPreview ? (
                         <p className="text-xs text-slate-600 line-clamp-1">
                           メモ: {memoPreview.replace(/\s+/g, ' ')}
@@ -1017,8 +1058,17 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
                         </div>
                       </div>
                     ) : (
-                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600 leading-relaxed">
-                        まだ最新投稿が取得されていません。上の「最新投稿を再取得」を押すか、このSNSページを別タブで開いて一番最近の投稿を下の枠に貼り付けてください。
+                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600 leading-relaxed space-y-2">
+                        <div>
+                          {inspectingAccount.fetchedSummary?.trim()
+                            ? 'このSNSはログイン制限等のためアカウントのプロフィール情報のみ取得できています。「実際のSNSページを別タブで開く」から一番最近の投稿をコピーし、下の欄に貼り付けて取り込んでください。'
+                            : 'まだ最新投稿が取得されていません。上の「最新投稿を再取得」を押すか、このSNSページを別タブで開いて一番最近の投稿を下の枠に貼り付けてください。'}
+                        </div>
+                        {inspectingAccount.fetchedSummary?.trim() && (
+                          <div className="rounded-lg border border-slate-200 bg-white p-2.5 text-[11px] text-slate-600 whitespace-pre-wrap">
+                            {inspectingAccount.fetchedSummary}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>

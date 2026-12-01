@@ -53,6 +53,10 @@ import {
   decodeHttpResponseBuffer,
   stripHtmlTagsAndDecode,
 } from './src/utils/htmlEntityDecoder.js';
+import {
+  extractThreadsPostsFromHtml,
+  isIndividualPostUrl,
+} from './src/utils/snsFeedExtractor.js';
 import { calculateExponentialBackoff, shouldSkipAutomationDelivery, checkSendTimeWindow, calculateDueAt, type SendTimeWindowCheck } from './src/utils/automationRuleUtils.js';
 import {
   ONE_SHOT_SCENARIO_ID,
@@ -5083,9 +5087,39 @@ app.post('/api/marketing/fetch-sns-status', requireAuth, async (req, res) => {
     if (isLoginWalled) {
       const usefulDesc = !isGenericLoginBoilerplate(pageDesc) ? pageDesc : '';
       const usefulTitle = !isGenericLoginBoilerplate(ogTitle || pageTitle) ? ogTitle || pageTitle : '';
-      if (usefulDesc && usefulDesc.length >= 24) {
+
+      // Threads公開ページはHTML内の thread_items JSON から実際の投稿を取得できる場合がある
+      if (hostname === 'threads.net' || hostname.endsWith('.threads.net') || hostname === 'threads.com' || hostname.endsWith('.threads.com')) {
+        const threadPosts = extractThreadsPostsFromHtml(html, finalUrl);
+        if (threadPosts.length > 0) {
+          const latestLines = threadPosts
+            .slice(0, 3)
+            .map((p) => `・${p.title}${p.publishedAt ? ` (${p.publishedAt})` : ''}${p.url ? `\n  ${p.url}` : ''}`);
+          const summary = [
+            usefulTitle ? `アカウント: ${usefulTitle}` : '',
+            usefulDesc ? `プロフィール: ${usefulDesc}` : '',
+            `最新投稿:\n${latestLines.join('\n')}`,
+          ]
+            .filter(Boolean)
+            .join('\n\n');
+
+          return res.json({
+            success: true,
+            supported: true,
+            url: finalUrl,
+            title: usefulTitle || pageTitle || trimmedUrl,
+            latestPost: threadPosts[0],
+            recentPosts: threadPosts,
+            summary: summary.slice(0, 2200),
+            fetchedAt: new Date().toISOString(),
+          });
+        }
+      }
+
+      // 個別投稿URLそのものが指定された場合のみ og:description を投稿内容として扱う
+      if (isIndividualPostUrl(finalUrl) && usefulDesc && usefulDesc.length >= 16) {
         const postItem = {
-          title: usefulTitle || `${platform || hostname} 公開情報`,
+          title: usefulTitle || `${platform || hostname} 投稿`,
           url: finalUrl,
           publishedAt: '',
           excerpt: usefulDesc.slice(0, 600),
@@ -5097,7 +5131,7 @@ app.post('/api/marketing/fetch-sns-status', requireAuth, async (req, res) => {
           title: usefulTitle || pageTitle || trimmedUrl,
           latestPost: postItem,
           recentPosts: [postItem],
-          summary: [usefulTitle ? `アカウント/投稿: ${usefulTitle}` : '', usefulDesc]
+          summary: [usefulTitle ? `投稿: ${usefulTitle}` : '', usefulDesc]
             .filter(Boolean)
             .join('\n\n')
             .slice(0, 2200),
@@ -5105,13 +5139,26 @@ app.post('/api/marketing/fetch-sns-status', requireAuth, async (req, res) => {
         });
       }
 
+      // アカウントのプロフィールURLで自己紹介文(bio)しか取れない場合は latestPost に入れない
+      const profileSummary = [
+        usefulTitle ? `アカウント: ${usefulTitle}` : '',
+        usefulDesc ? `プロフィール概要:\n${usefulDesc}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n')
+        .slice(0, 2200);
+
       return res.json({
         success: true,
         supported: false,
-        url: trimmedUrl,
-        platform: platform || hostname,
-        reason:
-          'このSNSはログイン制限・アクセス保護により、URLだけで最新の投稿一覧を自動取得できません。URLを開いて一番最近の投稿をコピーし、この画面の「最新投稿を取り込む」に貼り付けるとすぐ材料に使えます。',
+        profileOnly: Boolean(profileSummary),
+        url: finalUrl,
+        title: usefulTitle || pageTitle || trimmedUrl,
+        summary: profileSummary || undefined,
+        fetchedAt: new Date().toISOString(),
+        reason: profileSummary
+          ? 'アカウントのプロフィール情報のみ取得できましたが、ログイン制限により「一番最近の投稿」は自動取得できません。別タブでSNSページを開き、最新投稿を下の欄に貼り付けて取り込んでください。'
+          : 'このSNSはログイン制限・アクセス保護により、URLだけで最新の投稿一覧を自動取得できません。URLを開いて一番最近の投稿をコピーし、この画面の「最新投稿を取り込む」に貼り付けるとすぐ材料に使えます。',
       });
     }
 
@@ -5193,7 +5240,13 @@ app.post('/api/marketing/fetch-sns-status', requireAuth, async (req, res) => {
         const rssCheck = isSafePublicHttpsUrl(rssUrl);
         if (!rssCheck.safe) continue;
         try {
-          const rssRes = await fetch(rssUrl, { signal: AbortSignal.timeout(8000) });
+          const rssRes = await fetch(rssUrl, {
+            headers: {
+              'User-Agent': 'MST-OS-ContentHelper/1.0 (+https://os.mstcorp.info)',
+              Accept: 'application/rss+xml,application/xml,text/xml;q=0.9,*/*;q=0.8',
+            },
+            signal: AbortSignal.timeout(8000),
+          });
           if (rssRes.ok) {
             const xml = decodeHttpResponseBuffer(
               await rssRes.arrayBuffer(),
@@ -5334,24 +5387,31 @@ app.post('/api/marketing/fetch-sns-status', requireAuth, async (req, res) => {
       .filter(Boolean)
       .join('\n\n');
 
-    const fallbackPost = summary
-      ? {
-          title: ogTitle || pageTitle || finalUrl,
-          url: finalUrl,
-          publishedAt: '',
-          excerpt: (pageDesc || bodyText).slice(0, 600),
-        }
-      : undefined;
+    const isArticleUrl = isIndividualPostUrl(finalUrl);
+    const fallbackPost =
+      isArticleUrl && summary
+        ? {
+            title: ogTitle || pageTitle || finalUrl,
+            url: finalUrl,
+            publishedAt: '',
+            excerpt: (pageDesc || bodyText).slice(0, 600),
+          }
+        : undefined;
 
     return res.json({
       success: true,
-      supported: Boolean(summary),
+      supported: Boolean(fallbackPost),
+      profileOnly: Boolean(!fallbackPost && summary),
       url: finalUrl,
       title: pageTitle || finalUrl,
       latestPost: fallbackPost,
       recentPosts: fallbackPost ? [fallbackPost] : [],
       summary: summary.slice(0, 2200),
-      reason: summary ? undefined : '公開テキストを取得できませんでした。メモ欄へ手動入力してください。',
+      reason: fallbackPost
+        ? undefined
+        : summary
+        ? 'ページ概要は取得できましたが、RSS/Atomフィードが見つからないため最新の投稿記事一覧は自動取得できませんでした。必要に応じて最新投稿を手動で取り込んでください。'
+        : '公開テキストを取得できませんでした。メモ欄へ手動入力してください。',
       fetchedAt: new Date().toISOString(),
     });
   } catch (err: any) {

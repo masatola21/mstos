@@ -2,6 +2,7 @@ import { getSupabase, getSessionUserFast } from '../lib/supabaseClient';
 import type { MarketingAsset } from '../services/marketingAssetService';
 import type { VideoToArticleDraftPayload } from './videoSocialLink';
 import { decodeHtmlEntities } from './htmlEntityDecoder';
+import { isAutoBioSavedAsLatestPost } from './snsFeedExtractor';
 
 export type SnsPlatformId =
   | 'threads'
@@ -243,17 +244,20 @@ function sanitizeAccount(raw: any): SnsAccountProfile | null {
       ? raw.status
       : 'preparing';
 
-  const recentPosts: SnsRecentPostItem[] | undefined = Array.isArray(raw.recentPosts)
-    ? raw.recentPosts
-        .filter((p: any) => p && typeof p === 'object' && (p.title || p.excerpt || p.url))
-        .slice(0, 5)
-        .map((p: any) => ({
-          title: decodeHtmlEntities(String(p.title || '')).trim(),
-          url: normalizeSnsUrl(String(p.url || '')),
-          publishedAt: p.publishedAt ? String(p.publishedAt).trim() : undefined,
-          excerpt: p.excerpt ? decodeHtmlEntities(String(p.excerpt)).trim() : undefined,
-        }))
-    : undefined;
+  const dropMistakenBioPost = isAutoBioSavedAsLatestPost(raw);
+
+  const recentPosts: SnsRecentPostItem[] | undefined =
+    !dropMistakenBioPost && Array.isArray(raw.recentPosts)
+      ? raw.recentPosts
+          .filter((p: any) => p && typeof p === 'object' && (p.title || p.excerpt || p.url))
+          .slice(0, 5)
+          .map((p: any) => ({
+            title: decodeHtmlEntities(String(p.title || '')).trim(),
+            url: normalizeSnsUrl(String(p.url || '')),
+            publishedAt: p.publishedAt ? String(p.publishedAt).trim() : undefined,
+            excerpt: p.excerpt ? decodeHtmlEntities(String(p.excerpt)).trim() : undefined,
+          }))
+      : undefined;
 
   return {
     id: String(raw.id || `sns_${platform}_${Math.random().toString(36).slice(2, 7)}`),
@@ -265,10 +269,17 @@ function sanitizeAccount(raw: any): SnsAccountProfile | null {
     followerCount: String(raw.followerCount || ''),
     postingCadence: String(raw.postingCadence || ''),
     lastPostedAt: String(raw.lastPostedAt || ''),
-    latestPostUrl: normalizeSnsUrl(String(raw.latestPostUrl || '')),
-    latestPostTitle: raw.latestPostTitle ? decodeHtmlEntities(String(raw.latestPostTitle)) : undefined,
-    latestPostExcerpt: raw.latestPostExcerpt ? decodeHtmlEntities(String(raw.latestPostExcerpt)) : undefined,
-    latestPostDate: raw.latestPostDate ? String(raw.latestPostDate) : undefined,
+    latestPostUrl: dropMistakenBioPost ? '' : normalizeSnsUrl(String(raw.latestPostUrl || '')),
+    latestPostTitle:
+      !dropMistakenBioPost && raw.latestPostTitle
+        ? decodeHtmlEntities(String(raw.latestPostTitle))
+        : undefined,
+    latestPostExcerpt:
+      !dropMistakenBioPost && raw.latestPostExcerpt
+        ? decodeHtmlEntities(String(raw.latestPostExcerpt))
+        : undefined,
+    latestPostDate:
+      !dropMistakenBioPost && raw.latestPostDate ? String(raw.latestPostDate) : undefined,
     recentPosts: recentPosts && recentPosts.length > 0 ? recentPosts : undefined,
     themeDirection: String(raw.themeDirection || ''),
     recentInsightsMemo: String(raw.recentInsightsMemo || ''),

@@ -28,6 +28,11 @@ import {
   decodeHttpResponseBuffer,
   stripHtmlTagsAndDecode,
 } from '../src/utils/htmlEntityDecoder.js';
+import {
+  extractThreadsPostsFromHtml,
+  isAutoBioSavedAsLatestPost,
+  isIndividualPostUrl,
+} from '../src/utils/snsFeedExtractor.js';
 
 const sampleAccount: SnsAccountProfile = {
   id: 'sns_threads',
@@ -298,5 +303,47 @@ describe('SNS Accounts Registry & Knowledge Material Integration Tests', () => {
 
     const decoded = decodeHttpResponseBuffer(ab, 'text/html');
     assert.match(decoded, /<title>テスト<\/title>/);
+  });
+
+  it('extracts real Threads posts from HTML JSON and prevents profile bios from masquerading as latest posts', () => {
+    const mockHtml = `
+      <html><body>
+      <script type="application/json">{"result":{"data":{"mediaData":{"edges":[{"node":{"thread_items":[{"post":{"code":"ABC123","taken_at":1796069740,"user":{"username":"mst_corp"},"caption":{"text":"仕組み化はまず1業務の可視化から始めるのが最短です。"}}},{"post":{"code":"OLD001","taken_at":1795000000,"user":{"username":"mst_corp"},"caption":{"text":"先週の反応が良かった投稿です。"}}}]}}]}}}}</script>
+      </body></html>
+    `;
+    const posts = extractThreadsPostsFromHtml(mockHtml, 'https://www.threads.net/@mst_corp');
+    assert.equal(posts.length, 2);
+    assert.equal(posts[0].url, 'https://www.threads.net/@mst_corp/post/ABC123');
+    assert.match(posts[0].title, /仕組み化はまず1業務の可視化から/);
+    assert.ok(/^\d{4}-\d{2}-\d{2}$/.test(posts[0].publishedAt));
+
+    assert.equal(isIndividualPostUrl('https://x.com/mst_corp'), false);
+    assert.equal(isIndividualPostUrl('https://x.com/mst_corp/status/123456'), true);
+    assert.equal(isIndividualPostUrl('https://www.threads.net/@mst_corp/post/ABC123'), true);
+
+    assert.equal(
+      isAutoBioSavedAsLatestPost({
+        url: 'https://x.com/mst_corp',
+        latestPostUrl: 'https://x.com/mst_corp',
+        latestPostDate: '',
+        latestPostTitle: 'XユーザーのMST株式会社さん',
+        latestPostExcerpt: '中小企業の仕組み化を支援しています。',
+        fetchedTitle: 'XユーザーのMST株式会社さん',
+        fetchedSummary: 'アカウント/投稿: XユーザーのMST株式会社さん\n\n中小企業の仕組み化を支援しています。',
+      }),
+      true
+    );
+
+    // Manually pasted posts (with date) must never be dropped
+    assert.equal(
+      isAutoBioSavedAsLatestPost({
+        url: 'https://x.com/mst_corp',
+        latestPostUrl: 'https://x.com/mst_corp',
+        latestPostDate: '2026-12-01',
+        latestPostTitle: '今日の気づき',
+        latestPostExcerpt: '手動で取り込んだ投稿です。',
+      }),
+      false
+    );
   });
 });
