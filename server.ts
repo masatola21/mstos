@@ -65,7 +65,7 @@ import {
   extractThreadsPostsFromHtml,
   isIndividualPostUrl,
 } from './src/utils/snsFeedExtractor.js';
-import { calculateExponentialBackoff, shouldSkipAutomationDelivery, checkSendTimeWindow, calculateDueAt, type SendTimeWindowCheck } from './src/utils/automationRuleUtils.js';
+import { calculateExponentialBackoff, shouldSkipAutomationDelivery, checkSendTimeWindow, calculateDueAt, alignDueAtToPreferredJstTime, type SendTimeWindowCheck } from './src/utils/automationRuleUtils.js';
 import {
   ONE_SHOT_SCENARIO_ID,
   MONITOR_ONE_SHOT_SCENARIO_ID,
@@ -3668,6 +3668,7 @@ async function enqueueScenariosForContact(
 
       // 教育ステップは既に配信済み・配信中・予約済みの話数を二重スケジュールしない
       // （consultation_human_replied は手前で未送信 queued を停止したうえで「返信4日後〜」へ再スケジュール可能にする）
+      // （直近120秒以内にDBトリガーが投入した queued ジョブは下の補完更新ブロックへ通して preferredSendTime を確実に反映する）
       if (phase === 'education_nurturing') {
         const blockingStatuses =
           triggerName === 'consultation_human_replied'
@@ -3675,14 +3676,19 @@ async function enqueueScenariosForContact(
             : ['queued', 'processing', 'sent'];
         const { data: existingEdu } = await lineSupabase
           .from('marketing_automation_jobs')
-          .select('id')
+          .select('id, status, created_at')
           .eq('contact_id', contact.id)
           .eq('scenario_id', s.scenario_id)
           .in('status', blockingStatuses)
           .limit(1)
           .maybeSingle();
         if (existingEdu) {
-          continue;
+          const eduAgeMs = existingEdu.created_at ? (nowMs - Date.parse(existingEdu.created_at)) : Number.POSITIVE_INFINITY;
+          const isRecentQueuedTriggerJob =
+            existingEdu.status === 'queued' && eduAgeMs >= 0 && eduAgeMs < 120_000;
+          if (!isRecentQueuedTriggerJob) {
+            continue;
+          }
         }
       }
 
@@ -3792,7 +3798,7 @@ async function enqueueScenariosForContact(
         const nowIso = new Date(nowMs).toISOString();
 
         // 【重複防止 1】すでに queued または processing 状態の同一シナリオ・チャネルジョブがあれば原則スキップ
-        // ただし直前（30秒以内）にDBトリガーが先行投入したジョブは preferredSendTime / line_message_payload を補完更新する
+        // ただし直前（120秒以内）にDBトリガーが先行投入したジョブや、未来日付で preferredSendTime（10:00等）が未反映のジョブは補完更新する
         const { data: existingActive } = await lineSupabase
           .from('marketing_automation_jobs')
           .select('id, status, created_at, due_at, line_message_payload')
@@ -3805,13 +3811,30 @@ async function enqueueScenariosForContact(
 
         if (existingActive) {
           const createdAgeMs = existingActive.created_at ? (nowMs - Date.parse(existingActive.created_at)) : Number.POSITIVE_INFINITY;
+          const existingDueMs = existingActive.due_at ? Date.parse(existingActive.due_at) : NaN;
+          const targetDueMs = Date.parse(dueAt);
+          const dueDiffers =
+            Number.isFinite(existingDueMs) && Number.isFinite(targetDueMs)
+              ? Math.abs(existingDueMs - targetDueMs) > 1000
+              : existingActive.due_at !== dueAt;
+          const hasPreferredFutureMismatch =
+            existingActive.status === 'queued' &&
+            Boolean(effectivePreferredTime) &&
+            waitMinutes > 0 &&
+            waitMinutes % 1440 === 0 &&
+            Number.isFinite(existingDueMs) &&
+            existingDueMs > nowMs &&
+            dueDiffers;
           const needsTriggerReconcile =
             existingActive.status === 'queued' &&
-            createdAgeMs >= 0 &&
-            createdAgeMs < 30_000 &&
             (
-              (linePayload !== null && existingActive.line_message_payload == null) ||
-              existingActive.due_at !== dueAt
+              hasPreferredFutureMismatch ||
+              (createdAgeMs >= 0 &&
+                createdAgeMs < 120_000 &&
+                (
+                  (linePayload !== null && existingActive.line_message_payload == null) ||
+                  dueDiffers
+                ))
             );
           if (needsTriggerReconcile) {
             const { error: reconcileErr } = await lineSupabase
@@ -6334,21 +6357,35 @@ const MARKETING_QUEUE_LOCK_TTL_MS = 4 * 60 * 1000;
 // 1回の実行で新しいジョブに着手してよい時間の上限（関数の最大実行時間より十分手前で止める）
 const MARKETING_QUEUE_TIME_BUDGET_MS = 40 * 1000;
 let marketingRunnerLastRunAt: string | null = null;
+let marketingCronLastRunAt: string | null = null;
 let lastStaleJobsCheckAt = 0;
+let lastPreferredTimeRepairAt = 0;
 
-async function persistRunnerExecution(statusText: string): Promise<void> {
+async function persistRunnerExecution(statusText: string, source: 'cron' | 'event' | 'manual' | 'loop' = 'event'): Promise<void> {
   if (!lineSupabase) return;
   try {
     const now = new Date().toISOString();
     marketingRunnerLastRunAt = now;
-    await lineSupabase.from('automation_controls').upsert({
+    const rows: Array<Record<string, any>> = [{
       id: 'marketing_runner',
       target: 'send',
       paused: false,
       reason: statusText,
-      updated_by: 'system_runner',
+      updated_by: `system_${source}`,
       updated_at: now,
-    }, { onConflict: 'id' });
+    }];
+    if (source === 'cron') {
+      marketingCronLastRunAt = now;
+      rows.push({
+        id: 'marketing_cron_runner',
+        target: 'send',
+        paused: false,
+        reason: statusText,
+        updated_by: 'system_cron',
+        updated_at: now,
+      });
+    }
+    await lineSupabase.from('automation_controls').upsert(rows, { onConflict: 'id' });
   } catch (_) {
     // 永続化エラーはジョブ実行自体をブロックしない
   }
@@ -6371,9 +6408,80 @@ async function getPersistedRunnerLastRunAt(): Promise<string | null> {
   return null;
 }
 
-async function processMarketingAutomationJobs(options: { forceImmediate?: boolean; bypassTimeWindow?: boolean; targetJobId?: string } = {}): Promise<number> {
+async function getPersistedCronLastRunAt(): Promise<string | null> {
+  if (marketingCronLastRunAt) return marketingCronLastRunAt;
+  if (!lineSupabase) return null;
+  try {
+    const { data } = await lineSupabase
+      .from('automation_controls')
+      .select('updated_at')
+      .eq('id', 'marketing_cron_runner')
+      .maybeSingle();
+    if (data?.updated_at) {
+      marketingCronLastRunAt = data.updated_at;
+      return data.updated_at;
+    }
+  } catch (_) {}
+  return null;
+}
+
+async function repairMisalignedPreferredTimeJobs(): Promise<void> {
+  if (!lineSupabase) return;
+  try {
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const { data: futureJobs, error: jobsErr } = await lineSupabase
+      .from('marketing_automation_jobs')
+      .select('id, owner_id, scenario_id, due_at, retry_count')
+      .eq('status', 'queued')
+      .gt('due_at', nowIso)
+      .order('due_at', { ascending: true })
+      .limit(50);
+    if (jobsErr || !futureJobs || futureJobs.length === 0) return;
+
+    const scenarioIds = Array.from(new Set(futureJobs.map((j: any) => j.scenario_id).filter(Boolean)));
+    if (scenarioIds.length === 0) return;
+
+    const { data: scenarioRows, error: scenErr } = await lineSupabase
+      .from('marketing_automation_scenarios')
+      .select('owner_id, scenario_id, config')
+      .in('scenario_id', scenarioIds);
+    if (scenErr || !scenarioRows || scenarioRows.length === 0) return;
+
+    const scenMap = new Map<string, any>();
+    for (const s of scenarioRows as any[]) {
+      scenMap.set(`${s.owner_id}:${s.scenario_id}`, s.config || {});
+      if (!scenMap.has(s.scenario_id)) scenMap.set(s.scenario_id, s.config || {});
+    }
+
+    for (const job of futureJobs as any[]) {
+      if (Number(job.retry_count || 0) > 0) continue;
+      const cfg = scenMap.get(`${job.owner_id}:${job.scenario_id}`) || scenMap.get(job.scenario_id);
+      if (!cfg) continue;
+      const check = alignDueAtToPreferredJstTime(
+        job.due_at,
+        Number(cfg.waitMinutes || 0),
+        cfg.preferredSendTime,
+        now,
+        cfg.sendTimeWindow
+      );
+      if (check.needsUpdate && check.alignedDueAt) {
+        await lineSupabase
+          .from('marketing_automation_jobs')
+          .update({ due_at: check.alignedDueAt, updated_at: nowIso })
+          .eq('id', job.id)
+          .eq('status', 'queued');
+      }
+    }
+  } catch (repairErr) {
+    console.warn('[Automation] repairMisalignedPreferredTimeJobs warning:', repairErr);
+  }
+}
+
+async function processMarketingAutomationJobs(options: { forceImmediate?: boolean; bypassTimeWindow?: boolean; targetJobId?: string; source?: 'cron' | 'event' | 'manual' | 'loop' } = {}): Promise<number> {
   const runTimestamp = new Date().toISOString();
   marketingRunnerLastRunAt = runTimestamp;
+  const runSource = options.source || 'event';
   if (!lineSupabase) return 0;
   if (marketingQueueBusy) {
     const lockAgeMs = Date.now() - marketingQueueBusySince;
@@ -6386,7 +6494,7 @@ async function processMarketingAutomationJobs(options: { forceImmediate?: boolea
   // キルスイッチ（緊急停止）確認: 全体または配信停止中の場合はジョブ処理をスキップ
   const killSwitch = await getKillSwitchStatus('send');
   if (killSwitch.paused) {
-    void persistRunnerExecution(`緊急停止スキップ: ${killSwitch.reason || '一時停止中'}`);
+    void persistRunnerExecution(`緊急停止スキップ: ${killSwitch.reason || '一時停止中'}`, runSource);
     return 0;
   }
 
@@ -6409,10 +6517,16 @@ async function processMarketingAutomationJobs(options: { forceImmediate?: boolea
       }).eq('status', 'sending').lt('updated_at', staleBefore);
     }
 
+    // DBトリガー等で未来日時の希望時刻（JST 10:00等）がズレて登録された待機ジョブを15分に1回自動補正
+    if (!options.forceImmediate && !options.bypassTimeWindow && !options.targetJobId && Date.now() - lastPreferredTimeRepairAt > 15 * 60 * 1000) {
+      lastPreferredTimeRepairAt = Date.now();
+      await repairMisalignedPreferredTimeJobs();
+    }
+
     // 待機中のジョブを取得（forceImmediate時はdue_at制限を解除して即時処理）
     let jobs: any[] | null = null;
     let query = lineSupabase.from('marketing_automation_jobs')
-      .select('id, owner_id, scenario_id, contact_id, channel, subject, body_text, line_message_payload, consent_basis, retry_count, created_at')
+      .select('id, owner_id, scenario_id, contact_id, channel, subject, body_text, line_message_payload, consent_basis, retry_count, due_at, created_at')
       .eq('status', 'queued');
 
     if (options.targetJobId) {
@@ -6425,7 +6539,7 @@ async function processMarketingAutomationJobs(options: { forceImmediate?: boolea
 
     if (fetchWithRetry.error) {
       let fallbackQuery = lineSupabase.from('marketing_automation_jobs')
-        .select('id, owner_id, scenario_id, contact_id, channel, subject, body_text, line_message_payload, consent_basis, created_at')
+        .select('id, owner_id, scenario_id, contact_id, channel, subject, body_text, line_message_payload, consent_basis, due_at, created_at')
         .eq('status', 'queued');
       if (options.targetJobId) {
         fallbackQuery = fallbackQuery.eq('id', options.targetJobId);
@@ -6471,8 +6585,26 @@ async function processMarketingAutomationJobs(options: { forceImmediate?: boolea
         const scenarioConfig = (scenarioRow?.config && typeof scenarioRow.config === 'object') ? scenarioRow.config : {};
         const scenarioCreatedAt = scenarioRow?.created_at || job.created_at;
 
-        // 3. 送信時間帯の実装 (scenario.sendTimeWindow: Asia/Tokyoで判定、手動強制時はバイパス)
-        if (!options.bypassTimeWindow) {
+        // 3. 希望配信時刻(preferredSendTime)と送信時間帯(sendTimeWindow)の判定 (Asia/Tokyo、手動強制時はバイパス)
+        if (!options.bypassTimeWindow && !options.forceImmediate) {
+          if (Number((job as any).retry_count || 0) === 0) {
+            const prefAlign = alignDueAtToPreferredJstTime(
+              job.due_at,
+              Number(scenarioConfig.waitMinutes || 0),
+              scenarioConfig.preferredSendTime,
+              new Date(),
+              scenarioConfig.sendTimeWindow
+            );
+            if (prefAlign.needsUpdate && prefAlign.alignedDueAt) {
+              await lineSupabase.from('marketing_automation_jobs').update({
+                status: 'queued',
+                due_at: prefAlign.alignedDueAt,
+                updated_at: new Date().toISOString(),
+              }).eq('id', job.id);
+              continue;
+            }
+          }
+
           const timeWindowCheck = checkSendTimeWindow(scenarioConfig.sendTimeWindow);
           if (!timeWindowCheck.allowed && timeWindowCheck.nextDueAt) {
             // 時間帯外なら送らず、due_at を次の時間帯開始時刻に更新（status は queued に復帰）
@@ -6881,7 +7013,7 @@ async function processMarketingAutomationJobs(options: { forceImmediate?: boolea
   } finally {
     marketingQueueBusy = false;
     // サーバーレスでは応答後に処理が打ち切られるため、稼働記録は fire-and-forget にせず完了を待つ
-    await persistRunnerExecution(`完了: ${processedJobsCount}件のジョブ処理`);
+    await persistRunnerExecution(`完了: ${processedJobsCount}件のジョブ処理`, runSource);
   }
   return processedJobsCount;
 }
@@ -6899,7 +7031,7 @@ app.all('/api/cron/marketing-automation', async (req, res) => {
   }
 
   try {
-    const processed = await processMarketingAutomationJobs();
+    const processed = await processMarketingAutomationJobs({ source: 'cron' });
     const [calSyncRes, overdueRes] = await Promise.all([
       runScheduledGoogleCalendarSync().catch((err) => {
         console.warn('[Cron] Scheduled Google Calendar sync warning:', err);
@@ -7257,9 +7389,10 @@ app.get('/api/marketing/health', async (req, res) => {
 
   try {
     const ownerIds = await resolveWorkspaceOwnerIds(authData.user.id);
-    const [killSwitch, runnerLastRunAt, countsResult, nextDueResult, recentErrorsResult] = await Promise.all([
+    const [killSwitch, runnerLastRunAt, cronLastRunAt, countsResult, nextDueResult, recentErrorsResult] = await Promise.all([
       getKillSwitchStatus('send'),
       getPersistedRunnerLastRunAt(),
+      getPersistedCronLastRunAt(),
       lineSupabase.from('marketing_automation_jobs')
         .select('status')
         .in('owner_id', ownerIds),
@@ -7294,6 +7427,7 @@ app.get('/api/marketing/health', async (req, res) => {
       emailConfigured,
       lineConfigured,
       runnerLastRunAt,
+      cronLastRunAt,
       killSwitch,
       statusCounts,
       queuedCount: statusCounts.queued,
@@ -7481,7 +7615,7 @@ app.post('/api/marketing/run-now', requireAuth, async (req, res) => {
       .eq('status', 'queued');
 
     // 2. forceImmediate: true, bypassTimeWindow: true で即時処理
-    const processed = await processMarketingAutomationJobs({ forceImmediate: true, bypassTimeWindow: true });
+    const processed = await processMarketingAutomationJobs({ forceImmediate: true, bypassTimeWindow: true, source: 'manual' });
     const runnerLastRunAt = await getPersistedRunnerLastRunAt();
 
     // 処理後の直近エラーを取得
@@ -7718,7 +7852,7 @@ app.post('/api/marketing/jobs/:id/retry', async (req, res) => {
 
   // 即時実行（時間帯制限バイパス）
   try {
-    await processMarketingAutomationJobs({ forceImmediate: true, bypassTimeWindow: true, targetJobId: id });
+    await processMarketingAutomationJobs({ forceImmediate: true, bypassTimeWindow: true, targetJobId: id, source: 'manual' });
   } catch (procErr: any) {
     console.warn('[Retry] Immediate job processing error:', procErr);
   }
@@ -15845,7 +15979,7 @@ async function startStandaloneServer() {
 
   const runMarketingAutomationLoop = async () => {
     try {
-      const processedCount = await processMarketingAutomationJobs();
+      const processedCount = await processMarketingAutomationJobs({ source: 'loop' });
       await Promise.all([
         runScheduledGoogleCalendarSync().catch(() => ({ syncedCalendars: 0, syncedBookings: 0 })),
         lineSupabase

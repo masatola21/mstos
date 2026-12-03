@@ -27,6 +27,7 @@ export interface MarketingAutomationHealth {
   emailConfigured: boolean;
   lineConfigured: boolean;
   runnerLastRunAt: string | null;
+  cronLastRunAt?: string | null;
   queuedCount: number;
   failedCount: number;
   killSwitch?: {
@@ -447,6 +448,8 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
     return true;
   });
   const runnerIsStale = !health?.runnerLastRunAt || Date.now() - Date.parse(health.runnerLastRunAt) > 15 * 60 * 1000;
+  const cronEffectiveAt = health?.cronLastRunAt ?? null;
+  const cronIsStale = !cronEffectiveAt || Date.now() - Date.parse(cronEffectiveAt) > 15 * 60 * 1000;
   const killSwitch = health?.killSwitch;
 
   return (
@@ -534,11 +537,17 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
               <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                 !health?.runnerLastRunAt
                   ? 'bg-slate-200 text-slate-700'
-                  : runnerIsStale
+                  : (runnerIsStale || cronIsStale)
                     ? 'bg-amber-100 text-amber-800'
                     : 'bg-emerald-100 text-emerald-800'
               }`}>
-                {!health?.runnerLastRunAt ? '未実行' : runnerIsStale ? '15分以上経過' : '高頻度稼働中'}
+                {!health?.runnerLastRunAt
+                  ? '未実行'
+                  : runnerIsStale
+                    ? '15分以上経過'
+                    : cronIsStale
+                      ? '定期Cron停止/遅延'
+                      : '高頻度稼働中'}
               </span>
             </div>
             <p className="text-xs font-mono font-bold text-slate-900">
@@ -547,7 +556,10 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
                 : '実行ログなし'}
             </p>
             <p className="text-[10px] text-slate-500 mt-1">
-              サーバーレスのコールドスタートをまたいでDB上に保持されます。
+              定期Cron最終実行:{' '}
+              <span className="font-mono font-semibold text-slate-700">
+                {cronEffectiveAt ? new Date(cronEffectiveAt).toLocaleString('ja-JP') : '未記録（pg_cron / GitHub Actions要確認）'}
+              </span>
             </p>
           </div>
 
@@ -605,8 +617,8 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
             <span>【重要】自動実行スケジュールの頻度とVercelプランについて</span>
           </div>
           <p className="text-slate-700 leading-relaxed text-[11px]">
-            • <strong>Vercel Hobby（無料プラン）:</strong> cronの最短間隔が「1日1回（0 0 * * *）」に制限されており、ステップ配信の遅延原因となります。<br />
-            • <strong>推奨解決策（GitHub Actions 5分毎実行 / 設定済み）:</strong> <code className="bg-white px-1.5 py-0.5 rounded border border-indigo-200 font-mono text-[10px]">.github/workflows/marketing-cron.yml</code> を追加済みです。GitHub Secretsに <code className="font-mono text-[10px]">CRON_SECRET</code> を登録することで、完全無料で5分ごとの高頻度ステップ配信が自律稼働します。<br />
+            • <strong>Vercel Hobby（無料プラン）:</strong> cronの最短間隔が「1日1回」に制限されています（標準フォールバックは <strong>毎日 10:05 JST（5 1 * * *）</strong> に設定済み）。<br />
+            • <strong>推奨解決策（GitHub Actions 5分毎実行 / Supabase pg_cron 3分毎実行）:</strong> <code className="bg-white px-1.5 py-0.5 rounded border border-indigo-200 font-mono text-[10px]">.github/workflows/marketing-cron.yml</code> または Supabase の <code className="font-mono text-[10px]">pg_cron</code> が <code className="font-mono text-[10px]">CRON_SECRET</code> 一致で定期呼び出しされると、3〜5分間隔で遅延なく配信されます（定期Cron停止時は夕方の別イベント発生時まで待機ジョブが残る場合があります）。<br />
             • <strong>Vercel Pro（有料プラン）の場合:</strong> <code className="bg-white px-1.5 py-0.5 rounded border border-indigo-200 font-mono text-[10px]">vercel.json</code> の schedule を <code className="font-mono text-[10px]">*/5 * * * *</code> に書き換えるだけで直接5分間隔に短縮可能です。
           </p>
         </div>

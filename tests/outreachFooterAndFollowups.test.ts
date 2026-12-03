@@ -31,9 +31,11 @@ import {
   INDUSTRY_MESSAGES,
 } from '../src/utils/salesOutreachTemplates';
 import {
+  alignDueAtToPreferredJstTime,
   calculateDueAt,
   composeWaitMinutes,
   decomposeWaitMinutes,
+  isPreferredTimeWithinWindow,
   MAX_SCENARIO_WAIT_DAYS,
   MAX_SCENARIO_WAIT_HOURS,
 } from '../src/utils/automationRuleUtils';
@@ -1129,6 +1131,71 @@ assert.ok(flowStudioSource.includes('handleUpdateEducationDelayDays'));
 assert.ok(serverSource.includes('resolveEducationShiftDaysForRoute'));
 assert.ok(serverSource.includes('resolveEducationDelaySettingsFromScenarios'));
 assert.ok(funnelOrchSource.includes('normalizeEducationDelaySettings'));
+console.log('  ✓ passed');
+
+console.log('Test 42: alignDueAtToPreferredJstTime & DB/server preferredSendTime enforcement');
+{
+  const nowEveningJst = new Date('2026-12-02T18:15:00+09:00');
+  // Future job scheduled by old DB trigger at 18:15 JST instead of 10:00 JST -> snaps to 10:00 JST same day
+  const misalignedFuture = alignDueAtToPreferredJstTime(
+    '2026-12-04T18:15:00+09:00',
+    2880,
+    '10:00',
+    nowEveningJst,
+    '09:00-20:00'
+  );
+  assert.equal(misalignedFuture.needsUpdate, true);
+  assert.equal(misalignedFuture.alignedDueAt, new Date('2026-12-04T10:00:00+09:00').toISOString());
+
+  // Already aligned to 10:00 JST -> no update even if checked after 10:00 JST
+  const alreadyAligned = alignDueAtToPreferredJstTime(
+    '2026-12-02T10:00:00+09:00',
+    1440,
+    '10:00',
+    new Date('2026-12-02T10:05:00+09:00'),
+    '09:00-20:00'
+  );
+  assert.equal(alreadyAligned.needsUpdate, false);
+
+  // Legacy job due today at 18:15 JST when it is already 18:15 JST -> pushes to tomorrow 10:00 JST instead of sending in evening
+  const legacyEveningDueNow = alignDueAtToPreferredJstTime(
+    '2026-12-02T18:15:00+09:00',
+    1440,
+    '10:00',
+    nowEveningJst,
+    '09:00-20:00'
+  );
+  assert.equal(legacyEveningDueNow.needsUpdate, true);
+  assert.equal(legacyEveningDueNow.alignedDueAt, new Date('2026-12-03T10:00:00+09:00').toISOString());
+
+  // Contradictory sendTimeWindow (12:00-18:00) vs preferredSendTime (10:00) -> does not ping-pong
+  assert.equal(isPreferredTimeWithinWindow('10:00', '09:00-20:00'), true);
+  assert.equal(isPreferredTimeWithinWindow('10:00', '12:00-18:00'), false);
+  assert.equal(
+    alignDueAtToPreferredJstTime('2026-12-04T18:15:00+09:00', 2880, '10:00', nowEveningJst, '12:00-18:00').needsUpdate,
+    false
+  );
+
+  // Sub-day waitMinutes is not snapped to preferredSendTime
+  assert.equal(
+    alignDueAtToPreferredJstTime('2026-12-02T18:15:00+09:00', 120, '10:00', nowEveningJst, '09:00-20:00').needsUpdate,
+    false
+  );
+
+  const migrationSql = readFileSync(
+    new URL('../supabase/migrations/20261203000000_fix_automation_preferred_send_time.sql', import.meta.url),
+    'utf-8'
+  );
+  const vercelJson = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf-8'));
+  assert.ok(migrationSql.includes("preferredSendTime"));
+  assert.ok(migrationSql.includes("AT TIME ZONE 'Asia/Tokyo'"));
+  assert.ok(serverSource.includes('alignDueAtToPreferredJstTime'));
+  assert.ok(serverSource.includes('isRecentQueuedTriggerJob'));
+  assert.equal(
+    vercelJson.crons.find((c: any) => c.path === '/api/cron/marketing-automation')?.schedule,
+    '5 1 * * *'
+  );
+}
 console.log('  ✓ passed');
 
 console.log('=== All Outreach Footer & Follow-up Tests Passed! ===');

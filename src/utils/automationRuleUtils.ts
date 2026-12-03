@@ -168,6 +168,110 @@ export function calculateDueAt(
   return new Date(jstIso).toISOString();
 }
 
+/**
+ * 希望配信時刻（JST "HH:mm"）が送信時間帯ガード（例: "09:00-20:00"）内に収まっているか判定する。
+ */
+export function isPreferredTimeWithinWindow(
+  preferredSendTime?: string | null,
+  windowStr?: string | null
+): boolean {
+  if (typeof preferredSendTime !== 'string' || !preferredSendTime.trim()) {
+    return true;
+  }
+  const prefMatch = preferredSendTime.trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!prefMatch) return true;
+  const prefHour = parseInt(prefMatch[1], 10);
+  const prefMinute = parseInt(prefMatch[2], 10);
+  if (prefHour < 0 || prefHour > 23 || prefMinute < 0 || prefMinute > 59) {
+    return true;
+  }
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const sampleAtPrefJst = new Date(`2026-11-10T${pad(prefHour)}:${pad(prefMinute)}:00+09:00`);
+  return checkSendTimeWindow(windowStr, sampleAtPrefJst).allowed;
+}
+
+/**
+ * 既存の due_at（DBトリガー投入分など）が、1日以上ステップの希望時刻（JST "HH:mm"）とズレている場合に補正する。
+ * - 既に希望時刻の「時:分」（JST）に一致している場合は変更しない。
+ * - 補正後の時刻が現在時刻以前になる場合は翌日の希望時刻へ送る。
+ */
+export function alignDueAtToPreferredJstTime(
+  currentDueAtIso: string | null | undefined,
+  waitMinutes: number,
+  preferredSendTime?: string | null,
+  now: Date = new Date(),
+  sendTimeWindow?: string | null
+): { needsUpdate: boolean; alignedDueAt?: string } {
+  const safeWait = Math.max(0, Number(waitMinutes) || 0);
+  if (safeWait <= 0 || safeWait % 1440 !== 0) {
+    return { needsUpdate: false };
+  }
+  if (typeof preferredSendTime !== 'string' || !preferredSendTime.trim()) {
+    return { needsUpdate: false };
+  }
+  const prefMatch = preferredSendTime.trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!prefMatch) {
+    return { needsUpdate: false };
+  }
+  const prefHour = parseInt(prefMatch[1], 10);
+  const prefMinute = parseInt(prefMatch[2], 10);
+  if (prefHour < 0 || prefHour > 23 || prefMinute < 0 || prefMinute > 59) {
+    return { needsUpdate: false };
+  }
+  if (!isPreferredTimeWithinWindow(preferredSendTime, sendTimeWindow)) {
+    return { needsUpdate: false };
+  }
+  if (!currentDueAtIso) {
+    return { needsUpdate: false };
+  }
+  const currentDue = new Date(currentDueAtIso);
+  if (Number.isNaN(currentDue.getTime())) {
+    return { needsUpdate: false };
+  }
+
+  const formatter = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Tokyo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+  const parts = formatter.formatToParts(currentDue);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value || '0';
+  const year = parseInt(get('year'), 10);
+  const month = parseInt(get('month'), 10);
+  const day = parseInt(get('day'), 10);
+  let hour = parseInt(get('hour'), 10);
+  if (hour === 24) hour = 0;
+  const minute = parseInt(get('minute'), 10);
+
+  if (hour === prefHour && minute === prefMinute) {
+    return { needsUpdate: false };
+  }
+
+  const pad = (n: number) => String(n).padStart(2, '0');
+  let targetDate = new Date(Date.UTC(year, month - 1, day));
+  let tYear = targetDate.getUTCFullYear();
+  let tMonth = pad(targetDate.getUTCMonth() + 1);
+  let tDay = pad(targetDate.getUTCDate());
+  let candidate = new Date(`${tYear}-${tMonth}-${tDay}T${pad(prefHour)}:${pad(prefMinute)}:00+09:00`);
+
+  if (candidate.getTime() <= now.getTime()) {
+    targetDate = new Date(Date.UTC(year, month - 1, day + 1));
+    tYear = targetDate.getUTCFullYear();
+    tMonth = pad(targetDate.getUTCMonth() + 1);
+    tDay = pad(targetDate.getUTCDate());
+    candidate = new Date(`${tYear}-${tMonth}-${tDay}T${pad(prefHour)}:${pad(prefMinute)}:00+09:00`);
+  }
+
+  return {
+    needsUpdate: true,
+    alignedDueAt: candidate.toISOString(),
+  };
+}
+
 export const MAX_SCENARIO_WAIT_DAYS = 365;
 export const MAX_SCENARIO_WAIT_HOURS = MAX_SCENARIO_WAIT_DAYS * 24;
 export const MAX_SCENARIO_WAIT_MINUTES = MAX_SCENARIO_WAIT_DAYS * 1440;
