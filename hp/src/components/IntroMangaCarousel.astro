@@ -59,7 +59,7 @@ const episodes = [
 const bgClass = sectionBg === 'white' ? 'bg-white' : 'bg-sand-50';
 ---
 
-<section id="intro-manga" class={`py-16 sm:py-24 ${bgClass} border-b border-sand-200`}>
+<section id="intro-manga" class={`scroll-mt-20 py-16 sm:py-24 ${bgClass} border-b border-sand-200`}>
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
     <div class="max-w-3xl mx-auto text-center space-y-3 mb-10 sm:mb-12">
       <p class="text-xs font-bold text-brand-700 tracking-widest uppercase">
@@ -96,16 +96,19 @@ const bgClass = sectionBg === 'white' ? 'bg-white' : 'bg-sand-50';
           </svg>
         </button>
 
-        <!-- 9:16 ビューポート（PC最大幅420px中央寄せ） -->
-        <div class="w-full max-w-[420px] mx-auto rounded-2xl overflow-hidden border border-sand-300 shadow-lg bg-[#FDF7ED]">
+        <!-- 9:16 ビューポート（PC最大幅420px中央寄せ・縦スクロールはブラウザへ委譲） -->
+        <div
+          data-manga-viewport
+          class="w-full max-w-[420px] mx-auto rounded-2xl overflow-hidden border border-sand-300 shadow-lg bg-[#FDF7ED] touch-pan-y select-none"
+        >
           <div
             data-manga-track
-            class="flex overflow-x-auto snap-x snap-mandatory scroll-smooth [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden touch-pan-x"
+            class="flex will-change-transform transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none touch-pan-y"
           >
             {episodes.map((ep, idx) => (
               <div
                 data-manga-slide={idx}
-                class="w-full shrink-0 snap-center snap-always"
+                class="w-full shrink-0"
                 role="group"
                 aria-roledescription="slide"
                 aria-label={`${idx + 1} / ${episodes.length}：${ep.title}`}
@@ -119,7 +122,8 @@ const bgClass = sectionBg === 'white' ? 'bg-white' : 'bg-sand-50';
                     loading={idx === 0 ? 'eager' : 'lazy'}
                     decoding="async"
                     draggable="false"
-                    class="w-full h-full object-contain block select-none"
+                    style="-webkit-user-drag: none;"
+                    class="w-full h-full object-contain block select-none pointer-events-none"
                   />
                 </div>
               </div>
@@ -239,22 +243,46 @@ const bgClass = sectionBg === 'white' ? 'bg-white' : 'bg-sand-50';
         if (root.dataset.mangaReady === 'true') return;
         root.dataset.mangaReady = 'true';
 
+        var viewport = root.querySelector('[data-manga-viewport]');
         var track = root.querySelector('[data-manga-track]');
         var slides = root.querySelectorAll('[data-manga-slide]');
-        if (!track || !slides.length) return;
+        if (!viewport || !track || !slides.length) return;
 
         var total = slides.length;
         var current = 0;
-        var rafId = 0;
 
         var prevBtns = root.querySelectorAll('[data-manga-prev], [data-manga-prev-mobile]');
         var nextBtns = root.querySelectorAll('[data-manga-next], [data-manga-next-mobile]');
         var dotBtns = root.querySelectorAll('[data-manga-dot]');
         var currentLabels = root.querySelectorAll('[data-manga-current], [data-manga-current-mobile]');
 
-        function updateUI(index) {
+        function preloadNeighbors(index) {
+          for (var offset = -1; offset <= 1; offset++) {
+            var slide = slides[index + offset];
+            if (!slide) continue;
+            var img = slide.querySelector('img[loading="lazy"]');
+            if (img) {
+              img.setAttribute('loading', 'eager');
+            }
+          }
+        }
+
+        function setTrackTransform(offsetPx, animate) {
+          if (animate && !prefersReducedMotion) {
+            track.style.transition = '';
+          } else {
+            track.style.transition = 'none';
+          }
+          track.style.transform =
+            'translate3d(calc(' + String(-current * 100) + '% + ' + String(offsetPx) + 'px), 0, 0)';
+        }
+
+        function updateUI(index, shouldPreload) {
           var clamped = Math.max(0, Math.min(total - 1, index));
           current = clamped;
+          if (shouldPreload) {
+            preloadNeighbors(clamped);
+          }
 
           currentLabels.forEach(function (el) {
             el.textContent = String(clamped + 1);
@@ -283,15 +311,11 @@ const bgClass = sectionBg === 'white' ? 'bg-white' : 'bg-sand-50';
           });
         }
 
-        function goTo(index) {
+        function goTo(index, animate) {
+          var shouldAnimate = animate !== false;
           var target = Math.max(0, Math.min(total - 1, index));
-          var width = track.clientWidth;
-          if (!width) return;
-          track.scrollTo({
-            left: target * width,
-            behavior: prefersReducedMotion ? 'auto' : 'smooth',
-          });
-          updateUI(target);
+          updateUI(target, shouldAnimate || target > 0);
+          setTrackTransform(0, shouldAnimate);
         }
 
         prevBtns.forEach(function (btn) {
@@ -312,19 +336,101 @@ const bgClass = sectionBg === 'white' ? 'bg-white' : 'bg-sand-50';
           });
         });
 
-        track.addEventListener(
-          'scroll',
-          function () {
-            if (rafId) cancelAnimationFrame(rafId);
-            rafId = requestAnimationFrame(function () {
-              var width = track.clientWidth;
-              if (width > 0) {
-                var idx = Math.round(track.scrollLeft / width);
-                if (idx !== current) {
-                  updateUI(idx);
-                }
+        // 画像のブラウザ標準ドラッグを無効化
+        viewport.addEventListener('dragstart', function (e) {
+          e.preventDefault();
+        });
+
+        // スマホ横スワイプ（縦移動は絶対に preventDefault せずブラウザのページスクロールに任せる）
+        var startX = 0;
+        var startY = 0;
+        var startTime = 0;
+        var lastDx = 0;
+        var lockedAxis = null; // 'x' | 'y' | null
+
+        viewport.addEventListener(
+          'touchstart',
+          function (e) {
+            if (!e.touches || e.touches.length !== 1) return;
+            startX = e.touches[0].clientX;
+            startY = e.touches[0].clientY;
+            startTime = Date.now();
+            lastDx = 0;
+            lockedAxis = null;
+            preloadNeighbors(current);
+          },
+          { passive: true }
+        );
+
+        viewport.addEventListener(
+          'touchmove',
+          function (e) {
+            if (!e.touches || e.touches.length !== 1) return;
+            var dx = e.touches[0].clientX - startX;
+            var dy = e.touches[0].clientY - startY;
+
+            if (lockedAxis === 'y') {
+              return;
+            }
+
+            if (lockedAxis === null) {
+              var absX = Math.abs(dx);
+              var absY = Math.abs(dy);
+              if (absX < 8 && absY < 8) return;
+              if (absY >= absX) {
+                lockedAxis = 'y';
+                return;
               }
-            });
+              lockedAxis = 'x';
+            }
+
+            // 横スワイプ確定時のみページ揺れ防止のため cancelable な場合だけ抑止
+            if (e.cancelable) {
+              e.preventDefault();
+            }
+
+            // 先頭・末尾での過度なオーバースクロールを減衰
+            var effectiveDx = dx;
+            if ((current === 0 && dx > 0) || (current === total - 1 && dx < 0)) {
+              effectiveDx = dx * 0.25;
+            }
+            lastDx = dx;
+            setTrackTransform(effectiveDx, false);
+          },
+          { passive: false }
+        );
+
+        function finishTouch() {
+          if (lockedAxis !== 'x') {
+            lockedAxis = null;
+            return;
+          }
+          var elapsed = Date.now() - startTime;
+          var width = viewport.clientWidth || 360;
+          var threshold = Math.min(64, width * 0.16);
+          var isQuickFlick = Math.abs(lastDx) > 24 && elapsed < 260;
+
+          if (lastDx < -threshold || (isQuickFlick && lastDx < 0)) {
+            goTo(current + 1, true);
+          } else if (lastDx > threshold || (isQuickFlick && lastDx > 0)) {
+            goTo(current - 1, true);
+          } else {
+            goTo(current, true);
+          }
+
+          lockedAxis = null;
+          lastDx = 0;
+        }
+
+        viewport.addEventListener('touchend', finishTouch, { passive: true });
+        viewport.addEventListener(
+          'touchcancel',
+          function () {
+            if (lockedAxis === 'x') {
+              goTo(current, true);
+            }
+            lockedAxis = null;
+            lastDx = 0;
           },
           { passive: true }
         );
@@ -339,14 +445,7 @@ const bgClass = sectionBg === 'white' ? 'bg-white' : 'bg-sand-50';
           }
         });
 
-        window.addEventListener('resize', function () {
-          var width = track.clientWidth;
-          if (width > 0) {
-            track.scrollTo({ left: current * width, behavior: 'auto' });
-          }
-        });
-
-        updateUI(0);
+        goTo(0, false);
       });
     }
 
