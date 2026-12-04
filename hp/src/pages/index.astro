@@ -1,6 +1,7 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import MobileStickyCta from '../components/MobileStickyCta.astro';
+import IntroMangaCarousel from '../components/IntroMangaCarousel.astro';
 import { getLiveArticles } from '../data/articles';
 
 const liveArticles = await getLiveArticles();
@@ -1254,9 +1255,18 @@ const steps = [
             </div>
           </div>
         </div>
+      </div>
+    </div>
+  </section>
 
-        <!-- 会社概要テーブル -->
-        <div class="pt-6 border-t border-sand-200">
+  <!-- ⑧-B 漫画で自己紹介（代表プロフィール直下） -->
+  <IntroMangaCarousel sectionBg="sand" />
+
+  <!-- ⑧-C 会社概要テーブル -->
+  <section class="py-16 sm:py-24 bg-white border-b border-sand-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="max-w-4xl mx-auto">
+        <div>
           <h2 class="text-xl sm:text-2xl font-bold font-serif text-slate-900 mb-6 text-center">
             有限会社MST 会社概要
           </h2>

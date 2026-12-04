@@ -1,0 +1,360 @@
+---
+interface Props {
+  sectionBg?: 'sand' | 'white';
+}
+
+const { sectionBg = 'sand' } = Astro.props;
+
+const episodes = [
+  {
+    ep: 1,
+    src: '/images/manga-ep1.webp',
+    title: '25歳、Web事業を立ち上げた',
+    alt: '自己紹介漫画1話 25歳、Web事業を立ち上げた',
+  },
+  {
+    ep: 2,
+    src: '/images/manga-ep2.webp',
+    title: '事業を広げて、運営しまくった',
+    alt: '自己紹介漫画2話 事業を広げて、運営しまくった',
+  },
+  {
+    ep: 3,
+    src: '/images/manga-ep3.webp',
+    title: '経営の裏側も、全部自分で',
+    alt: '自己紹介漫画3話 経営の裏側も、全部自分で',
+  },
+  {
+    ep: 4,
+    src: '/images/manga-ep4.webp',
+    title: 'FC本部が倒産。最大のピンチ',
+    alt: '自己紹介漫画4話 FC本部が倒産。最大のピンチ',
+  },
+  {
+    ep: 5,
+    src: '/images/manga-ep5.webp',
+    title: '店舗と介護の現場',
+    alt: '自己紹介漫画5話 店舗と介護の現場',
+  },
+  {
+    ep: 6,
+    src: '/images/manga-ep6.webp',
+    title: '1つずつ、仕組み化した',
+    alt: '自己紹介漫画6話 1つずつ、仕組み化した',
+  },
+  {
+    ep: 7,
+    src: '/images/manga-ep7.webp',
+    title: '状況に合わせて、仕組みを作る',
+    alt: '自己紹介漫画7話 状況に合わせて、仕組みを作る',
+  },
+  {
+    ep: 8,
+    src: '/images/manga-ep8.webp',
+    title: '今やっていること',
+    alt: '自己紹介漫画8話 今やっていること',
+  },
+];
+
+const bgClass = sectionBg === 'white' ? 'bg-white' : 'bg-sand-50';
+---
+
+<section id="intro-manga" class={`py-16 sm:py-24 ${bgClass} border-b border-sand-200`}>
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div class="max-w-3xl mx-auto text-center space-y-3 mb-10 sm:mb-12">
+      <p class="text-xs font-bold text-brand-700 tracking-widest uppercase">
+        STORY IN MANGA
+      </p>
+      <h2 class="text-2xl sm:text-4xl font-black font-serif text-slate-900 tracking-tight leading-snug text-balance">
+        漫画で自己紹介
+      </h2>
+      <p class="text-xs sm:text-sm text-gray-600 leading-relaxed font-light">
+        代表・大橋真人のこれまでの歩みと、仕組み化にこだわる理由を全8話の漫画でご紹介します。
+      </p>
+    </div>
+
+    <div
+      data-manga-carousel
+      class="max-w-[560px] mx-auto outline-none"
+      role="region"
+      aria-roledescription="carousel"
+      aria-label="漫画で自己紹介（全8話）"
+      tabindex="0"
+    >
+      <!-- カルーセル本体 + PC左右矢印 -->
+      <div class="relative flex items-center justify-center">
+        <!-- PC 左矢印 -->
+        <button
+          type="button"
+          data-manga-prev
+          disabled
+          aria-label="前の話へ"
+          class="hidden sm:flex absolute left-0 top-1/2 -translate-y-1/2 z-10 w-11 h-11 rounded-full bg-white border border-sand-300 text-slate-800 shadow-md hover:bg-brand-900 hover:text-white hover:border-brand-900 disabled:opacity-30 disabled:pointer-events-none transition-all duration-150 items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"
+        >
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M15 19l-7-7 7-7" />
+          </svg>
+        </button>
+
+        <!-- 9:16 ビューポート（PC最大幅420px中央寄せ） -->
+        <div class="w-full max-w-[420px] mx-auto rounded-2xl overflow-hidden border border-sand-300 shadow-lg bg-[#FDF7ED]">
+          <div
+            data-manga-track
+            class="flex overflow-x-auto snap-x snap-mandatory scroll-smooth [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden touch-pan-x"
+          >
+            {episodes.map((ep, idx) => (
+              <div
+                data-manga-slide={idx}
+                class="w-full shrink-0 snap-center snap-always"
+                role="group"
+                aria-roledescription="slide"
+                aria-label={`${idx + 1} / ${episodes.length}：${ep.title}`}
+              >
+                <div class="w-full aspect-[9/16] bg-[#FDF7ED]">
+                  <img
+                    src={ep.src}
+                    alt={ep.alt}
+                    width="1080"
+                    height="1920"
+                    loading={idx === 0 ? 'eager' : 'lazy'}
+                    decoding="async"
+                    draggable="false"
+                    class="w-full h-full object-contain block select-none"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <!-- PC 右矢印 -->
+        <button
+          type="button"
+          data-manga-next
+          aria-label="次の話へ"
+          class="hidden sm:flex absolute right-0 top-1/2 -translate-y-1/2 z-10 w-11 h-11 rounded-full bg-white border border-sand-300 text-slate-800 shadow-md hover:bg-brand-900 hover:text-white hover:border-brand-900 disabled:opacity-30 disabled:pointer-events-none transition-all duration-150 items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"
+        >
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M9 5l7 7-7 7" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- コントロールバー（ページ位置インジケーター：ドット ＋ 「1 / 8」表記 ＋ スマホ用矢印） -->
+      <div class="max-w-[420px] mx-auto mt-4 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <!-- モバイル＆共通 前へボタン -->
+          <button
+            type="button"
+            data-manga-prev-mobile
+            disabled
+            aria-label="前の話へ"
+            class="sm:hidden flex w-11 h-11 shrink-0 rounded-full bg-white border border-sand-300 text-slate-800 shadow-sm active:scale-95 disabled:opacity-30 disabled:pointer-events-none transition items-center justify-center"
+          >
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M15 19l-7-7 7-7" />
+            </svg>
+          </button>
+
+          <!-- ドットインジケーター -->
+          <div class="flex items-center justify-center flex-1" role="tablist" aria-label="エピソード選択">
+            {episodes.map((ep, idx) => (
+              <button
+                type="button"
+                data-manga-dot={idx}
+                role="tab"
+                aria-selected={idx === 0 ? 'true' : 'false'}
+                aria-label={`第${ep.ep}話：${ep.title}`}
+                class="w-7 h-10 flex items-center justify-center group focus-visible:outline-none"
+              >
+                <span
+                  data-manga-dot-visual
+                  class={`block rounded-full transition-all duration-200 ${
+                    idx === 0
+                      ? 'w-5 h-2 bg-brand-700'
+                      : 'w-2 h-2 bg-sand-400 group-hover:bg-brand-400'
+                  }`}
+                />
+              </button>
+            ))}
+          </div>
+
+          <!-- ページ番号表記 -->
+          <div class="hidden sm:flex items-center shrink-0 text-xs font-bold text-slate-600 tabular-nums pl-2">
+            <span data-manga-current>1</span>
+            <span class="mx-1 text-gray-400">/</span>
+            <span>{episodes.length}</span>
+          </div>
+
+          <!-- モバイル 次へボタン -->
+          <button
+            type="button"
+            data-manga-next-mobile
+            aria-label="次の話へ"
+            class="sm:hidden flex w-11 h-11 shrink-0 rounded-full bg-white border border-sand-300 text-slate-800 shadow-sm active:scale-95 disabled:opacity-30 disabled:pointer-events-none transition items-center justify-center"
+          >
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
+        </div>
+
+        <!-- モバイル用 1 / 8 表示 + 操作ヒント -->
+        <div class="flex sm:hidden items-center justify-center gap-2 text-xs text-gray-500 tabular-nums">
+          <span class="font-bold text-slate-700">
+            <span data-manga-current-mobile>1</span> / {episodes.length}
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>スワイプで次の話へ</span>
+        </div>
+      </div>
+
+      <!-- カルーセル直下 CTA -->
+      <div class="max-w-[420px] mx-auto mt-8 text-center">
+        <a
+          href="/diagnosis/"
+          data-track-source="intro-manga-cta"
+          class="w-full inline-flex items-center justify-center gap-2.5 px-7 py-4 rounded-xl bg-gradient-to-r from-amber-400 via-amber-500 to-amber-600 hover:from-amber-300 hover:to-amber-500 text-slate-950 font-black text-sm sm:text-base shadow-lg hover:shadow-xl hover:scale-[1.01] active:scale-[0.99] transition-all duration-200 group"
+        >
+          <span>無料経営ボトルネック診断はこちら</span>
+          <svg class="w-4 h-4 shrink-0 group-hover:translate-x-1 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M14 5l7 7m0 0l-7 7m7-7H3" />
+          </svg>
+        </a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script is:inline>
+  (function () {
+    function initMangaCarousels() {
+      var carousels = document.querySelectorAll('[data-manga-carousel]');
+      if (!carousels.length) return;
+
+      var prefersReducedMotion =
+        window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      carousels.forEach(function (root) {
+        if (root.dataset.mangaReady === 'true') return;
+        root.dataset.mangaReady = 'true';
+
+        var track = root.querySelector('[data-manga-track]');
+        var slides = root.querySelectorAll('[data-manga-slide]');
+        if (!track || !slides.length) return;
+
+        var total = slides.length;
+        var current = 0;
+        var rafId = 0;
+
+        var prevBtns = root.querySelectorAll('[data-manga-prev], [data-manga-prev-mobile]');
+        var nextBtns = root.querySelectorAll('[data-manga-next], [data-manga-next-mobile]');
+        var dotBtns = root.querySelectorAll('[data-manga-dot]');
+        var currentLabels = root.querySelectorAll('[data-manga-current], [data-manga-current-mobile]');
+
+        function updateUI(index) {
+          var clamped = Math.max(0, Math.min(total - 1, index));
+          current = clamped;
+
+          currentLabels.forEach(function (el) {
+            el.textContent = String(clamped + 1);
+          });
+
+          prevBtns.forEach(function (btn) {
+            btn.disabled = clamped <= 0;
+          });
+          nextBtns.forEach(function (btn) {
+            btn.disabled = clamped >= total - 1;
+          });
+
+          dotBtns.forEach(function (btn, idx) {
+            var isActive = idx === clamped;
+            btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+            var visual = btn.querySelector('[data-manga-dot-visual]');
+            if (visual) {
+              if (isActive) {
+                visual.classList.remove('w-2', 'bg-sand-400', 'group-hover:bg-brand-400');
+                visual.classList.add('w-5', 'bg-brand-700');
+              } else {
+                visual.classList.remove('w-5', 'bg-brand-700');
+                visual.classList.add('w-2', 'bg-sand-400', 'group-hover:bg-brand-400');
+              }
+            }
+          });
+        }
+
+        function goTo(index) {
+          var target = Math.max(0, Math.min(total - 1, index));
+          var width = track.clientWidth;
+          if (!width) return;
+          track.scrollTo({
+            left: target * width,
+            behavior: prefersReducedMotion ? 'auto' : 'smooth',
+          });
+          updateUI(target);
+        }
+
+        prevBtns.forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            goTo(current - 1);
+          });
+        });
+
+        nextBtns.forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            goTo(current + 1);
+          });
+        });
+
+        dotBtns.forEach(function (btn, idx) {
+          btn.addEventListener('click', function () {
+            goTo(idx);
+          });
+        });
+
+        track.addEventListener(
+          'scroll',
+          function () {
+            if (rafId) cancelAnimationFrame(rafId);
+            rafId = requestAnimationFrame(function () {
+              var width = track.clientWidth;
+              if (width > 0) {
+                var idx = Math.round(track.scrollLeft / width);
+                if (idx !== current) {
+                  updateUI(idx);
+                }
+              }
+            });
+          },
+          { passive: true }
+        );
+
+        root.addEventListener('keydown', function (e) {
+          if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            goTo(current - 1);
+          } else if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            goTo(current + 1);
+          }
+        });
+
+        window.addEventListener('resize', function () {
+          var width = track.clientWidth;
+          if (width > 0) {
+            track.scrollTo({ left: current * width, behavior: 'auto' });
+          }
+        });
+
+        updateUI(0);
+      });
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initMangaCarousels);
+    } else {
+      initMangaCarousels();
+    }
+    document.addEventListener('astro:page-load', initMangaCarousels);
+  })();
+</script>
