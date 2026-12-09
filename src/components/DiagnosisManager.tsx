@@ -4,6 +4,7 @@ import { FormattedReportView } from './common/FormattedReportView';
 import { getSupabase, getAuthHeaders } from '../lib/supabaseClient';
 import { Diagnosis, DiagnosisStatus, Company, Lead, AiReport } from '../types/database';
 import { getViewCache, setViewCache } from '../utils/viewDataCache';
+import { readAiChatResponse } from '../utils/aiChatResponse';
 import { 
   fetchDiagnosesList, 
   fetchDiagnosisById, 
@@ -945,12 +946,13 @@ ${JSON.stringify(context, null, 2)}`;
             behaviorRules: ['結論から簡潔に伝える（各章の冒頭で結論を1文で述べ、前置きや重複説明を省いて要点を端的に整理する）'],
             responseLength: 'medium',
           },
-          stream: false,
+          stream: true,
+          thinkingLevel: 'low',
         }),
       });
-      const result = await response.json();
-      if (!response.ok || typeof result.text !== 'string' || !result.text.trim()) {
-        throw new Error(result.error || '診断レポートを生成できませんでした。');
+      const result = await readAiChatResponse(response);
+      if (!result.text.trim()) {
+        throw new Error('診断レポートを生成できませんでした。');
       }
       setReportDraft({
         text: result.text.trim(),

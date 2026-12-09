@@ -5,7 +5,7 @@ import { fileURLToPath } from 'url';
 import { getAIWorkMode, sanitizeRoleOverride } from './src/data/aiWorkModes.js';
 import { buildSystemInstruction, resolveRoleCharacter } from './server/chatPromptBuilder.js';
 import { type AIModelSetting, DEFAULT_MODEL_SETTING, sanitizeModelSetting } from './src/data/aiModels.js';
-import { getProviderStatus, runWithFallback, getEmbedding, cosineSimilarity, type ProviderMessage } from './server/aiProviders.js';
+import { getProviderStatus, runWithFallback, getEmbedding, cosineSimilarity, type ProviderMessage, type AIThinkingLevel } from './server/aiProviders.js';
 import { DEFAULT_ATTACHMENT_ONLY_PROMPT, sanitizeServerChatAttachments } from './src/utils/chatAttachments.js';
 import { createHmac, timingSafeEqual, createHash } from 'node:crypto';
 import { promises as dnsPromises } from 'node:dns';
@@ -10942,6 +10942,7 @@ app.post('/api/proposals/draft-chapter', requireAuth, async (req, res) => {
       messages: [{ role: 'user', content: buildProposalDraftPrompt(chapter, kind as any, context) }],
       temperature: 0.4,
       signal: abortController.signal,
+      thinkingLevel: 'low',
     });
     const cleaned = cleanDraftOutput(result.text);
     if (!cleaned.text) return res.status(502).json({ error: 'AIが下書きを返しませんでした。もう一度お試しください。' });
@@ -10974,6 +10975,7 @@ app.post('/api/meetings/organize-notes', requireAuth, async (req, res) => {
       messages: [{ role: 'user', content: buildOrganizePrompt(kind, transcript) }],
       temperature: 0.2,
       signal: abortController.signal,
+      thinkingLevel: 'low',
     });
     if (kind === 'support_meeting') {
       return res.json({ supportNotes: parseSupportMeetingNotes(result.text) });
@@ -11004,6 +11006,7 @@ app.post('/api/meetings/extra-questions', requireAuth, async (req, res) => {
       messages: [{ role: 'user', content: buildExtraQuestionsPrompt(context) }],
       temperature: 0.4,
       signal: abortController.signal,
+      thinkingLevel: 'low',
     });
     return res.json({ questions: parseExtraQuestions(result.text) });
   } catch (err: any) {
@@ -15076,8 +15079,18 @@ function resolveModelSetting(input: unknown): AIModelSetting {
   return sanitizeModelSetting(input) ?? DEFAULT_MODEL_SETTING;
 }
 
-async function generateText(setting: AIModelSetting, prompt: string, temperature: number) {
-  return runWithFallback(setting, { messages: [{ role: 'user', content: prompt }], temperature });
+function sanitizeThinkingLevel(input: unknown, fastMode?: unknown): AIThinkingLevel | undefined {
+  if (input === 'minimal' || input === 'low' || input === 'medium' || input === 'high') {
+    return input;
+  }
+  if (fastMode === true) {
+    return 'low';
+  }
+  return undefined;
+}
+
+async function generateText(setting: AIModelSetting, prompt: string, temperature: number, thinkingLevel?: AIThinkingLevel) {
+  return runWithFallback(setting, { messages: [{ role: 'user', content: prompt }], temperature, thinkingLevel });
 }
 
 // 0. 接続先ごとのAPIキー設定状況（キー自体は返さない）
@@ -15087,13 +15100,21 @@ app.get('/api/ai-providers', (_req, res) => {
 
 // 1. Chat Completion / Streaming
 app.post('/api/chat', requireAuth, async (req, res) => {
+  let keepaliveTimer: ReturnType<typeof setInterval> | null = null;
+  const clearKeepalive = () => {
+    if (keepaliveTimer) {
+      clearInterval(keepaliveTimer);
+      keepaliveTimer = null;
+    }
+  };
+
   try {
     const killSwitch = await getKillSwitchStatus('ai');
     if (killSwitch.paused) {
       return res.status(503).json({ error: `AI呼び出し機能は緊急停止中です: ${killSwitch.reason || '一時停止中'}` });
     }
 
-    const { messages, message, history, character, stream, workModeId, knowledgeContext, businessSummaryContext, attachments } = req.body;
+    const { messages, message, history, character, stream, workModeId, knowledgeContext, businessSummaryContext, attachments, thinkingLevel, fastMode } = req.body;
     const attachmentCheck = sanitizeServerChatAttachments(attachments);
     if (!attachmentCheck.ok) {
       return res.status(400).json({ error: attachmentCheck.error });
@@ -15193,6 +15214,7 @@ app.post('/api/chat', requireAuth, async (req, res) => {
     // ブラウザが切断したら上流APIへの要求も止める
     const abortController = new AbortController();
     res.on('close', () => {
+      clearKeepalive();
       if (!res.writableEnded) abortController.abort();
     });
     const providerRequest = {
@@ -15200,29 +15222,45 @@ app.post('/api/chat', requireAuth, async (req, res) => {
       messages: providerMessages,
       temperature: 0.85,
       signal: abortController.signal,
+      thinkingLevel: sanitizeThinkingLevel(thinkingLevel, fastMode),
     };
 
     if (stream) {
-      res.setHeader('Content-Type', 'text/event-stream');
-      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
       res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
+      if (typeof (res as any).flushHeaders === 'function') {
+        (res as any).flushHeaders();
+      }
+      res.write(': connected\n\n');
+      keepaliveTimer = setInterval(() => {
+        if (!res.writableEnded) {
+          res.write(': keepalive\n\n');
+        }
+      }, 4000);
 
       const result = await runWithFallback(modelSetting, providerRequest, (chunk) => {
-        res.write(`data: ${JSON.stringify({ text: chunk })}\n\n`);
+        if (!res.writableEnded) {
+          res.write(`data: ${JSON.stringify({ text: chunk })}\n\n`);
+        }
       });
 
+      clearKeepalive();
       // ストリーム完了後に、実際に使われたモデルと使用量を専用のSSEイベントとして送信
-      res.write(
-        `data: ${JSON.stringify({
-          type: 'usage',
-          usage: result.usage,
-          model: result.model,
-          provider: result.provider,
-          fallbackFrom: result.fallbackFrom,
-        })}\n\n`
-      );
-      res.write(`data: [DONE]\n\n`);
-      res.end();
+      if (!res.writableEnded) {
+        res.write(
+          `data: ${JSON.stringify({
+            type: 'usage',
+            usage: result.usage,
+            model: result.model,
+            provider: result.provider,
+            fallbackFrom: result.fallbackFrom,
+          })}\n\n`
+        );
+        res.write(`data: [DONE]\n\n`);
+        res.end();
+      }
     } else {
       const result = await runWithFallback(modelSetting, providerRequest);
       return res.json({
@@ -15234,13 +15272,17 @@ app.post('/api/chat', requireAuth, async (req, res) => {
       });
     }
   } catch (err: any) {
+    clearKeepalive();
     console.error('Error in /api/chat:', err);
+    const errMsg = err?.message || 'AIとの通信中にエラーが発生しました。';
+    const isTimeout = /タイムアウト|上限|timeout/i.test(errMsg);
     if (!res.headersSent) {
-      return res.status(500).json({
-        error: err.message || 'AIとの通信中にエラーが発生しました。',
+      return res.status(isTimeout ? 504 : 500).json({
+        error: errMsg,
       });
-    } else {
-      res.write(`data: ${JSON.stringify({ error: err.message || 'Error occurred' })}\n\n`);
+    } else if (!res.writableEnded) {
+      res.write(`data: ${JSON.stringify({ error: errMsg })}\n\n`);
+      res.write(`data: [DONE]\n\n`);
       res.end();
     }
   }
@@ -15346,7 +15388,7 @@ ${userProfile ? `【ユーザー自身の情報】:\n- 名前: ${userProfile.use
   ]
 }`;
 
-    const generated = await generateText(resolveModelSetting(req.body.modelSetting), prompt, 0.9);
+    const generated = await generateText(resolveModelSetting(req.body.modelSetting), prompt, 0.9, 'low');
     const usage = generated.usage;
     const usedModel = generated.model;
     const usedProvider = generated.provider;
@@ -15416,7 +15458,7 @@ ${conversationText}
 
 記憶すべき新しい情報があれば箇条書き（3点以内）で出力してください。特筆すべき新しい個人情報がない場合は「なし」とだけ出力してください。`;
 
-    const generated = await generateText(resolveModelSetting(req.body.modelSetting), prompt, 0.3);
+    const generated = await generateText(resolveModelSetting(req.body.modelSetting), prompt, 0.3, 'low');
     const usage = generated.usage;
     const text = generated.text.trim();
 

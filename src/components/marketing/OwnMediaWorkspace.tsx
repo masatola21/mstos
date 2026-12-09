@@ -1228,6 +1228,7 @@ export const OwnMediaWorkspace: React.FC<{
             tone: '誠実でわかりやすく信頼感がある',
           },
           stream: true,
+          thinkingLevel: 'low',
         }),
       });
 

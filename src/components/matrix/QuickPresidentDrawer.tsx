@@ -20,6 +20,7 @@ import { ApiUsageData, CharacterConfig, ChatAttachmentPayload, ChatMessage, Know
 import { AI_WORK_MODES, AIWorkModeId } from '../../data/aiWorkModes';
 import { getAuthHeaders } from '../../lib/supabaseClient';
 import { retrieveKnowledgeContext } from '../../utils/knowledgeContext';
+import { readAiChatResponse } from '../../utils/aiChatResponse';
 import { getPageAssistantProfile, PageAssistantProfile } from '../../utils/pageAssistantProfiles';
 import { useVoiceInput } from '../../hooks/useVoiceInput';
 import { formatVoiceElapsed } from '../../utils/voiceInputSession';
@@ -223,13 +224,11 @@ export const QuickPresidentDrawer: React.FC<QuickPresidentDrawerProps> = ({
           roleOverride: requestMode === 'consult' ? undefined : { extraInstruction: requestMode === 'external_prompt' ? '外部のAI・開発者・業者へそのまま渡せる日本語の依頼プロンプトを作成してください。背景、目的、作業範囲、守る制約、完了条件を明記し、不明な事実は捏造せず確認事項として残してください。プロンプト本文を独立してコピーできる形で提示してください。' : 'この画面で解決したい依頼について、実行可能な操作と必要な確認を分けた具体的な実行案を作成してください。データ変更・送信・削除は必ず事前確認を求め、接続されていない機能を実行できると主張せず、実行したふりをしないでください。' },
           knowledgeContext: combinedKnowledgeContext,
           businessSummaryContext,
+          stream: true,
         }),
       });
 
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(data?.error || `HTTP error ${response.status}`);
-      }
+      const data = await readAiChatResponse(response);
       if (data.usage) {
         onRecordUsage?.({
           endpoint: 'chat',
@@ -246,18 +245,13 @@ export const QuickPresidentDrawer: React.FC<QuickPresidentDrawerProps> = ({
       };
 
       setMessages((prev) => [...prev, assistantMsg]);
-
-      // Check if plan block is present
-      if (data.plan && onOpenPlanProposal) {
-        onOpenPlanProposal(data.plan);
-      }
-    } catch {
+    } catch (err: any) {
       setMessages((prev) => [
         ...prev,
         {
           id: `asst-err-${Date.now()}`,
           role: 'assistant',
-          content: '通信エラーが発生しました。時間を置いて再度お試しください。',
+          content: err?.message || '通信エラーが発生しました。時間を置いて再度お試しください。',
           timestamp: Date.now(),
         },
       ]);

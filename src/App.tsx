@@ -131,6 +131,7 @@ import { matrixService } from './services/matrixService';
 import { todayJst } from './utils/date';
 import { publishManagedProductToSalesCatalog, syncManagedProductToSalesCatalog } from './services/productCatalogService';
 import { deleteWorkspaceAttachment, downloadWorkspaceAttachment, uploadWorkspaceAttachment } from './services/knowledgeAttachmentService';
+import { readAiChatResponse } from './utils/aiChatResponse';
 import {
   loadOrMigrateWorkspaceData,
   reloadWorkspaceFromCloudPurely,
@@ -1471,11 +1472,11 @@ function AppContent() {
         modelSetting: runtime.modelSetting,
         knowledgeContext,
         businessSummaryContext,
-        stream: false,
+        stream: true,
+        thinkingLevel: 'low',
       }),
     });
-    const data = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(data?.error || `担当AIの実行に失敗しました (HTTP ${response.status})`);
+    const data = await readAiChatResponse(response);
     const result = typeof data?.text === 'string' ? data.text.trim() : '';
     if (!result) throw new Error('担当AIから成果物を受け取れませんでした。');
 
@@ -1486,7 +1487,7 @@ function AppContent() {
       endpoint: 'chat',
       endpointName: `タスク実行：${resolvedMode.label}`,
       model: data?.model,
-      provider: data?.provider,
+      provider: isProviderId(data?.provider) ? data.provider : undefined,
       fallbackFrom: data?.fallbackFrom ? `${data.fallbackFrom.provider || ''}/${data.fallbackFrom.model || ''}` : undefined,
       usage,
     });

@@ -1,4 +1,4 @@
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import {
   AI_PROVIDERS,
   type AIModelSetting,
@@ -30,11 +30,14 @@ export interface ProviderUsage {
   status: 'acquired' | 'unacquired';
 }
 
+export type AIThinkingLevel = 'minimal' | 'low' | 'medium' | 'high';
+
 export interface ProviderRequest {
   systemInstruction?: string;
   messages: ProviderMessage[];
   temperature: number;
   signal?: AbortSignal;
+  thinkingLevel?: AIThinkingLevel;
 }
 
 export interface ProviderResult {
@@ -46,7 +49,14 @@ export interface ProviderResult {
   fallbackFrom?: { provider: AIProviderId; model: string; reason: string };
 }
 
-const REQUEST_TIMEOUT_MS = 90_000;
+/**
+ * Vercel Serverless Function の maxDuration (60秒) 内で確実にフォールバック・応答完了させるための総予算。
+ * 認証やDB確認のオーバーヘッドを除いた 50秒 を上限とする。
+ */
+export const TOTAL_REQUEST_BUDGET_MS = 50_000;
+export const FIRST_TOKEN_TIMEOUT_WITH_FALLBACK_MS = 16_000;
+export const FIRST_TOKEN_TIMEOUT_LAST_RESORT_MS = 28_000;
+export const MIN_ATTEMPT_BUDGET_MS = 3_000;
 const NO_USAGE: ProviderUsage = { promptTokens: null, candidatesTokens: null, totalTokens: null, status: 'unacquired' };
 
 const OPENAI_COMPATIBLE: Partial<Record<AIProviderId, { baseUrl: string; extraHeaders?: Record<string, string> }>> = {
@@ -147,25 +157,120 @@ function isTransientError(error: unknown): boolean {
     msg.includes('overloaded') ||
     msg.includes('try again later') ||
     msg.includes('econnreset') ||
-    msg.includes('etimedout')
+    msg.includes('etimedout') ||
+    msg.includes('timeout') ||
+    msg.includes('タイムアウト')
   );
 }
 
-function withTimeout(parent?: AbortSignal): { signal: AbortSignal; clear: () => void } {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(new Error('タイムアウト')), REQUEST_TIMEOUT_MS);
-  const onAbort = () => controller.abort(parent?.reason);
-  if (parent) {
-    if (parent.aborted) onAbort();
-    else parent.addEventListener('abort', onAbort, { once: true });
+function isThinkingConfigUnsupportedError(error: unknown): boolean {
+  const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
+  return (
+    (msg.includes('thinking') || msg.includes('thinkinglevel') || msg.includes('thinking_level')) &&
+    (msg.includes('400') || msg.includes('invalid_argument') || msg.includes('not support') || msg.includes('unknown'))
+  );
+}
+
+function mapThinkingLevel(level: AIThinkingLevel): ThinkingLevel {
+  switch (level) {
+    case 'minimal':
+      return ThinkingLevel.MINIMAL;
+    case 'low':
+      return ThinkingLevel.LOW;
+    case 'medium':
+      return ThinkingLevel.MEDIUM;
+    case 'high':
+      return ThinkingLevel.HIGH;
   }
+}
+
+function createAbortError(reason: unknown): Error {
+  if (reason instanceof Error) return reason;
+  return new Error(typeof reason === 'string' && reason ? reason : 'タイムアウト');
+}
+
+function raceWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    return Promise.reject(createAbortError(signal.reason));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(createAbortError(signal.reason));
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      }
+    );
+  });
+}
+
+interface AttemptSignalHandle {
+  signal: AbortSignal;
+  remainingMs: number;
+  markFirstTokenReceived: () => void;
+  didFirstTokenTimeout: () => boolean;
+  didBudgetTimeout: () => boolean;
+  clear: () => void;
+}
+
+function createAttemptSignal(options: {
+  parent?: AbortSignal;
+  deadlineMs: number;
+  firstTokenTimeoutMs: number;
+}): AttemptSignalHandle {
+  const controller = new AbortController();
+  let firstTokenReceived = false;
+  let firstTokenTimedOut = false;
+  let budgetTimedOut = false;
+
+  const remainingMs = Math.max(1, options.deadlineMs - Date.now());
+  const budgetTimer = setTimeout(() => {
+    budgetTimedOut = true;
+    controller.abort(new Error('AIサーバーの処理時間が上限（タイムアウト）に達しました'));
+  }, remainingMs);
+
+  const effectiveFtMs = Math.min(options.firstTokenTimeoutMs, remainingMs);
+  const firstTokenTimer = setTimeout(() => {
+    if (!firstTokenReceived) {
+      firstTokenTimedOut = true;
+      controller.abort(new Error('AIの初回応答待機がタイムアウトしました'));
+    }
+  }, effectiveFtMs);
+
+  const onParentAbort = () => controller.abort(options.parent?.reason);
+  if (options.parent) {
+    if (options.parent.aborted) onParentAbort();
+    else options.parent.addEventListener('abort', onParentAbort, { once: true });
+  }
+
   return {
     signal: controller.signal,
+    remainingMs,
+    markFirstTokenReceived: () => {
+      if (!firstTokenReceived) {
+        firstTokenReceived = true;
+        clearTimeout(firstTokenTimer);
+      }
+    },
+    didFirstTokenTimeout: () => firstTokenTimedOut,
+    didBudgetTimeout: () => budgetTimedOut,
     clear: () => {
-      clearTimeout(timer);
-      parent?.removeEventListener('abort', onAbort);
+      clearTimeout(budgetTimer);
+      clearTimeout(firstTokenTimer);
+      options.parent?.removeEventListener('abort', onParentAbort);
     },
   };
+}
+
+interface TargetExecutionOptions {
+  deadlineMs: number;
+  hasRemainingFallback: boolean;
 }
 
 // ---- 各接続先の1回分の呼び出し（テキストが出るたびに onText を呼ぶ）----
@@ -173,53 +278,91 @@ function withTimeout(parent?: AbortSignal): { signal: AbortSignal; clear: () => 
 async function callGemini(
   target: AIModelTarget,
   request: ProviderRequest,
-  onText: (chunk: string) => void
+  onText: (chunk: string) => void,
+  options: TargetExecutionOptions
 ): Promise<ProviderUsage> {
   const isGemini3or4 = /^gemini-[34]/.test(target.model);
-  const config: Record<string, any> = {};
-  if (request.systemInstruction) config.systemInstruction = request.systemInstruction;
+  const baseConfig: Record<string, any> = {};
+  if (request.systemInstruction) baseConfig.systemInstruction = request.systemInstruction;
   // Gemini 3.8 / 4 は sampling parameters (temperature, topP, topK) が非推奨
   if (!isGemini3or4 && typeof request.temperature === 'number') {
-    config.temperature = request.temperature;
+    baseConfig.temperature = request.temperature;
   }
 
-  const maxAttempts = 3;
+  let allowThinkingConfig = Boolean(isGemini3or4 && request.thinkingLevel);
+  const maxAttempts = options.hasRemainingFallback ? 2 : 2;
   let lastError: unknown = null;
+  let extraThinkingRetryUsed = false;
 
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+  const contents = request.messages.map((m) => {
+    const attachmentText = buildAttachmentContextText(m.attachments);
+    const combinedText = attachmentText ? `${m.content}\n\n${attachmentText}` : m.content;
+    const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [
+      { text: combinedText },
+    ];
+    if (Array.isArray(m.attachments)) {
+      for (const att of m.attachments) {
+        if ((att.kind === 'image' || att.kind === 'pdf') && att.dataBase64) {
+          parts.push({
+            inlineData: {
+              mimeType: att.mimeType,
+              data: att.dataBase64,
+            },
+          });
+        }
+      }
+    }
+    return { role: m.role, parts };
+  });
+
+  for (let attemptIdx = 1; attemptIdx <= maxAttempts; attemptIdx++) {
+    const remainingBeforeAttempt = options.deadlineMs - Date.now();
+    if (remainingBeforeAttempt < MIN_ATTEMPT_BUDGET_MS) {
+      throw lastError ?? new Error('AIサーバーの処理時間が上限（タイムアウト）に達しました');
+    }
+
+    const firstTokenTimeoutMs = options.hasRemainingFallback
+      ? FIRST_TOKEN_TIMEOUT_WITH_FALLBACK_MS
+      : FIRST_TOKEN_TIMEOUT_LAST_RESORT_MS;
+
+    const attempt = createAttemptSignal({
+      parent: request.signal,
+      deadlineMs: options.deadlineMs,
+      firstTokenTimeoutMs,
+    });
+
+    const attemptConfig: Record<string, any> = {
+      ...baseConfig,
+      abortSignal: attempt.signal,
+      httpOptions: { timeout: attempt.remainingMs },
+    };
+    if (allowThinkingConfig && request.thinkingLevel) {
+      attemptConfig.thinkingConfig = { thinkingLevel: mapThinkingLevel(request.thinkingLevel) };
+    }
+
     let emitted = false;
     try {
-      const contents = request.messages.map((m) => {
-        const attachmentText = buildAttachmentContextText(m.attachments);
-        const combinedText = attachmentText ? `${m.content}\n\n${attachmentText}` : m.content;
-        const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [
-          { text: combinedText },
-        ];
-        if (Array.isArray(m.attachments)) {
-          for (const att of m.attachments) {
-            if ((att.kind === 'image' || att.kind === 'pdf') && att.dataBase64) {
-              parts.push({
-                inlineData: {
-                  mimeType: att.mimeType,
-                  data: att.dataBase64,
-                },
-              });
-            }
-          }
-        }
-        return { role: m.role, parts };
-      });
-      const stream = await getGemini().models.generateContentStream({
-        model: target.model,
-        contents,
-        config,
-      });
+      const stream = await raceWithAbort(
+        getGemini().models.generateContentStream({
+          model: target.model,
+          contents,
+          config: attemptConfig,
+        }),
+        attempt.signal
+      );
       let usageMetadata: any = null;
-      for await (const chunk of stream) {
+      const iterator = stream[Symbol.asyncIterator]();
+      while (true) {
+        const step = await raceWithAbort(iterator.next(), attempt.signal);
+        if (step.done) break;
+        const chunk = step.value;
         if (request.signal?.aborted) break;
         if (chunk.usageMetadata) usageMetadata = chunk.usageMetadata;
         if (chunk.text) {
-          emitted = true;
+          if (!emitted) {
+            emitted = true;
+            attempt.markFirstTokenReceived();
+          }
           onText(chunk.text);
         }
       }
@@ -229,13 +372,27 @@ async function callGemini(
       if (request.signal?.aborted || emitted) {
         throw err;
       }
-      if (attempt < maxAttempts && isTransientError(err)) {
-        const backoffMs = attempt * 1200 + Math.floor(Math.random() * 400);
-        console.warn(`[AI Gemini] 一時的高負荷・エラーのため再試行 (${target.model} attempt ${attempt}/${maxAttempts}, ${backoffMs}ms待機):`, shortError(err));
+      if (allowThinkingConfig && !extraThinkingRetryUsed && isThinkingConfigUnsupportedError(err)) {
+        allowThinkingConfig = false;
+        extraThinkingRetryUsed = true;
+        attemptIdx -= 1;
+        continue;
+      }
+      // タイムアウトや残り時間不足のときに同じモデルを再試行せず、即座に次のフォールバックモデルへ渡す
+      if (attempt.didBudgetTimeout() || attempt.didFirstTokenTimeout()) {
+        throw err;
+      }
+      const remainingAfterErr = options.deadlineMs - Date.now();
+      const minRetryBudget = options.hasRemainingFallback ? 18_000 : 8_000;
+      if (attemptIdx < maxAttempts && remainingAfterErr > minRetryBudget && isTransientError(err)) {
+        const backoffMs = 500 + Math.floor(Math.random() * 300);
+        console.warn(`[AI Gemini] 一時的高負荷・エラーのため再試行 (${target.model} attempt ${attemptIdx}/${maxAttempts}, ${backoffMs}ms待機):`, shortError(err));
         await new Promise((resolve) => setTimeout(resolve, backoffMs));
         continue;
       }
       throw err;
+    } finally {
+      attempt.clear();
     }
   }
 
@@ -245,15 +402,22 @@ async function callGemini(
 async function callOpenAiCompatible(
   target: AIModelTarget,
   request: ProviderRequest,
-  onText: (chunk: string) => void
+  onText: (chunk: string) => void,
+  options: TargetExecutionOptions
 ): Promise<ProviderUsage> {
   const config = OPENAI_COMPATIBLE[target.provider]!;
   const apiKey = process.env[AI_PROVIDERS[target.provider].envKey]!.trim();
-  const { signal, clear } = withTimeout(request.signal);
+  const attempt = createAttemptSignal({
+    parent: request.signal,
+    deadlineMs: options.deadlineMs,
+    firstTokenTimeoutMs: options.hasRemainingFallback
+      ? FIRST_TOKEN_TIMEOUT_WITH_FALLBACK_MS
+      : FIRST_TOKEN_TIMEOUT_LAST_RESORT_MS,
+  });
   try {
     const response = await fetch(`${config.baseUrl}/chat/completions`, {
       method: 'POST',
-      signal,
+      signal: attempt.signal,
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
@@ -315,13 +479,16 @@ async function callOpenAiCompatible(
       }
       if (json.error) throw new Error(json.error.message || JSON.stringify(json.error));
       const text = json.choices?.[0]?.delta?.content;
-      if (typeof text === 'string' && text) onText(text);
+      if (typeof text === 'string' && text) {
+        attempt.markFirstTokenReceived();
+        onText(text);
+      }
       const reported = json.usage ?? json.x_groq?.usage;
       if (reported) usage = openAiUsage(reported);
     };
 
     while (true) {
-      const { done, value } = await reader.read();
+      const { done, value } = await raceWithAbort(reader.read(), attempt.signal);
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split('\n');
@@ -331,17 +498,22 @@ async function callOpenAiCompatible(
     if (buffer) handleLine(buffer);
     return usage;
   } finally {
-    clear();
+    attempt.clear();
   }
 }
 
-async function callTarget(target: AIModelTarget, request: ProviderRequest, onText: (chunk: string) => void) {
+async function callTarget(
+  target: AIModelTarget,
+  request: ProviderRequest,
+  onText: (chunk: string) => void,
+  options: TargetExecutionOptions
+) {
   if (!isProviderConfigured(target.provider)) {
     throw new Error(`${AI_PROVIDERS[target.provider].envKey} がサーバーに設定されていません`);
   }
   return target.provider === 'gemini'
-    ? callGemini(target, request, onText)
-    : callOpenAiCompatible(target, request, onText);
+    ? callGemini(target, request, onText, options)
+    : callOpenAiCompatible(target, request, onText, options);
 }
 
 /**
@@ -365,17 +537,33 @@ export async function runWithFallback(
     effectiveChain.push({ provider: 'gemini', model: 'gemini-3.1-flash-lite' });
   }
 
+  const deadlineMs = Date.now() + TOTAL_REQUEST_BUDGET_MS;
   const failures: Array<{ target: AIModelTarget; reason: string }> = [];
 
-  for (const target of effectiveChain) {
+  for (let idx = 0; idx < effectiveChain.length; idx++) {
+    const target = effectiveChain[idx];
+    const remainingMs = deadlineMs - Date.now();
+    if (remainingMs < MIN_ATTEMPT_BUDGET_MS) {
+      failures.push({ target, reason: '処理時間の上限に近づいたためスキップしました' });
+      break;
+    }
+
     let emitted = false;
     let text = '';
     try {
-      const usage = await callTarget(target, request, (chunk) => {
-        emitted = true;
-        text += chunk;
-        onText(chunk);
-      });
+      const usage = await callTarget(
+        target,
+        request,
+        (chunk) => {
+          emitted = true;
+          text += chunk;
+          onText(chunk);
+        },
+        {
+          deadlineMs,
+          hasRemainingFallback: idx < effectiveChain.length - 1,
+        }
+      );
       return {
         text,
         usage,

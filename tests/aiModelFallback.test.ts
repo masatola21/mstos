@@ -1,6 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_MODEL_SETTING, buildModelChain, AI_PROVIDERS } from '../src/data/aiModels.js';
+import {
+  TOTAL_REQUEST_BUDGET_MS,
+  FIRST_TOKEN_TIMEOUT_WITH_FALLBACK_MS,
+  FIRST_TOKEN_TIMEOUT_LAST_RESORT_MS,
+} from '../server/aiProviders.js';
+import { readAiChatResponse } from '../src/utils/aiChatResponse.js';
 
 describe('AI Model Fallback & Error Handling Tests', () => {
   it('Test 1: DEFAULT_MODEL_SETTING includes gemini-3.1-flash-lite fallback', () => {
@@ -67,5 +73,48 @@ describe('AI Model Fallback & Error Handling Tests', () => {
     assert.ok(cleaned.includes('[HTTP 503 UNAVAILABLE]'));
     assert.ok(cleaned.includes('This model is currently experiencing high demand'));
     assert.ok(!cleaned.startsWith('{'), 'Should not be raw JSON');
+  });
+
+  it('Test 5: Server AI execution budget stays inside Vercel 60s maxDuration with fast TTFT failover', () => {
+    assert.ok(TOTAL_REQUEST_BUDGET_MS < 60_000, 'Total AI budget must leave headroom under Vercel 60s limit');
+    assert.ok(
+      FIRST_TOKEN_TIMEOUT_WITH_FALLBACK_MS < TOTAL_REQUEST_BUDGET_MS / 2,
+      'TTFT failover timeout must trigger early enough for fallback model to run'
+    );
+    assert.ok(FIRST_TOKEN_TIMEOUT_LAST_RESORT_MS < TOTAL_REQUEST_BUDGET_MS);
+  });
+
+  it('Test 6: readAiChatResponse handles HTTP 504 FUNCTION_INVOCATION_TIMEOUT and SSE keepalive + usage events cleanly', async () => {
+    const timeoutRes = new Response(
+      'An error occurred with your deployment\n\nFUNCTION_INVOCATION_TIMEOUT\n\nhnd1::5gpfn-test',
+      { status: 504, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }
+    );
+    await assert.rejects(
+      () => readAiChatResponse(timeoutRes),
+      (err: any) => !(err instanceof SyntaxError) && /HTTP 504/.test(err.message) && /タイムアウト/.test(err.message)
+    );
+
+    const encoder = new TextEncoder();
+    const sseStream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(encoder.encode(': connected\n\n: keepalive\n\n'));
+        controller.enqueue(encoder.encode('data: {"text":"テスト"}\n\n'));
+        controller.enqueue(encoder.encode('data: {"text":"回答"}\n\n'));
+        controller.enqueue(
+          encoder.encode('data: {"type":"usage","model":"gemini-3.1-flash-lite","provider":"gemini","usage":{"totalTokens":42,"status":"acquired"}}\n\n')
+        );
+        controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+        controller.close();
+      },
+    });
+    const sseRes = new Response(sseStream, {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+    });
+    const parsed = await readAiChatResponse(sseRes);
+    assert.equal(parsed.text, 'テスト回答');
+    assert.equal(parsed.model, 'gemini-3.1-flash-lite');
+    assert.equal(parsed.provider, 'gemini');
+    assert.equal(parsed.usage?.totalTokens, 42);
   });
 });

@@ -21,6 +21,7 @@ import { loadStoredOfficialLinks, OFFICIAL_VERCEL_URLS } from '../../utils/marke
 import { loadKnowledgeItems } from '../../utils/storage';
 import type { KnowledgeItem } from '../../types/ai-president';
 import { InlineDeleteButton } from '../InlineDeleteButton';
+import { readAiChatResponseText } from '../../utils/aiChatResponse';
 
 export type DmTemplateCategory =
   | '初回アプローチ'
@@ -537,14 +538,13 @@ ${body.trim() ? `【現在の下書き（これを土台に改善・書き直し
             personality: '丁寧で簡潔、相手の立場を尊重する',
             tone: '誠実・自然・プロフェッショナル',
           },
-          stream: false,
+          stream: true,
+          thinkingLevel: 'low',
         }),
       });
 
-      const data = await res.json();
-      if (!res.ok || !data.text) throw new Error(data.error || 'AI生成に失敗しました。');
-
-      setBody(data.text.trim());
+      const generatedText = await readAiChatResponseText(res);
+      setBody(generatedText.trim());
       if (!title.trim()) {
         setTitle(`${category}テンプレート`);
       }

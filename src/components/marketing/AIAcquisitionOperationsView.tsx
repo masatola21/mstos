@@ -16,6 +16,7 @@ import {
   type SnsRecentPostItem,
 } from '../../utils/snsAccountsRegistry';
 import { loadMasterProductsForMarketing } from '../../utils/marketingProductsLoader';
+import { readAiChatResponseText } from '../../utils/aiChatResponse';
 
 type RecordType = 'strategy' | 'content' | 'social' | 'video' | 'ad' | 'media' | 'funnel' | 'result' | 'proposal';
 type ViewTab = RecordType | 'analysis' | 'media' | 'assets' | 'social_studio';
@@ -381,14 +382,14 @@ export const AIAcquisitionOperationsView: React.FC<{
           messages: [{ role: 'user', content: prompt }],
           workModeId: 'marketing_execution',
           character: { name: '集客企画パートナー', role: 'マーケティング戦略とコンテンツ制作', personality: '要望を整理し、実務で使える草案にまとめる。事実や数値を捏造しない', tone: '具体的で親しみやすい' },
-          stream: false,
+          stream: true,
+          thinkingLevel: 'low',
         }),
         signal: controller.signal,
       });
-      const result = await response.json();
+      const aiText = await readAiChatResponseText(response);
       if (requestVersion !== aiRequestVersion.current) return;
-      if (!response.ok || typeof result.text !== 'string') throw new Error(result.error || 'AI草案の作成に失敗しました。');
-      const jsonText = result.text.trim().replace(/^`{3}(?:json)?\s*/i, '').replace(/\s*`{3}$/i, '');
+      const jsonText = aiText.trim().replace(/^`{3}(?:json)?\s*/i, '').replace(/\s*`{3}$/i, '');
       const parsed = JSON.parse(jsonText);
       const draft = parsed?.draft;
       if (!draft || typeof draft !== 'object' || !draft.payload || typeof draft.payload !== 'object') {
@@ -534,14 +535,14 @@ export const AIAcquisitionOperationsView: React.FC<{
           messages: [{ role: 'user', content: prompt }],
           workModeId: 'marketing_execution',
           character: { name: '集客コンテンツ社内レビュー', role: '集客施策と原稿のレビュー', personality: '根拠、顧客への適合、誤解のリスクを確認し、改善理由を示す。投稿や広告は実行しない', tone: '具体的で公平' },
-          stream: false,
+          stream: true,
+          thinkingLevel: 'low',
         }),
         signal: controller.signal,
       });
-      const result = await response.json();
+      const aiText = await readAiChatResponseText(response);
       if (requestVersion !== aiRequestVersion.current) return;
-      if (!response.ok || typeof result.text !== 'string') throw new Error(result.error || '社内AIレビューに失敗しました。');
-      const jsonText = result.text.trim().replace(/^\u0060{3}(?:json)?\s*/i, '').replace(/\s*\u0060{3}$/i, '');
+      const jsonText = aiText.trim().replace(/^\u0060{3}(?:json)?\s*/i, '').replace(/\s*\u0060{3}$/i, '');
       const parsed = JSON.parse(jsonText);
       const draft = parsed?.draft;
       if (!draft || typeof draft !== 'object' || !draft.payload || typeof draft.payload !== 'object') {

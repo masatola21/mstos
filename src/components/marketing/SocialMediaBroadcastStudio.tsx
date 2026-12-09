@@ -24,6 +24,7 @@ import {
 import { getSupabase, getAuthHeaders } from '../../lib/supabaseClient';
 import { createMarketingAsset, fetchMarketingAssets, MarketingAsset } from '../../services/marketingAssetService';
 import { loadKnowledgeItems } from '../../utils/storage';
+import { readAiChatResponseText } from '../../utils/aiChatResponse';
 import {
   DEFAULT_OFFICIAL_LINKS,
   OFFICIAL_LINKS_UPDATED_EVENT,
@@ -784,14 +785,13 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針（方向性）】\n$
             personality: '事実とナレッジをベースに、実務に根ざした説得力ある文章を書く',
             tone: '誠実でわかりやすく簡潔',
           },
-          stream: false,
+          stream: true,
+          thinkingLevel: 'low',
         }),
       });
 
-      const data = await res.json();
-      if (!res.ok || !data.text) throw new Error(data.error || 'AI生成に失敗しました。');
-
-      const cleaned = data.text.trim().replace(/^`{3}(?:json)?\s*/i, '').replace(/\s*`{3}$/i, '');
+      const responseText = await readAiChatResponseText(res);
+      const cleaned = responseText.trim().replace(/^`{3}(?:json)?\s*/i, '').replace(/\s*`{3}$/i, '');
       const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
       const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : cleaned);
       const rawCandidates = Array.isArray(parsed.candidates) ? parsed.candidates : [];
@@ -902,14 +902,13 @@ ${formatDescriptions}
             personality: '視聴者が最初の3秒で自分事化できる構成と、動画生成AIに一発で通る実務的な台本を提案する',
             tone: 'わかりやすく具体的で実践的',
           },
-          stream: false,
+          stream: true,
+          thinkingLevel: 'low',
         }),
       });
 
-      const data = await res.json();
-      if (!res.ok || !data.text) throw new Error(data.error || '動画案の生成に失敗しました。');
-
-      const cleaned = data.text.trim().replace(/^`{3}(?:json)?\s*/i, '').replace(/\s*`{3}$/i, '');
+      const responseText = await readAiChatResponseText(res);
+      const cleaned = responseText.trim().replace(/^`{3}(?:json)?\s*/i, '').replace(/\s*`{3}$/i, '');
       const nextDrafts: Partial<Record<VideoFormatId, GeneratedVideoDraft>> = { ...videoDrafts };
 
       try {
@@ -952,7 +951,7 @@ ${formatDescriptions}
         nextDrafts[targetFmt] = {
           format: targetFmt,
           titleHook: `${VIDEO_FORMATS.find((f) => f.id === targetFmt)?.name || '動画'}案`,
-          scriptBody: data.text.trim(),
+          scriptBody: responseText.trim(),
           visualNotes: '',
           ctaLine: '',
           captionText: '',
@@ -1034,12 +1033,12 @@ ${activeDraft.text}
           ],
           workModeId: 'marketing_execution',
           knowledgeContext: selectedKnowledge ? `${selectedKnowledge.title}\n${selectedKnowledge.content}` : undefined,
-          stream: false,
+          stream: true,
+          thinkingLevel: 'low',
         }),
       });
-      const data = await res.json();
-      if (!res.ok || !data.text) throw new Error(data.error || 'AI調整に失敗しました。');
-      updateActiveDraft({ text: data.text.trim() });
+      const refinedText = await readAiChatResponseText(res);
+      updateActiveDraft({ text: refinedText.trim() });
       if (!presetInstruction) setRefineInstruction('');
       setFeedback({ type: 'success', message: `${plat?.name} の投稿文をブラッシュアップしました。` });
       setTimeout(() => setFeedback(null), 2500);
@@ -1164,12 +1163,12 @@ ${activeVideoDraft.scriptBody}
           ],
           workModeId: 'marketing_execution',
           knowledgeContext: selectedKnowledge ? `${selectedKnowledge.title}\n${selectedKnowledge.content}` : undefined,
-          stream: false,
+          stream: true,
+          thinkingLevel: 'low',
         }),
       });
-      const data = await res.json();
-      if (!res.ok || !data.text) throw new Error(data.error || 'AI調整に失敗しました。');
-      updateActiveVideoDraft({ scriptBody: data.text.trim() });
+      const refinedText = await readAiChatResponseText(res);
+      updateActiveVideoDraft({ scriptBody: refinedText.trim() });
       if (!presetInstruction) setVideoRefineInstruction('');
       setFeedback({ type: 'success', message: `${fmt?.name} の内容をブラッシュアップしました。` });
       setTimeout(() => setFeedback(null), 2500);
@@ -1358,14 +1357,13 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
             personality: '動画生成AIが一発で高品質な60秒縦型動画を出力できる構造化指示と、即投稿できるSNS文を同時に作る',
             tone: '簡潔で実践的',
           },
-          stream: false,
+          stream: true,
+          thinkingLevel: 'low',
         }),
       });
 
-      const data = await res.json();
-      if (!res.ok || !data.text) throw new Error(data.error || 'ルーティン一括作成に失敗しました。');
-
-      const cleaned = data.text.trim().replace(/^`{3}(?:json)?\s*/i, '').replace(/\s*`{3}$/i, '');
+      const responseText = await readAiChatResponseText(res);
+      const cleaned = responseText.trim().replace(/^`{3}(?:json)?\s*/i, '').replace(/\s*`{3}$/i, '');
       const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
       const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : cleaned);
 

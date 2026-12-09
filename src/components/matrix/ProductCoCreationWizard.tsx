@@ -22,6 +22,7 @@ import { ApiUsageData, Project, TaskItem, CharacterConfig, UserProfile } from '.
 import { dateAfterDaysJst } from '../../utils/date';
 import { generateNextProductCode } from '../../services/productCatalogService';
 import { getAuthHeaders } from '../../lib/supabaseClient';
+import { readAiChatResponse } from '../../utils/aiChatResponse';
 
 interface ProductCoCreationWizardProps {
   isOpen: boolean;
@@ -129,10 +130,12 @@ export const ProductCoCreationWizard: React.FC<ProductCoCreationWizardProps> = (
             tone: character?.tone || 'プロフェッショナルな敬語',
             behaviorRules: character?.behaviorRules?.length ? character.behaviorRules : ['新規事業のWBSと収益モデルを具体的に設計する'],
           },
+          stream: true,
+          thinkingLevel: 'low',
         }),
       });
 
-      const data = await response.json();
+      const data = await readAiChatResponse(response);
       if (data.usage) {
         onRecordUsage?.({ endpoint: 'chat', endpointName: '商品企画AI生成', model: data.model, usage: data.usage });
       }

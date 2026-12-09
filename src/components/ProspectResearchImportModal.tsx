@@ -1,4 +1,4 @@
-﻿import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { getAuthHeaders, getSupabase } from '../lib/supabaseClient';
+import { readAiChatResponseText } from '../utils/aiChatResponse';
 
 export interface ProspectCandidate {
   company_name: string;
@@ -304,13 +305,13 @@ ${rawResearch.slice(0, 30000)}`;
           messages: [{ role: 'user', content: prompt }],
           workModeId: 'research',
           character: { name: 'リスト構造化AI', role: '見込み企業データの抽出・正規化', personality: '正確で慎重', tone: '簡潔' },
-          stream: false,
+          stream: true,
+          thinkingLevel: 'low',
         }),
       });
 
-      const result = await res.json();
-      if (!res.ok || typeof result.text !== 'string') throw new Error(result.error || '社内AI抽出に失敗しました。');
-      const jsonText = result.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
+      const aiText = await readAiChatResponseText(res);
+      const jsonText = aiText.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
       const parsed = JSON.parse(jsonText);
       const rawList = Array.isArray(parsed.candidates) ? parsed.candidates : [];
       await processAndDeduplicateItems(rawList);
