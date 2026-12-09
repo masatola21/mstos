@@ -25,6 +25,11 @@ import type { KnowledgeItem } from '../../types/ai-president';
 import { RESEARCH_KIND_LABELS, type ResearchProduct, type ResearchReference } from '../../utils/contentResearchContext';
 import { buildOwnMediaArticlePrompt, type ArticleLengthMode, type ArticleToSnsDraftPayload } from '../../utils/articleSnsLink';
 import {
+  HP_RELATED_SERVICE_OPTIONS,
+  resolveArticleRelatedServicePayload,
+  resolveRelatedServiceForProduct,
+} from '../../utils/articleRelatedService';
+import {
   SNS_ACCOUNTS_UPDATED_EVENT,
   fetchSnsAccountsRegistry,
   formatSnsAccountAsMaterialText,
@@ -339,6 +344,12 @@ export const OwnMediaWorkspace: React.FC<{
     setSelectedSnsAccountId('');
     setReferencedSources([]);
     setReferenceNote('');
+    const initialRelated = resolveArticleRelatedServicePayload({
+      productId: initialArticleDraft.productId || '',
+      products,
+      hpProducts: allProducts,
+      category: '経営改善・利益改善',
+    });
     setPayload({
       mediaId: media[0]?.id ?? DEFAULT_OFFICIAL_MEDIA.id,
       publishStatus: '下書き',
@@ -354,6 +365,8 @@ export const OwnMediaWorkspace: React.FC<{
       videoUrl: initialArticleDraft.videoUrl || '',
       sourceMemo: initialArticleDraft.sourceMemo || '',
       articleLength: nextLength,
+      relatedServiceName: initialRelated.relatedServiceName,
+      relatedServiceHref: initialRelated.relatedServiceHref,
     });
     setForm(true);
     setNotice('');
@@ -524,6 +537,8 @@ export const OwnMediaWorkspace: React.FC<{
             videoUrl: '',
             sourceMemo: '',
             articleLength: 'deep',
+            relatedServiceName: '',
+            relatedServiceHref: '',
           }
         : tab === 'settings'
         ? {
@@ -557,9 +572,26 @@ export const OwnMediaWorkspace: React.FC<{
     setReferencedSources([]);
     setReferenceNote('');
     const initialImage = r.payload?.heroImage || r.payload?.thumbnailUrl || r.payload?.thumbnail || r.payload?.image || '';
+    const resolvedRelated =
+      r.record_type === 'article'
+        ? resolveArticleRelatedServicePayload({
+            productId: r.product_id,
+            products,
+            hpProducts: allProducts,
+            category: r.payload?.category,
+            currentRelatedServiceName: r.payload?.relatedServiceName,
+            currentRelatedServiceHref: r.payload?.relatedServiceHref,
+          })
+        : null;
     setPayload({
       ...(r.payload || {}),
       thumbnailUrl: initialImage,
+      ...(resolvedRelated
+        ? {
+            relatedServiceName: resolvedRelated.relatedServiceName,
+            relatedServiceHref: resolvedRelated.relatedServiceHref,
+          }
+        : {}),
     });
     setForm(true);
     setNotice('');
@@ -712,9 +744,21 @@ export const OwnMediaWorkspace: React.FC<{
       return;
     }
 
-    const cleanThumbnail = tab === 'articles' ? (customPayload || payload).thumbnailUrl?.trim() || '' : '';
+    const rawPayload = customPayload || payload;
+    const cleanThumbnail = tab === 'articles' ? rawPayload.thumbnailUrl?.trim() || '' : '';
+    const resolvedRelated =
+      tab === 'articles'
+        ? resolveArticleRelatedServicePayload({
+            productId: productId || null,
+            products,
+            hpProducts: allProducts,
+            category: rawPayload.category,
+            currentRelatedServiceName: rawPayload.relatedServiceName,
+            currentRelatedServiceHref: rawPayload.relatedServiceHref,
+          })
+        : null;
     const payloadToSave: Record<string, string> = {
-      ...(customPayload || payload),
+      ...rawPayload,
       ...(tab === 'articles'
         ? {
             articleLength,
@@ -722,6 +766,8 @@ export const OwnMediaWorkspace: React.FC<{
             selectedAssetId,
             thumbnailUrl: cleanThumbnail,
             heroImage: cleanThumbnail,
+            relatedServiceName: resolvedRelated?.relatedServiceName || '',
+            relatedServiceHref: resolvedRelated?.relatedServiceHref || '',
           }
         : {}),
     };
@@ -1340,11 +1386,21 @@ export const OwnMediaWorkspace: React.FC<{
       const resolvedProductId = articleRow ? (articleRow.product_id || null) : (productId || null);
 
       const cleanThumbnail = (articlePayload.thumbnailUrl || articlePayload.heroImage || articlePayload.thumbnail || articlePayload.image || '').trim();
+      const resolvedRelated = resolveArticleRelatedServicePayload({
+        productId: resolvedProductId,
+        products,
+        hpProducts: allProducts,
+        category: articlePayload.category,
+        currentRelatedServiceName: articlePayload.relatedServiceName,
+        currentRelatedServiceHref: articlePayload.relatedServiceHref,
+      });
       const updatedPayload = {
         ...articlePayload,
         slug: cleanSlug,
         thumbnailUrl: cleanThumbnail,
         heroImage: cleanThumbnail,
+        relatedServiceName: resolvedRelated.relatedServiceName,
+        relatedServiceHref: resolvedRelated.relatedServiceHref,
         publishedUrl: newStatus === '公開' ? hpUrl : '',
         publishStatus: newStatus,
         publishedDate: newStatus === '公開' ? (articlePayload.publishedDate || new Date().toISOString().slice(0, 10).replace(/-/g, '.')) : '',
@@ -1674,7 +1730,32 @@ export const OwnMediaWorkspace: React.FC<{
                       </label>
                       <select
                         value={productId}
-                        onChange={(e) => setProductId(e.target.value)}
+                        onChange={(e) => {
+                          const nextProductId = e.target.value;
+                          const prevProduct = products.find((item) => item.id === productId);
+                          const nextProduct = products.find((item) => item.id === nextProductId);
+                          setProductId(nextProductId);
+                          if (nextProduct) {
+                            const resolved = resolveRelatedServiceForProduct({
+                              product: nextProduct,
+                              hpProducts: allProducts,
+                              category: payload.category,
+                            });
+                            setPayload((p) => ({
+                              ...p,
+                              relatedServiceName: resolved.name,
+                              relatedServiceHref: resolved.href,
+                            }));
+                          } else {
+                            setPayload((p) => {
+                              const currentName = (p.relatedServiceName || '').trim();
+                              const shouldClear = !currentName || (prevProduct && currentName === prevProduct.product_name.trim());
+                              return shouldClear
+                                ? { ...p, relatedServiceName: '', relatedServiceHref: '' }
+                                : p;
+                            });
+                          }
+                        }}
                         className={cls}
                       >
                         <option value="">商品を選択（任意）</option>
@@ -1684,6 +1765,59 @@ export const OwnMediaWorkspace: React.FC<{
                           </option>
                         ))}
                       </select>
+                    </div>
+                  </div>
+
+                  {/* HPお役立ち情報の「関連 / おすすめの関連サービス」連動設定 */}
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-700">
+                        HP「お役立ち情報」への関連表示（上の関連商品・サービス選択で自動連動）
+                      </span>
+                      <span className="text-[11px] text-slate-500">
+                        未入力時はHP既定値（経営戦略・利益改善顧問）が表示されます
+                      </span>
+                    </div>
+                    <div className="grid gap-3 md:grid-cols-2">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600">
+                          HP上の表示名（関連・おすすめの関連サービス）
+                        </label>
+                        <input
+                          value={payload.relatedServiceName || ''}
+                          onChange={(e) => setPayload((p) => ({ ...p, relatedServiceName: e.target.value }))}
+                          placeholder="例: 選択した商品・サービス名が自動入ります"
+                          className={cls}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600">
+                          「サービス詳細を見る」の遷移先ページ
+                        </label>
+                        <select
+                          value={
+                            HP_RELATED_SERVICE_OPTIONS.some((opt) => opt.href === (payload.relatedServiceHref || ''))
+                              ? (payload.relatedServiceHref || '')
+                              : '__custom__'
+                          }
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val === '__custom__') return;
+                            setPayload((p) => ({ ...p, relatedServiceHref: val }));
+                          }}
+                          className={cls}
+                        >
+                          {HP_RELATED_SERVICE_OPTIONS.map((opt) => (
+                            <option key={opt.href || 'default'} value={opt.href}>
+                              {opt.label}
+                            </option>
+                          ))}
+                          {payload.relatedServiceHref &&
+                            !HP_RELATED_SERVICE_OPTIONS.some((opt) => opt.href === payload.relatedServiceHref) && (
+                              <option value="__custom__">カスタム ({payload.relatedServiceHref})</option>
+                            )}
+                        </select>
+                      </div>
                     </div>
                   </div>
 
@@ -2290,6 +2424,18 @@ export const OwnMediaWorkspace: React.FC<{
                               </div>
                               <p className="text-xs text-slate-500 flex items-center gap-2 flex-wrap">
                                 <span>メディア: <strong className="text-slate-700">{linkedMedia?.title || '未設定'}</strong></span>
+                                {(() => {
+                                  const masterProduct = art.product_id ? products.find((p) => p.id === art.product_id) : undefined;
+                                  const displayRelated = art.payload.relatedServiceName || masterProduct?.product_name || '';
+                                  if (!displayRelated) return null;
+                                  const needsSync = Boolean(art.product_id && !art.payload.relatedServiceName);
+                                  return (
+                                    <span>
+                                      ・ 関連サービス: <strong className="text-slate-700">{displayRelated}</strong>
+                                      {needsSync && <span className="ml-1 text-[10px] text-amber-700 font-semibold">(編集→保存でHP反映)</span>}
+                                    </span>
+                                  );
+                                })()}
                                 {art.payload.keyword && <span>・ 狙うKW: <strong className="text-purple-700">{art.payload.keyword}</strong></span>}
                                 {art.payload.publishedDate && <span>・ 公開日: {art.payload.publishedDate}</span>}
                               </p>

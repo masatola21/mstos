@@ -63,7 +63,7 @@ const articles = await getLiveArticles();
       <!-- 記事グリッド -->
       <div
         id="live-media-grid"
-        data-initial-signature={JSON.stringify(articles.map((a) => [a.slug, a.title, a.category, a.summary, a.heroImage, a.publishedAt]))}
+        data-initial-signature={JSON.stringify(articles.map((a) => [a.slug, a.title, a.category, a.summary, a.heroImage, a.publishedAt, a.relatedService?.name || '', a.relatedService?.href || '']))}
         class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8"
       >
         {articles.map((article) => (
@@ -114,13 +114,13 @@ const articles = await getLiveArticles();
                 </p>
               </div>
 
-              <div class="pt-4 border-t border-sand-100 flex items-center justify-between mt-auto">
-                <span class="text-xs text-gray-500">
+              <div class="pt-4 border-t border-sand-100 flex items-center justify-between gap-2 mt-auto">
+                <span class="text-xs text-gray-500 min-w-0 truncate">
                   関連: <strong class="text-slate-800">{article.relatedService.name}</strong>
                 </span>
                 <a
                   href={`/media/${article.slug}/`}
-                  class="inline-flex items-center gap-1 text-xs font-bold text-brand-700 group-hover:translate-x-1 transition-transform"
+                  class="shrink-0 inline-flex items-center gap-1 text-xs font-bold text-brand-700 group-hover:translate-x-1 transition-transform"
                 >
                   <span>記事を読む</span>
                   <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
@@ -256,9 +256,9 @@ const articles = await getLiveArticles();
     textWrap.append(metaRow, h2, summary);
 
     const footerRow = document.createElement('div');
-    footerRow.className = 'pt-4 border-t border-sand-100 flex items-center justify-between mt-auto';
+    footerRow.className = 'pt-4 border-t border-sand-100 flex items-center justify-between gap-2 mt-auto';
     const relatedWrap = document.createElement('span');
-    relatedWrap.className = 'text-xs text-gray-500';
+    relatedWrap.className = 'text-xs text-gray-500 min-w-0 truncate';
     relatedWrap.append(document.createTextNode('関連: '));
     const relatedStrong = document.createElement('strong');
     relatedStrong.className = 'text-slate-800';
@@ -267,7 +267,7 @@ const articles = await getLiveArticles();
 
     const readLink = document.createElement('a');
     readLink.href = `/media/${encodeURIComponent(article.slug)}/`;
-    readLink.className = 'inline-flex items-center gap-1 text-xs font-bold text-brand-700 group-hover:translate-x-1 transition-transform';
+    readLink.className = 'shrink-0 inline-flex items-center gap-1 text-xs font-bold text-brand-700 group-hover:translate-x-1 transition-transform';
     readLink.textContent = '記事を読む →';
 
     footerRow.append(relatedWrap, readLink);
@@ -333,7 +333,7 @@ const articles = await getLiveArticles();
     try {
       const live = await getLiveArticles();
       const initialRaw = grid.getAttribute('data-initial-signature') || '[]';
-      const nextSignature = JSON.stringify(live.map((a) => [a.slug, a.title, a.category, a.summary, a.heroImage, a.publishedAt]));
+      const nextSignature = JSON.stringify(live.map((a) => [a.slug, a.title, a.category, a.summary, a.heroImage, a.publishedAt, a.relatedService?.name || '', a.relatedService?.href || '']));
       if (initialRaw === nextSignature) return;
       grid.replaceChildren(...live.map(buildMediaCard));
       grid.setAttribute('data-initial-signature', nextSignature);

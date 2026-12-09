@@ -241,14 +241,19 @@ const articleJsonLd = {
           </h3>
 
           <!-- 関連サービス誘導カード -->
-          <div class="p-6 bg-sand-100 rounded-2xl border border-sand-300 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div
+            id="live-related-service-card"
+            data-article-slug={article.slug}
+            class="p-6 bg-sand-100 rounded-2xl border border-sand-300 flex flex-col sm:flex-row items-center justify-between gap-4"
+          >
             <div>
               <span class="text-xs font-bold text-brand-700">おすすめの関連サービス</span>
-              <div class="text-base font-bold text-slate-900 font-serif mt-0.5">
+              <div id="live-related-service-name" class="text-base font-bold text-slate-900 font-serif mt-0.5">
                 {relatedService.name}
               </div>
             </div>
             <a
+              id="live-related-service-link"
               href={relatedService.href}
               class="shrink-0 px-6 py-2.5 bg-brand-900 hover:bg-brand-800 text-white font-bold rounded-lg text-xs transition"
             >
@@ -329,3 +334,28 @@ const articleJsonLd = {
       </div>
     </article>
   </Layout>
+
+  <script>
+    import { getLiveArticleBySlug } from '../../data/articles';
+
+    async function syncLiveRelatedService() {
+      const card = document.getElementById('live-related-service-card');
+      const nameEl = document.getElementById('live-related-service-name');
+      const linkEl = document.getElementById('live-related-service-link') as HTMLAnchorElement | null;
+      const slug = card?.getAttribute('data-article-slug')?.trim();
+      if (!card || !nameEl || !linkEl || !slug) return;
+      try {
+        const live = await getLiveArticleBySlug(slug);
+        if (!live?.relatedService) return;
+        nameEl.textContent = live.relatedService.name;
+        const href = live.relatedService.href || '/services/';
+        if (href.startsWith('/') || href.startsWith('https://') || href.startsWith('http://')) {
+          linkEl.setAttribute('href', href);
+        }
+      } catch {
+        // Keep build-time related service card if offline
+      }
+    }
+
+    syncLiveRelatedService();
+  </script>

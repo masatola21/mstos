@@ -10,6 +10,10 @@ import {
 import type { KnowledgeItem } from '../src/types/ai-president.js';
 import { loadMasterProductsForMarketing } from '../src/utils/marketingProductsLoader.js';
 import { extractJsonObjectFromAiText, readAiChatResponseText } from '../src/utils/aiChatResponse.js';
+import {
+  resolveArticleRelatedServicePayload,
+  resolveRelatedServiceForProduct,
+} from '../src/utils/articleRelatedService.js';
 
 const now = Date.now();
 const sampleKnowledge: KnowledgeItem[] = [
@@ -263,5 +267,93 @@ describe('OwnMedia Article Enrichment & Bidirectional SNS Sync Tests', () => {
       'utf-8',
     );
     assert.match(snsExtractorSrc, /from ['"]\.\/htmlEntityDecoder\.js['"]/);
+  });
+
+  it('links OS selected product to HP relatedServiceName and relatedServiceHref cleanly', () => {
+    const masterProducts = [
+      {
+        id: 'prod-care',
+        product_name: '介護保険外サービス開業パッケージ',
+        description: '生活支援・シニア支援の立ち上げプログラム',
+      },
+      {
+        id: 'prod-gas',
+        product_name: '案件別 採算・粗利管理スプレッドシート（自動計算GAS付き）',
+        description: 'Google Apps Scriptで粗利集計を自動化',
+      },
+      {
+        id: 'prod-mkt',
+        product_name: 'LINE×Web集客導線構築パック',
+        description: '見込み客の自動育成ファネルを構築',
+      },
+    ];
+    const hpProducts = [
+      {
+        title: '介護保険外サービス開業 実務運営規約・同意書一式',
+        status: '公開',
+        payload: { href: '/services/care-package/' },
+      },
+      {
+        title: '案件別 採算・粗利管理スプレッドシート（自動計算GAS付き）',
+        status: '公開',
+        payload: { href: '' },
+      },
+    ];
+
+    // 1. Auto-resolve from selected OS product (infers care-package)
+    const careResolved = resolveRelatedServiceForProduct({
+      product: masterProducts[0],
+      hpProducts,
+      category: '新規事業・事業づくり',
+    });
+    assert.equal(careResolved.name, '介護保険外サービス開業パッケージ');
+    assert.equal(careResolved.href, '/services/care-package/');
+
+    // 2. Exact match with published HP product without href falls back to /products/
+    const gasResolved = resolveRelatedServiceForProduct({
+      product: masterProducts[1],
+      hpProducts,
+      category: '経営改善・利益改善',
+    });
+    assert.equal(gasResolved.name, '案件別 採算・粗利管理スプレッドシート（自動計算GAS付き）');
+    assert.equal(gasResolved.href, '/products/');
+
+    // 3. Payload resolver backfills existing articles with product_id but blank payload.relatedServiceName
+    const backfilled = resolveArticleRelatedServicePayload({
+      productId: 'prod-mkt',
+      products: masterProducts,
+      hpProducts,
+      category: 'マーケティング・集客',
+      currentRelatedServiceName: '',
+      currentRelatedServiceHref: '',
+    });
+    assert.equal(backfilled.relatedServiceName, 'LINE×Web集客導線構築パック');
+    assert.equal(backfilled.relatedServiceHref, '/services/marketing/');
+
+    // 4. Preserves template / manual relatedServiceName when no productId is set
+    const manual = resolveArticleRelatedServicePayload({
+      productId: null,
+      products: masterProducts,
+      hpProducts,
+      category: '業務改善・業務効率化',
+      currentRelatedServiceName: '業務改善・IT・DX・AI顧問',
+      currentRelatedServiceHref: '/services/it-dx/',
+    });
+    assert.equal(manual.relatedServiceName, '業務改善・IT・DX・AI顧問');
+    assert.equal(manual.relatedServiceHref, '/services/it-dx/');
+
+    // 5. Regression guard: OwnMediaWorkspace & HP media index include linkage
+    const ownMediaSource = readFileSync(
+      new URL('../src/components/marketing/OwnMediaWorkspace.tsx', import.meta.url),
+      'utf-8',
+    );
+    const hpMediaIndexSource = readFileSync(
+      new URL('../hp/src/pages/media/index.astro', import.meta.url),
+      'utf-8',
+    );
+    assert.ok(ownMediaSource.includes('resolveArticleRelatedServicePayload'));
+    assert.ok(ownMediaSource.includes('resolveRelatedServiceForProduct'));
+    assert.ok(hpMediaIndexSource.includes("a.relatedService?.name || ''"));
+    assert.ok(hpMediaIndexSource.includes("a.relatedService?.href || ''"));
   });
 });
