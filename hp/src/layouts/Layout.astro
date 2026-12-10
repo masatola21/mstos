@@ -21,9 +21,9 @@ interface Props {
 }
 
 const {
-  title = '有限会社MST｜岐阜県大垣市の経営改善・業務DX・システム自動化支援（全国対応）',
-  description = '岐阜県大垣市を拠点に全国オンライン対応。中小企業の経営の仕組み化・粗利改善・業務標準化・生成AI活用・システム自動化を伴走支援する有限会社MST。大垣・西濃・岐阜エリアは対面相談も対応。',
-  keywords = '岐阜県大垣市,大垣市 経営コンサル,大垣市 業務改善,大垣市 DX支援,大垣市 システム開発,経営仕組み化,利益改善,有限会社MST',
+  title = '有限会社MST｜岐阜県大垣市の業務効率化・業務改善・経営改善・DX/AI・新規事業支援',
+  description = '岐阜県大垣市を拠点に全国オンライン対応。中小企業の経営改善・業務効率化・業務改善・仕組み化・DX・生成AI活用・新規事業の企画・開業支援を伴走支援する有限会社MST。大垣・西濃・岐阜エリアは対面相談も対応。',
+  keywords = '岐阜県大垣市,大垣 業務効率化,大垣 業務改善,大垣 DX,大垣 仕組化,大垣 仕組み化,大垣 経営改善,大垣 AI,大垣 開業支援,大垣 新規事業の企画,大垣市 経営コンサル,有限会社MST',
   ogType = 'website',
   noindex = false,
   preconnectOs = false,
@@ -46,6 +46,7 @@ const organizationSchema = {
   "email": "contact@mstcorp.info",
   "telephone": "+81-584-71-7009",
   "faxNumber": "+81-584-91-4897",
+  "priceRange": "$$",
   "address": {
     "@type": "PostalAddress",
     "streetAddress": "桧町127番地",
@@ -59,10 +60,27 @@ const organizationSchema = {
     "latitude": 35.3675,
     "longitude": 136.5882
   },
+  "openingHoursSpecification": [
+    {
+      "@type": "OpeningHoursSpecification",
+      "dayOfWeek": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+      "opens": "09:00",
+      "closes": "18:00"
+    }
+  ],
+  "contactPoint": {
+    "@type": "ContactPoint",
+    "contactType": "customer service",
+    "email": "contact@mstcorp.info",
+    "availableLanguage": ["Japanese"],
+    "areaServed": ["JP"]
+  },
   "areaServed": [
     { "@type": "City", "name": "大垣市" },
+    { "@type": "Place", "name": "西濃地域（海津市・養老町・垂井町・関ケ原町・神戸町・輪之内町・安八町・揖斐川町・大野町・池田町）" },
+    { "@type": "City", "name": "岐阜市" },
     { "@type": "AdministrativeArea", "name": "岐阜県" },
-    { "@type": "Place", "name": "西濃地域・東海エリア（岐阜・愛知・三重）" },
+    { "@type": "Place", "name": "東海エリア（岐阜・愛知・三重）" },
     { "@type": "Country", "name": "日本全国（オンライン対応）" }
   ],
   "founder": {
@@ -71,14 +89,16 @@ const organizationSchema = {
   },
   "foundingDate": "2005-06-16",
   "knowsAbout": [
-    "経営戦略・利益改善コンサルティング",
-    "業務改善・業務標準化・DX支援",
-    "生成AI業務活用支援",
+    "業務効率化・業務改善コンサルティング",
+    "業務の仕組み化・標準化支援",
+    "経営戦略・経営改善・利益改善コンサルティング",
+    "DX推進・生成AI業務活用支援",
     "GAS・Webシステム構築・業務自動化",
-    "マーケティング・集客導線設計",
-    "介護保険外サービス開業支援"
+    "新規事業の企画・立ち上げ支援",
+    "開業支援・介護保険外サービス開業支援",
+    "マーケティング・地域SEO・集客導線設計"
   ],
-  "description": "岐阜県大垣市を拠点に、中小企業の経営仕組み化・利益改善・業務DX・生成AI活用・システム自動化を支援するパートナー（東海エリア対面訪問・全国オンライン対応）。",
+  "description": "岐阜県大垣市を拠点に、中小企業の業務効率化・業務改善・仕組み化・DX・生成AI活用・経営改善・新規事業企画・開業支援を一貫伴走するパートナー（大垣・西濃・東海エリア対面訪問、全国オンライン対応）。",
   "sameAs": [
     "https://business.mstcorp.info/"
   ]

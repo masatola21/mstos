@@ -1,15 +1,32 @@
 ---
 import Layout from '../../layouts/Layout.astro';
+
+const serviceJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "Service",
+  "name": "介護保険外サービス開業パッケージ",
+  "serviceType": "開業支援・介護保険外生活支援事業立ち上げパッケージ",
+  "provider": { "@id": "https://corp.mstcorp.info/#organization" },
+  "areaServed": [
+    { "@type": "City", "name": "大垣市" },
+    { "@type": "Place", "name": "西濃地域（岐阜県）" },
+    { "@type": "AdministrativeArea", "name": "岐阜県" },
+    { "@type": "Country", "name": "日本全国（オンライン対応）" }
+  ],
+  "url": "https://corp.mstcorp.info/services/care-package/"
+};
 ---
 
 <Layout
-  title="介護保険外サービス開業パッケージ｜岐阜県大垣市の有限会社MST（全国対応）"
-  description="岐阜県大垣市の直営事業「アシスタ大垣」の実践ノウハウを凝縮した介護保険外サービス開業・独立支援パッケージ。事業設計、集客導線、業務システム、運営サポートを全国へ提供。"
+  title="介護保険外サービス開業パッケージ（開業支援）｜岐阜県大垣市の有限会社MST（全国対応）"
+  description="岐阜県大垣市の直営事業「アシスタ大垣」の実践ノウハウを凝縮した介護保険外サービス開業支援・独立パッケージ。事業設計、集客導線、業務システム、運営サポートを全国へ提供。"
+  keywords="開業支援 大垣,介護保険外サービス 開業支援,新規事業 大垣,シニア生活支援 起業 岐阜,アシスタ大垣,有限会社MST"
   breadcrumbs={[
     { name: 'ホーム', url: '/' },
     { name: '支援サービス一覧', url: '/services/' },
     { name: '介護保険外サービス開業パッケージ', url: '/services/care-package/' },
   ]}
+  jsonLd={serviceJsonLd}
 >
   <!-- ヒーロー -->
   <section class="bg-gradient-to-b from-brand-950 via-brand-900 to-slate-900 text-white py-16 sm:py-24 border-b border-brand-800">

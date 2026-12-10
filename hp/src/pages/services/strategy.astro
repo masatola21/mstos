@@ -1,15 +1,32 @@
 ---
 import Layout from '../../layouts/Layout.astro';
+
+const serviceJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "Service",
+  "name": "経営戦略・経営改善・利益改善顧問",
+  "serviceType": "経営改善・粗利改善・仕組み化コンサルティング",
+  "provider": { "@id": "https://corp.mstcorp.info/#organization" },
+  "areaServed": [
+    { "@type": "City", "name": "大垣市" },
+    { "@type": "Place", "name": "西濃地域（岐阜県）" },
+    { "@type": "AdministrativeArea", "name": "岐阜県" },
+    { "@type": "Country", "name": "日本全国（オンライン対応）" }
+  ],
+  "url": "https://corp.mstcorp.info/services/strategy/"
+};
 ---
 
 <Layout
-  title="経営戦略・利益改善顧問｜岐阜県大垣市の有限会社MST（全国対応）"
-  description="岐阜県大垣市を拠点に全国オンライン対応。経営課題の整理から粗利管理・現場業務の改善まで会社全体を見渡して伴走する総合型顧問サービス。大垣市・西濃・岐阜エリアは対面相談可。"
+  title="経営戦略・経営改善・利益改善顧問｜岐阜県大垣市の有限会社MST（全国対応）"
+  description="岐阜県大垣市を拠点に全国オンライン対応。経営改善・粗利管理・業務の仕組み化まで会社全体を見渡して伴走する総合型顧問サービス。大垣市・西濃・岐阜エリアは対面相談可。"
+  keywords="経営改善 大垣,大垣市 経営改善,利益改善 大垣,仕組み化 大垣,仕組化 大垣,大垣 経営コンサル,有限会社MST"
   breadcrumbs={[
     { name: 'ホーム', url: '/' },
     { name: '支援サービス一覧', url: '/services/' },
     { name: '経営戦略・利益改善顧問', url: '/services/strategy/' },
   ]}
+  jsonLd={serviceJsonLd}
 >
   <!-- ヒーロー -->
   <section class="bg-gradient-to-b from-brand-950 via-brand-900 to-slate-900 text-white py-16 sm:py-24 border-b border-brand-800">

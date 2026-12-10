@@ -1,15 +1,32 @@
 ---
 import Layout from '../../layouts/Layout.astro';
+
+const serviceJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "Service",
+  "name": "新規事業の企画・開業支援・立ち上げ支援",
+  "serviceType": "新規事業企画・事業立ち上げ・開業支援・仕組み化コンサルティング",
+  "provider": { "@id": "https://corp.mstcorp.info/#organization" },
+  "areaServed": [
+    { "@type": "City", "name": "大垣市" },
+    { "@type": "Place", "name": "西濃地域（岐阜県）" },
+    { "@type": "AdministrativeArea", "name": "岐阜県" },
+    { "@type": "Country", "name": "日本全国（オンライン対応）" }
+  ],
+  "url": "https://corp.mstcorp.info/services/new-business/"
+};
 ---
 
 <Layout
-  title="新規事業の企画・立ち上げ支援｜岐阜県大垣市の有限会社MST（全国対応）"
-  description="岐阜県大垣市拠点・全国オンライン対応。新規事業の企画から商品設計、収益モデル、集客導線、業務オペレーションの仕組み化までワンストップで伴走支援します。"
+  title="新規事業の企画・開業支援・立ち上げ支援｜岐阜県大垣市の有限会社MST（全国対応）"
+  description="岐阜県大垣市拠点・全国オンライン対応。新規事業の企画から商品設計、収益モデル、集客導線、開業支援、業務オペレーションの仕組み化までワンストップで伴走支援します。"
+  keywords="新規事業の企画 大垣,開業支援 大垣,大垣 新規事業,事業立ち上げ 仕組み化 大垣,創業 開業相談 岐阜,有限会社MST"
   breadcrumbs={[
     { name: 'ホーム', url: '/' },
     { name: '支援サービス一覧', url: '/services/' },
     { name: '新規事業の企画・立ち上げ支援', url: '/services/new-business/' },
   ]}
+  jsonLd={serviceJsonLd}
 >
   <!-- ヒーロー -->
   <section class="bg-gradient-to-b from-brand-950 via-brand-900 to-slate-900 text-white py-16 sm:py-24 border-b border-brand-800">

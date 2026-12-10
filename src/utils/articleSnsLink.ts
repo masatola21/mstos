@@ -11,6 +11,100 @@ import { formatSnsAccountAsMaterialText, type SnsAccountProfile } from './snsAcc
 
 export type ArticleLengthMode = 'standard' | 'deep';
 
+export interface LocalSeoPreset {
+  id: string;
+  label: string;
+  keyword: string;
+  category: string;
+  suggestedTitle: string;
+  suggestedSlug: string;
+  relatedServiceName: string;
+  relatedServiceHref: string;
+}
+
+export const LOCAL_SEO_PRESETS: LocalSeoPreset[] = [
+  {
+    id: 'ogaki-efficiency',
+    label: '業務効率化 大垣',
+    keyword: '業務効率化 大垣, 業務改善 大垣, 仕組み化 大垣',
+    category: '業務改善・業務効率化',
+    suggestedTitle: '【大垣市の中小企業向け】手作業と二重入力を減らす業務効率化の進め方',
+    suggestedSlug: 'ogaki-business-efficiency-guide',
+    relatedServiceName: '業務改善・IT・DX・AI顧問',
+    relatedServiceHref: '/services/it-dx/',
+  },
+  {
+    id: 'ogaki-improvement',
+    label: '業務改善 大垣',
+    keyword: '業務改善 大垣, 業務標準化 大垣, 属人化解消 岐阜',
+    category: '業務改善・業務効率化',
+    suggestedTitle: '【岐阜県大垣市】「あの人しか分からない」を解消する業務改善と標準化の手順',
+    suggestedSlug: 'ogaki-process-improvement-steps',
+    relatedServiceName: '業務改善・IT・DX・AI顧問',
+    relatedServiceHref: '/services/it-dx/',
+  },
+  {
+    id: 'ogaki-dx',
+    label: 'DX 大垣',
+    keyword: 'DX 大垣, 中小企業 DX 岐阜, 業務自動化 大垣',
+    category: 'IT・DX・AI活用',
+    suggestedTitle: '【大垣市のDX推進】高額システムに頼らず小さく始める中小企業のDX実践法',
+    suggestedSlug: 'ogaki-sme-dx-guide',
+    relatedServiceName: 'システム構築・業務自動化',
+    relatedServiceHref: '/services/system/',
+  },
+  {
+    id: 'ogaki-systematize',
+    label: '仕組み化 大垣',
+    keyword: '仕組化 大垣, 仕組み化 大垣, 経営の仕組み化 岐阜',
+    category: '経営改善・利益改善',
+    suggestedTitle: '【大垣市】社長が現場を離れても回る「業務と利益の仕組み化」の作り方',
+    suggestedSlug: 'ogaki-business-systematization',
+    relatedServiceName: '経営戦略・利益改善顧問',
+    relatedServiceHref: '/services/strategy/',
+  },
+  {
+    id: 'ogaki-management',
+    label: '経営改善 大垣',
+    keyword: '経営改善 大垣, 粗利改善 岐阜, 経営コンサル 大垣',
+    category: '経営改善・利益改善',
+    suggestedTitle: '【大垣市の中小企業】売上はあるのに利益が残らない会社が見直す経営改善の急所',
+    suggestedSlug: 'ogaki-profit-management-improvement',
+    relatedServiceName: '経営戦略・利益改善顧問',
+    relatedServiceHref: '/services/strategy/',
+  },
+  {
+    id: 'ogaki-ai',
+    label: 'AI 大垣',
+    keyword: 'AI 大垣, 生成AI 業務活用 大垣, ChatGPT 導入 岐阜',
+    category: 'IT・DX・AI活用',
+    suggestedTitle: '【大垣市の中小企業向け】生成AIを現場の実務に定着させる導入ステップと活用例',
+    suggestedSlug: 'ogaki-generative-ai-adoption',
+    relatedServiceName: '業務改善・IT・DX・AI顧問',
+    relatedServiceHref: '/services/it-dx/',
+  },
+  {
+    id: 'ogaki-startup',
+    label: '開業支援 大垣',
+    keyword: '開業支援 大垣, 独立開業 岐阜, 介護保険外サービス 開業 大垣',
+    category: '新規事業・事業づくり',
+    suggestedTitle: '【岐阜県大垣市】リスクを抑えて軌道に乗せる開業支援・立ち上げチェックリスト',
+    suggestedSlug: 'ogaki-startup-support-checklist',
+    relatedServiceName: '介護保険外サービス開業パッケージ',
+    relatedServiceHref: '/services/care-package/',
+  },
+  {
+    id: 'ogaki-newbiz',
+    label: '新規事業の企画 大垣',
+    keyword: '新規事業の企画 大垣, 新規事業 立ち上げ 岐阜, 収益の柱 大垣',
+    category: '新規事業・事業づくり',
+    suggestedTitle: '【大垣市の中小企業】第2の収益の柱をつくる新規事業の企画・立ち上げ実践ガイド',
+    suggestedSlug: 'ogaki-new-business-planning',
+    relatedServiceName: '新規事業の企画・立ち上げ支援',
+    relatedServiceHref: '/services/new-business/',
+  },
+];
+
 export interface ArticleToSnsDraftPayload {
   articleId: string;
   title: string;
@@ -255,6 +349,17 @@ export function buildOwnMediaArticlePrompt(params: {
       ? '3,500〜5,000文字の読み応えと実用性が高い長文SEO記事（導入の共感＋結論先出し→H2見出し4〜6章＋各章にH3・具体例・失敗パターンと対策・実践チェックリスト→よくある質問FAQ→まとめ・自然なCTA）'
       : '1,800〜2,500文字の要点を押さえた読みやすいSEO記事（導入→H2見出し3〜4章＋H3・具体例→まとめ・CTA）';
 
+  const isLocalSeoIntent = /(大垣|西濃|岐阜|東海)/.test(themeQuery);
+  const localSeoRules = isLocalSeoIntent
+    ? [
+        '',
+        '【地域SEO（大垣市・西濃・岐阜）執筆ルール】',
+        '- 導入文・主要なH2見出し・まとめ・FAQの中で「岐阜県大垣市」「西濃地域」や狙う地域キーワードを自然な文脈で織り込んでください（不自然なキーワード羅列は禁止）。',
+        '- 有限会社MSTが「岐阜県大垣市桧町に拠点を置き、大垣市・西濃・岐阜エリアでの対面訪問相談とオンライン伴走の両方に対応していること」および「自社事業（アシスタ大垣等）での実践知見があること」を自然に紹介してください。',
+        '- 末尾のFAQに「大垣市内で対面相談や現場確認に来てもらえますか？」などの地域検索意図に沿うQ&Aを1〜2問含めてください。',
+      ]
+    : [];
+
   const promptText = [
     'あなたはオウンドメディア・ブログのプロの編集長兼BtoB Webライターです。',
     '以下の自社データ（ナレッジ・戦略・商品情報・SNS投稿や保管庫素材・一次情報メモ）をフル活用し、読者の実務課題を深く解決する記事を一括生成してください。',
@@ -312,6 +417,7 @@ export function buildOwnMediaArticlePrompt(params: {
     '- 提供された社内ナレッジ・商品情報・メモ・集客戦略にある事実や視点を積極的に織り込み、一般論だけで終わらせないこと。',
     '- 資料やナレッジに記載されていない具体的な顧客社名・架空の導入数値・未確認の統計データは創作せず、実践例や思考手順・チェックリストとして丁寧に表現すること。',
     '- 見出しはMarkdown形式（## H2、### H3）と箇条書き・太字を活用し、Webで流し読みしても要点が頭に入る構成にすること。',
+    ...localSeoRules,
     '',
     '【出力JSONフォーマット】',
     '{',

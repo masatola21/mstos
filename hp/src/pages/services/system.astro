@@ -1,15 +1,32 @@
 ---
 import Layout from '../../layouts/Layout.astro';
+
+const serviceJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "Service",
+  "name": "システム構築・業務自動化（GAS・Webアプリ開発）",
+  "serviceType": "業務効率化・DX・システム構築・業務自動化支援",
+  "provider": { "@id": "https://corp.mstcorp.info/#organization" },
+  "areaServed": [
+    { "@type": "City", "name": "大垣市" },
+    { "@type": "Place", "name": "西濃地域（岐阜県）" },
+    { "@type": "AdministrativeArea", "name": "岐阜県" },
+    { "@type": "Country", "name": "日本全国（オンライン対応）" }
+  ],
+  "url": "https://corp.mstcorp.info/services/system/"
+};
 ---
 
 <Layout
-  title="システム構築・業務自動化｜岐阜県大垣市の有限会社MST（全国対応）"
-  description="岐阜県大垣市を拠点に全国オンライン対応。スプレッドシート・GAS、専用Webアプリ、API連携で手作業・二重転記をなくす業務自動化・システム開発を自社内製でスピーディに実装。"
+  title="システム構築・業務自動化・業務効率化｜岐阜県大垣市の有限会社MST（全国対応）"
+  description="岐阜県大垣市を拠点に全国オンライン対応。スプレッドシート・GAS、専用Webアプリ、API連携で手作業・二重転記をなくす業務効率化・DX自動化システムを自社内製でスピーディに実装。"
+  keywords="業務効率化 大垣,DX 大垣,システム開発 大垣,業務自動化 大垣,仕組み化 大垣,GAS開発 岐阜,有限会社MST"
   breadcrumbs={[
     { name: 'ホーム', url: '/' },
     { name: '支援サービス一覧', url: '/services/' },
     { name: 'システム構築・業務自動化', url: '/services/system/' },
   ]}
+  jsonLd={serviceJsonLd}
 >
   <!-- ヒーロー -->
   <section class="bg-gradient-to-b from-brand-950 via-brand-900 to-slate-900 text-white py-16 sm:py-24 border-b border-brand-800">

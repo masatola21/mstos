@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+  LOCAL_SEO_PRESETS,
   buildArticleDraftFromSns,
   buildArticleLinkedSnsContext,
   buildOwnMediaArticlePrompt,
@@ -355,5 +356,59 @@ describe('OwnMedia Article Enrichment & Bidirectional SNS Sync Tests', () => {
     assert.ok(ownMediaSource.includes('resolveRelatedServiceForProduct'));
     assert.ok(hpMediaIndexSource.includes("a.relatedService?.name || ''"));
     assert.ok(hpMediaIndexSource.includes("a.relatedService?.href || ''"));
+  });
+
+  it('provides Ogaki local SEO presets, local SEO prompt rules, and HP local SEO metadata/schemas', () => {
+    const presetLabels = LOCAL_SEO_PRESETS.map((p) => p.label);
+    for (const required of [
+      '業務効率化 大垣',
+      '業務改善 大垣',
+      'DX 大垣',
+      '仕組み化 大垣',
+      '経営改善 大垣',
+      'AI 大垣',
+      '開業支援 大垣',
+      '新規事業の企画 大垣',
+    ]) {
+      assert.ok(presetLabels.includes(required), `Missing local SEO preset: ${required}`);
+    }
+
+    const localPrompt = buildOwnMediaArticlePrompt({
+      title: '【大垣市の中小企業向け】生成AIとDXで業務効率化を進める方法',
+      keyword: '業務効率化 大垣, DX 大垣, AI 大垣',
+      category: 'IT・DX・AI活用',
+      articleLength: 'deep',
+      knowledgeItems: [],
+      articles: [],
+      assets: [],
+      products: [],
+    });
+    assert.match(localPrompt.promptText, /【地域SEO（大垣市・西濃・岐阜）執筆ルール】/);
+    assert.match(localPrompt.promptText, /岐阜県大垣市桧町/);
+
+    const generalPrompt = buildOwnMediaArticlePrompt({
+      title: '中小企業の粗利管理の基本',
+      keyword: '粗利管理',
+      category: '経営改善・利益改善',
+      articleLength: 'standard',
+      knowledgeItems: [],
+      articles: [],
+      assets: [],
+      products: [],
+    });
+    assert.ok(!generalPrompt.promptText.includes('【地域SEO（大垣市・西濃・岐阜）執筆ルール】'));
+
+    const ogakiPageSrc = readFileSync(new URL('../hp/src/pages/ogaki.astro', import.meta.url), 'utf-8');
+    assert.match(ogakiPageSrc, /業務効率化 大垣/);
+    assert.match(ogakiPageSrc, /新規事業の企画 大垣/);
+    assert.match(ogakiPageSrc, /開業支援 大垣/);
+    assert.match(ogakiPageSrc, /OfferCatalog/);
+    assert.match(ogakiPageSrc, /FAQPage/);
+
+    const ownMediaSource = readFileSync(
+      new URL('../src/components/marketing/OwnMediaWorkspace.tsx', import.meta.url),
+      'utf-8',
+    );
+    assert.ok(ownMediaSource.includes('LOCAL_SEO_PRESETS'));
   });
 });

@@ -69,13 +69,14 @@ const articleJsonLd = {
     { "@type": "Thing", "name": article.category },
     { "@type": "Place", "name": "岐阜県大垣市" },
   ],
+  ...(article.keyword ? { "keywords": `${article.keyword}, 岐阜県大垣市, 有限会社MST` } : {}),
 };
 ---
 
 <Layout
   title={`${article.title} | 有限会社MST 自社メディア`}
-  description={article.summary || `${article.title}｜岐阜県大垣市の有限会社MSTがお届けする経営改善・業務DXの実務ノウハウ。`}
-  keywords={`${article.category},岐阜県大垣市,中小企業 経営改善,業務効率化,DX,有限会社MST`}
+  description={article.summary || `${article.title}｜岐阜県大垣市の有限会社MSTがお届けする経営改善・業務効率化・DXの実務ノウハウ。`}
+  keywords={[article.keyword, article.category, '岐阜県大垣市', '大垣 業務改善', '大垣 DX', '経営改善', '仕組み化', '有限会社MST'].filter(Boolean).join(',')}
   ogType="article"
   ogImage={absoluteImage}
   breadcrumbs={[
@@ -251,6 +252,12 @@ const articleJsonLd = {
               <div id="live-related-service-name" class="text-base font-bold text-slate-900 font-serif mt-0.5">
                 {relatedService.name}
               </div>
+              <a
+                href="/ogaki/"
+                class="inline-block mt-1 text-[11px] font-semibold text-brand-700 hover:text-brand-900 underline"
+              >
+                岐阜県大垣市・西濃エリアでの対面訪問相談も対応しています →
+              </a>
             </div>
             <a
               id="live-related-service-link"

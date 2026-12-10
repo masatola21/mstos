@@ -1,15 +1,32 @@
 ---
 import Layout from '../../layouts/Layout.astro';
+
+const serviceJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "Service",
+  "name": "マーケティング・集客導線構築",
+  "serviceType": "地域SEO・集客仕組み化・LINE導線構築支援",
+  "provider": { "@id": "https://corp.mstcorp.info/#organization" },
+  "areaServed": [
+    { "@type": "City", "name": "大垣市" },
+    { "@type": "Place", "name": "西濃地域（岐阜県）" },
+    { "@type": "AdministrativeArea", "name": "岐阜県" },
+    { "@type": "Country", "name": "日本全国（オンライン対応）" }
+  ],
+  "url": "https://corp.mstcorp.info/services/marketing/"
+};
 ---
 
 <Layout
   title="マーケティング・集客導線構築｜岐阜県大垣市の有限会社MST（全国対応）"
-  description="岐阜県大垣市拠点・全国対応。紹介やポータル広告頼みを脱却し、地域検索・Web・LP・公式LINEを活用して見込み客が継続的に集まる導線を設計・構築します。"
+  description="岐阜県大垣市拠点・全国対応。紹介やポータル広告頼みを脱却し、地域SEO・Web・LP・公式LINEを活用して見込み客が継続的に集まる集客の仕組み化を設計・構築します。"
+  keywords="大垣 マーケティング,大垣 集客,地域SEO 大垣,仕組み化 大垣,LINE 集客導線 岐阜,有限会社MST"
   breadcrumbs={[
     { name: 'ホーム', url: '/' },
     { name: '支援サービス一覧', url: '/services/' },
     { name: 'マーケティング・集客導線構築', url: '/services/marketing/' },
   ]}
+  jsonLd={serviceJsonLd}
 >
   <!-- ヒーロー -->
   <section class="bg-gradient-to-b from-brand-950 via-brand-900 to-slate-900 text-white py-16 sm:py-24 border-b border-brand-800">

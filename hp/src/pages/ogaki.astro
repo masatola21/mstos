@@ -1,19 +1,26 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import MobileStickyCta from '../components/MobileStickyCta.astro';
+import { getLiveArticles } from '../data/articles';
+
+const liveArticles = (await getLiveArticles()).slice(0, 3);
 
 const localFaq = [
   {
-    q: '岐阜県大垣市や西濃エリアの会社へ直接訪問して相談・支援してもらえますか？',
-    a: 'はい、対応しております。有限会社MSTは岐阜県大垣市桧町に拠点を構えており、大垣市内および西濃地域（養老町・垂井町・関ケ原町・神戸町・輪之内町・安八町・揖斐川町・大野町・池田町・海津市）、岐阜市・羽島市・瑞穂市など岐阜県・東海エリアへの対面訪問や来社相談に対応しています。',
+    q: '岐阜県大垣市や西濃エリアの会社へ直接訪問して業務改善・業務効率化の相談はできますか？',
+    a: 'はい、対応しております。有限会社MSTは岐阜県大垣市桧町に拠点を構えており、大垣市内および西濃地域（養老町・垂井町・関ケ原町・神戸町・輪之内町・安八町・揖斐川町・大野町・池田町・海津市）、岐阜市・羽島市・瑞穂市など岐阜県・東海エリアへの対面訪問や来社相談に対応しています。現場の作業フローやExcel管理を直接拝見した上で改善策をご提案できます。',
   },
   {
-    q: '大垣市外や遠方の事業所・支社を含めたオンライン相談も可能ですか？',
-    a: 'はい、可能です。大垣市・岐阜県内は「対面の現場確認 × オンライン定例」の併用ができ、県外・全国のお客様にはZoomやGoogle Meetを活用した完全オンラインで月次伴走・システム構築・保守を提供しています。',
+    q: '大垣市内でDX推進や生成AI（ChatGPT等）の業務活用・仕組み化を相談できますか？',
+    a: 'はい、可能です。「何からDXやAI活用を始めればいいかわからない」という段階から、業務の棚卸し・標準化（仕組み化）、GoogleスプレッドシートやGASによる転記作業の自動化、社内マニュアルや問い合わせ対応への生成AI組み込みまで、現場スタッフが無理なく使い続けられる身の丈に合った形で伴走支援します。',
+  },
+  {
+    q: '大垣で新規事業の企画や開業支援（介護保険外サービス等）の相談にも対応していますか？',
+    a: 'はい、対応しています。新規事業の企画・収益モデル設計・集客導線づくり・業務オペレーションの仕組み化まで一貫して伴走するほか、自社直営「アシスタ大垣」の実績をもとにした介護保険外サービス開業パッケージによる独立・開業支援も行っています。',
   },
   {
     q: '顧問契約や経営改善の相談をすると、高額なシステム開発を発注しないといけませんか？',
-    a: 'いいえ、そのようなことは一切ございません。MSTでは、課題整理・粗利改善・業務標準化を行う「顧問支援」と、必要な場合のみ行う「構築支援」を明確に区分しています。まずは現状の業務フローやGoogleスプレッドシート等で改善できる箇所から着手するため、無理な開発をお勧めすることはありません。',
+    a: 'いいえ、そのようなことは一切ございません。MSTでは、課題整理・粗利改善・業務標準化を行う「顧問支援」と、必要な場合のみ行う「構築支援」を明確に区分しています。まずは現状の業務フローや既存ツールで改善できる箇所から着手するため、無理な開発をお勧めすることはありません。',
   },
   {
     q: '大垣市内のどのような業種からの相談が多いですか？',
@@ -21,15 +28,127 @@ const localFaq = [
   },
 ];
 
+const ogakiServices = [
+  {
+    num: '01',
+    tag: '経営改善・利益改善｜大垣',
+    title: '経営改善・利益改善顧問（粗利可視化・社長依存からの脱却）',
+    desc: '案件別・現場別の粗利管理や原価構造を整理し、「売上はあるのに手元にお金が残らない」状態を解消。大垣市・西濃地域の現場に寄り添い、利益が残る経営体制へ導きます。',
+    href: '/services/strategy/',
+  },
+  {
+    num: '02',
+    tag: '業務改善・業務効率化・仕組み化｜大垣',
+    title: '業務改善・業務効率化・仕組み化支援（標準化・属人化解消）',
+    desc: '「あの人しか分からない」属人化業務を棚卸しし、業務フロー図やチェックリスト・マニュアルとして仕組み化。現場が迷わず自走できる業務効率化を実現します。',
+    href: '/services/it-dx/',
+  },
+  {
+    num: '03',
+    tag: 'DX・生成AI業務活用｜大垣',
+    title: 'DX推進・生成AI業務活用（身の丈に合ったIT/AI導入）',
+    desc: '高額ツールを押し付けず、Google Workspace・クラウド管理・生成AI（文書作成・議事録要約・一次返信・業務アシスト）を現場の運用に合わせて定着支援します。',
+    href: '/services/it-dx/',
+  },
+  {
+    num: '04',
+    tag: '業務自動化・システム開発｜大垣',
+    title: 'システム構築・業務自動化（GAS・専用Webアプリ開発）',
+    desc: '紙伝票やExcelの二重入力・転記ミスをなくすGAS自動化や、現場スタッフがスマホで使える専用Webアプリを自社内製でスピーディに構築します。',
+    href: '/services/system/',
+  },
+  {
+    num: '05',
+    tag: '新規事業の企画・立ち上げ｜大垣',
+    title: '新規事業の企画・立ち上げ・仕組み化支援',
+    desc: '既存事業に続く第2の収益の柱づくりに向けて、市場整理・商品設計・価格/損益分岐点設計・集客導線・運営基盤の仕組み化までワンストップで伴走します。',
+    href: '/services/new-business/',
+  },
+  {
+    num: '06',
+    tag: '開業支援・介護保険外ビジネス｜大垣',
+    title: '開業支援（介護保険外サービス開業パッケージ等）',
+    desc: '大垣市での直営事業「アシスタ大垣」で実証済みの営業導線・規約書式・業務管理基盤をそのまま活用でき、リスクを抑えて独立・新規開業を目指せます。',
+    href: '/services/care-package/',
+  },
+];
+
+const localChallengeGuides = [
+  {
+    keyword: '業務効率化・業務改善・仕組み化',
+    headline: '手作業や属人化をなくし、現場が回る仕組みを整えたい',
+    points: ['Excel二重入力・紙伝票の手作業削減', '業務マニュアル・引き継ぎの仕組み化', '現場スタッフでも使えるクラウド運用'],
+    href: '/services/it-dx/',
+    cta: '業務改善・仕組み化の詳細を見る',
+  },
+  {
+    keyword: 'DX・生成AI（AI活用）',
+    headline: '大垣で身近に相談できるDX・生成AIの伴走パートナーがほしい',
+    points: ['社内業務への生成AI組み込み設計', 'Google Workspace・GASによる業務自動化', '小規模から始める無理のないDX計画'],
+    href: '/services/system/',
+    cta: 'DX・AI・自動化支援の詳細を見る',
+  },
+  {
+    keyword: '経営改善・利益体質化',
+    headline: '忙しいのに利益が残らない原因を整理し、粗利を伸ばしたい',
+    points: ['案件別・取引先別の粗利可視化', '価格改定・採算管理のルール設計', '社長一人に依存しない意思決定体制'],
+    href: '/services/strategy/',
+    cta: '経営改善顧問の詳細を見る',
+  },
+  {
+    keyword: '新規事業の企画・開業支援',
+    headline: '新規事業の企画立ち上げや独立開業を失敗リスクを抑えて進めたい',
+    points: ['新規事業のアイデア具体化・収益計画', '集客・Web導線と運営オペレーション構築', '直営ノウハウを使った介護保険外開業支援'],
+    href: '/services/new-business/',
+    cta: '新規事業・開業支援の詳細を見る',
+  },
+];
+
 const ogakiPageJsonLd = [
   {
     "@context": "https://schema.org",
     "@type": "WebPage",
-    "name": "岐阜県大垣市の経営改善・業務DX・システム自動化支援｜有限会社MST",
-    "description": "岐阜県大垣市を拠点に、中小企業の粗利改善・業務標準化・IT/DX/生成AI活用・システム自動化を対面とオンラインで伴走支援。大垣市・西濃地域は訪問対応可、全国オンライン対応。",
+    "name": "岐阜県大垣市の業務効率化・業務改善・DX・AI・経営改善・新規事業・開業支援｜有限会社MST",
+    "description": "岐阜県大垣市を拠点に、中小企業の業務効率化・業務改善・仕組み化・DX・生成AI活用・経営改善・新規事業の企画・開業支援を対面とオンラインで伴走支援。大垣市・西濃地域は訪問対応可、全国オンライン対応。",
     "url": "https://corp.mstcorp.info/ogaki/",
     "about": {
       "@id": "https://corp.mstcorp.info/#organization"
+    }
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "Service",
+    "name": "岐阜県大垣市の中小企業向け 経営改善・業務効率化・DX・AI・新規事業支援",
+    "provider": {
+      "@id": "https://corp.mstcorp.info/#organization"
+    },
+    "serviceType": [
+      "業務効率化・業務改善支援",
+      "業務の仕組み化・標準化支援",
+      "DX推進・生成AI活用支援",
+      "経営改善・利益改善コンサルティング",
+      "新規事業の企画・立ち上げ支援",
+      "開業支援・介護保険外サービス開業支援"
+    ],
+    "areaServed": [
+      { "@type": "City", "name": "大垣市" },
+      { "@type": "City", "name": "海津市" },
+      { "@type": "City", "name": "岐阜市" },
+      { "@type": "Place", "name": "西濃地域（養老町・垂井町・関ケ原町・神戸町・輪之内町・安八町・揖斐川町・大野町・池田町）" },
+      { "@type": "AdministrativeArea", "name": "岐阜県" }
+    ],
+    "hasOfferCatalog": {
+      "@type": "OfferCatalog",
+      "name": "大垣市・西濃地域 支援メニュー一覧",
+      "itemListElement": ogakiServices.map((s) => ({
+        "@type": "Offer",
+        "itemOffered": {
+          "@type": "Service",
+          "name": s.title,
+          "description": s.desc,
+          "url": `https://corp.mstcorp.info${s.href}`,
+        },
+      })),
     }
   },
   {
@@ -55,9 +174,9 @@ const targetAreas = [
 ---
 
 <Layout
-  title="岐阜県大垣市の経営改善・業務DX・システム自動化支援｜有限会社MST（全国対応）"
-  description="岐阜県大垣市桧町を拠点に、大垣市・西濃・岐阜エリアの対面訪問と全国オンライン対応で中小企業の経営仕組み化・粗利改善・業務標準化・生成AI・GAS/Webシステム自動化を支援する有限会社MST。"
-  keywords="岐阜県大垣市,大垣市 経営コンサル,大垣市 業務改善,大垣市 DX,大垣市 AI活用,大垣市 システム開発,西濃 経営顧問,有限会社MST"
+  title="大垣市の業務効率化・業務改善・DX・AI・経営改善・新規事業・開業支援｜有限会社MST"
+  description="岐阜県大垣市桧町拠点（対面訪問可）・全国対応。大垣市・西濃地域の中小企業向けに業務効率化・業務改善・仕組み化・DX・生成AI活用・経営改善・新規事業の企画・開業支援まで一貫伴走する有限会社MST。"
+  keywords="業務効率化 大垣,業務改善 大垣,DX 大垣,仕組化 大垣,仕組み化 大垣,経営改善 大垣,AI 大垣,開業支援 大垣,新規事業の企画 大垣,岐阜県大垣市 経営コンサル,西濃 業務改善,有限会社MST"
   breadcrumbs={[
     { name: 'ホーム', url: '/' },
     { name: '岐阜県大垣市・西濃エリアの支援', url: '/ogaki/' },
@@ -70,16 +189,16 @@ const targetAreas = [
       <div class="max-w-3xl space-y-5">
         <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-brand-800/80 border border-brand-500/30 text-brand-200 text-xs font-semibold">
           <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-          <span>岐阜県大垣市拠点（2005年設立）× 全国オンライン対応</span>
+          <span>岐阜県大垣市拠点（2005年設立・対面訪問可）× 全国オンライン対応</span>
         </div>
 
         <h1 class="text-3xl sm:text-5xl font-bold font-serif text-white leading-tight">
-          岐阜県大垣市・西濃エリアの<br />
-          経営改善・業務DX・システム自動化支援
+          岐阜県大垣市の業務効率化・DX・AI・<br />
+          経営改善・新規事業・開業支援
         </h1>
 
         <p class="text-sm sm:text-base text-slate-200 leading-relaxed font-light">
-          有限会社MSTは、<strong class="font-semibold text-white">岐阜県大垣市桧町（2005年設立）</strong>に本社を構え、大垣市・西濃地域・岐阜県内での<strong class="font-semibold text-white">対面・訪問サポート</strong>と、<strong class="font-semibold text-white">日本全国へのオンライン支援</strong>の両面で中小企業の「経営の仕組み化 × 利益改善」に伴走しています。
+          有限会社MSTは、<strong class="font-semibold text-white">岐阜県大垣市桧町（2005年設立）</strong>に本社を構え、大垣市・西濃地域・岐阜県内での中小企業の<strong class="font-semibold text-white">業務改善・業務効率化・仕組み化・DX推進・生成AI活用・経営改善</strong>から、<strong class="font-semibold text-white">新規事業の企画・立ち上げ・開業支援</strong>まで対面とオンラインの両面で伴走しています。
         </p>
 
         <div class="pt-3 flex flex-col sm:flex-row gap-3.5">
@@ -96,6 +215,55 @@ const targetAreas = [
             大垣市での対面・オンライン相談を予約
           </a>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 地域課題別ガイド -->
+  <section class="py-14 sm:py-18 bg-sand-50 border-b border-sand-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="text-center max-w-3xl mx-auto space-y-2.5 mb-10">
+        <span class="text-xs font-bold text-brand-700 bg-white px-3 py-1 rounded-full border border-sand-300">
+          OGAKI LOCAL NEEDS
+        </span>
+        <h2 class="text-2xl sm:text-3xl font-bold font-serif text-slate-900">
+          大垣市・西濃地域の中小企業から多いご相談テーマ
+        </h2>
+        <p class="text-xs sm:text-sm text-gray-600">
+          「何から始めればいいか分からない」段階から、業務改善・DX/AI導入・経営改善・新規事業企画まで課題に合わせて支援します。
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {localChallengeGuides.map((guide) => (
+          <div class="bg-white rounded-2xl border border-sand-300 p-6 sm:p-7 shadow-sm flex flex-col justify-between space-y-4">
+            <div class="space-y-3">
+              <span class="inline-block text-[11px] font-bold text-brand-700 bg-brand-50 px-2.5 py-1 rounded border border-brand-200">
+                {guide.keyword}
+              </span>
+              <h3 class="text-lg font-bold font-serif text-slate-900 leading-snug">
+                {guide.headline}
+              </h3>
+              <ul class="space-y-1.5 text-xs sm:text-sm text-gray-600">
+                {guide.points.map((pt) => (
+                  <li class="flex items-start gap-2">
+                    <span class="text-emerald-600 font-bold mt-0.5">✓</span>
+                    <span>{pt}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div class="pt-3 border-t border-sand-200">
+              <a
+                href={guide.href}
+                class="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-brand-700 hover:text-brand-900"
+              >
+                <span>{guide.cta}</span>
+                <span>→</span>
+              </a>
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   </section>
@@ -134,16 +302,16 @@ const targetAreas = [
 
         <div class="bg-sand-50 p-7 rounded-2xl border border-sand-300 space-y-3">
           <div class="text-xs font-bold text-brand-700">STRENGTH 03｜助言だけで終わらない</div>
-          <h3 class="text-lg font-bold font-serif text-slate-900">粗利管理からGAS・専用アプリ実装まで内製</h3>
+          <h3 class="text-lg font-bold font-serif text-slate-900">仕組み化・生成AI活用からシステム実装まで内製</h3>
           <p class="text-xs sm:text-sm text-gray-600 leading-relaxed font-light">
-            案件別の粗利改善・業務マニュアル化から、Googleスプレッドシート/GAS自動化、現場スタッフ向けWebアプリ・AI活用まで、社内で直接開発・定着まで支援します。
+            案件別の粗利改善・業務マニュアル化から、Googleスプレッドシート/GAS自動化、現場スタッフ向けWebアプリ・AI活用、新規事業の開業支援まで社内で直接設計・定着まで支援します。
           </p>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- 対応支援メニュー -->
+  <!-- 対応支援メニュー（全6領域） -->
   <section class="py-16 sm:py-20 bg-sand-100 border-b border-sand-200">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
       <div class="text-center max-w-3xl mx-auto space-y-3 mb-12">
@@ -151,42 +319,25 @@ const targetAreas = [
           SOLUTIONS IN OGAKI
         </span>
         <h2 class="text-2xl sm:text-3xl font-bold font-serif text-slate-900">
-          大垣市・岐阜県内の中小企業向け 主要支援メニュー
+          大垣市・岐阜県内の中小企業向け 支援メニュー一覧
         </h2>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <a href="/services/strategy/" class="bg-white p-7 rounded-2xl border border-sand-300 hover:border-brand-600 hover:shadow-md transition space-y-2 block">
-          <div class="text-xs font-bold text-brand-700">01｜経営戦略・利益改善顧問</div>
-          <h3 class="text-lg font-bold font-serif text-slate-900">案件別粗利の可視化・社長依存からの脱却</h3>
-          <p class="text-xs sm:text-sm text-gray-600 leading-relaxed font-light">
-            建設・設備・清掃・請負業などの現場別採算や原価構造を整理し、「忙しいのに利益が残らない」状態から脱却する経営体制を構築します。
-          </p>
-        </a>
-
-        <a href="/services/it-dx/" class="bg-white p-7 rounded-2xl border border-sand-300 hover:border-brand-600 hover:shadow-md transition space-y-2 block">
-          <div class="text-xs font-bold text-brand-700">02｜業務改善・IT・DX・AI顧問</div>
-          <h3 class="text-lg font-bold font-serif text-slate-900">業務標準化と「身の丈に合った」DX・生成AI活用</h3>
-          <p class="text-xs sm:text-sm text-gray-600 leading-relaxed font-light">
-            過剰な高額ツール導入ではなく、現場スタッフが無理なく使い続けられる業務フロー整理・マニュアル化・生成AI活用を伴走定着させます。
-          </p>
-        </a>
-
-        <a href="/services/system/" class="bg-white p-7 rounded-2xl border border-sand-300 hover:border-brand-600 hover:shadow-md transition space-y-2 block">
-          <div class="text-xs font-bold text-brand-700">03｜システム構築・業務自動化</div>
-          <h3 class="text-lg font-bold font-serif text-slate-900">Excel二重入力の解消・GAS/専用Webアプリ開発</h3>
-          <p class="text-xs sm:text-sm text-gray-600 leading-relaxed font-light">
-            紙伝票や複数スプレッドシートの手作業・二重転記を自動化。見積・受注・現場報告・請求まで一気通貫で連携する仕組みを構築します。
-          </p>
-        </a>
-
-        <a href="/services/marketing/" class="bg-white p-7 rounded-2xl border border-sand-300 hover:border-brand-600 hover:shadow-md transition space-y-2 block">
-          <div class="text-xs font-bold text-brand-700">04｜マーケティング・集客導線構築</div>
-          <h3 class="text-lg font-bold font-serif text-slate-900">地域検索（SEO）× 公式LINEによる自社集客基盤</h3>
-          <p class="text-xs sm:text-sm text-gray-600 leading-relaxed font-light">
-            ポータル広告や紹介頼みを脱却し、大垣市・岐阜県の見込み客がWebやLINEから継続的に問い合わせ・来店する導線を設計・構築します。
-          </p>
-        </a>
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {ogakiServices.map((item) => (
+          <a href={item.href} class="bg-white p-7 rounded-2xl border border-sand-300 hover:border-brand-600 hover:shadow-md transition space-y-2.5 flex flex-col justify-between">
+            <div class="space-y-2">
+              <div class="text-xs font-bold text-brand-700">{item.num}｜{item.tag}</div>
+              <h3 class="text-base sm:text-lg font-bold font-serif text-slate-900 leading-snug">{item.title}</h3>
+              <p class="text-xs sm:text-sm text-gray-600 leading-relaxed font-light">
+                {item.desc}
+              </p>
+            </div>
+            <div class="pt-3 text-xs font-bold text-brand-700">
+              サービス詳細を見る →
+            </div>
+          </a>
+        ))}
       </div>
     </div>
   </section>
@@ -229,6 +380,50 @@ const targetAreas = [
       </div>
     </div>
   </section>
+
+  <!-- お役立ち情報コラム導線 -->
+  {liveArticles.length > 0 && (
+    <section class="py-14 sm:py-18 bg-sand-100 border-b border-sand-200">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between mb-8 gap-3">
+          <div>
+            <span class="text-xs font-bold text-brand-700 bg-white px-3 py-1 rounded-full border border-sand-300">
+              MEDIA & INSIGHTS
+            </span>
+            <h2 class="text-xl sm:text-2xl font-bold font-serif text-slate-900 mt-2">
+              経営改善・業務効率化・DXの実務ノウハウ（お役立ち情報）
+            </h2>
+          </div>
+          <a href="/media/" class="text-xs sm:text-sm font-bold text-brand-700 hover:text-brand-900">
+            すべての記事を見る →
+          </a>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+          {liveArticles.map((art) => (
+            <a
+              href={`/media/${art.slug}/`}
+              class="bg-white rounded-2xl border border-sand-300 p-5 hover:border-brand-500 hover:shadow-md transition flex flex-col justify-between space-y-3"
+            >
+              <div class="space-y-2">
+                <span class="inline-block text-[11px] font-bold text-brand-700 bg-brand-50 px-2.5 py-0.5 rounded">
+                  {art.category}
+                </span>
+                <h3 class="text-sm sm:text-base font-bold font-serif text-slate-900 line-clamp-2">
+                  {art.title}
+                </h3>
+                <p class="text-xs text-gray-600 line-clamp-2 font-light">
+                  {art.summary}
+                </p>
+              </div>
+              <div class="text-xs font-bold text-brand-700 pt-2 border-t border-sand-100">
+                記事を読む →
+              </div>
+            </a>
+          ))}
+        </div>
+      </div>
+    </section>
+  )}
 
   <!-- 地域FAQ -->
   <section class="py-16 sm:py-20 bg-sand-50 border-b border-sand-200">

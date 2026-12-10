@@ -1,15 +1,32 @@
 ---
 import Layout from '../../layouts/Layout.astro';
+
+const serviceJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "Service",
+  "name": "業務改善・業務効率化・IT・DX・AI顧問",
+  "serviceType": "業務効率化・業務改善・仕組み化・DX・生成AI活用支援",
+  "provider": { "@id": "https://corp.mstcorp.info/#organization" },
+  "areaServed": [
+    { "@type": "City", "name": "大垣市" },
+    { "@type": "Place", "name": "西濃地域（岐阜県）" },
+    { "@type": "AdministrativeArea", "name": "岐阜県" },
+    { "@type": "Country", "name": "日本全国（オンライン対応）" }
+  ],
+  "url": "https://corp.mstcorp.info/services/it-dx/"
+};
 ---
 
 <Layout
-  title="業務改善・IT・DX・AI顧問｜岐阜県大垣市の有限会社MST（全国対応）"
-  description="岐阜県大垣市拠点・全国対応。業務の非効率や属人化を解消し、身の丈に合ったIT・DX・生成AIツールを定着させる顧問サービス。大垣・岐阜エリアは対面訪問も対応。"
+  title="業務改善・業務効率化・DX・AI顧問｜岐阜県大垣市の有限会社MST（全国対応）"
+  description="岐阜県大垣市拠点・全国対応。業務改善・業務効率化・業務の仕組み化・DX推進・生成AI活用を現場目線で定着支援する顧問サービス。大垣市・西濃・岐阜エリアは対面訪問も対応。"
+  keywords="業務効率化 大垣,業務改善 大垣,DX 大垣,AI 大垣,仕組化 大垣,仕組み化 大垣,大垣市 業務改善,生成AI導入 大垣,有限会社MST"
   breadcrumbs={[
     { name: 'ホーム', url: '/' },
     { name: '支援サービス一覧', url: '/services/' },
     { name: '業務改善・IT・DX・AI顧問', url: '/services/it-dx/' },
   ]}
+  jsonLd={serviceJsonLd}
 >
   <!-- ヒーロー -->
   <section class="bg-gradient-to-b from-brand-950 via-brand-900 to-slate-900 text-white py-16 sm:py-24 border-b border-brand-800">

@@ -23,7 +23,12 @@ import { loadKnowledgeItems } from '../../utils/storage';
 import { fetchMarketingAssets, type MarketingAsset } from '../../services/marketingAssetService';
 import type { KnowledgeItem } from '../../types/ai-president';
 import { RESEARCH_KIND_LABELS, type ResearchProduct, type ResearchReference } from '../../utils/contentResearchContext';
-import { buildOwnMediaArticlePrompt, type ArticleLengthMode, type ArticleToSnsDraftPayload } from '../../utils/articleSnsLink';
+import {
+  LOCAL_SEO_PRESETS,
+  buildOwnMediaArticlePrompt,
+  type ArticleLengthMode,
+  type ArticleToSnsDraftPayload,
+} from '../../utils/articleSnsLink';
 import {
   HP_RELATED_SERVICE_OPTIONS,
   resolveArticleRelatedServicePayload,
@@ -1719,7 +1724,7 @@ export const OwnMediaWorkspace: React.FC<{
                       <input
                         value={payload.keyword || ''}
                         onChange={(e) => setPayload((p) => ({ ...p, keyword: e.target.value }))}
-                        placeholder="例: 中小企業 AI 導入, 業務効率化"
+                        placeholder="例: 業務効率化 大垣, DX 大垣, AI 大垣"
                         className={cls}
                       />
                     </div>
@@ -1765,6 +1770,55 @@ export const OwnMediaWorkspace: React.FC<{
                           </option>
                         ))}
                       </select>
+                    </div>
+                  </div>
+
+                  {/* 地域SEO（大垣）キーワード＆テーマ クイックセット */}
+                  <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/50 p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-indigo-950">
+                        📍 地域SEO（大垣・西濃）狙いキーワードをワンクリック反映
+                      </span>
+                      <span className="text-[10px] text-indigo-700">
+                        押すと「狙うKW・カテゴリ・関連ページ」を自動セットします（タイトル空欄時はタイトル案も入力）
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {LOCAL_SEO_PRESETS.map((preset) => {
+                        const isActive = (payload.keyword || '').includes(preset.label);
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => {
+                              if (!title.trim()) {
+                                setTitle(preset.suggestedTitle);
+                              }
+                              setPayload((p) => ({
+                                ...p,
+                                keyword: preset.keyword,
+                                category: preset.category,
+                                slug: (p.slug || '').trim() || preset.suggestedSlug,
+                                relatedServiceName:
+                                  productId && (p.relatedServiceName || '').trim()
+                                    ? p.relatedServiceName
+                                    : preset.relatedServiceName,
+                                relatedServiceHref:
+                                  productId && (p.relatedServiceHref || '').trim()
+                                    ? p.relatedServiceHref
+                                    : preset.relatedServiceHref,
+                              }));
+                            }}
+                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                              isActive
+                                ? 'border-indigo-500 bg-indigo-600 text-white shadow-2xs'
+                                : 'border-indigo-200 bg-white text-indigo-900 hover:bg-indigo-100'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 
