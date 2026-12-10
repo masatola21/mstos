@@ -369,9 +369,17 @@ describe('OwnMedia Article Enrichment & Bidirectional SNS Sync Tests', () => {
       'AI 大垣',
       '開業支援 大垣',
       '新規事業の企画 大垣',
+      'ITツール 大垣',
+      '業務効率化ツール 大垣',
+      '業務システム開発 大垣',
+      '業務アプリ 大垣',
+      '仕組化実装 大垣',
     ]) {
       assert.ok(presetLabels.includes(required), `Missing local SEO preset: ${required}`);
     }
+    const mgmtPreset = LOCAL_SEO_PRESETS.find((p) => p.id === 'ogaki-management');
+    assert.ok(mgmtPreset?.keyword.includes('利益改善'));
+    assert.ok(!mgmtPreset?.keyword.includes('粗利改善'));
 
     const localPrompt = buildOwnMediaArticlePrompt({
       title: '【大垣市の中小企業向け】生成AIとDXで業務効率化を進める方法',
@@ -399,9 +407,39 @@ describe('OwnMedia Article Enrichment & Bidirectional SNS Sync Tests', () => {
     assert.ok(!generalPrompt.promptText.includes('【地域SEO（大垣市・西濃・岐阜）執筆ルール】'));
 
     const ogakiPageSrc = readFileSync(new URL('../hp/src/pages/ogaki.astro', import.meta.url), 'utf-8');
+    const systemPageSrc = readFileSync(new URL('../hp/src/pages/services/system.astro', import.meta.url), 'utf-8');
+    const itDxPageSrc = readFileSync(new URL('../hp/src/pages/services/it-dx.astro', import.meta.url), 'utf-8');
+    const itToolsPreset = LOCAL_SEO_PRESETS.find((p) => p.id === 'ogaki-it-tools');
+    assert.ok(itToolsPreset?.keyword.includes('ITツール 導入支援 大垣'));
+    assert.ok(itToolsPreset?.keyword.includes('ITツール 定着しない'));
+    const effToolsPreset = LOCAL_SEO_PRESETS.find((p) => p.id === 'ogaki-efficiency-tools');
+    assert.ok(effToolsPreset?.keyword.includes('中小企業 業務効率化ツール 選び方'));
+    const bizSysPreset = LOCAL_SEO_PRESETS.find((p) => p.id === 'ogaki-business-system');
+    assert.ok(bizSysPreset?.keyword.includes('業務システム開発 岐阜'));
+    assert.ok(bizSysPreset?.keyword.includes('小規模 業務システム開発'));
+
     assert.match(ogakiPageSrc, /業務効率化 大垣/);
     assert.match(ogakiPageSrc, /新規事業の企画 大垣/);
     assert.match(ogakiPageSrc, /開業支援 大垣/);
+    assert.match(ogakiPageSrc, /ITツール 大垣/);
+    assert.match(ogakiPageSrc, /ITツール 導入支援 大垣/);
+    assert.match(ogakiPageSrc, /業務効率化ツール 大垣/);
+    assert.match(ogakiPageSrc, /中小企業 業務効率化ツール 選び方/);
+    assert.match(ogakiPageSrc, /業務システム開発 大垣/);
+    assert.match(ogakiPageSrc, /業務システム開発 岐阜/);
+    assert.match(ogakiPageSrc, /小規模 業務システム開発/);
+    assert.match(ogakiPageSrc, /業務アプリ 大垣/);
+    assert.match(ogakiPageSrc, /仕組化実装 大垣/);
+    assert.match(systemPageSrc, /業務システム開発 大垣/);
+    assert.match(systemPageSrc, /業務システム開発 岐阜/);
+    assert.match(systemPageSrc, /小規模 業務システム開発/);
+    assert.match(systemPageSrc, /業務アプリ 大垣/);
+    assert.match(systemPageSrc, /業務効率化ツール 大垣/);
+    assert.match(systemPageSrc, /仕組化実装 大垣/);
+    assert.match(itDxPageSrc, /ITツール 大垣/);
+    assert.match(itDxPageSrc, /ITツール 導入支援 大垣/);
+    assert.match(itDxPageSrc, /ITツール 定着しない/);
+    assert.match(itDxPageSrc, /中小企業 業務効率化ツール 選び方/);
     assert.match(ogakiPageSrc, /OfferCatalog/);
     assert.match(ogakiPageSrc, /FAQPage/);
 

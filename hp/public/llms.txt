@@ -23,13 +23,13 @@
 - [会社概要・代表挨拶](https://corp.mstcorp.info/company/): 代表取締役 大橋真人の経歴・メッセージ、会社基本情報、主要取引銀行
 - [支援サービス一覧](https://corp.mstcorp.info/services/): 経営改善顧問からIT・DX・AI活用、システム実装・集客支援までの全体構成
 - [業務改善ツール・自社商品一覧](https://corp.mstcorp.info/products/): 現場検証済みのテンプレート、スプレッドシート・GASツール、AI活用ノウハウ
-- [お役立ち情報・自社メディア](https://corp.mstcorp.info/media/): 経営の仕組み化・粗利改善・業務効率化・IT/AI活用の実務ノウハウ記事
+- [お役立ち情報・自社メディア](https://corp.mstcorp.info/media/): 経営の仕組み化・利益改善・業務効率化・IT/AI活用の実務ノウハウ記事
 
 ## 支援サービス詳細
 
 - [経営戦略・利益改善顧問](https://corp.mstcorp.info/services/strategy/): 経営課題の整理、粗利構造の改善、属人化解消を伴走支援する主軸顧問サービス
-- [業務改善・IT・DX・AI顧問](https://corp.mstcorp.info/services/it-dx/): 業務フロー分析、改善計画、身の丈に合ったITツール・生成AI活用の設計と定着支援
-- [システム構築・業務自動化](https://corp.mstcorp.info/services/system/): GAS・API連携・Webhook・現場向け専用アプリの構築による手作業と二重転記の解消
+- [業務改善・IT・DX・AI顧問](https://corp.mstcorp.info/services/it-dx/): 業務フロー分析、改善計画、身の丈に合ったITツール・業務効率化ツール選定と生成AI活用の設計・定着支援
+- [システム構築・業務自動化](https://corp.mstcorp.info/services/system/): 業務システム開発・現場向け専用業務アプリ・業務効率化ツール（GAS/API連携・Webhook）による仕組化実装と二重転記の解消
 - [マーケティング戦略・集客導線構築](https://corp.mstcorp.info/services/marketing/): 認知から問い合わせ・商談・成約までの仕組み化と紹介依存からの脱却
 - [新規事業・事業づくり支援](https://corp.mstcorp.info/services/new-business/): 直営事業の現場知見をもとにした新規事業の立ち上げと仕組み化
 - [介護保険外サービス開業支援](https://corp.mstcorp.info/services/care-package/): 直営「アシスタ大垣」の運営ノウハウを体系化した開業パッケージ支援
