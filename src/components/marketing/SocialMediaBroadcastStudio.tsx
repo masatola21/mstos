@@ -751,6 +751,7 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針（方向性）】\n$
 ・ターゲット層: ${targetAudience || activeStrategyPolicy?.payload?.target || '中小企業経営者・事業責任者'}
 ・文章トーン: ${tone}
 ・誘導先URL: ${effectiveDestUrl || '（必要な場合のみ案内）'}
+・MSTの一貫した魅せ方（価値観の軸）: 「仕組み化や改善を続けるゴールは、社長がいなくても勝手に回る会社をつくり、次世代の後継者への事業承継やM&Aも選べる強い企業体質にすること」という視点をテーマに応じて自然に織り込む（不自然な押し付けはしない）。
 
 【媒体別ルール】
 - threads: 最大500字。1行目のフックと改行で読みやすく。
@@ -857,6 +858,7 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針（方向性）】\n$
 ・話し方トーン: ${videoTone}
 ・撮影・出演スタイル: ${videoSpeakerStyle}
 ・誘導先（CTA）: ${destinationUrl || '無料経営診断・LINE案内'}
+・MSTの一貫した魅せ方（価値観の軸）: 「仕組み化や改善を続けるゴールは、社長がいなくても勝手に回る会社をつくり、後継者への承継やM&Aの選択肢まで広げること」という視点をテーマや締め・アイデア案に自然に織り込む。
 
 【出力してほしいフォーマット】
 ${formatDescriptions}
@@ -1316,6 +1318,7 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
 ・作成スタイル: ${videoSpeakerStyle}
 ・誘導先（CTA）: ${destinationUrl || '無料経営診断・LINE案内'}
 ・SNS投稿を作成する媒体: ${targetPlatforms.join(', ')}
+・MSTの一貫した魅せ方（価値観の軸）: 「仕組み化や改善を続けるゴールは、社長がいなくても勝手に回る会社をつくり、将来の後継者への承継やM&Aも選べる強い企業にすること」というストーリーをテーマに応じて自然に反映する。
 
 【出力要件】
 1. shortVideo.aiVideoPrompt は「Vrew / NoLang / HeyGen / Sora / CapCut AI 等の動画生成AIへそのまま貼り付けて1発で60秒縦型動画(9:16)を作れる指示プロンプト」にすること。

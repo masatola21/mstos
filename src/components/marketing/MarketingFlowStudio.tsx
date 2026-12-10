@@ -228,7 +228,7 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
   const [welcomeHeading, setWelcomeHeading] = useState('大橋真人です。');
   const [welcomeSubheading, setWelcomeSubheading] = useState('LINE登録ありがとうございます。');
   const [welcomeIntro, setWelcomeIntro] = useState(
-    'MSTでは、中小企業の\n「経営の仕組み化×利益改善」と\n介護保険外サービスの開業を支援しています。'
+    'MSTでは、中小企業の「仕組み化×利益改善」で\n社長がいなくても回る会社づくりと\n介護保険外サービスの開業を支援しています。'
   );
   const [welcomeQuestion, setWelcomeQuestion] = useState('まず、どのようなご相談をご希望ですか？');
   const [welcomeInstruction, setWelcomeInstruction] = useState('ご希望に近いものをお選びください');
@@ -2855,7 +2855,7 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
                         value={welcomeIntro}
                         onChange={(e) => setWelcomeIntro(e.target.value)}
                         className="w-full min-h-[130px] bg-white border border-slate-200 rounded-lg p-3 text-slate-900 text-sm leading-relaxed focus:outline-none focus:border-purple-500 resize-y"
-                        placeholder="MSTでは、中小企業の「経営の仕組み化×利益改善」と介護保険外サービスの開業を支援しています。"
+                        placeholder="MSTでは、中小企業の「仕組み化×利益改善」で社長がいなくても回る会社づくりと介護保険外サービスの開業を支援しています。"
                       />
                     </div>
 

@@ -29,8 +29,8 @@ describe('Default MST & HP/LP/OS Knowledge Tests', () => {
     store.clear();
   });
 
-  it('DEFAULT_KNOWLEDGE_ITEMS cover company profile, services, care package, target industries, and OS workflow with scope=all', () => {
-    assert.equal(DEFAULT_KNOWLEDGE_ITEMS.length, 5);
+  it('DEFAULT_KNOWLEDGE_ITEMS cover company profile, services, care package, target industries, OS workflow, and exit vision with scope=all', () => {
+    assert.equal(DEFAULT_KNOWLEDGE_ITEMS.length, 6);
     for (const item of DEFAULT_KNOWLEDGE_ITEMS) {
       assert.equal(item.knowledgeAccess?.scope, 'all', `${item.id} should be accessible to all AIs`);
       assert.ok(item.title.length > 0);
@@ -42,12 +42,18 @@ describe('Default MST & HP/LP/OS Knowledge Tests', () => {
     assert.ok(joined.includes('介護保険外サービス開業パッケージ'));
     assert.ok(joined.includes('工事業') && joined.includes('店舗サービス業'));
     assert.ok(joined.includes('MST経営OS'));
+    assert.ok(joined.includes('社長がいなくても勝手に回る会社'));
+    assert.ok(joined.includes('後継者への承継・M&A') || joined.includes('事業承継'));
     assert.ok(MST_CORE_BUSINESS_PROFILE.includes('一緒に会社を成長させていく'));
     assert.ok(MST_CORE_BUSINESS_PROFILE.includes('必ず役に立てる'));
     assert.ok(MST_CORE_BUSINESS_PROFILE.includes('自分のため'));
+    assert.ok(MST_CORE_BUSINESS_PROFILE.includes('社長がいなくても勝手に回る会社'));
+    assert.ok(MST_CORE_BUSINESS_PROFILE.includes('後継者への事業承継'));
+    assert.ok(MST_CORE_BUSINESS_PROFILE.includes('M&A'));
     assert.ok(DEFAULT_KNOWLEDGE_ITEMS[0].content.includes('一緒に会社を成長させていく'));
     assert.ok(DEFAULT_KNOWLEDGE_ITEMS[0].content.includes('必ず役に立てる'));
     assert.ok(DEFAULT_KNOWLEDGE_ITEMS[0].content.includes('自分のため'));
+    assert.ok(DEFAULT_KNOWLEDGE_ITEMS[0].content.includes('社長がいなくても勝手に回る会社'));
   });
 
   it('buildSystemInstruction injects MST_CORE_BUSINESS_PROFILE for all AIs while preventing unsolicited pricing/sales claims', () => {
@@ -62,13 +68,14 @@ describe('Default MST & HP/LP/OS Knowledge Tests', () => {
     assert.ok(prompt.includes('一緒に会社を成長させていく'));
     assert.ok(prompt.includes('必ず役に立てる'));
     assert.ok(prompt.includes('自分のため'));
+    assert.ok(prompt.includes('社長がいなくても勝手に回る会社'));
     assert.ok(prompt.includes('サービス名や金額を勝手に断定'));
   });
 
   it('loadKnowledgeItems provides defaults for fresh browsers and seeds once for existing empty workspaces without resurrecting deletions', () => {
     assert.equal(hasLocalKnowledgeCache(), false);
     const fresh = loadKnowledgeItems();
-    assert.equal(fresh.length, 5);
+    assert.equal(fresh.length, 6);
 
     // Existing workspace previously saved empty array before seed feature existed
     store.clear();
@@ -77,17 +84,17 @@ describe('Default MST & HP/LP/OS Knowledge Tests', () => {
     assert.equal(hasSeededDefaultKnowledge(), false);
 
     const migrated = loadKnowledgeItems();
-    assert.equal(migrated.length, 5, 'Seeds official defaults once on existing workspace');
+    assert.equal(migrated.length, 6, 'Seeds official defaults once on existing workspace');
     assert.equal(hasSeededDefaultKnowledge(), true);
 
     // User intentionally deletes one default item and saves
     const afterDelete = migrated.filter((i) => i.id !== 'mst-default-os-workflow');
     saveKnowledgeItems(afterDelete);
     const reloaded = loadKnowledgeItems();
-    assert.equal(reloaded.length, 4, 'Deleted default item should not resurrect on reload');
+    assert.equal(reloaded.length, 5, 'Deleted default item should not resurrect on reload');
   });
 
-  it('seedMissingDefaultKnowledge safely upgrades untouched v1 company profile to v2 without overwriting user edits', () => {
+  it('seedMissingDefaultKnowledge safely upgrades untouched v1 company profile to v3 and adds exit vision without overwriting user edits', () => {
     const v1ProfileContent = `■ 会社基本情報
 ・会社名: 有限会社MST（MST Co., Ltd.）
 ・代表者: 代表取締役 大橋 真人
@@ -113,10 +120,12 @@ describe('Default MST & HP/LP/OS Knowledge Tests', () => {
       },
     ];
     const upgraded = seedMissingDefaultKnowledge(untouchedV1);
-    assert.equal(upgraded.length, 1);
+    assert.equal(upgraded.length, 2);
     assert.ok(upgraded[0].content.includes('一緒に会社を成長させていく'));
     assert.ok(upgraded[0].content.includes('必ず役に立てる'));
     assert.ok(upgraded[0].content.includes('自分のため'));
+    assert.ok(upgraded[0].content.includes('社長がいなくても勝手に回る会社'));
+    assert.equal(upgraded[1].id, 'mst-default-systematization-exit-vision');
 
     const customizedV1 = [
       {
@@ -126,6 +135,7 @@ describe('Default MST & HP/LP/OS Knowledge Tests', () => {
     ];
     const preserved = seedMissingDefaultKnowledge(customizedV1);
     assert.equal(preserved[0].content, customizedV1[0].content);
+    assert.ok(preserved.some((i) => i.id === 'mst-default-systematization-exit-vision'));
   });
 
   it('seedMissingDefaultKnowledge and upsertOfficialDefaultKnowledge preserve user items cleanly', () => {
@@ -141,17 +151,17 @@ describe('Default MST & HP/LP/OS Knowledge Tests', () => {
     };
 
     const seeded = seedMissingDefaultKnowledge([customItem]);
-    assert.equal(seeded.length, 6);
+    assert.equal(seeded.length, 7);
     assert.equal(seeded[0].id, 'custom-user-1');
 
-    // If at least one official default already exists, seedMissingDefaultKnowledge does not resurrect others
+    // If at least one official default already exists, seedMissingDefaultKnowledge does not resurrect older deleted items
     const partial = seeded.filter((i) => i.id !== 'mst-default-care-and-newbiz');
-    assert.equal(seedMissingDefaultKnowledge(partial).length, 5);
+    assert.equal(seedMissingDefaultKnowledge(partial).length, 6);
 
     // Explicit upsert restores missing official items and leaves custom item intact
     const upserted = upsertOfficialDefaultKnowledge(partial);
     assert.equal(upserted.addedCount, 1);
-    assert.equal(upserted.items.length, 6);
+    assert.equal(upserted.items.length, 7);
     assert.ok(upserted.items.some((i) => i.id === 'custom-user-1'));
   });
 
@@ -161,5 +171,8 @@ describe('Default MST & HP/LP/OS Knowledge Tests', () => {
 
     const careHit = selectKnowledgeContext(DEFAULT_KNOWLEDGE_ITEMS, '介護保険外開業パッケージの4つの柱を教えて', 'new_product');
     assert.ok(careHit.includes('介護保険外'));
+
+    const exitHit = selectKnowledgeContext(DEFAULT_KNOWLEDGE_ITEMS, '社長がいなくても勝手に回る会社にして後継者への承継やM&Aにつなげたい', 'president');
+    assert.ok(exitHit.includes('社長がいなくても勝手に回る会社') && exitHit.includes('M&A'));
   });
 });

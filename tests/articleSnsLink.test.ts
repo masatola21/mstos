@@ -411,4 +411,44 @@ describe('OwnMedia Article Enrichment & Bidirectional SNS Sync Tests', () => {
     );
     assert.ok(ownMediaSource.includes('LOCAL_SEO_PRESETS'));
   });
+
+  it('embeds the systematization -> self-running company -> succession/M&A goal across prompts, outreach copy, and HP pages', () => {
+    const articlePrompt = buildOwnMediaArticlePrompt({
+      title: '中小企業の業務仕組み化と自走組織づくり',
+      keyword: '仕組み化 大垣',
+      category: '経営改善・利益改善',
+      articleLength: 'standard',
+      knowledgeItems: [],
+      articles: [],
+      assets: [],
+      products: [],
+    });
+    assert.ok(articlePrompt.promptText.includes('社長がいなくても勝手に回る会社'));
+    assert.ok(articlePrompt.promptText.includes('M&A'));
+    assert.ok(articlePrompt.promptText.includes('後継者'));
+
+    const hpIndex = readFileSync(new URL('../hp/src/pages/index.astro', import.meta.url), 'utf-8');
+    const hpCompany = readFileSync(new URL('../hp/src/pages/company.astro', import.meta.url), 'utf-8');
+    const hpServices = readFileSync(new URL('../hp/src/pages/services/index.astro', import.meta.url), 'utf-8');
+    const hpStrategy = readFileSync(new URL('../hp/src/pages/services/strategy.astro', import.meta.url), 'utf-8');
+    const hpItDx = readFileSync(new URL('../hp/src/pages/services/it-dx.astro', import.meta.url), 'utf-8');
+    const hpOgaki = readFileSync(new URL('../hp/src/pages/ogaki.astro', import.meta.url), 'utf-8');
+
+    for (const pageSrc of [hpIndex, hpCompany, hpServices, hpStrategy, hpItDx, hpOgaki]) {
+      assert.ok(pageSrc.includes('社長がいなくても勝手に回る') || pageSrc.includes('社長がいなくても回る'));
+      assert.ok(pageSrc.includes('後継者'));
+      assert.ok(pageSrc.includes('M&A'));
+    }
+
+    const snsStudioSrc = readFileSync(
+      new URL('../src/components/marketing/SocialMediaBroadcastStudio.tsx', import.meta.url),
+      'utf-8',
+    );
+    const outreachSrc = readFileSync(
+      new URL('../src/utils/salesOutreachTemplates.ts', import.meta.url),
+      'utf-8',
+    );
+    assert.ok(snsStudioSrc.includes('社長がいなくても勝手に回る会社'));
+    assert.ok(outreachSrc.includes('社長がいなくても勝手に回る会社') && outreachSrc.includes('M&A'));
+  });
 });

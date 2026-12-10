@@ -1,12 +1,15 @@
 import type { KnowledgeItem } from '../types/ai-president';
 
-export const DEFAULT_KNOWLEDGE_SEED_VERSION = '2026-11-21-mst-v2';
+export const DEFAULT_KNOWLEDGE_SEED_VERSION = '2026-12-10-mst-v3';
 
 /**
  * 全AIに共通前提として常時共有する「有限会社MST ＆ 経営OS」の軽量コアプロフィール
  */
 export const MST_CORE_BUSINESS_PROFILE = `・会社名: 有限会社MST（代表取締役: 大橋真人 / 設立: 2005年 / 所在地: 岐阜県大垣市）
 ・事業の軸: 「経営の仕組み化 × 利益改善」。代表自身も実店舗サロン経営や介護保険外生活支援サービス「アシスタ大垣」等を直営し、戦略設計から現場で機能する仕組み構築・定着まで伴走する。
+・仕組み化・改善を続ける真のゴール:
+  業務の仕組み化や継続的な改善は、目先の効率化やコスト削減だけで終わらせるものではありません。
+  【STEP 1】仕組み化・業務改善を続ける → 【STEP 2】「社長がいなくても勝手に回る会社（自走組織）」をつくる → 【STEP 3】次世代の「後継者への事業承継」や企業価値を高めた「M&A」など、経営者が自社の未来を自由に選べる状態を実現すること。代表自身もM&Aによる事業承継を経験した実体験から、属人性をなくし誰が見ても引き継げる強い会社づくりまでを見据えて伴走する。
 ・MSTの最大の強み・原点:
   1) これまで自社で「自分のため」に本気で試行錯誤し、実際に機能させてきた仕組みと実業ノウハウそのものを提供できること。
   2) お客様と「一緒に会社を成長させていく」対等な伴走姿勢。
@@ -34,16 +37,7 @@ const COMPANY_PROFILE_CONTENT_V1 = `■ 会社基本情報
 ・コア方針: 「経営の仕組み化 × 利益改善」
 ・基本スタンス: すべてをシステム化するのではなく、人が担うべきことと仕組みで効率化すべきことを見極め、中小企業が無理なく運用・自走できる形に落とし込む。`;
 
-export const DEFAULT_KNOWLEDGE_ITEMS: KnowledgeItem[] = [
-  {
-    id: 'mst-default-company-profile',
-    title: '有限会社MST 会社概要・代表方針・強み（公式HPベース）',
-    category: 'business',
-    tags: ['MST', '会社概要', '代表方針', '強み', '公式HP'],
-    knowledgeAccess: { scope: 'all', roleIds: [] },
-    createdAt: BASE_TIMESTAMP,
-    updatedAt: BASE_TIMESTAMP,
-    content: `${COMPANY_PROFILE_CONTENT_V1}
+const COMPANY_PROFILE_CONTENT_V2 = `${COMPANY_PROFILE_CONTENT_V1}
 
 ■ 有限会社MSTの最大の強み・原点
 1. これまで自社で「自分のため」に実践・検証してきた仕組みそのもの
@@ -51,7 +45,22 @@ export const DEFAULT_KNOWLEDGE_ITEMS: KnowledgeItem[] = [
 2. お客様と「一緒に会社を成長させていく」伴走姿勢
 ・一方的にやり方を押し付けるのではなく、経営者と同じ目線に立ち、試行錯誤しながら一緒に会社を成長させていくパートナーであること。
 3. 「この領域では必ず役に立てる」という熱い想いと確信
-・経営の仕組み化・利益改善・現場のDX/AI定着という領域において、実体験に裏打ちされた「必ずお役に立てる」という強い情熱と責任感を持って向き合うこと。`,
+・経営の仕組み化・利益改善・現場のDX/AI定着という領域において、実体験に裏打ちされた「必ずお役に立てる」という強い情熱と責任感を持って向き合うこと。`;
+
+export const DEFAULT_KNOWLEDGE_ITEMS: KnowledgeItem[] = [
+  {
+    id: 'mst-default-company-profile',
+    title: '有限会社MST 会社概要・代表方針・強み（公式HPベース）',
+    category: 'business',
+    tags: ['MST', '会社概要', '代表方針', '強み', '自走化', '事業承継', 'M&A', '公式HP'],
+    knowledgeAccess: { scope: 'all', roleIds: [] },
+    createdAt: BASE_TIMESTAMP,
+    updatedAt: BASE_TIMESTAMP,
+    content: `${COMPANY_PROFILE_CONTENT_V2}
+
+■ 仕組み化・業務改善を続ける真のゴール
+・MSTが目指す最終到達点は「目先の時短やコスト削減」だけにとどまりません。
+・仕組み化と業務改善を継続することで「社長がいなくても勝手に回る会社（自走組織）」をつくり、その先にある「次世代の後継者への事業承継」や「高い企業価値で引き継ぐM&A」という選択肢を、経営者が余裕を持って選べる会社づくりを伴走支援します。`,
   },
   {
     id: 'mst-default-services-overview',
@@ -73,7 +82,7 @@ export const DEFAULT_KNOWLEDGE_ITEMS: KnowledgeItem[] = [
 
 ■ 契約・提供上の重要ルール
 ・「助言・設計中心の顧問」と「具体的な開発・制作作業（構築）」は対象範囲と費用を明確に区分して提案する。
-・導入の標準ステップ: (1)3分無料診断・ヒアリング → (2)ボトルネック特定 → (3)改善方針・ロードマップ提案 → (4)顧問または構築着手 → (5)現場定着・月次自走化。`,
+・導入の標準ステップ: (1)3分無料診断・ヒアリング → (2)ボトルネック特定 → (3)改善方針・ロードマップ提案 → (4)顧問または構築着手 → (5)現場定着・月次自走化（社長がいなくても回る会社づくり→承継・M&Aにも耐える体制へ）。`,
   },
   {
     id: 'mst-default-care-and-newbiz',
@@ -141,14 +150,38 @@ export const DEFAULT_KNOWLEDGE_ITEMS: KnowledgeItem[] = [
 4. 自動配信・CRM追客: ターゲットリスト・個別選択・直接アドレス入力によるメール/LINE一斉配信、およびシナリオステップ自動配信を運用。
 5. 公式HP/メディア連携: 商品・ツール掲載や記事公開、AI社長・9種類の専門役割AI・社内ナレッジ保管庫が全体を支援。`,
   },
+  {
+    id: 'mst-default-systematization-exit-vision',
+    title: '仕組み化・改善を続けるゴール：社長がいなくても回る会社と事業承継・M&A',
+    category: 'business',
+    tags: ['仕組み化', '改善のゴール', '社長がいなくても回る会社', '自走化', '事業承継', '後継者', 'M&A', '企業価値向上', '魅せ方'],
+    knowledgeAccess: { scope: 'all', roleIds: [] },
+    createdAt: BASE_TIMESTAMP + 5000,
+    updatedAt: BASE_TIMESTAMP + 5000,
+    content: `■ MSTが一貫して伝える「仕組み化・改善を続ける本当のゴール」
+1. ゴールは「目の前の時短」で終わらない
+・業務効率化やツール導入はあくまで入口。仕組み化と業務改善を継続する本当のゴールは、次の3ステップで会社の価値と経営者の自由を最大化すること。
+  STEP 1【仕組み化・改善を続ける】: 属人化を解き、粗利・顧客情報・業務フローを見える化して改善が回り続ける基盤をつくる。
+  STEP 2【社長がいなくても勝手に回る会社】: 社長の頭の中にあった判断基準や手順が仕組みに落ち、現場が自走。社長が日々の火消しや現場実務から解放され、利益と時間が手元に残る。
+  STEP 3【後継者への承継・M&Aという選択肢】: 「社長がいないと成り立たない会社」は引き継げず、買い手もつかない。逆に、仕組みで自走する高収益な会社になれば、親族や社員など「後継者へ安心して事業承継する」ことも、「高い企業価値でM&A（第三者承継）を実現する」ことも自由に選べる。
+
+■ 代表・大橋の実体験に根ざした納得感
+・代表自身もM&Aによる有限会社の事業承継や複数事業の立ち上げ・運営を経験。だからこそ「引き継ぐ側・買収する側から見て価値がある会社とは何か＝属人性がなく仕組みで利益が出る会社」であることを実務レベルで熟知している。
+
+■ 各「魅せ方（HP・記事・SNS・営業提案・商談）」での活用指針
+・HP / LP / 地域SEO記事: 「業務改善・DX・仕組み化の先にある理想の未来」として、社長不在で回る自走化と、後継者承継・M&Aにも選ばれる強い会社づくりを自然に訴求する。
+・SNS発信 / ステップ配信 / DM・提案書: 目の前の課題（二重入力・人手不足・粗利不明）への共感から入りつつ、「仕組み化を続けることで、社長がいなくても勝手に回る会社になり、後継者への承継やM&Aの選択肢まで広がる」という希望あるゴール像を伝える。`,
+  },
 ];
 
 export const DEFAULT_KNOWLEDGE_ID_PREFIX = 'mst-default-';
+const NEW_V3_DEFAULT_IDS = new Set(['mst-default-systematization-exit-vision']);
 
 /**
  * 既存一覧にまだ公式デフォルトナレッジが1件も入っていない場合は不足分を補完する。
- * また、既存の「会社概要(v1)」が未編集のまま残っている場合のみ強み追記版(v2)へ安全に更新する。
- * ユーザーが意図的に削除・編集した項目はそのまま尊重する。
+ * また、既存の「会社概要(v1/v2)」が未編集のまま残っている場合は最新版(v3)へ安全に更新し、
+ * v3で新設された公式ビジョンナレッジが未登録であれば追加する。
+ * ユーザーが意図的に削除・編集した既存項目はそのまま尊重する。
  */
 export function seedMissingDefaultKnowledge(existingItems: KnowledgeItem[]): KnowledgeItem[] {
   const latestProfile = DEFAULT_KNOWLEDGE_ITEMS[0];
@@ -156,7 +189,10 @@ export function seedMissingDefaultKnowledge(existingItems: KnowledgeItem[]): Kno
   if (hasAnyOfficialDefault) {
     let changed = false;
     const upgraded = existingItems.map((item) => {
-      if (item.id === latestProfile.id && item.content === COMPANY_PROFILE_CONTENT_V1) {
+      if (
+        item.id === latestProfile.id &&
+        (item.content === COMPANY_PROFILE_CONTENT_V1 || item.content === COMPANY_PROFILE_CONTENT_V2)
+      ) {
         changed = true;
         return {
           ...item,
@@ -169,6 +205,17 @@ export function seedMissingDefaultKnowledge(existingItems: KnowledgeItem[]): Kno
       }
       return item;
     });
+    const existingIds = new Set(upgraded.map((item) => item.id));
+    const newlyAddedInV3 = DEFAULT_KNOWLEDGE_ITEMS
+      .filter((item) => NEW_V3_DEFAULT_IDS.has(item.id) && !existingIds.has(item.id))
+      .map((item) => ({
+        ...item,
+        tags: [...item.tags],
+        knowledgeAccess: item.knowledgeAccess ? { ...item.knowledgeAccess } : undefined,
+      }));
+    if (newlyAddedInV3.length > 0) {
+      return [...upgraded, ...newlyAddedInV3];
+    }
     return changed ? upgraded : existingItems;
   }
   const existingIds = new Set(existingItems.map((item) => item.id));
