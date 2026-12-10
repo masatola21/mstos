@@ -290,7 +290,8 @@ async function callGemini(
   }
 
   let allowThinkingConfig = Boolean(isGemini3or4 && request.thinkingLevel);
-  const maxAttempts = options.hasRemainingFallback ? 2 : 2;
+  // 次のフォールバック候補が残っている場合は、混雑中の同モデル再試行に時間を使わず即座に次モデルへ切り替える
+  const maxAttempts = options.hasRemainingFallback ? 1 : 2;
   let lastError: unknown = null;
   let extraThinkingRetryUsed = false;
 
@@ -516,6 +517,38 @@ async function callTarget(
     : callOpenAiCompatible(target, request, onText, options);
 }
 
+export function buildEffectiveFallbackChain(
+  setting: AIModelSetting,
+  options: {
+    configuredProviders?: Partial<Record<AIProviderId, boolean>>;
+    hasBinaryImages?: boolean;
+  } = {}
+): AIModelTarget[] {
+  const isConfigured = (provider: AIProviderId) =>
+    options.configuredProviders ? Boolean(options.configuredProviders[provider]) : isProviderConfigured(provider);
+
+  const chain = buildModelChain(setting);
+  const seen = new Set(chain.map((t) => `${t.provider}:${t.model}`));
+  const effectiveChain = [...chain];
+
+  const appendIfConfigured = (target: AIModelTarget) => {
+    const key = `${target.provider}:${target.model}`;
+    if (seen.has(key) || !isConfigured(target.provider)) return;
+    seen.add(key);
+    effectiveChain.push(target);
+  };
+
+  // Gemini 3.x 系が高負荷 (503) の場合、同世代軽量版 → 2.5系 → 別プロバイダー (Groq / OpenRouter) へ自動迂回
+  appendIfConfigured({ provider: 'gemini', model: 'gemini-3.1-flash-lite' });
+  appendIfConfigured({ provider: 'gemini', model: 'gemini-2.5-flash' });
+  if (!options.hasBinaryImages) {
+    appendIfConfigured({ provider: 'groq', model: 'llama-3.3-70b-versatile' });
+  }
+  appendIfConfigured({ provider: 'openrouter', model: 'openrouter/auto' });
+
+  return effectiveChain;
+}
+
 /**
  * 主モデル→切り替え先の順に実行する。
  * 切り替えるのは「まだ1文字も出力していない段階での失敗」のみ。
@@ -526,16 +559,10 @@ export async function runWithFallback(
   request: ProviderRequest,
   onText: (chunk: string) => void = () => {}
 ): Promise<ProviderResult> {
-  const chain = buildModelChain(setting);
-
-  // Gemini を利用しており、かつ gemini-3.1-flash-lite がチェーンに含まれていない場合、
-  // 503 高負荷スパイク時の自律復旧用として軽量モデルをフォールバック候補に追加
-  const hasGemini = chain.some((t) => t.provider === 'gemini');
-  const hasFlashLite = chain.some((t) => t.provider === 'gemini' && t.model === 'gemini-3.1-flash-lite');
-  const effectiveChain = [...chain];
-  if (hasGemini && !hasFlashLite && isProviderConfigured('gemini')) {
-    effectiveChain.push({ provider: 'gemini', model: 'gemini-3.1-flash-lite' });
-  }
+  const hasBinaryImages = request.messages.some((m) =>
+    m.attachments?.some((att) => att.kind === 'image' && Boolean(att.dataBase64))
+  );
+  const effectiveChain = buildEffectiveFallbackChain(setting, { hasBinaryImages });
 
   const deadlineMs = Date.now() + TOTAL_REQUEST_BUDGET_MS;
   const failures: Array<{ target: AIModelTarget; reason: string }> = [];

@@ -104,35 +104,62 @@ interface ModelSettingEditorProps {
   statuses: ProviderStatus[] | null;
 }
 
-export const ModelSettingEditor: React.FC<ModelSettingEditorProps> = ({ value, onChange, statuses }) => (
-  <div className="space-y-3">
-    <TargetRow
-      label="使用するモデル"
-      target={value.primary}
-      statuses={statuses}
-      onChange={(primary) => onChange({ ...value, primary })}
-    />
-    {value.fallbacks.map((fallback, index) => (
+export const ModelSettingEditor: React.FC<ModelSettingEditorProps> = ({ value, onChange, statuses }) => {
+  const existingKeys = new Set(
+    [value.primary, ...value.fallbacks].map((t) => `${t.provider}:${t.model}`)
+  );
+
+  const pickNextFallback = (): AIModelTarget => {
+    const candidates: AIModelTarget[] = [
+      { provider: 'gemini', model: 'gemini-3.1-flash-lite' },
+      { provider: 'gemini', model: 'gemini-2.5-flash' },
+      { provider: 'groq', model: AI_PROVIDERS.groq.suggestedModels[0] },
+      { provider: 'openrouter', model: AI_PROVIDERS.openrouter.suggestedModels[0] },
+    ];
+    const configuredUnused = candidates.find((c) => {
+      if (existingKeys.has(`${c.provider}:${c.model}`)) return false;
+      const st = statuses?.find((s) => s.id === c.provider);
+      return st ? st.configured : true;
+    });
+    if (configuredUnused) return configuredUnused;
+    return (
+      candidates.find((c) => !existingKeys.has(`${c.provider}:${c.model}`)) ?? {
+        provider: 'groq',
+        model: AI_PROVIDERS.groq.suggestedModels[0],
+      }
+    );
+  };
+
+  return (
+    <div className="space-y-3">
       <TargetRow
-        key={index}
-        label={`切り替え先 ${index + 1}（上のモデルが失敗したとき）`}
-        target={fallback}
+        label="使用するモデル"
+        target={value.primary}
         statuses={statuses}
-        onChange={(next) => onChange({ ...value, fallbacks: value.fallbacks.map((f, i) => (i === index ? next : f)) })}
-        onRemove={() => onChange({ ...value, fallbacks: value.fallbacks.filter((_, i) => i !== index) })}
+        onChange={(primary) => onChange({ ...value, primary })}
       />
-    ))}
-    {value.fallbacks.length < MAX_FALLBACKS && (
-      <button
-        type="button"
-        onClick={() => onChange({ ...value, fallbacks: [...value.fallbacks, { provider: 'groq', model: AI_PROVIDERS.groq.suggestedModels[0] }] })}
-        className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 shadow-2xs transition-colors cursor-pointer"
-      >
-        <Plus className="h-3.5 w-3.5" /> 切り替え先を追加
-      </button>
-    )}
-    <p className="text-[11px] leading-5 text-slate-500">
-      上限到達・エラー・タイムアウトなどで応答が始まらなかったときだけ、上から順に次のモデルへ切り替えます。会話履歴と指示文はそのまま引き継がれます。
-    </p>
-  </div>
-);
+      {value.fallbacks.map((fallback, index) => (
+        <TargetRow
+          key={index}
+          label={`切り替え先 ${index + 1}（上のモデルが失敗したとき）`}
+          target={fallback}
+          statuses={statuses}
+          onChange={(next) => onChange({ ...value, fallbacks: value.fallbacks.map((f, i) => (i === index ? next : f)) })}
+          onRemove={() => onChange({ ...value, fallbacks: value.fallbacks.filter((_, i) => i !== index) })}
+        />
+      ))}
+      {value.fallbacks.length < MAX_FALLBACKS && (
+        <button
+          type="button"
+          onClick={() => onChange({ ...value, fallbacks: [...value.fallbacks, pickNextFallback()] })}
+          className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 shadow-2xs transition-colors cursor-pointer"
+        >
+          <Plus className="h-3.5 w-3.5" /> 切り替え先を追加
+        </button>
+      )}
+      <p className="text-[11px] leading-5 text-slate-500">
+        混雑（503）・上限到達・タイムアウト等で応答が始まらなかったときだけ、上から順に次のモデルへ自動で切り替えます（会話履歴と指示文も引き継がれます）。なお、サーバー側にAPIキーが設定されている別モデル／別プロバイダー（Gemini 2.5 Flash・Groq・OpenRouter）があれば、未登録でも自動迂回候補として機能します。
+      </p>
+    </div>
+  );
+};

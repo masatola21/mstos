@@ -27,7 +27,7 @@ export const AI_PROVIDERS: Record<AIProviderId, AIProviderInfo> = {
     id: 'gemini',
     label: 'Google Gemini',
     envKey: 'GEMINI_API_KEY',
-    suggestedModels: ['gemini-3.8-flash', 'gemini-3.1-flash-lite', 'gemini-flash-latest'],
+    suggestedModels: ['gemini-3.8-flash', 'gemini-3.1-flash-lite', 'gemini-2.5-flash', 'gemini-flash-latest'],
     pricingUrl: 'https://ai.google.dev/gemini-api/docs/pricing',
   },
   groq: {
@@ -47,11 +47,14 @@ export const AI_PROVIDERS: Record<AIProviderId, AIProviderInfo> = {
 };
 
 export const AI_PROVIDER_IDS = Object.keys(AI_PROVIDERS) as AIProviderId[];
-export const MAX_FALLBACKS = 2;
+export const MAX_FALLBACKS = 4;
 
 export const DEFAULT_MODEL_SETTING: AIModelSetting = {
   primary: { provider: 'gemini', model: 'gemini-3.8-flash' },
-  fallbacks: [{ provider: 'gemini', model: 'gemini-3.1-flash-lite' }],
+  fallbacks: [
+    { provider: 'gemini', model: 'gemini-3.1-flash-lite' },
+    { provider: 'gemini', model: 'gemini-2.5-flash' },
+  ],
 };
 
 const MODEL_NAME_PATTERN = /^[A-Za-z0-9._:/\-]{1,120}$/;

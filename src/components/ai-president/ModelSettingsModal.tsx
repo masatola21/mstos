@@ -60,7 +60,7 @@ export const ModelSettingsModal: React.FC<ModelSettingsModalProps> = ({ defaultS
             </div>
           ))}
           <p className="text-[11px] leading-5 text-slate-500 pt-1">
-            キーはブラウザには保存されず、サーバーの環境変数（.env）で管理します。追加・変更後はサーバーを再起動してください。
+            キーはブラウザには保存されず、サーバーの環境変数（Vercel等）で管理します。<code className="px-1 bg-slate-100 rounded border border-slate-200">GROQ_API_KEY</code> や <code className="px-1 bg-slate-100 rounded border border-slate-200">OPENROUTER_API_KEY</code> を設定しておくと、Gemini高負荷（503）時に自動で別プロバイダーへ迂回します。
           </p>
         </section>
 
