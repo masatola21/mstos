@@ -7,8 +7,14 @@ const { sectionBg = 'sand' } = Astro.props;
 
 const episodes = [
   {
+    ep: 0,
+    src: '/images/manga-cover.webp',
+    title: '表紙：自己紹介',
+    alt: '漫画で自己紹介 表紙 有限会社MST 代表取締役 大橋真人 経営の仕組み化×利益改善',
+  },
+  {
     ep: 1,
-    src: '/images/manga-ep1.webp',
+    src: '/images/manga-ep1.webp?v=2',
     title: '25歳、Web事業を立ち上げた',
     alt: '自己紹介漫画1話 25歳、Web事業を立ち上げた',
   },
@@ -78,7 +84,7 @@ const bgClass = sectionBg === 'white' ? 'bg-white' : 'bg-sand-50';
       class="max-w-[560px] mx-auto outline-none"
       role="region"
       aria-roledescription="carousel"
-      aria-label="漫画で自己紹介（全8話）"
+      aria-label="漫画で自己紹介（表紙＋全8話）"
       tabindex="0"
     >
       <!-- カルーセル本体 + PC左右矢印 -->
@@ -168,7 +174,7 @@ const bgClass = sectionBg === 'white' ? 'bg-white' : 'bg-sand-50';
                 data-manga-dot={idx}
                 role="tab"
                 aria-selected={idx === 0 ? 'true' : 'false'}
-                aria-label={`第${ep.ep}話：${ep.title}`}
+                aria-label={ep.ep === 0 ? '表紙：自己紹介' : `第${ep.ep}話：${ep.title}`}
                 class="w-7 h-10 flex items-center justify-center group focus-visible:outline-none"
               >
                 <span
