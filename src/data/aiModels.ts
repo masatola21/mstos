@@ -41,7 +41,7 @@ export const AI_PROVIDERS: Record<AIProviderId, AIProviderInfo> = {
     id: 'openrouter',
     label: 'OpenRouter',
     envKey: 'OPENROUTER_API_KEY',
-    suggestedModels: ['openrouter/auto', 'meta-llama/llama-3.3-70b-instruct:free'],
+    suggestedModels: ['openai/gpt-4o-mini', 'google/gemini-2.5-flash', 'openrouter/auto', 'meta-llama/llama-3.3-70b-instruct:free'],
     pricingUrl: 'https://openrouter.ai/pricing',
   },
 };

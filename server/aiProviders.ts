@@ -53,9 +53,9 @@ export interface ProviderResult {
  * Vercel Serverless Function の maxDuration (60秒) 内で確実にフォールバック・応答完了させるための総予算。
  * 認証やDB確認のオーバーヘッドを除いた 50秒 を上限とする。
  */
-export const TOTAL_REQUEST_BUDGET_MS = 50_000;
-export const FIRST_TOKEN_TIMEOUT_WITH_FALLBACK_MS = 16_000;
-export const FIRST_TOKEN_TIMEOUT_LAST_RESORT_MS = 28_000;
+export const TOTAL_REQUEST_BUDGET_MS = 56_000;
+export const FIRST_TOKEN_TIMEOUT_WITH_FALLBACK_MS = 9_000;
+export const FIRST_TOKEN_TIMEOUT_LAST_RESORT_MS = 22_000;
 export const MIN_ATTEMPT_BUDGET_MS = 3_000;
 const NO_USAGE: ProviderUsage = { promptTokens: null, candidatesTokens: null, totalTokens: null, status: 'unacquired' };
 
@@ -429,6 +429,7 @@ async function callOpenAiCompatible(
         stream: true,
         stream_options: { include_usage: true },
         temperature: request.temperature,
+        ...(target.provider === 'openrouter' ? { provider: { sort: 'throughput' } } : {}),
         messages: [
           ...(request.systemInstruction ? [{ role: 'system', content: request.systemInstruction }] : []),
           ...request.messages.map((m) => {
@@ -538,12 +539,13 @@ export function buildEffectiveFallbackChain(
     effectiveChain.push(target);
   };
 
-  // Gemini 3.x 系が高負荷 (503) の場合、同世代軽量版 → 2.5系 → 別プロバイダー (Groq / OpenRouter) へ自動迂回
+  // Gemini 3.x 系が高負荷 (503) の場合、同世代軽量版 → 2.5系 → 別プロバイダー (Groq / OpenRouter 高速モデル) へ自動迂回
   appendIfConfigured({ provider: 'gemini', model: 'gemini-3.1-flash-lite' });
   appendIfConfigured({ provider: 'gemini', model: 'gemini-2.5-flash' });
   if (!options.hasBinaryImages) {
     appendIfConfigured({ provider: 'groq', model: 'llama-3.3-70b-versatile' });
   }
+  appendIfConfigured({ provider: 'openrouter', model: 'openai/gpt-4o-mini' });
   appendIfConfigured({ provider: 'openrouter', model: 'openrouter/auto' });
 
   return effectiveChain;

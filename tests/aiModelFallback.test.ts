@@ -139,6 +139,7 @@ describe('AI Model Fallback & Error Handling Tests', () => {
         'gemini:gemini-3.1-flash-lite',
         'gemini:gemini-2.5-flash',
         'groq:llama-3.3-70b-versatile',
+        'openrouter:openai/gpt-4o-mini',
         'openrouter:openrouter/auto',
       ]
     );
@@ -150,6 +151,7 @@ describe('AI Model Fallback & Error Handling Tests', () => {
     });
     assert.ok(!withImages.some((t) => t.provider === 'groq'));
     assert.ok(withImages.some((t) => t.provider === 'gemini' && t.model === 'gemini-2.5-flash'));
+    assert.ok(withImages.some((t) => t.provider === 'openrouter' && t.model === 'openai/gpt-4o-mini'));
     assert.ok(withImages.some((t) => t.provider === 'openrouter' && t.model === 'openrouter/auto'));
 
     // When only Gemini is configured, does not append unconfigured Groq/OpenRouter
