@@ -69,4 +69,17 @@ assert.ok(r4.inputContext.includes('失敗談を交えて'));
 assert.ok(r4.inputContext.includes('創作せず'));
 console.log('  -> PASSED: theme/angle and anti-fabrication guard are present.');
 
+// Test 5: includeProductPricing: false の場合は商品料金を出力に含めない
+const r5 = buildAutoContentContext({
+  theme: '採用の仕組み化',
+  knowledgeItems: knowledge,
+  articles: [],
+  assets: [],
+  products: [{ id: 'p1', product_name: '採用支援パッケージ', description: '採用の仕組み化を支援', initial_fee: 300000, monthly_fee: 50000 }],
+  includeProductPricing: false,
+});
+assert.ok(r5.inputContext.includes('採用支援パッケージ'));
+assert.ok(!r5.inputContext.includes('300,000円') && !r5.inputContext.includes('50,000円'), 'includeProductPricing: false で料金を除外');
+console.log('  -> PASSED: includeProductPricing: false omits product pricing.');
+
 console.log('=== Content Research Context tests passed ===');

@@ -350,6 +350,7 @@ export function buildOwnMediaArticlePrompt(params: {
     maxAssets: 3,
     maxProducts: 2,
     maxSnsAccounts: 2,
+    includeProductPricing: false,
   });
 
   // Explicit knowledge item chosen by user (deduplicated against autoContext)
@@ -376,18 +377,6 @@ export function buildOwnMediaArticlePrompt(params: {
           : '',
         params.selectedProduct.target_customer
           ? `想定顧客: ${String(params.selectedProduct.target_customer).slice(0, 300)}`
-          : '',
-        params.selectedProduct.initial_fee || params.selectedProduct.monthly_fee
-          ? `料金目安: ${[
-              params.selectedProduct.initial_fee
-                ? `初期 ${Number(params.selectedProduct.initial_fee).toLocaleString('ja-JP')}円`
-                : '',
-              params.selectedProduct.monthly_fee
-                ? `月額 ${Number(params.selectedProduct.monthly_fee).toLocaleString('ja-JP')}円`
-                : '',
-            ]
-              .filter(Boolean)
-              .join(' / ')}`
           : '',
       ]
         .filter(Boolean)
@@ -465,6 +454,7 @@ export function buildOwnMediaArticlePrompt(params: {
     '',
     '【執筆品質ガード】',
     '- 提供された社内ナレッジ・商品情報・メモ・集客戦略にある事実や視点を積極的に織り込み、一般論だけで終わらせないこと。',
+    '- 【原則：価格・料金には触れない】記事本文・Q&A（FAQ）・まとめ等では、原則としてサービスの具体的な価格・初期費用・月額費用・見積金額には触れないでください。社内ナレッジや商品資料に金額が記載されていても記事内には書かず、「企業規模や課題・支援範囲に応じて個別にご提案します（初回無料相談にてご案内）」といった自然な表現に留めてください。',
     '- 資料やナレッジに記載されていない具体的な顧客社名・架空の導入数値・未確認の統計データは創作せず、実践例や思考手順・チェックリストとして丁寧に表現すること。',
     '- 見出しはMarkdown形式（## H2、### H3）と箇条書き・太字を活用し、Webで流し読みしても要点が頭に入る構成にすること。',
     '- MSTの一貫した魅せ方（価値観の軸）：目の前の業務改善や仕組み化を「単なる時短・コスト削減」で終わらせず、「仕組み化や改善を続けるゴールは、社長がいなくても勝手に回る会社（自走化）をつくり、将来の後継者への事業承継や高い企業価値でのM&Aを選べる状態をつくること」という前向きなゴール像をテーマに応じて自然に織り込んでください。',

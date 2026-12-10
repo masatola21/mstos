@@ -92,7 +92,10 @@ describe('OwnMedia Article Enrichment & Bidirectional SNS Sync Tests', () => {
     assert.match(result.promptText, /3,500〜5,000文字/);
     assert.match(result.promptText, /介護保険外ビジネスパッケージ/);
     assert.match(result.promptText, /地域調査から営業マニュアルまで一式提供/);
-    assert.match(result.promptText, /初期 300,000円 \/ 月額 50,000円/);
+    assert.ok(!result.promptText.includes('300,000円'), 'Blog article prompt must omit initial fee');
+    assert.ok(!result.promptText.includes('50,000円'), 'Blog article prompt must omit monthly fee');
+    assert.ok(!result.promptText.includes('料金目安:'), 'Blog article prompt must omit pricing section');
+    assert.match(result.promptText, /価格・料金には触れない/);
     assert.match(result.promptText, /保険内だけでは人件費高騰に追いつかない/);
     assert.match(result.knowledgeContext, /介護事業所の自費サービス立ち上げ手順/);
     assert.ok(!result.knowledgeContext.includes('非公開の役員報酬データ'), 'President-only knowledge must stay excluded');

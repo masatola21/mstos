@@ -61,6 +61,8 @@ export interface AutoContentContextInput {
   maxAssets?: number;
   maxProducts?: number;
   maxSnsAccounts?: number;
+  /** 商品料金（initial_fee / monthly_fee）を出力に含めるか（既定 true。ブログ記事等では false 推奨） */
+  includeProductPricing?: boolean;
 }
 
 export interface AutoContentContextResult {
@@ -230,12 +232,15 @@ export function buildAutoContentContext(input: AutoContentContextInput): AutoCon
 
   rankedProducts.forEach(({ item: p, score }) => {
     references.push({ kind: 'product', id: p.id, title: p.product_name, score });
-    const fees = [
-      p.initial_fee ? `初期費用 ${Number(p.initial_fee).toLocaleString('ja-JP')}円` : '',
-      p.monthly_fee ? `月額 ${Number(p.monthly_fee).toLocaleString('ja-JP')}円` : '',
-    ]
-      .filter(Boolean)
-      .join(' / ');
+    const fees =
+      input.includeProductPricing === false
+        ? ''
+        : [
+            p.initial_fee ? `初期費用 ${Number(p.initial_fee).toLocaleString('ja-JP')}円` : '',
+            p.monthly_fee ? `月額 ${Number(p.monthly_fee).toLocaleString('ja-JP')}円` : '',
+          ]
+            .filter(Boolean)
+            .join(' / ');
     sourceBlocks.push(
       [
         `【商品・サービス: ${p.product_name}】`,
