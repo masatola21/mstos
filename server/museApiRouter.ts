@@ -225,12 +225,33 @@ async function resolveWriteAuth(
   };
 }
 
+function isMissingColumnError(err: any): boolean {
+  if (!err) return false;
+  const code = String(err.code || '');
+  const msg = String(err.message || '');
+  return code === '42703' || code === 'PGRST204' || /column|schema cache/i.test(msg);
+}
+
+async function runSchemaResilientList(
+  primary: () => PromiseLike<{ data: any[] | null; error: any }>,
+  fallback: () => PromiseLike<{ data: any[] | null; error: any }>,
+): Promise<any[]> {
+  const res = await primary();
+  if (!res.error) return res.data || [];
+  if (isMissingColumnError(res.error)) {
+    const fb = await fallback();
+    if (!fb.error) return fb.data || [];
+    throw fb.error;
+  }
+  throw res.error;
+}
+
 async function fetchUserSummaryRaw(
   userClient: SupabaseClient,
   ownerId: string,
 ): Promise<RawMuseSummaryPayload> {
   const [
-    dealsRes,
+    dealsData,
     leadsCountRes,
     customersCountRes,
     invoicesRes,
@@ -239,11 +260,14 @@ async function fetchUserSummaryRaw(
     museQueueRes,
     lineMsgRes,
     lineFriendsRes,
-    emailUnreadRes,
-    formsRes,
+    emailUnreadData,
+    formsData,
     dismissedRes,
   ] = await Promise.all([
-    userClient.from('deals').select('id,proposal_plan_name,total_amount,proposal_status,status'),
+    runSchemaResilientList(
+      () => userClient.from('deals').select('id,proposal_plan_name,total_amount,proposal_status,status'),
+      () => userClient.from('deals').select('*'),
+    ),
     userClient.from('leads').select('id', { count: 'exact', head: true }),
     userClient.from('customers').select('id', { count: 'exact', head: true }),
     userClient
@@ -260,19 +284,34 @@ async function fetchUserSummaryRaw(
       .order('received_at', { ascending: false })
       .limit(400),
     userClient.from('line_friends').select('line_user_id,display_name'),
-    userClient
-      .from('email_inbox_messages')
-      .select('id,from_email,subject,received_at,is_read')
-      .eq('owner_id', ownerId)
-      .eq('is_read', false)
-      .order('received_at', { ascending: false })
-      .limit(200),
-    userClient
-      .from('diagnosis_submissions')
-      .select('id,respondent_name,respondent_email,respondent_company_name,submitted_at,diagnosis_forms(name)')
-      .eq('status', 'received')
-      .order('submitted_at', { ascending: true })
-      .limit(200),
+    (async () => {
+      const res = await userClient
+        .from('email_inbox_messages')
+        .select('id,from_email,subject,received_at,is_read')
+        .eq('owner_id', ownerId)
+        .eq('is_read', false)
+        .order('received_at', { ascending: false })
+        .limit(200);
+      if (res.error && isMissingColumnError(res.error)) return [];
+      if (res.error) throw res.error;
+      return res.data || [];
+    })(),
+    runSchemaResilientList(
+      () =>
+        userClient
+          .from('diagnosis_submissions')
+          .select('id,respondent_name,respondent_email,respondent_company_name,submitted_at,diagnosis_forms(name)')
+          .eq('status', 'received')
+          .order('submitted_at', { ascending: true })
+          .limit(200),
+      () =>
+        userClient
+          .from('diagnosis_submissions')
+          .select('id,respondent_name,respondent_email,submitted_at,diagnosis_forms(name)')
+          .eq('status', 'received')
+          .order('submitted_at', { ascending: true })
+          .limit(200),
+    ),
     userClient
       .from('automation_controls')
       .select('reason')
@@ -280,13 +319,13 @@ async function fetchUserSummaryRaw(
       .maybeSingle(),
   ]);
 
-  const formsReceived = (formsRes.data || []).map((s: any) => ({
+  const formsReceived = formsData.map((s: any) => ({
     ...s,
     form_name: Array.isArray(s.diagnosis_forms) ? s.diagnosis_forms[0]?.name : s.diagnosis_forms?.name || null,
   }));
 
   return {
-    deals: dealsRes.data || [],
+    deals: dealsData,
     leads_count: Number(leadsCountRes.count || 0),
     customers_count: Number(customersCountRes.count || 0),
     invoices: invoicesRes.data || [],
@@ -296,7 +335,7 @@ async function fetchUserSummaryRaw(
     line_messages: lineMsgRes.data || [],
     line_friends: lineFriendsRes.data || [],
     line_dismissed_raw: dismissedRes.data?.reason || null,
-    email_unread: emailUnreadRes.data || [],
+    email_unread: emailUnreadData,
     forms_received: formsReceived,
   };
 }
@@ -306,7 +345,7 @@ async function fetchUserInboxRaw(
   ownerId: string,
   limit: number,
 ): Promise<RawMuseInboxPayload> {
-  const [lineMsgRes, lineFriendsRes, emailUnreadRes, formsRes, dismissedRes] = await Promise.all([
+  const [lineMsgRes, lineFriendsRes, emailUnreadData, formsData, dismissedRes] = await Promise.all([
     userClient
       .from('line_inbox_messages')
       .select('id,line_event_id,direction,contact_id,line_user_id,body,status,received_at')
@@ -314,21 +353,36 @@ async function fetchUserInboxRaw(
       .order('received_at', { ascending: false })
       .limit(400),
     userClient.from('line_friends').select('line_user_id,display_name,contact_id,status,consent_status'),
-    userClient
-      .from('email_inbox_messages')
-      .select('id,from_email,to_emails,subject,text_body,html_body,received_at,is_read')
-      .eq('owner_id', ownerId)
-      .eq('is_read', false)
-      .order('received_at', { ascending: true })
-      .limit(limit),
-    userClient
-      .from('diagnosis_submissions')
-      .select(
-        'id,form_id,contact_id,company_id,lead_id,respondent_name,respondent_email,respondent_company_name,answers,submitted_at,status,diagnosis_forms(name,form_type)',
-      )
-      .eq('status', 'received')
-      .order('submitted_at', { ascending: true })
-      .limit(limit),
+    (async () => {
+      const res = await userClient
+        .from('email_inbox_messages')
+        .select('id,from_email,to_emails,subject,text_body,html_body,received_at,is_read')
+        .eq('owner_id', ownerId)
+        .eq('is_read', false)
+        .order('received_at', { ascending: true })
+        .limit(limit);
+      if (res.error && isMissingColumnError(res.error)) return [];
+      if (res.error) throw res.error;
+      return res.data || [];
+    })(),
+    runSchemaResilientList(
+      () =>
+        userClient
+          .from('diagnosis_submissions')
+          .select(
+            'id,form_id,contact_id,company_id,lead_id,respondent_name,respondent_email,respondent_company_name,answers,submitted_at,status,diagnosis_forms(name,form_type)',
+          )
+          .eq('status', 'received')
+          .order('submitted_at', { ascending: true })
+          .limit(limit),
+      () =>
+        userClient
+          .from('diagnosis_submissions')
+          .select('*,diagnosis_forms(name)')
+          .eq('status', 'received')
+          .order('submitted_at', { ascending: true })
+          .limit(limit),
+    ),
     userClient
       .from('automation_controls')
       .select('reason')
@@ -336,7 +390,7 @@ async function fetchUserInboxRaw(
       .maybeSingle(),
   ]);
 
-  const formsReceived = (formsRes.data || []).map((s: any) => ({
+  const formsReceived = formsData.map((s: any) => ({
     ...s,
     form_name: Array.isArray(s.diagnosis_forms) ? s.diagnosis_forms[0]?.name : s.diagnosis_forms?.name || null,
     form_type: Array.isArray(s.diagnosis_forms)
@@ -348,7 +402,7 @@ async function fetchUserInboxRaw(
     line_messages: lineMsgRes.data || [],
     line_friends: lineFriendsRes.data || [],
     line_dismissed_raw: dismissedRes.data?.reason || null,
-    email_unread: emailUnreadRes.data || [],
+    email_unread: emailUnreadData,
     forms_received: formsReceived,
   };
 }
@@ -358,30 +412,48 @@ async function fetchUserSalesRaw(
   ownerId: string,
   limit: number,
 ): Promise<RawMuseSalesPayload> {
-  const [leadsRes, prospectsRes, dealsRes, companiesRes, contactsRes, outboxRes, jobsRes] = await Promise.all([
-    userClient
-      .from('leads')
-      .select(
-        'id,company_id,contact_id,line_user_id,source,service_type,inquiry_type,status,priority_channel,meeting_date,next_action_at,created_at,updated_at',
-      )
-      .order('created_at', { ascending: false })
-      .limit(limit),
-    userClient
-      .from('prospects')
-      .select(
-        'id,company_id,source,approach_method,status,email,opted_out,contact_person,target_flag,last_contacted_at,ai_reason,created_at,updated_at',
-      )
-      .order('created_at', { ascending: false })
-      .limit(limit),
-    userClient
-      .from('deals')
-      .select(
-        'id,company_id,lead_id,product_id,proposal_plan_name,total_amount,proposal_status,status,proposal_date,meeting_date,next_followup_at,created_at,updated_at',
-      )
-      .order('created_at', { ascending: false })
-      .limit(limit),
-    userClient.from('companies').select('id,company_name,industry,status'),
-    userClient.from('contacts').select('id,company_id,full_name,email,line_user_id,email_consent_status,source'),
+  const [leadsData, prospectsData, dealsData, companiesData, contactsData, outboxRes, jobsRes] = await Promise.all([
+    runSchemaResilientList(
+      () =>
+        userClient
+          .from('leads')
+          .select(
+            'id,company_id,contact_id,line_user_id,source,service_type,inquiry_type,status,priority_channel,meeting_date,next_action_at,created_at,updated_at',
+          )
+          .order('created_at', { ascending: false })
+          .limit(limit),
+      () => userClient.from('leads').select('*').order('created_at', { ascending: false }).limit(limit),
+    ),
+    runSchemaResilientList(
+      () =>
+        userClient
+          .from('prospects')
+          .select(
+            'id,company_id,source,approach_method,status,email,opted_out,contact_person,target_flag,last_contacted_at,ai_reason,created_at,updated_at',
+          )
+          .order('created_at', { ascending: false })
+          .limit(limit),
+      () => userClient.from('prospects').select('*').order('created_at', { ascending: false }).limit(limit),
+    ),
+    runSchemaResilientList(
+      () =>
+        userClient
+          .from('deals')
+          .select(
+            'id,company_id,lead_id,product_id,proposal_plan_name,total_amount,proposal_status,status,proposal_date,meeting_date,next_followup_at,created_at,updated_at',
+          )
+          .order('created_at', { ascending: false })
+          .limit(limit),
+      () => userClient.from('deals').select('*').order('created_at', { ascending: false }).limit(limit),
+    ),
+    runSchemaResilientList(
+      () => userClient.from('companies').select('id,company_name,industry,status'),
+      () => userClient.from('companies').select('id,company_name,industry'),
+    ),
+    runSchemaResilientList(
+      () => userClient.from('contacts').select('id,company_id,full_name,email,line_user_id,email_consent_status,source'),
+      () => userClient.from('contacts').select('id,company_id,full_name,email,line_user_id,source'),
+    ),
     userClient
       .from('communication_outbox')
       .select('id,recipient_contact_id,channel,source_type,recipient_address,subject,status,sent_at,created_at')
@@ -397,11 +469,11 @@ async function fetchUserSalesRaw(
   ]);
 
   return {
-    leads: leadsRes.data || [],
-    prospects: prospectsRes.data || [],
-    deals: dealsRes.data || [],
-    companies: companiesRes.data || [],
-    contacts: contactsRes.data || [],
+    leads: leadsData,
+    prospects: prospectsData,
+    deals: dealsData,
+    companies: companiesData,
+    contacts: contactsData,
     outbox_history: outboxRes.data || [],
     automation_jobs: jobsRes.data || [],
   };
@@ -696,6 +768,55 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
     });
   });
 
+  router.delete('/api/muse/keys/:id', async (req, res) => {
+    const auth = await requireAuthenticatedUser(req, res);
+    if (!auth) return;
+
+    const keyId = String(req.params.id || '').trim();
+    if (!UUID_RE.test(keyId)) {
+      return res.status(400).json({ error: 'APIキーIDが不正です。' });
+    }
+
+    const { data: existing, error: fetchErr } = await auth.userClient
+      .from('muse_api_keys')
+      .select('id,name,scope,key_prefix,revoked_at')
+      .eq('id', keyId)
+      .eq('owner_id', auth.user.id)
+      .maybeSingle();
+
+    if (fetchErr) return res.status(500).json({ error: fetchErr.message });
+    if (!existing) return res.status(404).json({ error: '対象のAPIキーが見つかりません。' });
+    if (!existing.revoked_at) {
+      return res.status(409).json({ error: '有効なAPIキーは直接削除できません。先に失効させてから削除してください。' });
+    }
+
+    const { error: deleteErr } = await auth.userClient
+      .from('muse_api_keys')
+      .delete()
+      .eq('id', keyId)
+      .eq('owner_id', auth.user.id)
+      .not('revoked_at', 'is', null);
+
+    if (deleteErr) return res.status(500).json({ error: deleteErr.message });
+
+    await auth.userClient.from('muse_execution_logs').insert({
+      owner_id: auth.user.id,
+      actor: auth.user.email || auth.user.id,
+      actor_type: 'user',
+      action_type: 'api_key',
+      operation: 'key_deleted',
+      target_summary: `${existing.name} (${existing.scope})`,
+      details: {
+        keyId: existing.id,
+        scope: existing.scope,
+        keyPrefix: existing.key_prefix,
+        revokedAt: existing.revoked_at,
+      },
+    });
+
+    return res.json({ deletedId: keyId });
+  });
+
   // ===========================================================================
   // 1. フェーズ1：読み取りエンドポイント（read専用キー または OSユーザーJWT）
   // ===========================================================================
@@ -811,24 +932,41 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
         let fromEmail = threadId;
         let anchor: any = null;
         if (UUID_RE.test(threadId)) {
-          const { data } = await auth.userClient
+          let { data, error } = await auth.userClient
             .from('email_inbox_messages')
             .select('id,from_email,to_emails,subject,text_body,html_body,received_at,is_read')
             .eq('id', threadId)
             .maybeSingle();
+          if (error && isMissingColumnError(error)) {
+            const fb = await auth.userClient
+              .from('email_inbox_messages')
+              .select('id,from_email,to_emails,subject,text_body,html_body,received_at')
+              .eq('id', threadId)
+              .maybeSingle();
+            data = fb.data as any;
+          }
           if (data) {
             anchor = data;
             fromEmail = String(data.from_email || '');
           }
         }
-        const [inboundRes, outboundRes, contactRes] = await Promise.all([
+        const [inboundList, outboundRes, contactRes] = await Promise.all([
           fromEmail
-            ? auth.userClient
-                .from('email_inbox_messages')
-                .select('id,from_email,subject,text_body,html_body,is_read,received_at')
-                .ilike('from_email', fromEmail)
-                .order('received_at', { ascending: true })
-            : Promise.resolve({ data: [] }),
+            ? runSchemaResilientList(
+                () =>
+                  auth.userClient
+                    .from('email_inbox_messages')
+                    .select('id,from_email,subject,text_body,html_body,is_read,received_at')
+                    .ilike('from_email', fromEmail)
+                    .order('received_at', { ascending: true }),
+                () =>
+                  auth.userClient
+                    .from('email_inbox_messages')
+                    .select('id,from_email,subject,text_body,html_body,received_at')
+                    .ilike('from_email', fromEmail)
+                    .order('received_at', { ascending: true }),
+              )
+            : Promise.resolve([]),
           fromEmail
             ? auth.userClient
                 .from('communication_outbox')
@@ -847,13 +985,13 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
         ]);
 
         const messages = [
-          ...(inboundRes.data || []).map((em: any) => ({
+          ...inboundList.map((em: any) => ({
             id: em.id,
             direction: 'inbound',
             sender: em.from_email,
             subject: em.subject,
             body: em.text_body || em.html_body || '',
-            is_read: em.is_read,
+            is_read: em.is_read ?? null,
             timestamp: em.received_at,
           })),
           ...(outboundRes.data || []).map((ob: any) => ({

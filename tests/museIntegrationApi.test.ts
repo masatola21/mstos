@@ -113,13 +113,24 @@ describe('Muse API Keys & Security Enforcement', () => {
       });
       assert.equal(readOnExecRes.status, 403);
 
-      // 4. Muse write key cannot self-approve or reject -> 403
+      // 4. Muse write key cannot self-approve, reject, or manage keys -> 403
       const writeOnApproveRes = await fetch(`${baseUrl}/api/muse/queue/00000000-0000-0000-0000-000000000001/approve`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Muse-Api-Key': writeKey },
         body: JSON.stringify({ executeNow: true }),
       });
       assert.equal(writeOnApproveRes.status, 403);
+
+      const unauthDeleteKeyRes = await fetch(`${baseUrl}/api/muse/keys/00000000-0000-0000-0000-000000000001`, {
+        method: 'DELETE',
+      });
+      assert.equal(unauthDeleteKeyRes.status, 401);
+
+      const writeOnDeleteKeyRes = await fetch(`${baseUrl}/api/muse/keys/00000000-0000-0000-0000-000000000001`, {
+        method: 'DELETE',
+        headers: { 'X-Muse-Api-Key': writeKey },
+      });
+      assert.equal(writeOnDeleteKeyRes.status, 403);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       if (prevUrl === undefined) delete process.env.SUPABASE_URL;
@@ -218,6 +229,7 @@ describe('Muse Summary, Inbox, and Sales Parity Logic', () => {
     assert.equal(summary.dashboardKpis.invoiceHealth.overdueTotalWithTax, 55000);
 
     // Tasks & Approvals
+    assert.equal(summary.tasksAndApprovals.incompleteTasksCount, 2);
     assert.equal(summary.tasksAndApprovals.overdueTasksCount, 1);
     assert.equal(summary.tasksAndApprovals.pendingApprovalsCount, 2);
     assert.equal(summary.tasksAndApprovals.completionRate, 33.3);
@@ -281,4 +293,48 @@ describe('Muse Summary, Inbox, and Sales Parity Logic', () => {
     assert.equal(sales.prospects[0].sendHistory.length, 1);
     assert.equal(sales.prospects[0].dealProgress.length, 1);
   });
+
+  it('handles missing optional columns such as is_read and inquiry_type without failing', () => {
+    const nowMs = Date.parse('2026-12-11T03:00:00.000Z');
+    const summary = buildSummaryFromRaw(
+      {
+        deals: [],
+        leads_count: 1,
+        customers_count: 0,
+        invoices: [],
+        tasks: [
+          { id: 't1', status: 'pending' },
+          { id: 't2', status: 'pending' },
+          { id: 't3', status: 'in_progress' },
+          { id: 't4', status: 'pending' },
+        ],
+        ai_approvals: [],
+        muse_queue: [],
+        line_messages: [],
+        line_friends: [],
+        email_unread: [],
+        forms_received: [],
+      },
+      nowMs,
+    );
+
+    assert.equal(summary.dashboardKpis.totalLeads, 1);
+    assert.equal(summary.dashboardKpis.wonAmount, 0);
+    assert.equal(summary.dashboardKpis.pipelineAmount, 0);
+    assert.equal(summary.dashboardKpis.pipelineCount, 0);
+    assert.equal(summary.inboxSummary.totalAttentionCount, 0);
+    assert.equal(summary.tasksAndApprovals.incompleteTasksCount, 4);
+
+    const sales = buildSalesDataFromRaw({
+      companies: [{ id: 'c1', company_name: '株式会社サンプル' }],
+      contacts: [{ id: 'ct1', company_id: 'c1', full_name: '田中' }],
+      leads: [{ id: 'l1', company_id: 'c1', contact_id: 'ct1', status: '新規', created_at: '2026-12-11T00:00:00Z' }],
+      prospects: [{ id: 'p1', company_id: 'c1', status: '新規', created_at: '2026-12-11T00:00:00Z' }],
+      deals: [],
+    });
+
+    assert.equal(sales.leads[0].inquiryType, null);
+    assert.equal(sales.prospects[0].optedOut, false);
+  });
 });
+

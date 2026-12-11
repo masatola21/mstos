@@ -477,6 +477,7 @@ export function buildSummaryFromRaw(
     tasksAndApprovals: {
       totalTasks,
       completedTasksCount,
+      incompleteTasksCount: Math.max(0, totalTasks - completedTasksCount),
       overdueTasksCount,
       pendingApprovalsCount,
       aiPendingApprovalsCount,

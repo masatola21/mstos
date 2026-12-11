@@ -327,6 +327,28 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
     }
   };
 
+  const handleDeleteKey = async (keyRow: MuseApiKeyRow) => {
+    if (!keyRow.revoked_at) return;
+    setBusyKeyId(keyRow.id);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(`/api/muse/keys/${encodeURIComponent(keyRow.id)}`, {
+        method: 'DELETE',
+        headers,
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || '失効済みAPIキーの削除に失敗しました。');
+      setSuccessMsg(`失効済みキー「${keyRow.name}」を削除しました。`);
+      await loadAll();
+    } catch (err: any) {
+      setErrorMsg(err?.message || '失効済みAPIキーの削除に失敗しました。');
+    } finally {
+      setBusyKeyId(null);
+    }
+  };
+
   const handleApproveItem = async (item: MuseQueueItem, executeNow: boolean) => {
     setBusyItemId(item.id);
     setErrorMsg(null);
@@ -997,15 +1019,25 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                                 <RotateCcw className="w-3 h-3" />
                                 再発行
                               </button>
-                              {!isRevoked && (
+                              {!isRevoked ? (
                                 <button
                                   type="button"
                                   disabled={busy}
                                   onClick={() => void handleRevokeKey(k)}
+                                  className="inline-flex items-center gap-1 rounded border border-amber-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-50 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                                >
+                                  <ShieldAlert className="w-3 h-3" />
+                                  失効
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void handleDeleteKey(k)}
                                   className="inline-flex items-center gap-1 rounded border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
                                 >
                                   <Trash2 className="w-3 h-3" />
-                                  失効
+                                  削除
                                 </button>
                               )}
                             </div>
