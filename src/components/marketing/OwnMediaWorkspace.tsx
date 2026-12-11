@@ -99,6 +99,43 @@ const HP_ARTICLE_PRESET_IMAGES: Array<{ value: string; label: string }> = [
   { value: '/images/hero-consulting.jpg', label: 'コーポレートメインビジュアル' },
 ];
 
+export function isPublishedArticleStatus(status?: string | null, publishStatus?: string | null): boolean {
+  return (
+    ['公開', 'published', '公開済み'].includes(String(status || '').trim()) ||
+    ['公開', 'published', '公開済み'].includes(String(publishStatus || '').trim())
+  );
+}
+
+export function getArticleBodyText(payload?: Record<string, any> | null): string {
+  return String(payload?.body || payload?.content || '');
+}
+
+export function getArticleMetaDescription(payload?: Record<string, any> | null): string {
+  return String(payload?.metaDescription || payload?.excerpt || '');
+}
+
+export function getArticleKeywordText(payload?: Record<string, any> | null): string {
+  if (typeof payload?.keyword === 'string' && payload.keyword.trim()) {
+    return payload.keyword.trim();
+  }
+  if (Array.isArray(payload?.keywords)) {
+    return payload.keywords.map((k: any) => String(k || '').trim()).filter(Boolean).join(', ');
+  }
+  if (typeof payload?.keywords === 'string' && payload.keywords.trim()) {
+    return payload.keywords.trim();
+  }
+  return '';
+}
+
+export function isSampleSeoRecord(r: Pick<Row, 'title' | 'payload'>): boolean {
+  const src = String(r.payload?.source || '').trim().toLowerCase();
+  if (src === 'sample') return true;
+  if (String(r.payload?.isSample || '').toLowerCase() === 'true') return true;
+  if (src === 'gsc_api' || src === 'csv') return false;
+  const text = `${r.title || ''} ${r.payload?.memo || ''} ${r.payload?.pageUrl || ''}`;
+  return /(サンプル|sample|ダミー|dummy)/i.test(text);
+}
+
 export const OwnMediaWorkspace: React.FC<{
   products: Product[];
   onAskAI?: (prompt: string) => void;
@@ -514,7 +551,12 @@ export const OwnMediaWorkspace: React.FC<{
     [media],
   );
   const seoList = useMemo(() => rows.filter((r) => r.record_type === 'seo'), [rows]);
-  const dedupedSeo = useMemo(() => deduplicateStoredSeoRecords(seoList, articles), [seoList, articles]);
+  const sampleSeoRecords = useMemo(() => seoList.filter((r) => isSampleSeoRecord(r)), [seoList]);
+  const displayedSeoList = useMemo(
+    () => (isGoogleConnected ? seoList.filter((r) => !isSampleSeoRecord(r)) : seoList),
+    [seoList, isGoogleConnected],
+  );
+  const dedupedSeo = useMemo(() => deduplicateStoredSeoRecords(displayedSeoList, articles), [displayedSeoList, articles]);
   const rewriteList = useMemo(() => rows.filter((r) => r.record_type === 'rewrite'), [rows]);
 
   const reset = () => {
@@ -576,7 +618,7 @@ export const OwnMediaWorkspace: React.FC<{
     setSelectedAssetId(r.payload?.selectedAssetId || '');
     setReferencedSources([]);
     setReferenceNote('');
-    const initialImage = r.payload?.heroImage || r.payload?.thumbnailUrl || r.payload?.thumbnail || r.payload?.image || '';
+    const initialImage = r.payload?.heroImage || r.payload?.thumbnailUrl || r.payload?.eyecatchImage || r.payload?.thumbnail || r.payload?.image || '';
     const resolvedRelated =
       r.record_type === 'article'
         ? resolveArticleRelatedServicePayload({
@@ -588,9 +630,26 @@ export const OwnMediaWorkspace: React.FC<{
             currentRelatedServiceHref: r.payload?.relatedServiceHref,
           })
         : null;
+    const syncedBody = getArticleBodyText(r.payload);
+    const syncedMetaDescription = getArticleMetaDescription(r.payload);
+    const syncedKeyword = getArticleKeywordText(r.payload);
+    const isPub = isPublishedArticleStatus(r.status, r.payload?.publishStatus);
+    const resolvedMediaId = r.payload?.mediaId || (media[0]?.id ?? DEFAULT_OFFICIAL_MEDIA.id);
     setPayload({
       ...(r.payload || {}),
+      ...(r.record_type === 'article'
+        ? {
+            mediaId: resolvedMediaId,
+            body: syncedBody,
+            content: syncedBody,
+            metaDescription: syncedMetaDescription,
+            excerpt: syncedMetaDescription,
+            keyword: syncedKeyword,
+            publishStatus: isPub ? '公開' : (r.payload?.publishStatus || '下書き'),
+          }
+        : {}),
       thumbnailUrl: initialImage,
+      heroImage: initialImage,
       ...(resolvedRelated
         ? {
             relatedServiceName: resolvedRelated.relatedServiceName,
@@ -750,7 +809,9 @@ export const OwnMediaWorkspace: React.FC<{
     }
 
     const rawPayload = customPayload || payload;
-    const cleanThumbnail = tab === 'articles' ? rawPayload.thumbnailUrl?.trim() || '' : '';
+    const cleanThumbnail = tab === 'articles' ? (rawPayload.thumbnailUrl || rawPayload.heroImage || '').trim() : '';
+    const cleanBody = tab === 'articles' ? getArticleBodyText(rawPayload) : '';
+    const cleanMetaDesc = tab === 'articles' ? getArticleMetaDescription(rawPayload) : '';
     const resolvedRelated =
       tab === 'articles'
         ? resolveArticleRelatedServicePayload({
@@ -766,6 +827,10 @@ export const OwnMediaWorkspace: React.FC<{
       ...rawPayload,
       ...(tab === 'articles'
         ? {
+            body: cleanBody,
+            content: cleanBody,
+            metaDescription: cleanMetaDesc,
+            excerpt: cleanMetaDesc,
             articleLength,
             selectedKnowledgeId,
             selectedAssetId,
@@ -781,8 +846,8 @@ export const OwnMediaWorkspace: React.FC<{
       setError('メディア・HPのURLを入力してください。');
       return;
     }
-    if (tab === 'articles' && !payloadToSave.mediaId && media.length > 0) {
-      payloadToSave.mediaId = media[0].id;
+    if (tab === 'articles' && !payloadToSave.mediaId) {
+      payloadToSave.mediaId = media[0]?.id ?? DEFAULT_OFFICIAL_MEDIA.id;
     }
 
     const db = getSupabase();
@@ -930,6 +995,7 @@ export const OwnMediaWorkspace: React.FC<{
 
   // Google APIキー保存ハンドラー
   const handleSaveGoogleKey = () => {
+    setError('');
     try {
       if (!googleKeyJson.trim()) {
         localStorage.removeItem('mst_google_sa_key');
@@ -947,15 +1013,17 @@ export const OwnMediaWorkspace: React.FC<{
       setNotice(`Google Cloud サービスアカウント（${parsed.client_email}）との連携キーを保存しました！`);
       setShowGoogleModal(false);
     } catch (err: any) {
-      alert('エラー: ' + (err?.message || 'JSONの解析に失敗しました。'));
+      setError('Google連携キーの保存エラー: ' + (err?.message || 'JSONの解析に失敗しました。'));
     }
   };
 
   // Google Search Console API から SEO実績を自動同期
   const handleSyncGsc = async () => {
     const keyJson = googleKeyJson || (() => { try { return localStorage.getItem('mst_google_sa_key') || ''; } catch { return ''; } })();
+    setError('');
     if (!keyJson) {
-      alert('Google API連携設定からサービスアカウントキーを登録してください。');
+      setError('Google API連携設定からサービスアカウントキーを登録してください。');
+      setShowGoogleModal(true);
       return;
     }
     setGscSyncing(true);
@@ -1049,7 +1117,7 @@ export const OwnMediaWorkspace: React.FC<{
       setLastSyncedAt(syncTime);
       setNotice(`✅ ${newRows.length} 件のSEO実績をSearch Consoleから同期・更新しました！（${data.startDate}〜${data.endDate}）`);
     } catch (err: any) {
-      alert('同期エラー: ' + (err?.message || String(err)));
+      setError('Search Console同期エラー: ' + (err?.message || String(err)));
     } finally {
       setGscSyncing(false);
     }
@@ -1077,6 +1145,33 @@ export const OwnMediaWorkspace: React.FC<{
       setNotice(`重複していたSEO実績データ ${ids.length} 件を整理し、最新データのみ残しました。`);
     } catch (err: any) {
       setError('重複データの整理に失敗しました: ' + (err?.message || String(err)));
+    } finally {
+      setCleaningSeoDupes(false);
+    }
+  };
+
+  const cleanupSampleSeoRecords = async () => {
+    if (sampleSeoRecords.length === 0) return;
+    const db = getSupabase();
+    if (!db || !userId) {
+      setError('Supabaseに接続してログインしてください。');
+      return;
+    }
+    setCleaningSeoDupes(true);
+    setError('');
+    try {
+      const ids = sampleSeoRecords.map((r) => r.id);
+      const { error: delErr } = await db
+        .from('mst_ai_acquisition_records')
+        .delete()
+        .eq('user_id', userId)
+        .in('id', ids);
+      if (delErr) throw delErr;
+      const idSet = new Set(ids);
+      setRows((prev) => prev.filter((r) => !idSet.has(r.id)));
+      setNotice(`サンプル・テスト用SEOデータ ${ids.length} 件を削除しました。`);
+    } catch (err: any) {
+      setError('サンプルデータの削除に失敗しました: ' + (err?.message || String(err)));
     } finally {
       setCleaningSeoDupes(false);
     }
@@ -1325,7 +1420,8 @@ export const OwnMediaWorkspace: React.FC<{
     const targetTitle = articleRow ? articleRow.title : title;
     const targetPayload = articleRow ? articleRow.payload : payload;
     const targetId = articleRow ? articleRow.id : (editing?.id || `draft-${Date.now()}`);
-    if (!targetTitle.trim() && !targetPayload.body?.trim()) {
+    const targetBody = getArticleBodyText(targetPayload);
+    if (!targetTitle.trim() && !targetBody.trim()) {
       setError('SNS投稿を作るには、先に記事タイトルまたは本文を入力してください。');
       return;
     }
@@ -1333,9 +1429,9 @@ export const OwnMediaWorkspace: React.FC<{
       articleId: targetId,
       title: targetTitle.trim() || '無題の記事',
       outline: targetPayload.outline || '',
-      body: targetPayload.body || '',
-      keyword: targetPayload.keyword || '',
-      metaDescription: targetPayload.metaDescription || targetPayload.excerpt || '',
+      body: targetBody,
+      keyword: getArticleKeywordText(targetPayload),
+      metaDescription: getArticleMetaDescription(targetPayload),
       publishedUrl: targetPayload.publishedUrl || '',
       slug: targetPayload.slug || '',
       videoUrl: targetPayload.videoUrl || '',
@@ -1344,19 +1440,18 @@ export const OwnMediaWorkspace: React.FC<{
   };
 
   const publishToOfficialWebsite = async (articleRow?: Row, newStatus: '公開' | '下書き' = '公開') => {
-    const targetArticle = articleRow || editing;
     const articleTitle = articleRow ? articleRow.title : title;
     const articlePayload = articleRow ? articleRow.payload : payload;
     const articleId = articleRow ? articleRow.id : editing?.id;
 
     if (!articleTitle.trim()) {
-      alert('記事タイトルを入力してください。');
+      setError('記事タイトルを入力してください。');
       return;
     }
 
     const db = getSupabase();
     if (!db || !userId) {
-      alert('Supabaseに接続されていません。');
+      setError('Supabaseに接続されていません。');
       return;
     }
 
@@ -1384,13 +1479,15 @@ export const OwnMediaWorkspace: React.FC<{
         .replace(/^-+|-+$/g, '');
       if (!cleanSlug) cleanSlug = `insight-${Date.now().toString(36)}`;
 
-      const targetMediaId = (articlePayload as Record<string, any>).mediaId || payload.mediaId;
+      const targetMediaId = (articlePayload as Record<string, any>).mediaId || payload.mediaId || media[0]?.id || DEFAULT_OFFICIAL_MEDIA.id;
       const activeMedia = media.find((m) => m.id === targetMediaId) || media[0] || DEFAULT_OFFICIAL_MEDIA;
       const baseMediaUrl = (activeMedia?.payload?.mediaUrl || customMediaUrl || `${(activeMedia?.payload?.url || customSiteUrl).replace(/\/$/, '')}/media`).replace(/\/$/, '');
       const hpUrl = `${baseMediaUrl}/${cleanSlug}/`;
       const resolvedProductId = articleRow ? (articleRow.product_id || null) : (productId || null);
 
-      const cleanThumbnail = (articlePayload.thumbnailUrl || articlePayload.heroImage || articlePayload.thumbnail || articlePayload.image || '').trim();
+      const cleanThumbnail = (articlePayload.thumbnailUrl || articlePayload.heroImage || articlePayload.eyecatchImage || articlePayload.thumbnail || articlePayload.image || '').trim();
+      const syncedBody = getArticleBodyText(articlePayload);
+      const syncedMetaDesc = getArticleMetaDescription(articlePayload);
       const resolvedRelated = resolveArticleRelatedServicePayload({
         productId: resolvedProductId,
         products,
@@ -1401,6 +1498,11 @@ export const OwnMediaWorkspace: React.FC<{
       });
       const updatedPayload = {
         ...articlePayload,
+        mediaId: targetMediaId,
+        body: syncedBody,
+        content: syncedBody,
+        metaDescription: syncedMetaDesc,
+        excerpt: syncedMetaDesc,
         slug: cleanSlug,
         thumbnailUrl: cleanThumbnail,
         heroImage: cleanThumbnail,
@@ -2344,12 +2446,12 @@ export const OwnMediaWorkspace: React.FC<{
                           記事本文（HTMLまたはMarkdown／空行を挟んでYouTube URLを1行貼ると動画埋め込み可）
                         </label>
                         <span className="text-[11px] text-slate-500 tabular-nums font-mono">
-                          文字数: {(payload.body || '').length.toLocaleString()} 文字
+                          文字数: {getArticleBodyText(payload).length.toLocaleString()} 文字
                         </span>
                       </div>
                       <textarea
-                        value={payload.body || ''}
-                        onChange={(e) => setPayload((p) => ({ ...p, body: e.target.value }))}
+                        value={getArticleBodyText(payload)}
+                        onChange={(e) => setPayload((p) => ({ ...p, body: e.target.value, content: e.target.value }))}
                         rows={14}
                         placeholder="AI一括生成ボタンを押すか、外部で作成した文章を貼り付けてください。見出しタグ（<h2>, <h3>）やMarkdown（##, ###）に対応しています。本文途中に動画を入れたい場合は空行を挟んでYouTube等のURLを1行だけ貼り付けてください。"
                         className="w-full rounded-xl border border-slate-300 bg-white p-3 text-xs text-slate-900 font-mono leading-relaxed focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500"
@@ -2395,7 +2497,7 @@ export const OwnMediaWorkspace: React.FC<{
                         <Save className="h-4 w-4" />
                         {saving
                           ? '保存中…'
-                          : editing && (editing.status === '公開' || payload.publishStatus === '公開')
+                          : editing && isPublishedArticleStatus(editing.status, payload.publishStatus)
                           ? '変更を保存（公開維持）'
                           : '下書きとして保存'}
                       </button>
@@ -2447,8 +2549,21 @@ export const OwnMediaWorkspace: React.FC<{
                     </div>
                   ) : (
                     articles.map((art) => {
-                      const linkedMedia = media.find((m) => m.id === art.payload.mediaId);
-                      const isPosted = Boolean(art.payload.publishedUrl || art.payload.publishStatus === '公開');
+                      const isPosted =
+                        isPublishedArticleStatus(art.status, art.payload?.publishStatus) ||
+                        Boolean(art.payload?.publishedUrl);
+                      const resolvedMediaId =
+                        art.payload?.mediaId ||
+                        (art.payload?.source === 'muse' || isPosted
+                          ? (media[0]?.id ?? DEFAULT_OFFICIAL_MEDIA.id)
+                          : '');
+                      const linkedMedia = media.find((m) => m.id === resolvedMediaId);
+                      const cleanSlug = (art.payload?.slug || '').trim() || art.id.replace(/^article-/, '');
+                      const computedUrl =
+                        art.payload?.publishedUrl ||
+                        (isPosted && cleanSlug ? `${customMediaUrl.replace(/\/+$/, '')}/${cleanSlug}/` : '');
+                      const articleKeyword = getArticleKeywordText(art.payload);
+                      const articleMetaDesc = getArticleMetaDescription(art.payload);
 
                       return (
                         <article
@@ -2490,7 +2605,7 @@ export const OwnMediaWorkspace: React.FC<{
                                     </span>
                                   );
                                 })()}
-                                {art.payload.keyword && <span>・ 狙うKW: <strong className="text-purple-700">{art.payload.keyword}</strong></span>}
+                                {articleKeyword && <span>・ 狙うKW: <strong className="text-purple-700">{articleKeyword}</strong></span>}
                                 {art.payload.publishedDate && <span>・ 公開日: {art.payload.publishedDate}</span>}
                               </p>
                             </div>
@@ -2507,7 +2622,7 @@ export const OwnMediaWorkspace: React.FC<{
                                   SNS作成
                                 </button>
                               )}
-                              {art.status === '公開' || art.payload?.publishStatus === '公開' ? (
+                              {isPosted ? (
                                 <button
                                   type="button"
                                   disabled={cmsPosting === art.id}
@@ -2547,12 +2662,12 @@ export const OwnMediaWorkspace: React.FC<{
                             </div>
                           </div>
 
-                          {art.payload.publishedUrl && (
+                          {computedUrl && (
                             <div className="mt-3 flex items-center gap-2 rounded-lg bg-purple-50/60 border border-purple-200 p-2.5 text-xs text-purple-900">
                               <Globe className="h-4 w-4 shrink-0 text-purple-600" />
-                              <span className="truncate">公開URL: {art.payload.publishedUrl}</span>
+                              <span className="truncate">公開URL: {computedUrl}</span>
                               <a
-                                href={art.payload.publishedUrl}
+                                href={computedUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="ml-auto inline-flex items-center gap-1 font-semibold underline text-purple-700 hover:text-purple-900 shrink-0"
@@ -2563,9 +2678,9 @@ export const OwnMediaWorkspace: React.FC<{
                             </div>
                           )}
 
-                          {art.payload.metaDescription && (
+                          {articleMetaDesc && (
                             <p className="mt-2 text-xs text-slate-500 line-clamp-2">
-                              {art.payload.metaDescription}
+                              {articleMetaDesc}
                             </p>
                           )}
                         </article>
@@ -2955,12 +3070,64 @@ export const OwnMediaWorkspace: React.FC<{
                   </div>
                 </div>
 
-                {/* 使い方ガイド（コンパクト） */}
-                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600 leading-relaxed">
-                  <span className="font-bold text-slate-800">📋 使い方：</span>
-                  月1回 <a href="https://search.google.com/search-console" target="_blank" rel="noreferrer" className="text-purple-700 underline font-semibold">Google Search Console</a> で記事別のデータを確認
-                  → 「CSV一括取り込み」または「Googleと同期」で数値を反映（同一ページは重複せず更新） → 順位・CTRが低い記事を「リライトタスク」に登録して改善管理。
-                </div>
+                {/* Search Console / GA4 連携ステータス & 接続ガイド */}
+                {isGoogleConnected ? (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs text-emerald-950 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 font-bold text-emerald-900">
+                        <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                        <span>Google Search Console API 接続済み（実データのみ表示中）</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleSyncGsc()}
+                        disabled={gscSyncing}
+                        className="rounded-lg border border-emerald-300 bg-white hover:bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-800 cursor-pointer disabled:opacity-50 transition"
+                      >
+                        {gscSyncing ? '同期中…' : '今すぐ最新データを同期'}
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-emerald-800 leading-relaxed">
+                      API連携が有効なため、サンプル・テストデータは自動で非表示とし、実データ（GSC自動同期・CSV実データ・実測手入力）のみを表示しています。GA4の数値を取り込む場合は「CSV一括取り込み」をご利用ください。
+                    </p>
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 text-xs text-amber-950 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 font-bold text-amber-900">
+                        <AlertCircle className="h-4 w-4 text-amber-600 shrink-0" />
+                        <span>Search Console / GA4 API 未接続（現在は手動・CSV運用モード）</span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowGoogleModal(true)}
+                          className="rounded-lg bg-amber-600 hover:bg-amber-700 px-3 py-1 text-[11px] font-bold text-white cursor-pointer transition shadow-2xs"
+                        >
+                          Google APIを接続する（手順・鍵登録）
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setShowCsvModal(true); setCsvError(''); setCsvParsed(null); setCsvFile(null); }}
+                          className="rounded-lg border border-amber-300 bg-white hover:bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-900 cursor-pointer transition"
+                        >
+                          CSVで実データを取り込む
+                        </button>
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-amber-900 leading-relaxed">
+                      現在はGoogle API未接続のため自動同期されておらず、手動記録やテストデータが混在している場合があります。Search Console / GA4と接続すると実データのみが表示されます。
+                    </p>
+                    <ol className="list-decimal list-inside space-y-0.5 text-[11px] text-amber-900/90 bg-white/80 rounded-lg border border-amber-200/80 p-2.5">
+                      <li>
+                        <a href="https://console.cloud.google.com/" target="_blank" rel="noreferrer" className="underline font-semibold text-purple-800">Google Cloud Console</a> で「Google Search Console API」「Google Analytics Data API」を有効化
+                      </li>
+                      <li>サービスアカウントを作成し、JSONキーをダウンロード</li>
+                      <li>Search Console（およびGA4プロパティ）の設定から、作成したサービスアカウントのメールアドレスを「閲覧者」として追加</li>
+                      <li>右上の「Google API連携設定」からJSONキーを貼り付けて保存（保存後は「Googleと同期」で自動取得）</li>
+                    </ol>
+                  </div>
+                )}
 
                 {/* HPページ更新・SEO反映状況 */}
                 <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs space-y-1.5">
@@ -3106,6 +3273,22 @@ export const OwnMediaWorkspace: React.FC<{
                     </form>
                   )}
 
+                  {!form && !isGoogleConnected && sampleSeoRecords.length > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                      <span className="font-semibold">
+                        サンプル／テスト用と思われるSEOレコードが {sampleSeoRecords.length} 件混在しています（Google API接続後は自動的に非表示になります）。
+                      </span>
+                      <button
+                        type="button"
+                        disabled={cleaningSeoDupes}
+                        onClick={() => void cleanupSampleSeoRecords()}
+                        className="rounded-lg border border-amber-300 bg-white hover:bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900 cursor-pointer disabled:opacity-50 transition"
+                      >
+                        {cleaningSeoDupes ? '削除中…' : `サンプルデータを一括削除（${sampleSeoRecords.length}件）`}
+                      </button>
+                    </div>
+                  )}
+
                   {!form && dedupedSeo.duplicateIds.length > 0 && (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
                       <span className="font-semibold">
@@ -3207,14 +3390,21 @@ export const OwnMediaWorkspace: React.FC<{
                                         {recordDate}
                                       </span>
                                     )}
-                                    {r.payload.source === 'gsc_api' && (
+                                    {r.payload.source === 'gsc_api' ? (
                                       <span className="inline-flex items-center rounded-md bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 text-[9px] font-bold text-emerald-700">
-                                        GSC自動同期
+                                        GSC自動同期（実データ）
                                       </span>
-                                    )}
-                                    {r.payload.source === 'csv' && (
+                                    ) : r.payload.source === 'csv' ? (
+                                      <span className="inline-flex items-center rounded-md bg-blue-50 border border-blue-200 px-1.5 py-0.2 text-[9px] font-bold text-blue-700">
+                                        CSV実データ
+                                      </span>
+                                    ) : isSampleSeoRecord(r) ? (
+                                      <span className="inline-flex items-center rounded-md bg-amber-50 border border-amber-200 px-1.5 py-0.2 text-[9px] font-bold text-amber-800">
+                                        サンプル/テスト
+                                      </span>
+                                    ) : (
                                       <span className="inline-flex items-center rounded-md bg-slate-100 border border-slate-200 px-1.5 py-0.2 text-[9px] font-bold text-slate-600">
-                                        CSV
+                                        手動入力
                                       </span>
                                     )}
                                     {needsRewrite && (

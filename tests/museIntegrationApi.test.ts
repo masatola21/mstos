@@ -13,6 +13,7 @@ import {
   generateMuseApiKey,
   hashMuseApiKey,
   inferScopeFromMuseKeyPrefix,
+  normalizeMuseArticleDraftInput,
 } from '../server/museHelpers.js';
 import { createMuseApiRouter } from '../server/museApiRouter.js';
 
@@ -336,5 +337,56 @@ describe('Muse Summary, Inbox, and Sales Parity Logic', () => {
     assert.equal(sales.leads[0].inquiryType, null);
     assert.equal(sales.prospects[0].optedOut, false);
   });
+
+  it('normalizes full article draft metadata, presets, relatedService, and rejects unsafe media URLs', () => {
+    const valid = normalizeMuseArticleDraftInput({
+      title: '大垣の中小企業における事業承継の仕組み化',
+      content: '## はじめに\n- [ ] 棚卸し\n---\nhttps://corp.mstcorp.info/diagnosis?utm_source=blog',
+      outline: '## はじめに\n## まとめ',
+      category: '経営改善・利益改善',
+      slug: 'https://corp.mstcorp.info/media/Ogaki-Business-Succession-Systematization/',
+      metaTitle: '【大垣】事業承継を仕組みで進める3ステップ',
+      metaDescription: '社長不在でも回る事業承継の実務ガイド。',
+      keywords: ['事業承継 大垣', '仕組み化 大垣'],
+      relatedService: '経営戦略・利益改善顧問',
+      eyecatchImage: 'strategy',
+      videoUrl: 'https://youtu.be/abc123XYZ_0',
+      tags: ['事業承継', '大垣'],
+      publishAction: 'publish',
+    });
+
+    assert.equal(valid.ok, true);
+    if (valid.ok) {
+      assert.equal(valid.draft.slug, 'ogaki-business-succession-systematization');
+      assert.equal(valid.draft.body, valid.draft.content);
+      assert.equal(valid.draft.metaTitle, '【大垣】事業承継を仕組みで進める3ステップ');
+      assert.equal(valid.draft.metaDescription, '社長不在でも回る事業承継の実務ガイド。');
+      assert.equal(valid.draft.excerpt, '社長不在でも回る事業承継の実務ガイド。');
+      assert.equal(valid.draft.keyword, '事業承継 大垣, 仕組み化 大垣');
+      assert.deepEqual(valid.draft.keywords, ['事業承継 大垣', '仕組み化 大垣']);
+      assert.equal(valid.draft.relatedServiceName, '経営戦略・利益改善顧問');
+      assert.equal(valid.draft.relatedServiceHref, '/services/strategy/');
+      assert.equal(valid.draft.eyecatchImage, '/images/service-strategy.jpg');
+      assert.equal(valid.draft.heroImage, '/images/service-strategy.jpg');
+      assert.equal(valid.draft.thumbnailUrl, '/images/service-strategy.jpg');
+      assert.equal(valid.draft.videoUrl, 'https://youtu.be/abc123XYZ_0');
+      assert.equal(valid.draft.mediaId, 'mst_official_corporate_hp');
+    }
+
+    const unsafeImage = normalizeMuseArticleDraftInput({
+      title: 'テスト',
+      content: '本文',
+      eyecatchImage: 'javascript:alert(1)',
+    });
+    assert.equal(unsafeImage.ok, false);
+
+    const unsafeVideo = normalizeMuseArticleDraftInput({
+      title: 'テスト',
+      content: '本文',
+      videoUrl: 'javascript:alert(1)',
+    });
+    assert.equal(unsafeVideo.ok, false);
+  });
 });
+
 

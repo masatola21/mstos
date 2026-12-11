@@ -820,8 +820,8 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                     )}
 
                     {item.action_type === 'article_publish' && (
-                      <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-1.5 text-xs">
-                        <div className="flex flex-wrap gap-4 text-slate-600">
+                      <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-slate-600">
                           <span>
                             記事タイトル: <strong className="text-slate-900">{payload.title}</strong>
                           </span>
@@ -831,12 +831,72 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                           <span>
                             公開方式: <strong className="text-slate-900">{payload.publishAction}</strong>
                           </span>
+                          {payload.slug && (
+                            <span className="font-mono">
+                              スラッグ: <strong className="text-slate-900">{payload.slug}</strong>
+                            </span>
+                          )}
                           {payload.scheduledAt && (
                             <span className="font-mono">予約: {payload.scheduledAt}</span>
                           )}
                         </div>
+                        {(payload.metaTitle ||
+                          payload.metaDescription ||
+                          payload.excerpt ||
+                          payload.keyword ||
+                          (Array.isArray(payload.keywords) && payload.keywords.length > 0) ||
+                          payload.relatedServiceName ||
+                          payload.heroImage ||
+                          payload.eyecatchImage ||
+                          payload.videoUrl) && (
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5 rounded border border-slate-200 bg-white p-2.5 text-[11px] text-slate-700">
+                            {payload.metaTitle && (
+                              <div>
+                                <span className="font-semibold text-slate-500">メタタイトル: </span>
+                                <span className="text-slate-900">{payload.metaTitle}</span>
+                              </div>
+                            )}
+                            {(payload.keyword || (Array.isArray(payload.keywords) && payload.keywords.length > 0)) && (
+                              <div>
+                                <span className="font-semibold text-slate-500">キーワード: </span>
+                                <span className="text-slate-900">
+                                  {payload.keyword || payload.keywords.join(', ')}
+                                </span>
+                              </div>
+                            )}
+                            {(payload.metaDescription || payload.excerpt) && (
+                              <div className="md:col-span-2">
+                                <span className="font-semibold text-slate-500">メタディスクリプション/抜粋: </span>
+                                <span className="text-slate-900">{payload.metaDescription || payload.excerpt}</span>
+                              </div>
+                            )}
+                            {(payload.relatedServiceName || payload.relatedServiceHref) && (
+                              <div>
+                                <span className="font-semibold text-slate-500">関連サービス: </span>
+                                <span className="text-slate-900">
+                                  {payload.relatedServiceName || '—'}
+                                  {payload.relatedServiceHref ? ` (${payload.relatedServiceHref})` : ''}
+                                </span>
+                              </div>
+                            )}
+                            {(payload.heroImage || payload.eyecatchImage || payload.thumbnailUrl) && (
+                              <div className="truncate">
+                                <span className="font-semibold text-slate-500">アイキャッチ: </span>
+                                <span className="font-mono text-slate-800">
+                                  {payload.heroImage || payload.eyecatchImage || payload.thumbnailUrl}
+                                </span>
+                              </div>
+                            )}
+                            {payload.videoUrl && (
+                              <div className="md:col-span-2 truncate">
+                                <span className="font-semibold text-slate-500">動画URL: </span>
+                                <span className="font-mono text-slate-800">{payload.videoUrl}</span>
+                              </div>
+                            )}
+                          </div>
+                        )}
                         <pre className="whitespace-pre-wrap font-sans text-xs text-slate-800 bg-white border border-slate-200 rounded p-2.5 max-h-48 overflow-y-auto">
-                          {String(payload.content || '')}
+                          {String(payload.body || payload.content || '')}
                         </pre>
                       </div>
                     )}
@@ -1297,7 +1357,7 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                     ['P2 · write', 'POST /api/muse/drafts/reply', '受信トレイ返信（LINE/メール）の下書き作成'],
                     ['P2 · write', 'POST /api/muse/drafts/sales-outreach', '営業アプローチ下書き作成（送信先リスト解決・確認付）'],
                     ['P2 · write', 'POST /api/muse/drafts/rule-change', '自動送信ルール変更案の作成（beforeState保存）'],
-                    ['P2 · write', 'POST /api/muse/drafts/article', '記事投稿・予約の下書き作成'],
+                    ['P2 · write', 'POST /api/muse/drafts/article', '記事投稿・予約の下書き作成（metaTitle・metaDescription※excerpt兼用・keywords・relatedService・eyecatchImage・videoUrl対応）'],
                     ['P2 · write', 'POST /api/muse/drafts/knowledge', '社内ナレッジ追加・更新の下書き作成'],
                     ['OS User', 'POST /api/muse/queue/:id/approve | reject', 'OSログインユーザーによる承認・却下（Museキー不可）'],
                     ['P2 · write', 'POST /api/muse/execute/:id', '承認済みアイテムの実行・ログ/変更履歴記録'],
@@ -1310,6 +1370,15 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                   ))}
                 </tbody>
               </table>
+            </div>
+            <div className="rounded border border-slate-200 bg-slate-50 p-3 space-y-1 text-[11px] text-slate-700">
+              <div className="font-semibold text-slate-900">
+                記事下書き API（<code className="font-mono">POST /api/muse/drafts/article</code>）パラメータ仕様
+              </div>
+              <div>
+                必須: <code className="font-mono">title</code>, <code className="font-mono">content</code>（<code className="font-mono">body</code> も可） /
+                任意: <code className="font-mono">category</code>, <code className="font-mono">slug</code>, <code className="font-mono">outline</code>, <code className="font-mono">metaTitle</code>, <code className="font-mono">metaDescription</code>（<code className="font-mono">excerpt</code> と相互兼用・両方同期）, <code className="font-mono">keywords</code>（配列またはカンマ区切り文字列・<code className="font-mono">keyword</code> 兼用）, <code className="font-mono">relatedService</code>（サービス名・パス・または <code className="font-mono">relatedServiceName / relatedServiceHref / productId</code>）, <code className="font-mono">eyecatchImage</code>（URL または標準画像キー <code className="font-mono">strategy / it-dx / marketing / system / consulting / blueprint / hero</code>）, <code className="font-mono">videoUrl</code>, <code className="font-mono">tags</code>, <code className="font-mono">publishAction</code>（<code className="font-mono">draft | publish | schedule</code>）, <code className="font-mono">scheduledAt</code>
+              </div>
             </div>
           </div>
         </div>

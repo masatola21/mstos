@@ -7,6 +7,11 @@ import {
 } from '../src/utils/inboxReadState.js';
 import { dedupeRecordsById } from '../src/utils/operationsDedup.js';
 import { getInvoiceAmounts } from '../src/utils/monthlyRevenue.js';
+import {
+  HP_RELATED_SERVICE_OPTIONS,
+  inferRelatedServiceHrefFromText,
+  normalizeRelatedServiceHref,
+} from '../src/utils/articleRelatedService.js';
 
 export type MuseKeyScope = 'read' | 'write';
 
@@ -686,3 +691,296 @@ export function stripHtmlTags(html: string): string {
     .replace(/\s+/g, ' ')
     .trim();
 }
+
+const HP_ARTICLE_PRESET_IMAGE_PATHS = [
+  '/images/service-strategy.jpg',
+  '/images/service-it-dx.jpg',
+  '/images/service-marketing.jpg',
+  '/images/service-system.jpg',
+  '/images/consulting-meeting.jpg',
+  '/images/system-blueprint.jpg',
+  '/images/hero-consulting.jpg',
+] as const;
+
+const HP_ARTICLE_PRESET_ALIASES: Record<string, string> = {
+  strategy: '/images/service-strategy.jpg',
+  'service-strategy': '/images/service-strategy.jpg',
+  'service-strategy.jpg': '/images/service-strategy.jpg',
+  '経営戦略・ミーティング（標準）': '/images/service-strategy.jpg',
+  'it-dx': '/images/service-it-dx.jpg',
+  'service-it-dx': '/images/service-it-dx.jpg',
+  'service-it-dx.jpg': '/images/service-it-dx.jpg',
+  'it・業務改善ワーク': '/images/service-it-dx.jpg',
+  marketing: '/images/service-marketing.jpg',
+  'service-marketing': '/images/service-marketing.jpg',
+  'service-marketing.jpg': '/images/service-marketing.jpg',
+  'マーケティング・分析': '/images/service-marketing.jpg',
+  system: '/images/service-system.jpg',
+  'service-system': '/images/service-system.jpg',
+  'service-system.jpg': '/images/service-system.jpg',
+  'システム開発・ai設計': '/images/service-system.jpg',
+  consulting: '/images/consulting-meeting.jpg',
+  'consulting-meeting': '/images/consulting-meeting.jpg',
+  'consulting-meeting.jpg': '/images/consulting-meeting.jpg',
+  '伴走コンサルティング面談': '/images/consulting-meeting.jpg',
+  blueprint: '/images/system-blueprint.jpg',
+  'system-blueprint': '/images/system-blueprint.jpg',
+  'system-blueprint.jpg': '/images/system-blueprint.jpg',
+  '設計図・仕組み化イメージ': '/images/system-blueprint.jpg',
+  hero: '/images/hero-consulting.jpg',
+  'hero-consulting': '/images/hero-consulting.jpg',
+  'hero-consulting.jpg': '/images/hero-consulting.jpg',
+  'コーポレートメインビジュアル': '/images/hero-consulting.jpg',
+};
+
+function isSafeHttpOrHttpsUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw.trim());
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+export function normalizeArticleSlugInput(raw: string): string {
+  let cleanSlug = String(raw || '').trim();
+  if (!cleanSlug) return '';
+  if (/^https?:\/\//i.test(cleanSlug)) {
+    try {
+      const parsed = new URL(cleanSlug);
+      const segments = parsed.pathname.split('/').filter(Boolean);
+      cleanSlug = segments[segments.length - 1] || '';
+    } catch {
+      cleanSlug = cleanSlug.replace(/^https?:\/\/[^/]+/i, '');
+    }
+  }
+  cleanSlug = cleanSlug
+    .replace(/^\/+|\/+$/g, '')
+    .replace(/^media\//i, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return cleanSlug;
+}
+
+export function normalizeArticleEyecatchInput(
+  raw: unknown,
+): { ok: true; value: string } | { ok: false; error: string } {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return { ok: true, value: '' };
+
+  const lower = trimmed.toLowerCase();
+  if (HP_ARTICLE_PRESET_ALIASES[lower]) {
+    return { ok: true, value: HP_ARTICLE_PRESET_ALIASES[lower] };
+  }
+  if (HP_ARTICLE_PRESET_IMAGE_PATHS.includes(trimmed as (typeof HP_ARTICLE_PRESET_IMAGE_PATHS)[number])) {
+    return { ok: true, value: trimmed };
+  }
+  if (trimmed.startsWith('/images/') && !trimmed.includes('..') && !/[\s<>"'`]/.test(trimmed)) {
+    return { ok: true, value: trimmed };
+  }
+  if (isSafeHttpOrHttpsUrl(trimmed)) {
+    return { ok: true, value: trimmed };
+  }
+  return {
+    ok: false,
+    error:
+      'eyecatchImage は https:// URL、/images/... パス、または標準画像キー（strategy / it-dx / marketing / system / consulting / blueprint / hero）を指定してください。',
+  };
+}
+
+function splitStringList(input: unknown): string[] {
+  const values = Array.isArray(input)
+    ? input.map((v) => String(v || '').trim())
+    : typeof input === 'string'
+      ? input.split(/[,、\n]/).map((v) => v.trim())
+      : [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const val of values) {
+    if (!val || seen.has(val)) continue;
+    seen.add(val);
+    out.push(val);
+  }
+  return out;
+}
+
+export interface NormalizedMuseArticleDraft {
+  articleId: string | null;
+  mediaId: string;
+  productId: string | null;
+  title: string;
+  content: string;
+  body: string;
+  outline: string;
+  category: string;
+  slug: string;
+  metaTitle: string;
+  metaDescription: string;
+  excerpt: string;
+  keyword: string;
+  keywords: string[];
+  tags: string[];
+  relatedServiceName: string;
+  relatedServiceHref: string;
+  eyecatchImage: string;
+  heroImage: string;
+  thumbnailUrl: string;
+  videoUrl: string;
+  publishAction: 'draft' | 'publish' | 'schedule';
+  scheduledAt: string | null;
+  summary: string;
+}
+
+export function normalizeMuseArticleDraftInput(
+  rawBody: Record<string, any> | null | undefined,
+): { ok: true; draft: NormalizedMuseArticleDraft } | { ok: false; error: string } {
+  const body = rawBody && typeof rawBody === 'object' ? rawBody : {};
+
+  const title = String(body.title || '').trim();
+  const content = String(body.content ?? body.body ?? '').trim();
+  const outline = String(body.outline || '').trim();
+  const category = String(body.category || '経営改善・利益改善').trim() || '経営改善・利益改善';
+  const slug = normalizeArticleSlugInput(String(body.slug || ''));
+
+  if (!title || !content) {
+    return { ok: false, error: '記事タイトル（title）と本文（content または body）を指定してください。' };
+  }
+
+  const publishAction = String(body.publishAction || 'publish').trim() as 'draft' | 'publish' | 'schedule';
+  if (!['draft', 'publish', 'schedule'].includes(publishAction)) {
+    return {
+      ok: false,
+      error: "publishAction は 'draft', 'publish', 'schedule' のいずれかを指定してください。",
+    };
+  }
+
+  const scheduledAt = body.scheduledAt ? String(body.scheduledAt).trim() : null;
+  const articleId = body.articleId ? String(body.articleId).trim() : null;
+  const mediaId = String(body.mediaId || 'mst_official_corporate_hp').trim() || 'mst_official_corporate_hp';
+
+  const metaTitle = String(body.metaTitle || '').trim();
+  const rawMetaDescription = String(body.metaDescription || '').trim();
+  const rawExcerpt = String(body.excerpt || '').trim();
+  const metaDescription = rawMetaDescription || rawExcerpt;
+  const excerpt = rawExcerpt || rawMetaDescription;
+
+  const keywordsFromArray = splitStringList(body.keywords);
+  const keywordsFromSingular = splitStringList(body.keyword);
+  const mergedKeywords = splitStringList([...keywordsFromArray, ...keywordsFromSingular]);
+  const keyword = mergedKeywords.join(', ');
+
+  const tags = splitStringList(body.tags);
+
+  // Eyecatch image resolution (eyecatchImage / heroImage / thumbnailUrl / thumbnail / image)
+  const rawImage =
+    body.eyecatchImage ?? body.heroImage ?? body.thumbnailUrl ?? body.thumbnail ?? body.image ?? '';
+  const imageCheck = normalizeArticleEyecatchInput(rawImage);
+  if (!imageCheck.ok) {
+    return { ok: false, error: imageCheck.error };
+  }
+  const eyecatchImage = imageCheck.value;
+
+  // Video URL validation
+  const videoUrl = String(body.videoUrl || '').trim();
+  if (videoUrl && !isSafeHttpOrHttpsUrl(videoUrl)) {
+    return { ok: false, error: 'videoUrl は http:// または https:// で始まるURLを指定してください。' };
+  }
+
+  // Related service / product resolution
+  const relatedInput = body.relatedService;
+  const relatedObj =
+    relatedInput && typeof relatedInput === 'object' && !Array.isArray(relatedInput) ? relatedInput : null;
+  let productId =
+    (body.productId ? String(body.productId).trim() : '') ||
+    (relatedObj?.productId ? String(relatedObj.productId).trim() : '') ||
+    null;
+
+  let relatedServiceName = String(
+    body.relatedServiceName ?? (relatedObj ? relatedObj.name || relatedObj.label || '' : ''),
+  ).trim();
+  let relatedServiceHref = String(
+    body.relatedServiceHref ?? (relatedObj?.href || ''),
+  ).trim();
+
+  if (typeof relatedInput === 'string' && relatedInput.trim()) {
+    const relStr = relatedInput.trim();
+    if (relStr.startsWith('/') || /^https?:\/\//i.test(relStr)) {
+      if (!relatedServiceHref) relatedServiceHref = relStr;
+    } else if (!relatedServiceName) {
+      relatedServiceName = relStr.replace(/\s*\(\/[^)]+\)\s*$/, '').trim();
+      const optionMatch = HP_RELATED_SERVICE_OPTIONS.find(
+        (opt) =>
+          opt.href &&
+          (opt.label === relStr ||
+            opt.label.startsWith(`${relatedServiceName} (`) ||
+            opt.label.replace(/\s*\([^)]+\)\s*$/, '').trim() === relatedServiceName),
+      );
+      if (optionMatch && !relatedServiceHref) {
+        relatedServiceHref = optionMatch.href;
+      }
+    }
+  }
+
+  if (relatedServiceHref) {
+    if (relatedServiceHref.startsWith('/')) {
+      relatedServiceHref = normalizeRelatedServiceHref(relatedServiceHref);
+    } else if (!isSafeHttpOrHttpsUrl(relatedServiceHref)) {
+      return { ok: false, error: 'relatedServiceHref のURL形式が不正です。' };
+    }
+    if (!relatedServiceName) {
+      const matchedOpt = HP_RELATED_SERVICE_OPTIONS.find((opt) => opt.href === relatedServiceHref);
+      if (matchedOpt) {
+        relatedServiceName = matchedOpt.label.replace(/\s*\([^)]+\)\s*$/, '').trim();
+      }
+    }
+  } else if (relatedServiceName) {
+    const matchedOpt = HP_RELATED_SERVICE_OPTIONS.find(
+      (opt) =>
+        opt.href &&
+        (opt.label === relatedServiceName ||
+          opt.label.replace(/\s*\([^)]+\)\s*$/, '').trim() === relatedServiceName),
+    );
+    relatedServiceHref = matchedOpt
+      ? matchedOpt.href
+      : inferRelatedServiceHrefFromText(relatedServiceName, category);
+  }
+
+  if (productId === '') productId = null;
+
+  const summary =
+    String(body.summary || '').trim() ||
+    `カテゴリ「${category}」 / 公開方式: ${publishAction}`;
+
+  return {
+    ok: true,
+    draft: {
+      articleId,
+      mediaId,
+      productId,
+      title,
+      content,
+      body: content,
+      outline,
+      category,
+      slug,
+      metaTitle,
+      metaDescription,
+      excerpt,
+      keyword,
+      keywords: mergedKeywords,
+      tags,
+      relatedServiceName,
+      relatedServiceHref,
+      eyecatchImage,
+      heroImage: eyecatchImage,
+      thumbnailUrl: eyecatchImage,
+      videoUrl,
+      publishAction,
+      scheduledAt,
+      summary,
+    },
+  };
+}
+

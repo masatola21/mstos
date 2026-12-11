@@ -11,6 +11,7 @@ import {
   generateMuseApiKey,
   hashMuseApiKey,
   inferScopeFromMuseKeyPrefix,
+  normalizeMuseArticleDraftInput,
   type MuseKeyScope,
   type RawMuseInboxPayload,
   type RawMuseSalesPayload,
@@ -1593,38 +1594,48 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
 
   // 2-4. 記事投稿の下書き作成
   router.post('/api/muse/drafts/article', async (req, res) => {
-    const titleInput = String(req.body?.title || '').trim();
-    const content = String(req.body?.content || '').trim();
-    const category = String(req.body?.category || '業務改善コラム').trim();
-    const slug = String(req.body?.slug || '').trim();
-    const excerpt = String(req.body?.excerpt || '').trim();
-    const tags = Array.isArray(req.body?.tags) ? req.body.tags.map((t: any) => String(t)).filter(Boolean) : [];
-    const publishAction = String(req.body?.publishAction || 'publish').trim();
-    const scheduledAt = req.body?.scheduledAt ? String(req.body.scheduledAt).trim() : null;
-    const articleId = req.body?.articleId ? String(req.body.articleId).trim() : null;
-
-    if (!titleInput || !content) {
-      return res.status(400).json({ error: '記事タイトル（title）と本文（content）を指定してください。' });
+    const normalized = normalizeMuseArticleDraftInput(req.body);
+    if (!normalized.ok) {
+      return res.status(400).json({ error: normalized.error });
     }
-    if (!['draft', 'publish', 'schedule'].includes(publishAction)) {
-      return res.status(400).json({ error: "publishAction は 'draft', 'publish', 'schedule' のいずれかを指定してください。" });
-    }
+    const draft = normalized.draft;
 
     return createDraftQueueItem(req, res, {
       actionType: 'article_publish',
-      title: `記事投稿案: ${titleInput}`,
-      summary: String(req.body?.summary || '').trim() || `カテゴリ「${category}」 / 公開方式: ${publishAction}`,
-      targetRef: { articleId, category, publishAction },
+      title: `記事投稿案: ${draft.title}`,
+      summary: draft.summary,
+      targetRef: {
+        articleId: draft.articleId,
+        mediaId: draft.mediaId,
+        productId: draft.productId,
+        category: draft.category,
+        slug: draft.slug,
+        publishAction: draft.publishAction,
+      },
       draftPayload: {
-        articleId,
-        title: titleInput,
-        content,
-        category,
-        slug,
-        excerpt,
-        tags,
-        publishAction,
-        scheduledAt,
+        articleId: draft.articleId,
+        mediaId: draft.mediaId,
+        productId: draft.productId,
+        title: draft.title,
+        content: draft.content,
+        body: draft.body,
+        outline: draft.outline,
+        category: draft.category,
+        slug: draft.slug,
+        metaTitle: draft.metaTitle,
+        metaDescription: draft.metaDescription,
+        excerpt: draft.excerpt,
+        keyword: draft.keyword,
+        keywords: draft.keywords,
+        tags: draft.tags,
+        relatedServiceName: draft.relatedServiceName,
+        relatedServiceHref: draft.relatedServiceHref,
+        eyecatchImage: draft.eyecatchImage,
+        heroImage: draft.heroImage,
+        thumbnailUrl: draft.thumbnailUrl,
+        videoUrl: draft.videoUrl,
+        publishAction: draft.publishAction,
+        scheduledAt: draft.scheduledAt,
       },
     });
   });

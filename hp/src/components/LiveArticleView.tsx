@@ -57,7 +57,7 @@ function renderSegments(segments: InlineSegment[]) {
           href={safeHref}
           target={isInternal ? undefined : '_blank'}
           rel={isInternal ? undefined : 'noopener noreferrer'}
-          className="text-brand-700 underline hover:text-brand-900 font-medium"
+          className={`text-brand-700 underline hover:text-brand-900 font-medium ${seg.isAutoLink ? 'break-all' : 'break-words'}`}
         >
           {seg.label}
         </a>
@@ -89,7 +89,7 @@ export const LiveArticleView: React.FC = () => {
         }
         setArticle(found);
         setStatus('ready');
-        const fullTitle = `${found.title} | 有限会社MST 自社メディア`;
+        const fullTitle = `${found.metaTitle || found.title} | 有限会社MST 自社メディア`;
         const canonicalUrl = `https://corp.mstcorp.info/media/${encodeURIComponent(found.slug)}/`;
         document.title = fullTitle;
         const setMeta = (selector: string, attr: string, value: string) => {
@@ -328,6 +328,10 @@ export const LiveArticleView: React.FC = () => {
                 );
               }
 
+              if (block.kind === 'hr') {
+                return <hr key={idx} className="my-8 border-t border-sand-300" />;
+              }
+
               if (block.kind === 'h2') {
                 return (
                   <h2
@@ -344,6 +348,26 @@ export const LiveArticleView: React.FC = () => {
                   <h3 key={idx} className="text-base sm:text-lg font-bold text-slate-900 pt-3">
                     {renderSegments(block.segments)}
                   </h3>
+                );
+              }
+
+              if (block.kind === 'checklist') {
+                return (
+                  <ul key={idx} className="space-y-2.5 pl-1 list-none text-gray-800">
+                    {block.items.map((item, itemIdx) => (
+                      <li key={itemIdx} className="flex items-start gap-2.5">
+                        <input
+                          type="checkbox"
+                          checked={item.checked}
+                          readOnly
+                          disabled
+                          aria-label={item.checked ? 'チェック済み項目' : '未チェック項目'}
+                          className="mt-1 h-4 w-4 shrink-0 rounded border-slate-300 text-brand-700 accent-brand-700 cursor-default"
+                        />
+                        <span className="flex-1 leading-relaxed">{renderSegments(item.segments)}</span>
+                      </li>
+                    ))}
+                  </ul>
                 );
               }
 

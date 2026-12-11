@@ -6,6 +6,12 @@ import {
   extractVideoFromParagraph as hpExtractVideoFromParagraph,
   parseVideoEmbed as hpParseVideoEmbed,
 } from '../hp/src/lib/videoEmbed.js';
+import {
+  isHorizontalRuleLine,
+  matchChecklistLine,
+  parseArticleBlocks,
+  parseInlineSegments,
+} from '../hp/src/lib/articleBody.js';
 
 describe('Own Media Article Video Embed Tests', () => {
   it('parses YouTube watch, youtu.be, shorts, and live URLs into youtube-nocookie embed URLs', () => {
@@ -78,15 +84,85 @@ describe('Own Media Article Video Embed Tests', () => {
     );
   });
 
-  it('OwnMediaWorkspace and hp media slug template integrate videoUrl rendering', () => {
+  it('autolinks bare URLs while preserving markdown links and stripping trailing punctuation', () => {
+    const bareSegments = parseInlineSegments(
+      '無料診断はこちら：https://corp.mstcorp.info/diagnosis?utm_source=blog&utm_medium=social。',
+    );
+    assert.deepEqual(bareSegments, [
+      { kind: 'text', text: '無料診断はこちら：' },
+      {
+        kind: 'link',
+        label: 'https://corp.mstcorp.info/diagnosis?utm_source=blog&utm_medium=social',
+        href: 'https://corp.mstcorp.info/diagnosis?utm_source=blog&utm_medium=social',
+        isAutoLink: true,
+      },
+      { kind: 'text', text: '。' },
+    ]);
+
+    const mixedSegments = parseInlineSegments(
+      '[診断ページ](https://corp.mstcorp.info/diagnosis/) と https://corp.mstcorp.info/materials/ をご確認ください。',
+    );
+    assert.deepEqual(mixedSegments, [
+      { kind: 'link', label: '診断ページ', href: 'https://corp.mstcorp.info/diagnosis/' },
+      { kind: 'text', text: ' と ' },
+      {
+        kind: 'link',
+        label: 'https://corp.mstcorp.info/materials/',
+        href: 'https://corp.mstcorp.info/materials/',
+        isAutoLink: true,
+      },
+      { kind: 'text', text: ' をご確認ください。' },
+    ]);
+  });
+
+  it('parses markdown checklists (- [ ] / - [x] / • [ ]) and horizontal rules (---)', () => {
+    assert.equal(isHorizontalRuleLine('---'), true);
+    assert.equal(isHorizontalRuleLine('***'), true);
+    assert.equal(isHorizontalRuleLine('--- 見出しではない'), false);
+
+    assert.deepEqual(matchChecklistLine('- [ ] 業務棚卸し'), { checked: false, content: '業務棚卸し' });
+    assert.deepEqual(matchChecklistLine('• [x] 引き継ぎ資料 https://corp.mstcorp.info/media/'), {
+      checked: true,
+      content: '引き継ぎ資料 https://corp.mstcorp.info/media/',
+    });
+
+    const blocks = parseArticleBlocks([
+      '## 承継チェックリスト\n- [ ] 資金繰りの可視化\n• [x] マニュアル化 https://corp.mstcorp.info/diagnosis?utm_source=blog\n---\n- 通常の箇条書き\n---\n最後の段落 https://corp.mstcorp.info/contact/',
+    ]);
+
+    assert.equal(blocks[0]?.kind, 'h2');
+    assert.equal(blocks[1]?.kind, 'checklist');
+    if (blocks[1]?.kind === 'checklist') {
+      assert.equal(blocks[1].items.length, 2);
+      assert.equal(blocks[1].items[0].checked, false);
+      assert.equal(blocks[1].items[1].checked, true);
+      assert.ok(blocks[1].items[1].segments.some((s) => s.kind === 'link' && s.isAutoLink));
+    }
+    assert.equal(blocks[2]?.kind, 'hr');
+    assert.equal(blocks[3]?.kind, 'ul');
+    assert.equal(blocks[4]?.kind, 'hr');
+    assert.equal(blocks[5]?.kind, 'paragraph');
+    if (blocks[5]?.kind === 'paragraph') {
+      assert.ok(blocks[5].segments.some((s) => s.kind === 'link' && s.href === 'https://corp.mstcorp.info/contact/'));
+    }
+  });
+
+  it('OwnMediaWorkspace, LiveArticleView, and hp media slug template integrate videoUrl, checklist, hr, and autolink rendering', () => {
     const workspaceSource = readFileSync(new URL('../src/components/marketing/OwnMediaWorkspace.tsx', import.meta.url), 'utf-8');
     assert.ok(workspaceSource.includes('payload.videoUrl'));
     assert.ok(workspaceSource.includes('parseVideoEmbed'));
+    assert.ok(workspaceSource.includes('getArticleBodyText'));
 
     const slugAstroSource = readFileSync(new URL('../hp/src/pages/media/[slug].astro', import.meta.url), 'utf-8');
+    const liveViewSource = readFileSync(new URL('../hp/src/components/LiveArticleView.tsx', import.meta.url), 'utf-8');
     const articleBodySource = readFileSync(new URL('../hp/src/lib/articleBody.ts', import.meta.url), 'utf-8');
     assert.ok(slugAstroSource.includes('leadVideo'));
     assert.ok(slugAstroSource.includes('parseArticleBlocks'));
+    assert.ok(slugAstroSource.includes("block.kind === 'hr'"));
+    assert.ok(slugAstroSource.includes("block.kind === 'checklist'"));
+    assert.ok(liveViewSource.includes("block.kind === 'hr'"));
+    assert.ok(liveViewSource.includes("block.kind === 'checklist'"));
     assert.ok(articleBodySource.includes('extractVideoFromParagraph'));
   });
 });
+

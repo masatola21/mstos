@@ -4,6 +4,7 @@ export interface Article {
   id?: string;
   slug: string;
   title: string;
+  metaTitle?: string;
   category: '経営改善・利益改善' | '業務改善・業務効率化' | 'マーケティング・集客' | 'IT・DX・AI活用' | '新規事業・事業づくり' | string;
   categorySlug: 'management' | 'operations' | 'marketing' | 'it-dx' | 'new-business' | string;
   publishedAt: string;
@@ -107,10 +108,20 @@ export async function getLiveArticles(): Promise<Article[]> {
       const summary = p.metaDescription || p.excerpt || p.summary || '';
       const heroImage = p.heroImage || p.thumbnailUrl || p.thumbnail || p.image || CATEGORY_IMAGE_MAP[categorySlug] || DEFAULT_HERO_IMAGE;
 
+      const keywordText =
+        typeof p.keyword === 'string' && p.keyword.trim()
+          ? p.keyword.trim()
+          : Array.isArray(p.keywords)
+            ? p.keywords.map((k: any) => String(k || '').trim()).filter(Boolean).join(', ')
+            : typeof p.keywords === 'string' && p.keywords.trim()
+              ? p.keywords.trim()
+              : undefined;
+
       return {
         id: row.id,
         slug,
         title: row.title || p.metaTitle || '無題の記事',
+        metaTitle: typeof p.metaTitle === 'string' && p.metaTitle.trim() ? p.metaTitle.trim() : undefined,
         category,
         categorySlug,
         publishedAt,
@@ -120,7 +131,7 @@ export async function getLiveArticles(): Promise<Article[]> {
         description: summary,
         heroImage,
         videoUrl: typeof p.videoUrl === 'string' && p.videoUrl.trim() ? p.videoUrl.trim() : undefined,
-        keyword: typeof p.keyword === 'string' && p.keyword.trim() ? p.keyword.trim() : undefined,
+        keyword: keywordText,
         content: contentLines.length > 0 ? contentLines : [p.body || ''],
         thumbnailTheme: {
           bgGradient: (CATEGORY_THEME[categorySlug] || DEFAULT_THEME).bgGradient,
