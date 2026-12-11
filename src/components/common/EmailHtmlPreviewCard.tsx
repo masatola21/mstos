@@ -1,5 +1,5 @@
 import React from 'react';
-import { SENDER_PROFILE, stripTrailingLegacySignature } from '../../../server/emailFooter';
+import { extractEmailFooterParts, SENDER_PROFILE } from '../../../server/emailFooter';
 import { LinkifiedText } from './LinkifiedText';
 
 interface EmailHtmlPreviewCardProps {
@@ -27,11 +27,11 @@ export const EmailHtmlPreviewCard: React.FC<EmailHtmlPreviewCardProps> = ({
   embeddedDocument,
   className = '',
 }) => {
-  const original = String(body || '').replace(/\s+$/, '');
-  const { text: cleanBody, stripped } = stripTrailingLegacySignature(original);
-  const shouldIncludeSignature = stripped || !cleanBody.includes(SENDER_PROFILE.addressMarker);
-  const mail = String(senderEmail || '').trim();
-  const cleanUnsub = String(unsubscribeUrl || '').trim();
+  const parsed = extractEmailFooterParts(body);
+  const cleanBody = parsed.body;
+  const shouldIncludeSignature = parsed.strippedSignature || !parsed.hasAddressMarker;
+  const mail = String(senderEmail || parsed.signatureEmail || '').trim();
+  const cleanUnsub = String(unsubscribeUrl || parsed.unsubscribeUrl || '').trim();
   const isHttpUnsub = /^https?:\/\/[^\s<>"']+$/i.test(cleanUnsub);
   const sanitizedDocHtml = embeddedDocument?.bodyHtml
     ? String(embeddedDocument.bodyHtml)

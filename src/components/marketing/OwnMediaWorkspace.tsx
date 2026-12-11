@@ -133,7 +133,59 @@ export function isSampleSeoRecord(r: Pick<Row, 'title' | 'payload'>): boolean {
   if (String(r.payload?.isSample || '').toLowerCase() === 'true') return true;
   if (src === 'gsc_api' || src === 'csv') return false;
   const text = `${r.title || ''} ${r.payload?.memo || ''} ${r.payload?.pageUrl || ''}`;
-  return /(サンプル|sample|ダミー|dummy)/i.test(text);
+  return /(サンプル|sample|ダミー|dummy|テストデータ|テスト用|モック|mock|初期データ|example\.com)/i.test(text);
+}
+
+export interface SeoRecordBadgeInfo {
+  kind: 'gsc_live' | 'gsc_cached' | 'csv' | 'sample' | 'manual';
+  label: string;
+  isRealData: boolean;
+  badgeClass: string;
+}
+
+export function classifySeoRecordBadge(
+  r: Pick<Row, 'title' | 'payload'>,
+  isGoogleConnected: boolean,
+): SeoRecordBadgeInfo {
+  const src = String(r.payload?.source || '').trim().toLowerCase();
+  if (src === 'gsc_api') {
+    if (isGoogleConnected) {
+      return {
+        kind: 'gsc_live',
+        label: 'GSC自動同期（実データ）',
+        isRealData: true,
+        badgeClass: 'bg-emerald-50 border-emerald-200 text-emerald-700',
+      };
+    }
+    return {
+      kind: 'gsc_cached',
+      label: '過去GSC同期データ（現在API未接続）',
+      isRealData: true,
+      badgeClass: 'bg-amber-50 border-amber-200 text-amber-800',
+    };
+  }
+  if (src === 'csv') {
+    return {
+      kind: 'csv',
+      label: 'CSV実データ（手動取込）',
+      isRealData: true,
+      badgeClass: 'bg-blue-50 border-blue-200 text-blue-700',
+    };
+  }
+  if (isSampleSeoRecord(r)) {
+    return {
+      kind: 'sample',
+      label: 'サンプル／テスト（非実データ）',
+      isRealData: false,
+      badgeClass: 'bg-rose-50 border-rose-200 text-rose-700',
+    };
+  }
+  return {
+    kind: 'manual',
+    label: '手動入力（非自動データ）',
+    isRealData: false,
+    badgeClass: 'bg-slate-100 border-slate-300 text-slate-700',
+  };
 }
 
 export const OwnMediaWorkspace: React.FC<{
@@ -242,6 +294,7 @@ export const OwnMediaWorkspace: React.FC<{
   const [gscSyncing, setGscSyncing] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [cleaningSeoDupes, setCleaningSeoDupes] = useState(false);
+  const [seoDataFilter, setSeoDataFilter] = useState<'all' | 'real_only'>('all');
 
   // Vercel Deploy Hook テスト状態
   const [testingDeployHook, setTestingDeployHook] = useState(false);
@@ -557,6 +610,35 @@ export const OwnMediaWorkspace: React.FC<{
     [seoList, isGoogleConnected],
   );
   const dedupedSeo = useMemo(() => deduplicateStoredSeoRecords(displayedSeoList, articles), [displayedSeoList, articles]);
+  const seoBreakdown = useMemo(() => {
+    let gsc = 0;
+    let csv = 0;
+    let manual = 0;
+    let sample = 0;
+    dedupedSeo.unique.forEach((r) => {
+      const badge = classifySeoRecordBadge(r, isGoogleConnected);
+      if (badge.kind === 'gsc_live' || badge.kind === 'gsc_cached') gsc += 1;
+      else if (badge.kind === 'csv') csv += 1;
+      else if (badge.kind === 'sample') sample += 1;
+      else manual += 1;
+    });
+    return {
+      total: dedupedSeo.unique.length,
+      gsc,
+      csv,
+      manual,
+      sample,
+      realTotal: gsc + csv,
+      nonRealTotal: manual + sample,
+    };
+  }, [dedupedSeo.unique, isGoogleConnected]);
+  const visibleSeoRows = useMemo(
+    () =>
+      seoDataFilter === 'real_only'
+        ? dedupedSeo.unique.filter((r) => classifySeoRecordBadge(r, isGoogleConnected).isRealData)
+        : dedupedSeo.unique,
+    [dedupedSeo.unique, seoDataFilter, isGoogleConnected],
+  );
   const rewriteList = useMemo(() => rows.filter((r) => r.record_type === 'rewrite'), [rows]);
 
   const reset = () => {
@@ -3116,8 +3198,13 @@ export const OwnMediaWorkspace: React.FC<{
                       </div>
                     </div>
                     <p className="text-[11px] text-amber-900 leading-relaxed">
-                      現在はGoogle API未接続のため自動同期されておらず、手動記録やテストデータが混在している場合があります。Search Console / GA4と接続すると実データのみが表示されます。
+                      現在はGoogle API未接続のため自動同期されておらず、手動記録やテストデータ（非実データ）が混在している場合があります。各行のバッジで「実データ（過去GSC・CSV）」と「非実データ（手動入力・サンプル）」を区別して表示しています。
                     </p>
+                    {seoBreakdown.gsc > 0 && (
+                      <p className="text-[11px] text-amber-950 bg-amber-100/70 border border-amber-300/80 rounded-lg px-2.5 py-1.5 leading-relaxed">
+                        <strong>補足：</strong>一覧に「過去GSC同期データ（現在API未接続）」と表示されている {seoBreakdown.gsc} 件は、過去の接続時または別の端末で同期・保存された実績データです。この端末ではサービスアカウント鍵が未登録のため自動同期は停止中です。
+                      </p>
+                    )}
                     <ol className="list-decimal list-inside space-y-0.5 text-[11px] text-amber-900/90 bg-white/80 rounded-lg border border-amber-200/80 p-2.5">
                       <li>
                         <a href="https://console.cloud.google.com/" target="_blank" rel="noreferrer" className="underline font-semibold text-purple-800">Google Cloud Console</a> で「Google Search Console API」「Google Analytics Data API」を有効化
@@ -3336,13 +3423,59 @@ export const OwnMediaWorkspace: React.FC<{
                       </div>
                     ) : (
                       <div className="space-y-3">
-                        {dedupedSeo.unique.map((r) => {
+                        {/* データ種別内訳・フィルタ */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-[11px]">
+                          <div className="flex flex-wrap items-center gap-2 text-slate-600">
+                            <span className="font-bold text-slate-800">データ内訳:</span>
+                            <span className="rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 font-semibold text-slate-700">
+                              {isGoogleConnected ? 'GSC自動同期' : '過去GSC同期'}: {seoBreakdown.gsc}件
+                            </span>
+                            <span className="rounded-md bg-blue-50 border border-blue-200 px-2 py-0.5 font-semibold text-blue-700">
+                              CSV実データ: {seoBreakdown.csv}件
+                            </span>
+                            <span className="rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 font-semibold text-slate-600">
+                              手動入力（非自動）: {seoBreakdown.manual}件
+                            </span>
+                            {seoBreakdown.sample > 0 && (
+                              <span className="rounded-md bg-rose-50 border border-rose-200 px-2 py-0.5 font-semibold text-rose-700">
+                                サンプル/テスト（非実データ）: {seoBreakdown.sample}件
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+                            <button
+                              type="button"
+                              onClick={() => setSeoDataFilter('all')}
+                              className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                                seoDataFilter === 'all' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                              }`}
+                            >
+                              すべて ({seoBreakdown.total})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setSeoDataFilter('real_only')}
+                              className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                                seoDataFilter === 'real_only' ? 'bg-white text-purple-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                              }`}
+                            >
+                              実データのみ（GSC/CSV: {seoBreakdown.realTotal}）
+                            </button>
+                          </div>
+                        </div>
+
+                        {visibleSeoRows.length === 0 ? (
+                          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center text-xs text-slate-500">
+                            実データ（GSC同期・CSV取込）に該当するレコードがまだありません。「すべて」に切り替えるか、Google API接続・CSV取り込みを行ってください。
+                          </div>
+                        ) : visibleSeoRows.map((r) => {
                           const linkedArticle = articles.find((a) => a.id === r.payload.articleId);
                           const resolved = resolvePageInfo(r.payload.pageUrl || r.payload.query || r.title, articles);
                           const finalArticle = linkedArticle || (resolved.matchedArticleId ? articles.find((a) => a.id === resolved.matchedArticleId) : undefined);
                           const displayTitle = finalArticle?.title || resolved.displayName || r.title;
                           const dateMatch = r.title.match(/^\d{4}-\d{2}-\d{2}/);
                           const recordDate = dateMatch ? dateMatch[0] : (r.updated_at ? r.updated_at.slice(0, 10) : '');
+                          const dataBadge = classifySeoRecordBadge(r, isGoogleConnected);
                           const fullUrl = r.payload.pageUrl || resolved.fullUrl;
                           const cleanPath = resolved.cleanPath || (fullUrl ? fullUrl.replace(/^https?:\/\/[^\/]+/, '') : '');
 
@@ -3390,23 +3523,9 @@ export const OwnMediaWorkspace: React.FC<{
                                         {recordDate}
                                       </span>
                                     )}
-                                    {r.payload.source === 'gsc_api' ? (
-                                      <span className="inline-flex items-center rounded-md bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 text-[9px] font-bold text-emerald-700">
-                                        GSC自動同期（実データ）
-                                      </span>
-                                    ) : r.payload.source === 'csv' ? (
-                                      <span className="inline-flex items-center rounded-md bg-blue-50 border border-blue-200 px-1.5 py-0.2 text-[9px] font-bold text-blue-700">
-                                        CSV実データ
-                                      </span>
-                                    ) : isSampleSeoRecord(r) ? (
-                                      <span className="inline-flex items-center rounded-md bg-amber-50 border border-amber-200 px-1.5 py-0.2 text-[9px] font-bold text-amber-800">
-                                        サンプル/テスト
-                                      </span>
-                                    ) : (
-                                      <span className="inline-flex items-center rounded-md bg-slate-100 border border-slate-200 px-1.5 py-0.2 text-[9px] font-bold text-slate-600">
-                                        手動入力
-                                      </span>
-                                    )}
+                                    <span className={`inline-flex items-center rounded-md border px-1.5 py-0.2 text-[9px] font-bold ${dataBadge.badgeClass}`}>
+                                      {dataBadge.label}
+                                    </span>
                                     {needsRewrite && (
                                       <span className="inline-flex items-center gap-1 rounded-full bg-orange-50 border border-orange-200 px-2 py-0.5 text-[10px] font-bold text-orange-700">
                                         ⚠ リライト推奨
@@ -3561,30 +3680,40 @@ export const OwnMediaWorkspace: React.FC<{
                         </button>
                       </div>
 
-                      {productsSeo ? (
-                        <div className="grid grid-cols-4 gap-2">
-                          {[
-                            { label: '表示回数', value: `${Number(productsSeo.payload.impressions || 0).toLocaleString()}回` },
-                            { label: 'クリック', value: `${Number(productsSeo.payload.clicks || 0).toLocaleString()}回` },
-                            {
-                              label: 'CTR',
-                              value:
-                                Number(productsSeo.payload.impressions || 0) > 0
-                                  ? ((Number(productsSeo.payload.clicks || 0) / Number(productsSeo.payload.impressions || 1)) * 100).toFixed(1) + '%'
-                                  : '-',
-                            },
-                            {
-                              label: '平均順位',
-                              value: productsSeo.payload.avgPosition ? `${Number(productsSeo.payload.avgPosition).toFixed(1)}位` : '-',
-                            },
-                          ].map((stat) => (
-                            <div key={stat.label} className="rounded-lg border border-slate-200 bg-slate-50 p-2 text-center">
-                              <p className="text-[10px] text-slate-500">{stat.label}</p>
-                              <p className="text-sm font-bold text-slate-900">{stat.value}</p>
+                      {productsSeo ? (() => {
+                        const prodSeoBadge = classifySeoRecordBadge(productsSeo, isGoogleConnected);
+                        return (
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-bold ${prodSeoBadge.badgeClass}`}>
+                                {prodSeoBadge.label}
+                              </span>
                             </div>
-                          ))}
-                        </div>
-                      ) : (
+                            <div className="grid grid-cols-4 gap-2">
+                              {[
+                                { label: '表示回数', value: `${Number(productsSeo.payload.impressions || 0).toLocaleString()}回` },
+                                { label: 'クリック', value: `${Number(productsSeo.payload.clicks || 0).toLocaleString()}回` },
+                                {
+                                  label: 'CTR',
+                                  value:
+                                    Number(productsSeo.payload.impressions || 0) > 0
+                                      ? ((Number(productsSeo.payload.clicks || 0) / Number(productsSeo.payload.impressions || 1)) * 100).toFixed(1) + '%'
+                                      : '-',
+                                },
+                                {
+                                  label: '平均順位',
+                                  value: productsSeo.payload.avgPosition ? `${Number(productsSeo.payload.avgPosition).toFixed(1)}位` : '-',
+                                },
+                              ].map((stat) => (
+                                <div key={stat.label} className="rounded-lg border border-slate-200 bg-slate-50 p-2 text-center">
+                                  <p className="text-[10px] text-slate-500">{stat.label}</p>
+                                  <p className="text-sm font-bold text-slate-900">{stat.value}</p>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })() : (
                         <p className="text-[11px] text-slate-500 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2">
                           Search Consoleの `/products/` 実績はまだ同期されていません（「Googleと同期」またはCSV取り込みで数値が紐付きます）。
                         </p>
@@ -3730,21 +3859,31 @@ export const OwnMediaWorkspace: React.FC<{
                                 </span>
                               </div>
 
-                              {matchedSeo ? (
-                                <div className="grid grid-cols-4 gap-2">
-                                  {[
-                                    { label: '表示回数', value: `${imp.toLocaleString()}回` },
-                                    { label: 'クリック', value: `${clicks.toLocaleString()}回` },
-                                    { label: 'CTR', value: ctr },
-                                    { label: '平均順位', value: pos },
-                                  ].map((stat) => (
-                                    <div key={stat.label} className="rounded-lg border border-slate-200 bg-slate-50 p-2 text-center">
-                                      <p className="text-[10px] text-slate-500">{stat.label}</p>
-                                      <p className="text-sm font-bold text-slate-900">{stat.value}</p>
+                              {matchedSeo ? (() => {
+                                const articleSeoBadge = classifySeoRecordBadge(matchedSeo, isGoogleConnected);
+                                return (
+                                  <div className="space-y-1.5">
+                                    <div className="flex items-center gap-2">
+                                      <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-bold ${articleSeoBadge.badgeClass}`}>
+                                        {articleSeoBadge.label}
+                                      </span>
                                     </div>
-                                  ))}
-                                </div>
-                              ) : (
+                                    <div className="grid grid-cols-4 gap-2">
+                                      {[
+                                        { label: '表示回数', value: `${imp.toLocaleString()}回` },
+                                        { label: 'クリック', value: `${clicks.toLocaleString()}回` },
+                                        { label: 'CTR', value: ctr },
+                                        { label: '平均順位', value: pos },
+                                      ].map((stat) => (
+                                        <div key={stat.label} className="rounded-lg border border-slate-200 bg-slate-50 p-2 text-center">
+                                          <p className="text-[10px] text-slate-500">{stat.label}</p>
+                                          <p className="text-sm font-bold text-slate-900">{stat.value}</p>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                );
+                              })() : (
                                 <p className="text-[11px] text-slate-500 rounded-lg bg-slate-50 border border-slate-200 px-3 py-1.5">
                                   Search Console実績未連携（Google側のインデックス後に「Googleと同期」またはCSV取り込みで検索順位・クリック数が紐付きます）
                                 </p>

@@ -20,6 +20,8 @@ import {
 import { getAuthHeaders, getSupabase } from '../../lib/supabaseClient';
 import { formatAttachmentSize, type OutboundEmailAttachmentMeta } from '../../utils/outboundEmailAttachments';
 import { DocumentPreviewModal } from '../common/DocumentPreviewModal';
+import { EmailHtmlPreviewCard } from '../common/EmailHtmlPreviewCard';
+import { appendEmailFooter, extractEmailFooterParts } from '../../../server/emailFooter';
 import {
   buildEntityFilterOptions,
   matchesEntityFilter,
@@ -36,6 +38,9 @@ export interface OutboxMessage {
   deal_id?: string | null;
   document_id?: string | null;
   attachments?: OutboundEmailAttachmentMeta[] | null;
+  sender_name?: string | null;
+  sender_email?: string | null;
+  reply_to_email?: string | null;
   subject?: string | null;
   body_text?: string | null;
   body_html?: string | null;
@@ -45,6 +50,36 @@ export interface OutboxMessage {
   created_at: string;
   updated_at?: string | null;
   sent_at?: string | null;
+}
+
+const DEFAULT_OUTBOX_EMAIL_SENDER = {
+  senderName: '有限会社MST｜経営・業務改善支援',
+  senderEmail: 'contact@mstcorp.info',
+  replyToEmail: 'contact@mstcorp.info',
+};
+
+function isTransactionalOutboxSourceType(sourceType?: string | null): boolean {
+  const st = String(sourceType || '').trim().toLowerCase();
+  if (!st) return false;
+  return [
+    'document',
+    'document_announcement',
+    'customer_document',
+    'diagnosis_announcement',
+    'diagnosis_report',
+    'diagnosis_submission',
+    'diagnosis',
+    'form',
+    'form_announcement',
+    'deal_invitation',
+    'customer_meeting_invitation',
+    'material_download',
+    'care_package_inquiry',
+    'contact_inquiry',
+    'intake_thanks',
+    'marketing_test_send',
+    'muse_reply',
+  ].some((prefix) => st === prefix || st.startsWith(`${prefix}_`));
 }
 
 interface Props {}
@@ -96,6 +131,8 @@ export const CommunicationOutboxHistoryView: React.FC<Props> = () => {
   const [entityFilter, setEntityFilter] = useState('all');
   const [selectedMessage, setSelectedMessage] = useState<OutboxMessage | null>(null);
   const [previewDocumentId, setPreviewDocumentId] = useState<string | null>(null);
+  const [emailPreviewMode, setEmailPreviewMode] = useState<'html' | 'text'>('html');
+  const [defaultEmailSender, setDefaultEmailSender] = useState(DEFAULT_OUTBOX_EMAIL_SENDER);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
@@ -109,7 +146,7 @@ export const CommunicationOutboxHistoryView: React.FC<Props> = () => {
     }
 
     try {
-      const [outboxRes, contactsRes, companiesRes, leadsRes] = await Promise.all([
+      const [outboxRes, contactsRes, companiesRes, leadsRes, sendSettingsRes] = await Promise.all([
         supabase
           .from('communication_outbox')
           .select('*')
@@ -118,9 +155,21 @@ export const CommunicationOutboxHistoryView: React.FC<Props> = () => {
         supabase.from('contacts').select('id, full_name, email, company_id, line_user_id'),
         supabase.from('companies').select('id, company_name'),
         supabase.from('leads').select('id, name, company_name, email, company_id, contact_id'),
+        supabase.from('email_send_settings').select('sender_name, sender_email, reply_to_email').maybeSingle(),
       ]);
 
       if (outboxRes.error) throw outboxRes.error;
+
+      if (!sendSettingsRes.error && sendSettingsRes.data) {
+        const sName = String(sendSettingsRes.data.sender_name || '').trim() || DEFAULT_OUTBOX_EMAIL_SENDER.senderName;
+        const sEmail = String(sendSettingsRes.data.sender_email || '').trim().toLowerCase() || DEFAULT_OUTBOX_EMAIL_SENDER.senderEmail;
+        const rEmail = String(sendSettingsRes.data.reply_to_email || '').trim() || sEmail;
+        setDefaultEmailSender({
+          senderName: sName,
+          senderEmail: sEmail,
+          replyToEmail: rEmail,
+        });
+      }
 
       const compMap: Record<string, string> = {};
       (companiesRes.data || []).forEach((c: any) => {
@@ -821,6 +870,51 @@ export const CommunicationOutboxHistoryView: React.FC<Props> = () => {
                 </div>
               </div>
 
+              {/* Sender Metadata for Email */}
+              {selectedMessage.channel === 'email' && (() => {
+                const parsed = extractEmailFooterParts(selectedMessage.body_text || '');
+                const hasStoredSenderSnapshot = Boolean(
+                  selectedMessage.sender_name ||
+                  selectedMessage.sender_email ||
+                  selectedMessage.reply_to_email ||
+                  parsed.signatureEmail
+                );
+                const resolvedSenderName = String(selectedMessage.sender_name || defaultEmailSender.senderName).trim();
+                const resolvedSenderEmail = String(
+                  selectedMessage.sender_email || parsed.signatureEmail || defaultEmailSender.senderEmail
+                ).trim();
+                const resolvedReplyTo = String(
+                  selectedMessage.reply_to_email || resolvedSenderEmail || defaultEmailSender.replyToEmail
+                ).trim();
+
+                return (
+                  <div className="p-3 bg-purple-50/40 rounded-xl border border-purple-200/80 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-purple-900">差出人・返信先情報</span>
+                      {!hasStoredSenderSnapshot && (
+                        <span className="text-[10px] text-slate-500">
+                          ※ 過去の送信記録のため現在の送信元設定を表示しています
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div>
+                        <span className="text-slate-500 block text-[10px]">差出人名</span>
+                        <span className="font-semibold text-slate-900 break-words">{resolvedSenderName}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block text-[10px]">差出人アドレス</span>
+                        <span className="font-mono text-[11px] text-slate-800 break-all">{resolvedSenderEmail}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block text-[10px]">返信先（Reply-To）</span>
+                        <span className="font-mono text-[11px] text-slate-800 break-all">{resolvedReplyTo}</span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
               {selectedMessage.error_message && (
                 <div className="p-3 rounded-xl border border-rose-200 bg-rose-50 text-rose-800">
                   <div className="font-bold text-xs mb-1 flex items-center gap-1">
@@ -920,10 +1014,76 @@ export const CommunicationOutboxHistoryView: React.FC<Props> = () => {
 
               {/* Body */}
               <div>
-                <span className="text-slate-500 block font-semibold mb-1">本文プレビュー</span>
-                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 font-mono text-slate-800 leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto">
-                  {selectedMessage.body_text || '（プレビュー用テキストなし）'}
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                  <span className="text-slate-500 font-semibold">
+                    {selectedMessage.channel === 'email' ? '本文プレビュー（署名含む全文）' : '本文プレビュー'}
+                  </span>
+                  {selectedMessage.channel === 'email' && selectedMessage.body_text && (
+                    <div className="flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setEmailPreviewMode('html')}
+                        className={`rounded-md px-2 py-0.5 font-semibold transition cursor-pointer ${
+                          emailPreviewMode === 'html'
+                            ? 'bg-white text-purple-700 shadow-2xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        メール表示（署名付き）
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEmailPreviewMode('text')}
+                        className={`rounded-md px-2 py-0.5 font-semibold transition cursor-pointer ${
+                          emailPreviewMode === 'text'
+                            ? 'bg-white text-purple-700 shadow-2xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        テキスト全文（署名含む）
+                      </button>
+                    </div>
+                  )}
                 </div>
+
+                {selectedMessage.channel === 'email' && selectedMessage.body_text ? (() => {
+                  const rawBody = selectedMessage.body_text || '';
+                  const parsed = extractEmailFooterParts(rawBody);
+                  const resolvedSenderEmail = String(
+                    selectedMessage.sender_email || parsed.signatureEmail || defaultEmailSender.senderEmail
+                  ).trim();
+                  const effectiveUnsubscribeUrl =
+                    parsed.unsubscribeUrl ||
+                    (!isTransactionalOutboxSourceType(selectedMessage.source_type)
+                      ? '（送信時に連絡先専用の配信停止URLを自動付与）'
+                      : '');
+                  const fullSignedText = appendEmailFooter(parsed.body, {
+                    senderEmail: resolvedSenderEmail,
+                    unsubscribeUrl: effectiveUnsubscribeUrl || undefined,
+                  });
+
+                  if (emailPreviewMode === 'text') {
+                    return (
+                      <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 font-mono text-slate-800 leading-relaxed whitespace-pre-wrap max-h-80 overflow-y-auto">
+                        {fullSignedText}
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div className="p-4 rounded-xl border border-slate-200 bg-white max-h-80 overflow-y-auto shadow-2xs">
+                      <EmailHtmlPreviewCard
+                        body={rawBody}
+                        senderEmail={resolvedSenderEmail}
+                        unsubscribeUrl={effectiveUnsubscribeUrl || undefined}
+                      />
+                    </div>
+                  );
+                })() : (
+                  <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 font-mono text-slate-800 leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto">
+                    {selectedMessage.body_text || '（プレビュー用テキストなし）'}
+                  </div>
+                )}
               </div>
             </div>
 

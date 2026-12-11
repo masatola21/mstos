@@ -4,9 +4,14 @@ import {
   appendEmailFooter,
   appendHtmlEmailFooter,
   buildSenderSignature,
+  extractEmailFooterParts,
   prepareEmailPayloadContent,
   SENDER_PROFILE,
 } from '../server/emailFooter';
+import {
+  classifySeoRecordBadge,
+  isSampleSeoRecord,
+} from '../src/components/marketing/OwnMediaWorkspace';
 import {
   buildCarePackageInstantReply,
   buildConsultationAdminAlertEmail,
@@ -1195,6 +1200,84 @@ console.log('Test 42: alignDueAtToPreferredJstTime & DB/server preferredSendTime
     vercelJson.crons.find((c: any) => c.path === '/api/cron/marketing-automation')?.schedule,
     '5 1 * * *'
   );
+}
+console.log('  ✓ passed');
+
+console.log('Test 43: extractEmailFooterParts & idempotent footer persistence for outbox preview');
+{
+  const rawBody = 'お世話になっております。\n資料をお送りします。';
+  const unsubUrl = 'https://app.example.com/api/email/unsubscribe?t=abc123';
+  const signedBody = appendEmailFooter(rawBody, {
+    senderEmail: 'sales@mstcorp.info',
+    unsubscribeUrl: unsubUrl,
+  });
+
+  const parsed = extractEmailFooterParts(signedBody);
+  assert.equal(parsed.body, rawBody);
+  assert.equal(parsed.strippedSignature, true);
+  assert.equal(parsed.hasAddressMarker, false);
+  assert.equal(parsed.signatureEmail, 'sales@mstcorp.info');
+  assert.equal(parsed.unsubscribeUrl, unsubUrl);
+
+  // Re-appending footer on an already-signed body must NOT duplicate signature or unsubscribe link
+  const reAppended = appendEmailFooter(signedBody, {
+    senderEmail: 'sales@mstcorp.info',
+    unsubscribeUrl: unsubUrl,
+  });
+  assert.equal(reAppended, signedBody);
+  assert.equal((reAppended.match(/桧町127番地/g) || []).length, 1);
+  assert.equal((reAppended.match(/配信停止はこちら:/g) || []).length, 1);
+
+  const preparedTwice = prepareEmailPayloadContent(signedBody, {
+    senderEmail: 'sales@mstcorp.info',
+    unsubscribeUrl: unsubUrl,
+  });
+  assert.equal(preparedTwice.bodyWithoutLegacySignature, rawBody);
+  assert.equal(preparedTwice.shouldIncludeSignature, true);
+  assert.equal(preparedTwice.text, signedBody);
+
+  // Mid-body address mention (without signature rule block) is preserved and not stripped
+  const midBodyMention = `弊社所在地は${SENDER_PROFILE.address}です。\nよろしくお願いいたします。`;
+  const midParsed = extractEmailFooterParts(midBodyMention);
+  assert.equal(midParsed.strippedSignature, false);
+  assert.equal(midParsed.hasAddressMarker, true);
+  assert.equal(midParsed.body, midBodyMention);
+}
+console.log('  ✓ passed');
+
+console.log('Test 44: classifySeoRecordBadge aligns row badges with Google API connection state and flags non-real data');
+{
+  const gscRow = { title: '記事A', payload: { source: 'gsc_api', impressions: '1200' } };
+  const csvRow = { title: '記事B', payload: { source: 'csv', impressions: '300' } };
+  const manualRow = { title: 'A/Bテスト導入記事のSEO記録', payload: { impressions: '50' } };
+  const sampleRow = { title: 'サンプルSEOデータ', payload: { impressions: '999' } };
+  const testDataRow = { title: 'テストデータ：検索順位', payload: { impressions: '100' } };
+
+  const gscConnectedBadge = classifySeoRecordBadge(gscRow, true);
+  assert.equal(gscConnectedBadge.kind, 'gsc_live');
+  assert.equal(gscConnectedBadge.label, 'GSC自動同期（実データ）');
+  assert.equal(gscConnectedBadge.isRealData, true);
+
+  const gscDisconnectedBadge = classifySeoRecordBadge(gscRow, false);
+  assert.equal(gscDisconnectedBadge.kind, 'gsc_cached');
+  assert.equal(gscDisconnectedBadge.label, '過去GSC同期データ（現在API未接続）');
+  assert.equal(gscDisconnectedBadge.isRealData, true);
+
+  const csvBadge = classifySeoRecordBadge(csvRow, false);
+  assert.equal(csvBadge.kind, 'csv');
+  assert.equal(csvBadge.isRealData, true);
+
+  assert.equal(isSampleSeoRecord(manualRow), false);
+  const manualBadge = classifySeoRecordBadge(manualRow, false);
+  assert.equal(manualBadge.kind, 'manual');
+  assert.equal(manualBadge.isRealData, false);
+  assert.match(manualBadge.label, /手動入力/);
+
+  assert.equal(isSampleSeoRecord(sampleRow), true);
+  assert.equal(isSampleSeoRecord(testDataRow), true);
+  const sampleBadge = classifySeoRecordBadge(sampleRow, false);
+  assert.equal(sampleBadge.kind, 'sample');
+  assert.equal(sampleBadge.isRealData, false);
 }
 console.log('  ✓ passed');
 

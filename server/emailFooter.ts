@@ -28,6 +28,63 @@ export function buildSenderSignature(senderEmail: string): string {
   ].join('\n');
 }
 
+const TRAILING_UNSUBSCRIBE_RE = /(?:^|\n+)配信停止はこちら:[ \t]*(https?:\/\/[^\s]+|（送信時に[^\n]+）)\s*$/;
+const SIGNATURE_MAIL_RE = /^Mail:[ \t]*([^\s<>]+@[^\s<>]+)$/m;
+
+/**
+ * 本文末尾に既に付与された統一署名・旧形式署名・配信停止リンクを安全に分離する。
+ * 本文中の通常の住所記載には触れない。
+ */
+export function extractEmailFooterParts(rawBody: string): {
+  body: string;
+  strippedSignature: boolean;
+  hasAddressMarker: boolean;
+  signatureEmail: string;
+  unsubscribeUrl: string;
+} {
+  const normalized = String(rawBody || '').replace(/\r\n/g, '\n').replace(/\s+$/, '');
+  let working = normalized;
+  let unsubscribeUrl = '';
+
+  const unsubMatch = working.match(TRAILING_UNSUBSCRIBE_RE);
+  if (unsubMatch) {
+    unsubscribeUrl = unsubMatch[1].trim();
+    working = working.slice(0, working.length - unsubMatch[0].length).replace(/\s+$/, '');
+  }
+
+  const idx = working.lastIndexOf(SENDER_PROFILE.addressMarker);
+  let strippedSignature = false;
+  let signatureEmail = '';
+
+  if (idx >= 0) {
+    const before = working.slice(0, idx);
+    const ruleRe = /^[-－ー=━─]{10,}[ \t]*$/gm;
+    let lastRule = -1;
+    let m: RegExpExecArray | null;
+    while ((m = ruleRe.exec(before)) !== null) lastRule = m.index;
+    if (lastRule >= 0) {
+      const tail = working.slice(lastRule);
+      const lines = tail.split('\n');
+      if (tail.length <= 300 && !lines.some((line) => line.length > 80)) {
+        const mailMatch = tail.match(SIGNATURE_MAIL_RE);
+        if (mailMatch) {
+          signatureEmail = mailMatch[1].trim();
+        }
+        working = working.slice(0, lastRule).replace(/\s+$/, '');
+        strippedSignature = true;
+      }
+    }
+  }
+
+  return {
+    body: working,
+    strippedSignature,
+    hasAddressMarker: working.includes(SENDER_PROFILE.addressMarker),
+    signatureEmail,
+    unsubscribeUrl,
+  };
+}
+
 /**
  * 本文末尾に、旧形式の直書き署名（罫線で区切られた社名・住所のブロック）があれば取り除く。
  * 取り除けるのは「最後の罫線から末尾まで」が短い署名ブロックの場合だけ。本文中の住所は触らない。
@@ -49,7 +106,7 @@ export function stripTrailingLegacySignature(text: string): { text: string; stri
 
 /**
  * 本文の末尾に「差出人署名」と（営業・案内メールのみ）「配信停止リンク」を付ける。
- * - 旧形式の直書き署名が末尾にあれば、標準の署名に置き換える（形式を全メールで統一）。
+ * - 旧形式の直書き署名や既存の統一署名が末尾にあれば、標準の署名に置き換える（二重付与を防止）。
  * - 本文の途中に住所が入っているだけの場合は、署名を重ねない。
  * - unsubscribeUrl が空（請求書・受付完了などの取引メール）なら配信停止リンクは付けない。
  */
@@ -57,14 +114,15 @@ export function appendEmailFooter(
   body: string,
   opts: { senderEmail: string; unsubscribeUrl?: string },
 ): string {
-  const original = String(body || '').replace(/\s+$/, '');
-  const { text, stripped } = stripTrailingLegacySignature(original);
-  const parts = [text];
-  if (stripped || !text.includes(SENDER_PROFILE.addressMarker)) {
-    parts.push(buildSenderSignature(opts.senderEmail));
+  const parsed = extractEmailFooterParts(body);
+  const effectiveSender = String(opts.senderEmail || parsed.signatureEmail || '').trim();
+  const effectiveUnsubscribe = String(opts.unsubscribeUrl ?? parsed.unsubscribeUrl ?? '').trim();
+  const parts = [parsed.body];
+  if (parsed.strippedSignature || !parsed.hasAddressMarker) {
+    parts.push(buildSenderSignature(effectiveSender));
   }
-  if (opts.unsubscribeUrl) {
-    parts.push(`配信停止はこちら: ${opts.unsubscribeUrl}`);
+  if (effectiveUnsubscribe) {
+    parts.push(`配信停止はこちら: ${effectiveUnsubscribe}`);
   }
   return parts.join('\n\n');
 }
@@ -199,9 +257,9 @@ export function prepareEmailPayloadContent(
   text: string;
   html: string;
 } {
-  const original = String(body || '').replace(/\s+$/, '');
-  const { text: cleanBody, stripped } = stripTrailingLegacySignature(original);
-  const shouldIncludeSignature = stripped || !cleanBody.includes(SENDER_PROFILE.addressMarker);
+  const parsed = extractEmailFooterParts(body);
+  const cleanBody = parsed.body;
+  const shouldIncludeSignature = parsed.strippedSignature || !parsed.hasAddressMarker;
 
   const textParts = [cleanBody];
   if (shouldIncludeSignature) {

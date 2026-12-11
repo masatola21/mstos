@@ -488,7 +488,13 @@ async function sendSingleResendEmail(params: {
   isTransactional?: boolean;
   emailSettings?: { sender_name?: string; sender_email?: string; reply_to_email?: string } | null;
   createEmailUnsubscribeUrl?: (contactId: string) => string;
-}): Promise<{ providerMessageId: string }> {
+}): Promise<{
+  providerMessageId: string;
+  sentBodyText: string;
+  senderName: string;
+  senderEmail: string;
+  replyToEmail: string;
+}> {
   const emailKey = String(process.env.RESEND_API_KEY || '').trim();
   const configuredFrom = String(process.env.RESEND_FROM_EMAIL || '').trim();
   if (!emailKey || !configuredFrom) {
@@ -556,7 +562,47 @@ async function sendSingleResendEmail(params: {
   if (!response.ok || !json.id) {
     throw new Error(json.message || 'メール配信サービス（Resend）が送信を拒否しました。');
   }
-  return { providerMessageId: json.id };
+  return {
+    providerMessageId: json.id,
+    sentBodyText: payloadContent.text,
+    senderName: fromName.replace(/"/g, ''),
+    senderEmail: resolvedFrom,
+    replyToEmail: replyTo && EMAIL_RE.test(replyTo) ? replyTo : resolvedFrom,
+  };
+}
+
+async function recordMuseSendArtifacts(
+  client: any,
+  args: {
+    p_key_hash: string | null;
+    p_channel: string;
+    p_contact_id: string | null;
+    p_company_id: string | null;
+    p_recipient_address: string;
+    p_subject: string;
+    p_body_text: string;
+    p_source_type: string;
+    p_provider_message_id: string;
+    p_prospect_id: string | null;
+    p_sender_name?: string | null;
+    p_sender_email?: string | null;
+    p_reply_to_email?: string | null;
+  },
+): Promise<void> {
+  const { error } = await client.rpc('muse_api_record_send_artifacts', args);
+  if (!error) return;
+  const msg = String(error.message || '');
+  if (
+    error.code === 'PGRST202' ||
+    msg.includes('Could not find the function') ||
+    msg.includes('sender_name')
+  ) {
+    const { p_sender_name: _sn, p_sender_email: _se, p_reply_to_email: _rt, ...legacyArgs } = args;
+    const { error: fallbackErr } = await client.rpc('muse_api_record_send_artifacts', legacyArgs);
+    if (fallbackErr) throw fallbackErr;
+    return;
+  }
+  throw error;
 }
 
 async function sendSingleLinePush(params: {
@@ -1764,7 +1810,7 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
 
         if (channel === 'email') {
           const subject = String(payload.subject || 'Re: お問い合わせありがとうございます');
-          const { providerMessageId } = await sendSingleResendEmail({
+          const { providerMessageId, sentBodyText, senderName, senderEmail, replyToEmail } = await sendSingleResendEmail({
             to: recipientAddress,
             subject,
             bodyText,
@@ -1773,17 +1819,20 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
             emailSettings,
             createEmailUnsubscribeUrl: deps.createEmailUnsubscribeUrl,
           });
-          await client.rpc('muse_api_record_send_artifacts', {
+          await recordMuseSendArtifacts(client, {
             p_key_hash: keyHashArg,
             p_channel: 'email',
             p_contact_id: contactId,
             p_company_id: companyId,
             p_recipient_address: recipientAddress,
             p_subject: subject,
-            p_body_text: bodyText,
+            p_body_text: sentBodyText,
             p_source_type: 'muse_inbox_reply',
             p_provider_message_id: providerMessageId,
             p_prospect_id: null,
+            p_sender_name: senderName,
+            p_sender_email: senderEmail,
+            p_reply_to_email: replyToEmail,
           });
           externalResult = { channel: 'email', recipientAddress, providerMessageId };
         } else if (channel === 'line') {
@@ -1854,7 +1903,7 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
               });
               continue;
             }
-            const { providerMessageId } = await sendSingleResendEmail({
+            const { providerMessageId, sentBodyText, senderName, senderEmail, replyToEmail } = await sendSingleResendEmail({
               to: toEmail,
               subject,
               bodyText,
@@ -1863,17 +1912,20 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
               emailSettings,
               createEmailUnsubscribeUrl: deps.createEmailUnsubscribeUrl,
             });
-            await client.rpc('muse_api_record_send_artifacts', {
+            await recordMuseSendArtifacts(client, {
               p_key_hash: keyHashArg,
               p_channel: 'email',
               p_contact_id: contactId,
               p_company_id: companyId,
               p_recipient_address: toEmail,
               p_subject: subject,
-              p_body_text: bodyText,
+              p_body_text: sentBodyText,
               p_source_type: 'muse_sales_outreach',
               p_provider_message_id: providerMessageId,
               p_prospect_id: prospectId,
+              p_sender_name: senderName,
+              p_sender_email: senderEmail,
+              p_reply_to_email: replyToEmail,
             });
             sentCount += 1;
             details.push({ target: toEmail, status: 'sent', message: providerMessageId });

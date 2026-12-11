@@ -963,6 +963,48 @@ export async function resolveEmailSender(ownerId?: string | null): Promise<Resol
   return { senderName, senderEmail, fromString, replyToEmail };
 }
 
+function isMissingOutboxSenderColumnError(err: any): boolean {
+  if (!err) return false;
+  const code = String(err.code || '');
+  const msg = String(err.message || '');
+  return (
+    code === 'PGRST204' ||
+    code === '42703' ||
+    ((msg.includes('sender_name') || msg.includes('sender_email') || msg.includes('reply_to_email')) &&
+      (msg.includes('schema cache') || msg.includes('does not exist') || msg.includes('column')))
+  );
+}
+
+async function updateOutboxWithSenderFallback(
+  db: NonNullable<typeof lineSupabase>,
+  outboxId: string,
+  payload: Record<string, any>,
+  ownerId?: string,
+) {
+  let q = db.from('communication_outbox').update(payload).eq('id', outboxId);
+  if (ownerId) q = q.eq('owner_id', ownerId);
+  const first = await q;
+  if (first.error && isMissingOutboxSenderColumnError(first.error)) {
+    const { sender_name: _sn, sender_email: _se, reply_to_email: _rt, ...legacyPayload } = payload;
+    let q2 = db.from('communication_outbox').update(legacyPayload).eq('id', outboxId);
+    if (ownerId) q2 = q2.eq('owner_id', ownerId);
+    return await q2;
+  }
+  return first;
+}
+
+async function insertOutboxWithSenderFallback(
+  db: NonNullable<typeof lineSupabase>,
+  payload: Record<string, any>,
+) {
+  const first = await db.from('communication_outbox').insert(payload);
+  if (first.error && isMissingOutboxSenderColumnError(first.error)) {
+    const { sender_name: _sn, sender_email: _se, reply_to_email: _rt, ...legacyPayload } = payload;
+    return await db.from('communication_outbox').insert(legacyPayload);
+  }
+  return first;
+}
+
 export function extractEmailAddress(raw: string): string {
   if (!raw) return '';
   const match = raw.match(/<([^>]+)>/) || raw.match(/([^\s<]+@[^\s>]+)/);
@@ -6863,6 +6905,8 @@ async function processMarketingAutomationJobs(options: { forceImmediate?: boolea
         outboxId = outbox.id;
         await lineSupabase.from('communication_outbox').update({status:'sending',updated_at:new Date().toISOString()}).eq('id',outboxId);
         let providerMessageId = '';
+        let resolvedOutboxBodyText: string | null = null;
+        let resolvedEmailMeta: { sender_name: string; sender_email: string; reply_to_email: string } | null = null;
         if (effectiveChannel === 'email') {
           const emailKey = process.env.RESEND_API_KEY || '';
           const emailFrom = process.env.RESEND_FROM_EMAIL || '';
@@ -6877,12 +6921,20 @@ async function processMarketingAutomationJobs(options: { forceImmediate?: boolea
             throw new Error(`未解決の差し込み項目「${unresolvedInBody || unresolvedInSubject}」が残っているため送信できません。`);
           }
 
+          const resolvedSenderAddr = (emailFrom.match(/<([^<>]+)>/)?.[1] || emailFrom).trim();
+          const resolvedSenderName = (emailFrom.match(/^([^<]+)</)?.[1] || '有限会社MST｜経営・業務改善支援').trim().replace(/"/g, '');
           const unsubscribeUrl = createEmailUnsubscribeUrl(contact.id);
           const emailPayload = prepareEmailPayloadContent(body, {
-            senderEmail: (emailFrom.match(/<([^<>]+)>/)?.[1] || emailFrom).trim(),
+            senderEmail: resolvedSenderAddr,
             unsubscribeUrl,
             logoUrl: process.env.EMAIL_SIGNATURE_LOGO_URL,
           });
+          resolvedOutboxBodyText = emailPayload.text;
+          resolvedEmailMeta = {
+            sender_name: resolvedSenderName,
+            sender_email: resolvedSenderAddr,
+            reply_to_email: resolvedSenderAddr,
+          };
           const response = await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+emailKey,'Content-Type':'application/json'},body:JSON.stringify({from:emailFrom,to:[recipientAddress],subject:emailSubject,text:emailPayload.text,html:emailPayload.html,headers:{'List-Unsubscribe':`<${unsubscribeUrl}>`,'List-Unsubscribe-Post':'List-Unsubscribe=One-Click'}})});
           const result = await response.json().catch(()=>({})) as {id?:string;message?:string};
           if (!response.ok || !result.id) throw new Error(result.message||'メール送信に失敗しました。');
@@ -6937,6 +6989,7 @@ async function processMarketingAutomationJobs(options: { forceImmediate?: boolea
             if (!text || text.length>5000) throw new Error('LINE本文は1〜5000文字で設定してください。');
             const unres = checkUnresolvedPlaceholders(text);
             if (unres) throw new Error(`未解決の差し込み項目「${unres}」が残っているため送信できません。`);
+            resolvedOutboxBodyText = text;
             message={type:'text',text};
           }
           const response=await fetch('https://api.line.me/v2/bot/message/push',{method:'POST',headers:{Authorization:'Bearer '+lineChannelAccessToken,'Content-Type':'application/json','X-Line-Retry-Key':outboxId},body:JSON.stringify({to:recipientAddress,messages:[message]})});
@@ -6944,17 +6997,25 @@ async function processMarketingAutomationJobs(options: { forceImmediate?: boolea
           providerMessageId=outboxId;
         }
         const sentAt=new Date().toISOString();
-        const {error:saveError}=await lineSupabase.from('communication_outbox').update({status:'sent',sent_at:sentAt,provider_message_id:providerMessageId,error_message:null,updated_at:sentAt}).eq('id',outboxId);
+        const {error:saveError}=await updateOutboxWithSenderFallback(lineSupabase, outboxId, {
+          status:'sent',
+          sent_at:sentAt,
+          provider_message_id:providerMessageId,
+          error_message:null,
+          updated_at:sentAt,
+          ...(resolvedOutboxBodyText !== null ? { body_text: resolvedOutboxBodyText } : {}),
+          ...(resolvedEmailMeta || {}),
+        });
         if(saveError)throw saveError;
         await lineSupabase.from('marketing_automation_jobs').update({status:'sent',updated_at:sentAt,error_message:null}).eq('id',job.id);
       } catch (error) {
         const message = error instanceof Error ? error.message : '自動配信に失敗しました。';
         if (outboxId) {
-          await lineSupabase.from('communication_outbox').update({
+          await updateOutboxWithSenderFallback(lineSupabase, outboxId, {
             status: 'failed',
             error_message: message.slice(0, 1000),
             updated_at: new Date().toISOString(),
-          }).eq('id', outboxId);
+          });
         }
 
         // タスク1: 失敗時の自動リトライ（指数バックオフ: 1分後、5分後、15分後、3回上限）
@@ -8309,12 +8370,15 @@ app.post('/api/marketing/test-send', requireAuth, async (req, res) => {
       }
 
       try {
-        const { error } = await lineSupabase.from('communication_outbox').insert({
+        const { error } = await insertOutboxWithSenderFallback(lineSupabase, {
           owner_id: authUser.id,
           channel: 'email',
           recipient_address: adminEmail,
           subject: emailSubject,
-          body_text: emailBodyText,
+          body_text: emailPayload.text,
+          sender_name: fromName.replace(/"/g, ''),
+          sender_email: fromEmail,
+          reply_to_email: replyTo,
           source_type: 'marketing_test_send',
           status: 'sent',
           sent_at: new Date().toISOString(),
@@ -8661,6 +8725,12 @@ app.post('/api/communications/send', async (req, res) => {
   const { data: claimed, error: claimError } = await lineSupabase.from('communication_outbox')
     .update({ status: 'sending', updated_at: new Date().toISOString() }).eq('id', outboxId).eq('owner_id', authData.user.id).eq('status', 'queued').select('id').maybeSingle();
   if (claimError || !claimed) return res.status(409).json({ error: '送信処理がすでに開始されています。' });
+  let resolvedEmailSnapshot: {
+    body_text: string;
+    sender_name: string;
+    sender_email: string;
+    reply_to_email: string;
+  } | null = null;
   try {
     if (!row.recipient_contact_id || !row.recipient_address || !row.consent_confirmed_at || !row.consent_basis) {
       throw new Error('送信先または送信根拠が不足しています。');
@@ -8805,6 +8875,12 @@ app.post('/api/communications/send', async (req, res) => {
         logoUrl: process.env.EMAIL_SIGNATURE_LOGO_URL,
         embeddedHtmlSection,
       });
+      resolvedEmailSnapshot = {
+        body_text: emailPayload.text,
+        sender_name: fromName.replace(/"/g, ''),
+        sender_email: fromEmail,
+        reply_to_email: replyTo,
+      };
 
       const response = await fetch('https://api.resend.com/emails', {
         method: 'POST',
@@ -8867,9 +8943,19 @@ app.post('/api/communications/send', async (req, res) => {
       throw new Error('未対応の送信方法です。');
     }
     const sentAt = new Date().toISOString();
-    const { error: updateError } = await lineSupabase.from('communication_outbox').update({
-      status: 'sent', sent_at: sentAt, provider_message_id: providerMessageId, error_message: null, updated_at: sentAt,
-    }).eq('id', outboxId).eq('owner_id', authData.user.id);
+    const { error: updateError } = await updateOutboxWithSenderFallback(
+      lineSupabase,
+      outboxId,
+      {
+        status: 'sent',
+        sent_at: sentAt,
+        provider_message_id: providerMessageId,
+        error_message: null,
+        updated_at: sentAt,
+        ...(resolvedEmailSnapshot || {}),
+      },
+      authData.user.id,
+    );
     if (updateError) throw updateError;
 
     // 1対1のLINE送信（フォーム案内・書類送付・個別通知等）を履歴に記録し、要返信フラグも解消させる
@@ -9019,9 +9105,17 @@ app.post('/api/communications/send', async (req, res) => {
     return res.json({ status: 'sent', providerMessageId });
   } catch (error) {
     const message = error instanceof Error ? error.message : '送信に失敗しました。';
-    await lineSupabase.from('communication_outbox').update({
-      status: 'failed', error_message: message.slice(0, 1000), updated_at: new Date().toISOString(),
-    }).eq('id', outboxId).eq('owner_id', authData.user.id);
+    await updateOutboxWithSenderFallback(
+      lineSupabase,
+      outboxId,
+      {
+        status: 'failed',
+        error_message: message.slice(0, 1000),
+        updated_at: new Date().toISOString(),
+        ...(resolvedEmailSnapshot || {}),
+      },
+      authData.user.id,
+    );
     return res.status(502).json({ status: 'failed', error: message });
   }
 });
@@ -10344,6 +10438,9 @@ app.post(
               recipient_address: recipientEmail,
               subject,
               body_text: bodyText,
+              sender_name: (emailFrom.match(/^([^<]+)</)?.[1] || resolvedSender.senderName || '有限会社MST｜経営・業務改善支援').trim().replace(/"/g, ''),
+              sender_email: senderAddr,
+              reply_to_email: resolvedSender.replyToEmail || senderAddr,
               status: emailStatus,
               sent_at: sentAt,
               ...(providerMessageId ? { provider_message_id: providerMessageId } : {}),
@@ -10357,7 +10454,7 @@ app.post(
               company_id: resolvedCompanyId,
             };
             if (sysOwnerId) outboxPayload.owner_id = sysOwnerId;
-            const { error: outboxErr } = await lineSupabase.from('communication_outbox').insert(outboxPayload);
+            const { error: outboxErr } = await insertOutboxWithSenderFallback(lineSupabase, outboxPayload);
             if (outboxErr) {
               console.error('[PublicForm] Failed to insert Email communication_outbox:', outboxErr);
             }
