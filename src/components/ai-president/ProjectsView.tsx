@@ -114,7 +114,12 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-2">
-        <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">新規商品企画・プロジェクト開発</h1>
+        <div>
+          <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">新規商品企画・プロジェクト開発</h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            社内の新規企画・商品開発・制作案件（全{projects.length}件）を管理します。見積・請求用の販売商品マスタは「会社・商品台帳」で管理されます。
+          </p>
+        </div>
 
         <button
           type="button"

@@ -1736,7 +1736,7 @@ export async function fetchAiReportsByDiagnosisId(
   }
 }
 
-// 診断件数およびステータス別集計
+// フォーム・無料診断回答件数およびステータス別集計（統合受信トレイの diagnosis_submissions と同期）
 export async function fetchDiagnosisCounts(): Promise<{
   total: number;
   byStatus: Record<DiagnosisStatus, number>;
@@ -1752,7 +1752,7 @@ export async function fetchDiagnosisCounts(): Promise<{
   }
 
   try {
-    const { data, error } = await supabase.from('diagnoses').select('status');
+    const { data, error } = await supabase.from('diagnosis_submissions').select('status');
     if (error) {
       return {
         total: 0,
@@ -1769,9 +1769,15 @@ export async function fetchDiagnosisCounts(): Promise<{
     };
 
     (data || []).forEach((row: any) => {
-      const st = row.status as DiagnosisStatus;
-      if (byStatus[st] !== undefined) {
-        byStatus[st] += 1;
+      const raw = String(row.status || '').toLowerCase();
+      if (raw === 'received') {
+        byStatus.received += 1;
+      } else if (raw === 'reviewing' || raw === 'generating') {
+        byStatus.generating += 1;
+      } else if (raw === 'completed') {
+        byStatus.completed += 1;
+      } else if (raw === 'rejected' || raw === 'reported') {
+        byStatus.reported += 1;
       }
     });
 

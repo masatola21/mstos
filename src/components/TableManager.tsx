@@ -790,13 +790,20 @@ export const TableManager: React.FC<TableManagerProps> = ({
 
       {/* Table Selector Sub-Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-2">
-        <div className="flex items-center gap-2">
-          <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">
-            {config.label}
-          </h1>
-          <span className="text-xs px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-500 font-mono">
-            {config.name}
-          </span>
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">
+              {config.label}
+            </h1>
+            <span className="text-xs px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-500 font-mono">
+              {config.name}
+            </span>
+          </div>
+          {currentTable === 'products' && (
+            <p className="text-xs text-slate-500 mt-0.5">
+              見積書・契約書・請求書で利用する販売商品・サービス料金マスタ（{loading ? '読込中…' : `登録済 ${data.length}件`}）です。
+            </p>
+          )}
         </div>
 
         {/* Action Button: 新規登録 */}

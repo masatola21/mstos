@@ -237,6 +237,8 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
       let emailTotal: number = emailRes.count || 0;
       let emailUnread = 0;
       let lineAwaitingReply = 0;
+      let formsTotal = (subTotalRes.count as number | null) || 0;
+      let formsReceived = (subReceivedRes.count as number | null) || 0;
       try {
         const authHeaders = await getAuthHeaders();
         const [emailApiRes, summaryRes] = await Promise.all([
@@ -247,6 +249,12 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
           const summaryData = await summaryRes.json().catch(() => ({}));
           if (typeof summaryData.lineAwaitingReply === 'number') {
             lineAwaitingReply = summaryData.lineAwaitingReply;
+          }
+          if (typeof summaryData.formsTotal === 'number' && summaryData.formsTotal > formsTotal) {
+            formsTotal = summaryData.formsTotal;
+          }
+          if (typeof summaryData.formsReceived === 'number' && summaryData.formsReceived > formsReceived) {
+            formsReceived = summaryData.formsReceived;
           }
         }
         if (emailApiRes.ok) {
@@ -274,8 +282,8 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
         lineAwaitingReply,
         emailTotal,
         emailUnread,
-        formsTotal: (subTotalRes.count as number | null) || 0,
-        formsReceived: (subReceivedRes.count as number | null) || 0,
+        formsTotal,
+        formsReceived,
       };
       latestCountsRef.current = next;
       setCounts((prev) => {
@@ -366,9 +374,26 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
         setCustomerCompanyIds(new Set(nextCustomerIds));
       }
 
+      if (!subRes.error) {
+        const syncedTotal = Math.max(latestCountsRef.current.formsTotal, nextSubmissions.length);
+        const syncedReceived = nextSubmissions.filter((item) => item.status === 'received').length;
+        if (
+          latestCountsRef.current.formsTotal !== syncedTotal ||
+          latestCountsRef.current.formsReceived !== syncedReceived
+        ) {
+          const reconciledCounts = {
+            ...latestCountsRef.current,
+            formsTotal: syncedTotal,
+            formsReceived: syncedReceived,
+          };
+          latestCountsRef.current = reconciledCounts;
+          setCounts(reconciledCounts);
+        }
+      }
+
       const latestSnapshot = getViewCache<UnifiedInboxCacheSnapshot>(UNIFIED_INBOX_CACHE_KEY);
       setViewCache<UnifiedInboxCacheSnapshot>(UNIFIED_INBOX_CACHE_KEY, {
-        counts: latestSnapshot?.counts || latestCountsRef.current,
+        counts: latestCountsRef.current || latestSnapshot?.counts,
         submissions: nextSubmissions,
         formsMetaEntries: nextFormsEntries,
         customerCompanyIds: nextCustomerIds,

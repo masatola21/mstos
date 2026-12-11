@@ -104,6 +104,9 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
   const [replyPayload,setReplyPayload]=useState<Record<string,unknown>>({});
   const [tags,setTags]=useState<Tag[]>(() => initialCache?.tags || []);
   const [integration,setIntegration]=useState<ChannelIntegration|null>(() => initialCache?.integration ?? null);
+  const [serverLineConfigured,setServerLineConfigured]=useState<boolean|null>(null);
+  const [serverLineBotUserId,setServerLineBotUserId]=useState<string>('');
+  const [serverLineFriendsCount,setServerLineFriendsCount]=useState<number>(0);
   const [ownerId,setOwnerId]=useState(() => initialCache?.ownerId || '');
   const [botUserId,setBotUserId]=useState('');
   const [matchText,setMatchText]=useState('');
@@ -226,7 +229,7 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
     if(!currentUser){setError('ログインしてください。');return}
     setOwnerId(currentUser.id);
     const headersPromise = getAuthHeaders().catch(() => ({}));
-    const [m,r,t,i,templateResult,fResult,contactsRes,dismissedRes]=await Promise.all([
+    const [m,r,t,i,templateResult,fResult,contactsRes,dismissedRes,summaryStatusRes]=await Promise.all([
       db.from('line_inbox_messages').select('*').order('received_at',{ascending:false}).limit(500),
       db.from('line_auto_reply_rules').select('*').order('priority',{ascending:true}),
       db.from('contact_tags').select('id,name').order('name'),
@@ -236,6 +239,11 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
       db.from('contacts').select('id,line_user_id').not('line_user_id','is',null),
       headersPromise.then((headers) =>
         fetch('/api/line/awaiting-dismissed', { headers })
+          .then((res) => (res.ok ? res.json() : null))
+          .catch(() => null),
+      ),
+      headersPromise.then((headers) =>
+        fetch('/api/inbox/summary', { headers })
           .then((res) => (res.ok ? res.json() : null))
           .catch(() => null),
       ),
@@ -279,6 +287,17 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
       const mergedMap = { ...localMap, ...serverMap };
       setDismissedAwaitingMap(mergedMap);
       saveDismissedLineAwaitingMap(mergedMap);
+    }
+    if (summaryStatusRes && typeof summaryStatusRes === 'object') {
+      if (typeof summaryStatusRes.lineConfigured === 'boolean') {
+        setServerLineConfigured(summaryStatusRes.lineConfigured);
+      }
+      if (typeof summaryStatusRes.lineBotUserId === 'string' && summaryStatusRes.lineBotUserId) {
+        setServerLineBotUserId(summaryStatusRes.lineBotUserId);
+      }
+      if (typeof summaryStatusRes.lineFriendsCount === 'number') {
+        setServerLineFriendsCount(summaryStatusRes.lineFriendsCount);
+      }
     }
     setViewCache<LineInboxCacheSnapshot>(LINE_INBOX_CACHE_KEY, {
       ownerId: currentUser.id,
@@ -1007,17 +1026,22 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
       : null;
 
   if (chatOnly) {
+    const isLineEffectivelyLinked = Boolean(integration || serverLineConfigured || serverLineBotUserId);
+    const effectiveBotId = integration?.bot_user_id || serverLineBotUserId;
+    const effectiveFriendsCount = Math.max(Object.keys(friends).length, serverLineFriendsCount);
     return (
       <div className="space-y-4">
         {/* すっきりとした単一のツールバー */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 sm:px-4 rounded-xl border border-slate-200 bg-white shadow-xs">
           <div className="flex flex-wrap items-center gap-2.5 text-xs">
             <div className="flex items-center gap-1.5 font-semibold text-slate-800">
-              <span className={`inline-block w-2 h-2 rounded-full ${integration ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-              <span>{integration ? 'LINE公式連携中' : 'LINE公式未連携'}</span>
-              {integration && (
-                <span className="text-slate-400 font-mono text-[11px] hidden md:inline">({integration.bot_user_id})</span>
-              )}
+              <span className={`inline-block w-2 h-2 rounded-full ${isLineEffectivelyLinked ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+              <span>{isLineEffectivelyLinked ? 'LINE公式連携中' : 'LINE公式未連携'}</span>
+              {effectiveBotId ? (
+                <span className="text-slate-400 font-mono text-[11px] hidden md:inline">({effectiveBotId})</span>
+              ) : isLineEffectivelyLinked ? (
+                <span className="text-slate-400 text-[11px] hidden md:inline">(環境設定連携)</span>
+              ) : null}
             </div>
             {!integration && (
               <button
@@ -1025,13 +1049,16 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
                 type="button"
                 onClick={() => void connect()}
                 className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-slate-700 hover:bg-slate-100 cursor-pointer"
+                title={isLineEffectivelyLinked ? 'LINE公式チャネルIDの同期確認を行います' : 'LINE連携状態を確認します'}
               >
-                連携を再確認
+                {isLineEffectivelyLinked ? '連携同期確認' : '連携を再確認'}
               </button>
             )}
             <span className="text-slate-300">·</span>
             <span className="text-slate-500 font-medium">
-              チャット履歴 <span className="font-semibold text-slate-800">{conversations.length}名</span>
+              LINE友だち <span className="font-semibold text-slate-800">{effectiveFriendsCount}名</span>
+              <span className="text-slate-400 mx-1">/</span>
+              会話 <span className="font-semibold text-slate-800">{conversations.length}名</span>
             </span>
             <span className="text-slate-300">·</span>
             <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${
@@ -1050,9 +1077,13 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
               <span>要返信 {awaitingReplyCount}名</span>
             </span>
             <span className="text-slate-300">·</span>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-700">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span>リアルタイム受信中（自動更新）</span>
+            <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${
+              isLineEffectivelyLinked
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                : 'bg-slate-50 border-slate-200 text-slate-600'
+            }`}>
+              <span className={`w-1.5 h-1.5 rounded-full ${isLineEffectivelyLinked ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+              <span>{isLineEffectivelyLinked ? 'リアルタイム受信中（自動更新）' : '自動更新待機中（連携確認待ち）'}</span>
             </span>
           </div>
 

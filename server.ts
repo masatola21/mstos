@@ -623,6 +623,37 @@ export const DIAGNOSIS_EMPLOYEE_COUNT_OPTIONS: string[] = [
 export const DIAGNOSIS_FREE_NOTES_LABEL =
   '今、経営や業務で一番お悩みのことは何ですか？具体的に書いていただくほど、診断結果が貴社向けになります（任意）';
 
+export const DIAGNOSIS_BOTTLENECK_OPTIONS: Record<string, string[]> = {
+  q_ops_bottleneck: [
+    '請求書・見積書等の作成やツール間の二重入力・転記作業',
+    '顧客対応や連絡漏れ・対応状況の確認に追われている',
+    '経営者や特定の人に仕事が集中し、属人化している',
+    '情報が散乱しており、どこに何があるか探す時間が長い',
+    '特に大きな手作業の負担はなく、自走できている',
+  ],
+  q_profit_bottleneck: [
+    '売上はある程度あるが、手元に利益が残りにくい',
+    '集客から商談・フォローまでの導線が分断され、案件化が漏れている',
+    '日々の業務に追われ、単価アップや利益改善の見直しに着手できていない',
+    '営業や顧客獲得が経営者の人脈や属人的な力に依存している',
+    '利益は順調に出ており、さらなる事業拡大・新事業を目指したい',
+  ],
+  q_delay_reason: [
+    '日々の現場業務や火消しに追われ、改善を考える時間がない',
+    '何から手を付ければ一番効果が出るか、優先順位が分からない',
+    'ツールを導入してみたが、自社の業務に合わず定着しなかった',
+    '改善を伴走・相談できる右腕（パートナー）が社内外にいない',
+    '計画はあるが、社内だけで実行を継続するのが難しい',
+  ],
+  q_ideal_future: [
+    '経営判断や戦略・次の一手（新規事業や新収益源の立ち上げ）',
+    '既存事業の利益率向上とマーケティング・集客の強化',
+    '組織化・人材育成・権限移譲を進め、自走する組織づくり',
+    '経営者自身の余白・休日の確保と健康管理',
+    'まずは目の前の手作業を減らし、日々の負担を軽減したい',
+  ],
+};
+
 export const DIAGNOSIS_COMPANY_PROFILE_QUESTIONS: FormQuestion[] = [
   {
     id: 'q_industry',
@@ -643,6 +674,7 @@ export const DIAGNOSIS_COMPANY_PROFILE_QUESTIONS: FormQuestion[] = [
 /**
  * 既存の診断フォーム定義に業種・従業員数がない場合、認知経路の手前に安全に追加する。
  * 自由記述メモの文言も、初期値のままなら「今一番のお悩み」に変更する。
+ * Q1〜Q4（ボトルネック設問）の選択肢が空になっている場合は正規の選択肢を補完する。
  */
 export function ensureDiagnosisProfileQuestions(questions: FormQuestion[]): {
   questions: FormQuestion[];
@@ -653,6 +685,7 @@ export function ensureDiagnosisProfileQuestions(questions: FormQuestion[]): {
   }
   let changed = false;
   let updated = questions.map((q) => {
+    let nextQ: FormQuestion = { ...q };
     if (
       q.id === 'q_free_notes' &&
       (!q.label ||
@@ -661,9 +694,27 @@ export function ensureDiagnosisProfileQuestions(questions: FormQuestion[]): {
         q.label === '自由記述メモ（任意）')
     ) {
       changed = true;
-      return { ...q, label: DIAGNOSIS_FREE_NOTES_LABEL };
+      nextQ = { ...nextQ, label: DIAGNOSIS_FREE_NOTES_LABEL };
     }
-    return { ...q };
+    const existingOptions = Array.isArray(q.options)
+      ? q.options.filter((opt): opt is string => typeof opt === 'string' && opt.trim().length > 0)
+      : [];
+    const canonicalBottleneck = DIAGNOSIS_BOTTLENECK_OPTIONS[q.id];
+    if (canonicalBottleneck && existingOptions.length === 0) {
+      changed = true;
+      nextQ = {
+        ...nextQ,
+        type: nextQ.type || 'radio',
+        options: [...canonicalBottleneck],
+      };
+    } else if (q.id === 'q_industry' && existingOptions.length === 0) {
+      changed = true;
+      nextQ = { ...nextQ, type: nextQ.type || 'select', options: [...DIAGNOSIS_INDUSTRY_OPTIONS] };
+    } else if (q.id === 'q_employee_count' && existingOptions.length === 0) {
+      changed = true;
+      nextQ = { ...nextQ, type: nextQ.type || 'select', options: [...DIAGNOSIS_EMPLOYEE_COUNT_OPTIONS] };
+    }
+    return nextQ;
   });
 
   const hasIndustry = updated.some((q) => q.id === 'q_industry');
@@ -761,11 +812,11 @@ export async function ensureStandardPublicForms(supabaseClient?: any): Promise<v
         booking_url: 'https://timerex.net/s/mstcorp/c3dd3eea',
         material_url: null,
         questions: [
-          { id: 'q_ops_bottleneck', label: '業務・手作業の急所', type: 'radio', required: true },
-          { id: 'q_profit_bottleneck', label: '売上・利益の急所', type: 'radio', required: true },
-          { id: 'q_delay_reason', label: '改善停滞の原因', type: 'radio', required: true },
-          { id: 'q_ideal_future', label: '目指したい未来', type: 'radio', required: true },
-          { id: 'q_free_notes', label: DIAGNOSIS_FREE_NOTES_LABEL, type: 'textarea', required: false },
+          { id: 'q_ops_bottleneck', label: '【業務・手作業】日々の業務で最も時間や手間を奪われている手作業・ボトルネックは何ですか？', type: 'radio', required: true, options: [...DIAGNOSIS_BOTTLENECK_OPTIONS.q_ops_bottleneck] },
+          { id: 'q_profit_bottleneck', label: '【売上・利益】売上と利益の現状について、最も当てはまるお悩みは何ですか？', type: 'radio', required: true, options: [...DIAGNOSIS_BOTTLENECK_OPTIONS.q_profit_bottleneck] },
+          { id: 'q_delay_reason', label: '【改善停滞の原因】「改善したい」と思いながらも後回しになっている主な原因は何ですか？', type: 'radio', required: true, options: [...DIAGNOSIS_BOTTLENECK_OPTIONS.q_delay_reason] },
+          { id: 'q_ideal_future', label: '【目指したい未来】仕組み化によって経営者の時間と利益が創出できたら、何に一番時間を使いたいですか？', type: 'radio', required: true, options: [...DIAGNOSIS_BOTTLENECK_OPTIONS.q_ideal_future] },
+          { id: 'q_free_notes', label: DIAGNOSIS_FREE_NOTES_LABEL, type: 'textarea', required: false, options: [] },
           ...DIAGNOSIS_COMPANY_PROFILE_QUESTIONS,
           { id: 'q_hear_about', label: 'どこで知りましたか？（認知経路）', type: 'select', required: false, options: ['Instagram', 'Threads', 'Facebook', 'LinkedIn', 'YouTube', 'ブログ', '検索', '紹介', 'メール', 'その他'] },
         ],
@@ -827,6 +878,31 @@ export async function ensureStandardPublicForms(supabaseClient?: any): Promise<v
     } catch (e: any) {
       console.warn(`[Setup] ensureStandardPublicForms ${item.public_slug} warning:`, e?.message);
     }
+  }
+
+  try {
+    const { data: diagnosisForms } = await dbClient
+      .from('diagnosis_forms')
+      .select('id, public_slug, definition')
+      .eq('form_type', 'diagnosis');
+    if (Array.isArray(diagnosisForms)) {
+      for (const df of diagnosisForms) {
+        if (!df || df.public_slug === 'business-diagnosis') continue;
+        const def = df.definition && typeof df.definition === 'object' ? df.definition : {};
+        const qs = Array.isArray((def as any).questions) ? (def as any).questions : [];
+        if (qs.length === 0) continue;
+        const migration = ensureDiagnosisProfileQuestions(qs);
+        if (migration.changed) {
+          await dbClient
+            .from('diagnosis_forms')
+            .update({ definition: { ...def, questions: migration.questions } })
+            .eq('id', df.id);
+          console.log(`[Form Migration] Backfilled empty options on diagnosis form: ${df.public_slug || df.id}`);
+        }
+      }
+    }
+  } catch (e: any) {
+    console.warn('[Setup] Diagnosis forms option backfill warning:', e?.message);
   }
 }
 
@@ -6120,8 +6196,10 @@ function resolveMessageVars(
     appUrl?: string;
   }
 ): ResolveMessageVarsResult {
-  const recipientName = String(contact?.full_name || 'お客様');
-  const companyName = String(ownerSettings?.company?.company_name || '貴社');
+  const rawRecipientName = String(contact?.full_name || contact?.line_display_name || '').trim();
+  const recipientName = rawRecipientName && !/^\{.+\}$/.test(rawRecipientName) ? rawRecipientName : 'お客様';
+  const rawCompanyName = String(ownerSettings?.company?.company_name || '').trim();
+  const companyName = rawCompanyName && !/^\{.+\}$/.test(rawCompanyName) ? rawCompanyName : '貴社';
 
   // {booking_url}: 営業設定の予約ページURL（sales_settings.booking_page_url）。未設定なら、フォームの booking_url。未設定なら公式TimeRex。
   const appBaseUrl = (ownerSettings?.appUrl || process.env.PUBLIC_APP_URL || '').replace(/\/$/, '');
@@ -6298,7 +6376,23 @@ async function loadMessageVarContext(
     .eq('is_active', true)
     .order('sort_order', { ascending: true });
 
-  return resolveMessageVars(contact, scenarioOrJob, {
+  let resolvedContact = contact;
+  const hasContactName = typeof contact?.full_name === 'string' && contact.full_name.trim().length > 0 && !/^\{.+\}$/.test(contact.full_name.trim());
+  if (!hasContactName && contact?.line_user_id) {
+    const { data: friendRow } = await lineSupabase
+      .from('line_friends')
+      .select('display_name')
+      .eq('line_user_id', contact.line_user_id)
+      .maybeSingle();
+    if (friendRow?.display_name && String(friendRow.display_name).trim()) {
+      resolvedContact = {
+        ...contact,
+        full_name: String(friendRow.display_name).trim(),
+      };
+    }
+  }
+
+  return resolveMessageVars(resolvedContact, scenarioOrJob, {
     salesSettings,
     defaultForm,
     allForms: pubForms,
@@ -6337,9 +6431,11 @@ function checkUrlsInObject(obj: any): { valid: boolean; invalidUrl?: string } {
   return { valid: true };
 }
 
-function checkUnresolvedPlaceholders(val: any): string | null {
+const PLACEHOLDER_TOKEN_RE = /\{((?:お名前|氏名|宛名|会社名|企業名|法人名|面談予約URL|予約URL|日程調整URL|案内URL|リンクURL|診断URL|フォームURL|資料URL|配布資料URL|書類URL|レポートURL|共有URL|ビデオツール名|[a-z_]+))\}/;
+
+export function checkUnresolvedPlaceholders(val: any): string | null {
   if (typeof val === 'string') {
-    const match = val.match(/\{([a-z_]+)\}/);
+    const match = val.match(PLACEHOLDER_TOKEN_RE);
     if (match) return match[0];
   } else if (Array.isArray(val)) {
     for (const item of val) {
@@ -6886,14 +6982,17 @@ async function processMarketingAutomationJobs(options: { forceImmediate?: boolea
 
         const recipientAddress = effectiveChannel === 'email' ? String(contact.email || '') : String(contact.line_user_id || '');
         if (!recipientAddress) throw new Error('送信先がありません。');
+        const initialOutboxBody = personalize(effectiveBodyText || '');
+        const initialOutboxLinePayload =
+          effectiveChannel === 'line' && effectiveLinePayload ? personalizeJson(effectiveLinePayload) : null;
         const { data: outbox, error: outboxError } = await lineSupabase.from('communication_outbox').insert({
           owner_id: job.owner_id,
           channel: effectiveChannel,
           recipient_contact_id: contact.id,
           recipient_address: recipientAddress,
           subject: effectiveChannel === 'email' ? personalize(effectiveSubject || '') : null,
-          body_text: effectiveBodyText,
-          line_message_payload: effectiveChannel === 'line' ? effectiveLinePayload : null,
+          body_text: initialOutboxBody,
+          line_message_payload: initialOutboxLinePayload,
           company_id: contact.company_id || null,
           source_type: 'marketing_automation',
           source_id: job.id,
@@ -6906,6 +7005,7 @@ async function processMarketingAutomationJobs(options: { forceImmediate?: boolea
         await lineSupabase.from('communication_outbox').update({status:'sending',updated_at:new Date().toISOString()}).eq('id',outboxId);
         let providerMessageId = '';
         let resolvedOutboxBodyText: string | null = null;
+        let resolvedOutboxLinePayload: Record<string, any> | null = null;
         let resolvedEmailMeta: { sender_name: string; sender_email: string; reply_to_email: string } | null = null;
         if (effectiveChannel === 'email') {
           const emailKey = process.env.RESEND_API_KEY || '';
@@ -6950,6 +7050,8 @@ async function processMarketingAutomationJobs(options: { forceImmediate?: boolea
             const unres = checkUnresolvedPlaceholders([originalUrl, previewUrl]);
             if (unres) throw new Error(`未解決の差し込み項目「${unres}」が残っているため送信できません。`);
             message=requested.type==='video'?{type:'video',originalContentUrl:originalUrl,previewImageUrl:previewUrl}:{type:'image',originalContentUrl:originalUrl,previewImageUrl:previewUrl};
+            resolvedOutboxBodyText = initialOutboxBody || `[${requested.type === 'video' ? '動画' : '画像'}メッセージ]`;
+            resolvedOutboxLinePayload = message;
           } else if (requested?.type === 'flex') {
             const altText=personalize(requested.altText || '').slice(0,400);
             const contents=personalizeJson(requested.contents);
@@ -6966,6 +7068,8 @@ async function processMarketingAutomationJobs(options: { forceImmediate?: boolea
             if (unres) throw new Error(`未解決の差し込み項目「${unres}」が残っているため送信できません。`);
 
             message={type:'flex',altText,contents};
+            resolvedOutboxBodyText = initialOutboxBody || `[Flexメッセージ: ${altText}]`;
+            resolvedOutboxLinePayload = message;
           } else if (!requested && scenarioConfig.lineMessageType === 'flex') {
             // シナリオ設定からFlexカードを構築
             const altText = personalize(scenarioConfig.flexAltText || scenarioConfig.flexTitle || 'ご案内').slice(0, 400);
@@ -6984,6 +7088,8 @@ async function processMarketingAutomationJobs(options: { forceImmediate?: boolea
             if (unres) throw new Error(`未解決の差し込み項目「${unres}」が残っているため送信できません。`);
 
             message = { type: 'flex', altText, contents: bubble };
+            resolvedOutboxBodyText = body || initialOutboxBody || `[Flexメッセージ: ${altText}]`;
+            resolvedOutboxLinePayload = message;
           } else {
             const text=personalize(job.body_text);
             if (!text || text.length>5000) throw new Error('LINE本文は1〜5000文字で設定してください。');
@@ -7004,6 +7110,7 @@ async function processMarketingAutomationJobs(options: { forceImmediate?: boolea
           error_message:null,
           updated_at:sentAt,
           ...(resolvedOutboxBodyText !== null ? { body_text: resolvedOutboxBodyText } : {}),
+          ...(resolvedOutboxLinePayload !== null ? { line_message_payload: resolvedOutboxLinePayload } : {}),
           ...(resolvedEmailMeta || {}),
         });
         if(saveError)throw saveError;
@@ -8617,13 +8724,17 @@ app.post('/api/marketing/test-send', requireAuth, async (req, res) => {
     }
 
     // 送信監査用ログ（communication_outbox）
+    const resolvedTestBodyText =
+      lineMessage.type === 'text'
+        ? lineMessage.text
+        : personalize(scenarioConfig.messageBody || scenarioConfig.flexBody || lineMessage.altText || '');
     try {
       await lineSupabase.from('communication_outbox').insert({
         owner_id: authUser.id,
         channel: 'line',
         recipient_contact_id: contact.id,
         recipient_address: lineUserId,
-        body_text: scenarioConfig.messageBody || '',
+        body_text: resolvedTestBodyText,
         line_message_payload: lineMessage,
         company_id: contact.company_id || null,
         source_type: 'marketing_test_send',
@@ -8731,12 +8842,16 @@ app.post('/api/communications/send', async (req, res) => {
     sender_email: string;
     reply_to_email: string;
   } | null = null;
+  let resolvedLineSnapshot: {
+    body_text: string;
+    line_message_payload: Record<string, any> | null;
+  } | null = null;
   try {
     if (!row.recipient_contact_id || !row.recipient_address || !row.consent_confirmed_at || !row.consent_basis) {
       throw new Error('送信先または送信根拠が不足しています。');
     }
     const { data: contact, error: contactError } = await lineSupabase.from('contacts')
-      .select('id,email,line_user_id,company_id,email_consent_status').eq('id', row.recipient_contact_id).maybeSingle();
+      .select('id,full_name,email,line_user_id,company_id,email_consent_status').eq('id', row.recipient_contact_id).maybeSingle();
     if (contactError || !contact) throw new Error('連絡先が見つかりません。');
     if (row.company_id && contact.company_id !== row.company_id) throw new Error('会社と送信先の関連が一致しません。');
     if (row.channel === 'email' && contact.email_consent_status === 'opted_out' && !isTransactionalOutboxEmail(row)) {
@@ -8902,13 +9017,27 @@ app.post('/api/communications/send', async (req, res) => {
     } else if (row.channel === 'line') {
       if (!lineChannelAccessToken) throw new Error('LINE送信トークンが未設定です。');
       if (!contact.line_user_id || contact.line_user_id !== row.recipient_address) throw new Error('LINE送信先が連絡先と一致しません。');
-      const { data: friend, error: friendError } = await lineSupabase.from('line_friends').select('status,consent_status').eq('line_user_id', contact.line_user_id).maybeSingle();
+      const { data: friend, error: friendError } = await lineSupabase.from('line_friends').select('status,consent_status,display_name').eq('line_user_id', contact.line_user_id).maybeSingle();
       if (friendError || !friend || friend.status !== 'active' || friend.consent_status !== 'opted_in') throw new Error('有効なLINE友だち状態と配信同意を確認できません。');
-      if (String(row.body_text || '').length > 5000) throw new Error('LINEメッセージは5000文字以内にしてください。');
-      let lineMessage: Record<string, any>;
-      const requestedPayload = row.line_message_payload && typeof row.line_message_payload === 'object'
+
+      const requestedPayloadRaw = row.line_message_payload && typeof row.line_message_payload === 'object'
         ? row.line_message_payload as { type?: unknown; originalContentUrl?: unknown; previewImageUrl?: unknown; altText?: unknown; contents?: unknown }
         : null;
+      const needsLineVarResolution = Boolean(
+        checkUnresolvedPlaceholders(row.body_text) ||
+        (requestedPayloadRaw && checkUnresolvedPlaceholders(requestedPayloadRaw))
+      );
+      const varContext = needsLineVarResolution
+        ? await loadMessageVarContext(authData.user.id, { ...contact, line_display_name: friend.display_name || null }, row)
+        : null;
+      const applyPersonalize = (text: string): string => (varContext ? varContext.personalize(text) : text);
+      const applyPersonalizeJson = (val: any): any => (varContext ? varContext.personalizeJson(val) : val);
+
+      const resolvedBodyText = applyPersonalize(String(row.body_text || ''));
+      if (resolvedBodyText.length > 5000) throw new Error('LINEメッセージは5000文字以内にしてください。');
+
+      let lineMessage: Record<string, any>;
+      const requestedPayload = requestedPayloadRaw ? applyPersonalizeJson(requestedPayloadRaw) : null;
       const isHttpsUrl = (value: string) => { try { return new URL(value).protocol === 'https:'; } catch { return false; } };
       if (requestedPayload?.type === 'video' || requestedPayload?.type === 'image') {
         const originalContentUrl = typeof requestedPayload.originalContentUrl === 'string' ? requestedPayload.originalContentUrl : '';
@@ -8916,6 +9045,8 @@ app.post('/api/communications/send', async (req, res) => {
         if (originalContentUrl.length > 2000 || previewImageUrl.length > 2000 || !isHttpsUrl(originalContentUrl) || !isHttpsUrl(previewImageUrl)) {
           throw new Error('LINE画像・動画には2000文字以内の公開HTTPS URLが必要です。');
         }
+        const unres = checkUnresolvedPlaceholders([originalContentUrl, previewImageUrl]);
+        if (unres) throw new Error(`未解決の差し込み項目「${unres}」が残っているため送信できません。`);
         lineMessage = requestedPayload.type === 'video'
           ? { type: 'video', originalContentUrl, previewImageUrl }
           : { type: 'image', originalContentUrl, previewImageUrl };
@@ -8925,11 +9056,18 @@ app.post('/api/communications/send', async (req, res) => {
         if (!altText || !contents || typeof contents !== 'object' || !['bubble', 'carousel'].includes((contents as { type?: string }).type || '')) {
           throw new Error('LINE Flexメッセージの内容を確認してください。');
         }
+        const unres = checkUnresolvedPlaceholders({ altText, contents });
+        if (unres) throw new Error(`未解決の差し込み項目「${unres}」が残っているため送信できません。`);
         lineMessage = { type: 'flex', altText, contents };
       } else {
-        if (String(row.body_text || '').length > 5000) throw new Error('LINEメッセージは5000文字以内にしてください。');
-        lineMessage = { type: 'text', text: row.body_text || '' };
+        const unres = checkUnresolvedPlaceholders(resolvedBodyText);
+        if (unres) throw new Error(`未解決の差し込み項目「${unres}」が残っているため送信できません。`);
+        lineMessage = { type: 'text', text: resolvedBodyText };
       }
+      resolvedLineSnapshot = {
+        body_text: resolvedBodyText,
+        line_message_payload: lineMessage.type === 'text' ? null : lineMessage,
+      };
       const response = await fetch('https://api.line.me/v2/bot/message/push', {
         method: 'POST', headers: { Authorization: 'Bearer ' + lineChannelAccessToken, 'Content-Type': 'application/json', 'X-Line-Retry-Key': outboxId },
         body: JSON.stringify({ to: contact.line_user_id, messages: [lineMessage] }),
@@ -8953,6 +9091,7 @@ app.post('/api/communications/send', async (req, res) => {
         error_message: null,
         updated_at: sentAt,
         ...(resolvedEmailSnapshot || {}),
+        ...(resolvedLineSnapshot || {}),
       },
       authData.user.id,
     );
@@ -8962,20 +9101,21 @@ app.post('/api/communications/send', async (req, res) => {
     if (row.channel === 'line' && contact.line_user_id) {
       try {
         const isBroadcast = row.source_type === 'marketing_broadcast' || row.source_type === 'marketing_outreach';
-        const reqPayload = row.line_message_payload && typeof row.line_message_payload === 'object'
+        const effectiveLinePayload = resolvedLineSnapshot?.line_message_payload || (row.line_message_payload && typeof row.line_message_payload === 'object'
           ? row.line_message_payload as { type?: string; altText?: string }
-          : null;
-        const msgType = reqPayload?.type && ['image', 'video', 'flex', 'text'].includes(reqPayload.type)
-          ? reqPayload.type
+          : null);
+        const msgType = effectiveLinePayload?.type && ['image', 'video', 'flex', 'text'].includes(String(effectiveLinePayload.type))
+          ? String(effectiveLinePayload.type)
           : 'text';
+        const resolvedLineBodyForInbox = resolvedLineSnapshot?.body_text ?? String(row.body_text || '');
         const inboxBody =
           msgType === 'image'
             ? '[画像メッセージ]'
             : msgType === 'video'
               ? '[動画メッセージ]'
               : msgType === 'flex'
-                ? (reqPayload?.altText ? `[Flexメッセージ: ${reqPayload.altText}]` : (row.body_text || '[Flexメッセージ]'))
-                : String(row.body_text || '');
+                ? (effectiveLinePayload?.altText ? `[Flexメッセージ: ${effectiveLinePayload.altText}]` : (resolvedLineBodyForInbox || '[Flexメッセージ]'))
+                : resolvedLineBodyForInbox;
         await lineSupabase.from('line_inbox_messages').upsert({
           owner_id: authData.user.id,
           line_event_id: isBroadcast ? `broadcast-${outboxId}` : `manual-${outboxId}`,
@@ -9170,7 +9310,12 @@ app.get(['/api/public/forms/:slug', '/public/forms/:slug'], async (req, res) => 
       .maybeSingle();
     if (error) throw error;
     if (!form || !validPublicFormTypes.has(form.form_type)) return res.status(404).json({ error: 'このフォームは公開されていないか、受付を終了しています。' });
-    const def = form.definition && typeof form.definition === 'object' ? form.definition : {};
+    const rawDef = form.definition && typeof form.definition === 'object' ? (form.definition as Record<string, any>) : {};
+    const rawQuestions = Array.isArray(rawDef.questions) ? rawDef.questions : [];
+    const hydrated = ensureDiagnosisProfileQuestions(rawQuestions);
+    const def = hydrated.changed
+      ? { ...rawDef, questions: hydrated.questions }
+      : rawDef;
     let bookingPageUrl = typeof (def as any).booking_url === 'string' ? (def as any).booking_url.trim() : '';
     if (!bookingPageUrl) {
       const { data: salesSettings } = await lineSupabase
@@ -12575,7 +12720,7 @@ app.get('/api/inbox/summary', requireAuth, async (req, res) => {
   const user = (req as any).user;
 
   try {
-    const [lineRes, friendsRes, subCountRes, emailRes, dismissedMap] = await Promise.all([
+    const [lineRes, friendsRes, subTotalRes, subCountRes, emailRes, lineIntegrationRes, dismissedMap] = await Promise.all([
       lineSupabase
         .from('line_inbox_messages')
         .select('id,line_event_id,direction,line_user_id,body,status,received_at')
@@ -12587,6 +12732,9 @@ app.get('/api/inbox/summary', requireAuth, async (req, res) => {
         .select('line_user_id,display_name'),
       lineSupabase
         .from('diagnosis_submissions')
+        .select('id', { count: 'exact', head: true }),
+      lineSupabase
+        .from('diagnosis_submissions')
         .select('id', { count: 'exact', head: true })
         .eq('status', 'received'),
       lineSupabase
@@ -12595,6 +12743,11 @@ app.get('/api/inbox/summary', requireAuth, async (req, res) => {
         .eq('owner_id', user.id)
         .order('received_at', { ascending: false })
         .limit(200),
+      lineSupabase
+        .from('line_channel_integrations')
+        .select('bot_user_id')
+        .limit(1)
+        .maybeSingle(),
       getLineAwaitingDismissedMap(user.id),
     ]);
 
@@ -12700,16 +12853,23 @@ app.get('/api/inbox/summary', requireAuth, async (req, res) => {
       }
     }
 
+    const formsTotal = Number(subTotalRes.count || 0);
     const formsReceived = Number(subCountRes.count || 0);
     const lineAwaitingReply = awaitingConversations.length;
     const totalAttentionCount = lineAwaitingReply + emailUnread + formsReceived;
+    const lineFriendsCount = Array.isArray(friendsRes.data) ? friendsRes.data.length : 0;
+    const lineConfigured = Boolean(lineChannelAccessToken || lineIntegrationRes?.data?.bot_user_id);
 
     return res.json({
       lineUnread,
       lineAwaitingReply,
       emailUnread,
+      formsTotal,
       formsReceived,
       totalAttentionCount,
+      lineConfigured,
+      lineBotUserId: lineIntegrationRes?.data?.bot_user_id || null,
+      lineFriendsCount,
       latestLineInbound,
       latestEmailUnread,
       awaitingConversations: awaitingConversations.slice(0, 10),

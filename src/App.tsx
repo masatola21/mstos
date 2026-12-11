@@ -51,6 +51,7 @@ const IntegratedCalendarWorkspace = React.lazy(() => tabLoaders.IntegratedCalend
 const UnifiedInboxView = React.lazy(() => tabLoaders.UnifiedInboxView().then((m) => ({ default: m.UnifiedInboxView })));
 const MuseIntegrationView = React.lazy(() => tabLoaders.MuseIntegrationView().then((m) => ({ default: m.MuseIntegrationView })));
 const QuickPresidentDrawer = React.lazy(() => import('./components/matrix/QuickPresidentDrawer').then((m) => ({ default: m.QuickPresidentDrawer })));
+const GlobalSearchModal = React.lazy(() => import('./components/common/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal })));
 import { SendDrawerProvider, useSendDrawer } from './context/SendDrawerContext';
 import { getPageAssistantProfile } from './utils/pageAssistantProfiles';
 import {
@@ -560,9 +561,22 @@ function AppContent() {
   const [isModelSettingsOpen, setIsModelSettingsOpen] = useState(false);
   const { providers: providerStatuses } = useProviderStatus();
   const [isQuickDrawerOpen, setIsQuickDrawerOpen] = useState(false);
+  const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false);
   const [activePlanForModal, setActivePlanForModal] = useState<ProposedPlan | null>(null);
   const [selectedProjectIdForTasks, setSelectedProjectIdForTasks] = useState<string | null>(null);
   const [selectedTaskWorkspaceSection, setSelectedTaskWorkspaceSection] = useState<'tasks' | 'approvals' | 'logs'>('tasks');
+
+  useEffect(() => {
+    if (!user) return;
+    const handleGlobalShortcut = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsGlobalSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleGlobalShortcut);
+    return () => window.removeEventListener('keydown', handleGlobalShortcut);
+  }, [user]);
 
   const openModalWithHistory = (modalKey: AppModalKey) => {
     if (modalKey === 'config') setIsConfigOpen(true);
@@ -3016,6 +3030,7 @@ function AppContent() {
       onOpenBackup={() => openModalWithHistory('backup')}
       onOpenProfile={() => openModalWithHistory('profile')}
       onOpenModelSettings={() => openModalWithHistory('model_settings')}
+      onOpenGlobalSearch={() => setIsGlobalSearchOpen(true)}
       onRetrySync={handleRetrySync}
       onOpenSyncErrorModal={() => setIsSyncErrorModalOpen(true)}
     >
@@ -3030,6 +3045,11 @@ function AppContent() {
             onOpenCreate={handleOpenCreate}
             onOpenRls={() => openModalWithHistory('rls')}
             onStageTransitionTask={handleCrmStageTransition}
+            tasks={tasks}
+            onCreateTask={handleCreateTask}
+            onUpdateTask={handleUpdateTask}
+            contracts={contracts}
+            invoices={invoices}
           />
         )}
 
@@ -3698,6 +3718,19 @@ function AppContent() {
 
 
       {/* Global Modals */}
+      {isGlobalSearchOpen && (
+        <Suspense fallback={null}>
+          <GlobalSearchModal
+            isOpen={isGlobalSearchOpen}
+            onClose={() => setIsGlobalSearchOpen(false)}
+            onNavigateTab={(tab, options) => handleNavigateWorkspaceTab(tab, options)}
+            onOpenProfile={() => openModalWithHistory('profile')}
+            tasks={tasks}
+            projects={projects}
+            knowledgeItems={knowledgeItems}
+          />
+        </Suspense>
+      )}
       {isSyncErrorModalOpen && (
         <ModalShell
           title="クラウド同期エラーの詳細と復旧"

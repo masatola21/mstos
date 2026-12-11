@@ -653,6 +653,11 @@ export const ContactsLineHub: React.FC<Props> = ({
     }
   };
 
+  const syncedMasterTagsCount = useMemo(() => {
+    const existingNames = new Set(tags.map((t) => t.name.trim().toLowerCase()));
+    return UNIFIED_TAG_MASTER.filter((m) => existingNames.has(m.name.trim().toLowerCase())).length;
+  }, [tags]);
+
   // Filter tags by category for filter pills
   const filteredTags = useMemo(() => {
     if (tagCategoryFilter === 'all') return tags;
@@ -753,11 +758,14 @@ export const ContactsLineHub: React.FC<Props> = ({
           <button
             onClick={() => void syncMasterTags()}
             disabled={saving}
-            title="マーケティング配信共通タグ辞書（全16種）を一括同期します"
+            title={`マーケティング配信共通タグ辞書（全${UNIFIED_TAG_MASTER.length}種）を一括同期します（独自タグ含む登録総数: ${tags.length}種）`}
             className="flex items-center gap-1.5 rounded-lg border border-purple-200 bg-purple-50 px-3 py-1.5 text-xs font-semibold text-purple-700 hover:bg-purple-100 transition cursor-pointer disabled:opacity-40 shadow-2xs"
           >
             <BookOpen className="h-3.5 w-3.5" />
-            <span>タグ辞書全同期 ({tags.length}/16)</span>
+            <span>
+              タグ辞書全同期 ({syncedMasterTagsCount}/{UNIFIED_TAG_MASTER.length})
+              {tags.length > syncedMasterTagsCount ? ` · 計${tags.length}種` : ''}
+            </span>
           </button>
           <button
             onClick={() => setIsCreateOpen(true)}

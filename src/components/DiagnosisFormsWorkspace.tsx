@@ -144,18 +144,34 @@ function newQuestion(): FormQuestion {
   return { id: 'question_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7), label: '', type: 'text', required: false, options: [] };
 }
 
+const CANONICAL_DIAGNOSIS_QUESTION_MAP = new Map<string, FormQuestion>(
+  MST_OFFICIAL_BOTTLENECK_QUESTIONS.map((q) => [q.id, q]),
+);
+
 function readDefinition(value: Record<string, unknown> | null | undefined): FormDefinition {
   const definition = value && typeof value === 'object' ? value : {};
   const rawQuestions = Array.isArray(definition.questions) ? definition.questions : [];
   const questions = rawQuestions.slice(0, 40).filter((item: any) =>
     item && typeof item === 'object' && typeof item.id === 'string' && typeof item.label === 'string'
-  ).map((item: any): FormQuestion => ({
-    id: item.id,
-    label: item.label,
-    type: QUESTION_TYPES.some((type) => type.value === item.type) ? item.type : 'text',
-    required: Boolean(item.required),
-    options: Array.isArray(item.options) ? item.options.filter((option: unknown): option is string => typeof option === 'string') : [],
-  }));
+  ).map((item: any): FormQuestion => {
+    const parsedOptions = Array.isArray(item.options)
+      ? item.options.filter((option: unknown): option is string => typeof option === 'string' && option.trim().length > 0)
+      : [];
+    const fallbackQuestion = CANONICAL_DIAGNOSIS_QUESTION_MAP.get(item.id);
+    const hydratedOptions =
+      parsedOptions.length > 0
+        ? parsedOptions
+        : fallbackQuestion && fallbackQuestion.options.length > 0
+          ? [...fallbackQuestion.options]
+          : [];
+    return {
+      id: item.id,
+      label: item.label,
+      type: QUESTION_TYPES.some((type) => type.value === item.type) ? item.type : (fallbackQuestion?.type || 'text'),
+      required: typeof item.required === 'boolean' ? item.required : Boolean(fallbackQuestion?.required),
+      options: hydratedOptions,
+    };
+  });
   return {
     category: typeof definition.category === 'string' ? definition.category : typeof definition.service_category === 'string' ? definition.service_category : '',
     description: typeof definition.description === 'string' ? definition.description : '',
@@ -163,6 +179,12 @@ function readDefinition(value: Record<string, unknown> | null | undefined): Form
     material_url: typeof definition.material_url === 'string' ? definition.material_url : '',
     questions: questions.length ? questions : [newQuestion()],
   };
+}
+
+function hasMissingDiagnosisOptions(qs: FormQuestion[]): boolean {
+  const bottleneckIds = ['q_ops_bottleneck', 'q_profit_bottleneck', 'q_delay_reason', 'q_ideal_future'];
+  return !qs.some((q) => q.id === 'q_ops_bottleneck') ||
+    qs.some((q) => bottleneckIds.includes(q.id) && q.options.filter((opt) => opt.trim().length > 0).length < 2);
 }
 
 interface DiagnosisFormsWorkspaceProps {
@@ -637,19 +659,26 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
     event.preventDefault();
     const supabase = getSupabase();
     if (!supabase || !name.trim()) return;
-    if (formType === 'diagnosis' && !questions.length) { setError('診断フォームには設問を1つ以上追加してください。'); return; }
-    if (questions.some((question) => !question.label.trim())) { setError('設問文を入力してください。'); return; }
-    if (questions.some((question) => (question.type === 'select' || question.type === 'radio') && question.options.filter(Boolean).length < 2)) {
+    const sanitizedQuestions = questions.map((question) => ({
+      ...question,
+      label: question.label.trim(),
+      options: (question.type === 'select' || question.type === 'radio')
+        ? question.options.map((option) => option.trim()).filter(Boolean)
+        : question.options.map((option) => option.trim()).filter(Boolean),
+    }));
+    if (formType === 'diagnosis' && !sanitizedQuestions.length) { setError('診断フォームには設問を1つ以上追加してください。'); return; }
+    if (sanitizedQuestions.some((question) => !question.label)) { setError('設問文を入力してください。'); return; }
+    if (sanitizedQuestions.some((question) => (question.type === 'select' || question.type === 'radio') && question.options.length < 2)) {
       setError('選択式の設問には選択肢を2つ以上入力してください。'); return;
     }
-    if (new Set(questions.map((question) => question.id)).size !== questions.length) { setError('設問IDが重複しています。'); return; }
+    if (new Set(sanitizedQuestions.map((question) => question.id)).size !== sanitizedQuestions.length) { setError('設問IDが重複しています。'); return; }
     setError(''); setNotice('');
     const definition: FormDefinition = {
       category: category.trim(),
       description: description.trim(),
       booking_url: bookingUrl.trim(),
       material_url: materialUrl.trim(),
-      questions,
+      questions: sanitizedQuestions,
     };
     const slug = (name.trim().toLowerCase().replace(/[^a-z0-9ぁ-んァ-ヶ一-龠]+/g, '-').replace(/^-|-$/g, '') || 'form') + '-' + crypto.randomUUID().slice(0, 8);
     const payload = {
@@ -809,7 +838,7 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
                       <div className="flex justify-between gap-2">
                         <span className="font-medium text-slate-900">{form.name}</span>
                         <div className="flex items-center gap-1.5">
-                          {((form.form_type === 'diagnosis' || form.name.includes('診断')) && !readDefinition(form.definition).questions.some((q) => q.id === 'q_ops_bottleneck')) && (
+                          {((form.form_type === 'diagnosis' || form.name.includes('診断')) && hasMissingDiagnosisOptions(readDefinition(form.definition).questions)) && (
                             <span className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">最新化推奨</span>
                           )}
                           <span className="text-xs text-slate-500">{FORM_TYPES.find(x => x.value === form.form_type)?.label || '診断申込'} · {form.status}</span>
@@ -892,7 +921,7 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
 
             )}
 
-            {formType === 'diagnosis' && !questions.some((q) => q.id === 'q_ops_bottleneck') && (
+            {formType === 'diagnosis' && hasMissingDiagnosisOptions(questions) && (
               <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <AlertCircle className="h-4 w-4 shrink-0 text-amber-600" />
@@ -974,7 +1003,14 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
                   </div>
                   {(question.type === 'select' || question.type === 'radio') && (
                     <label className={'mt-3 ' + labelClass}>選択肢（1行に1つ） <span className="text-rose-500">*</span>
-                      <textarea value={question.options.join('\n')} onChange={event => updateQuestion(index, { options: event.target.value.split('\n').map(option => option.trim()).filter(Boolean) })} rows={3} className={inputClass} placeholder={'選択肢1\n選択肢2\n選択肢3'} />
+                      <textarea
+                        value={question.options.join('\n')}
+                        onChange={event => updateQuestion(index, { options: event.target.value.split('\n') })}
+                        onBlur={event => updateQuestion(index, { options: event.target.value.split('\n').map(option => option.trim()).filter(Boolean) })}
+                        rows={3}
+                        className={inputClass}
+                        placeholder={'選択肢1\n選択肢2\n選択肢3'}
+                      />
                     </label>
                   )}
                   {question.type === 'checkbox' && (

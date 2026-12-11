@@ -38,6 +38,7 @@ interface AppHeaderProps {
   onOpenQuickAiDrawer: () => void;
   pageAssistantEmoji: string;
   onOpenProfile: () => void;
+  onOpenGlobalSearch: () => void;
   onRetrySync?: () => void;
   onOpenSyncErrorModal?: () => void;
 }
@@ -54,6 +55,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   onOpenQuickAiDrawer,
   pageAssistantEmoji,
   onOpenProfile,
+  onOpenGlobalSearch,
   onRetrySync,
   onOpenSyncErrorModal,
 }) => {
@@ -145,25 +147,32 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 
       {/* Center: Global Search Bar */}
       <div className="hidden md:flex items-center flex-1 max-w-md mx-6">
-        <div className="relative w-full">
+        <button
+          type="button"
+          onClick={onOpenGlobalSearch}
+          className="relative w-full text-left pl-9 pr-14 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-400 hover:bg-white hover:border-purple-400 focus:outline-none focus:border-purple-500 transition-colors cursor-pointer truncate"
+          aria-label="全体検索・画面移動を開く"
+        >
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-          <input
-            type="text"
-            readOnly
-            onClick={() => onSelectTab('mst_dashboard')}
-            onMouseEnter={() => preloadTabChunk('mst_dashboard')}
-            onFocus={() => preloadTabChunk('mst_dashboard')}
-            placeholder="全体検索・移動（顧客、商談、書類、タスク...）"
-            className="w-full pl-9 pr-12 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 placeholder-slate-400 hover:bg-white focus:bg-white focus:border-purple-500 transition-colors cursor-pointer"
-          />
+          <span className="truncate block">全体検索・移動（顧客、商談、書類、タスク...）</span>
           <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px] font-semibold text-slate-400 bg-white border border-slate-200 rounded shadow-2xs">
             ⌘K
           </kbd>
-        </div>
+        </button>
       </div>
 
       {/* Right Controls */}
       <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        {/* Mobile Search Button */}
+        <button
+          type="button"
+          onClick={onOpenGlobalSearch}
+          className="md:hidden p-1.5 rounded-lg bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 transition-colors cursor-pointer"
+          title="全体検索・画面移動"
+          aria-label="全体検索・画面移動"
+        >
+          <Search className="w-4 h-4" />
+        </button>
         {/* Quick Inbox Jump */}
         <button
           type="button"

@@ -620,6 +620,12 @@ async function sendSingleLinePush(params: {
   if (params.bodyText.length > 5000) {
     throw new Error('LINEメッセージは5000文字以内にしてください。');
   }
+  const unresolvedMatch = params.bodyText.match(
+    /\{\{\s*[a-z_]+\s*\}\}|\{(?:お名前|氏名|宛名|会社名|企業名|法人名|面談予約URL|予約URL|日程調整URL|案内URL|リンクURL|診断URL|フォームURL|資料URL|配布資料URL|書類URL|レポートURL|共有URL|ビデオツール名|[a-z_]+)\}/
+  );
+  if (unresolvedMatch) {
+    throw new Error(`未解決の差し込み項目「${unresolvedMatch[0]}」が残っているためLINE送信できません。`);
+  }
 
   const response = await fetch('https://api.line.me/v2/bot/message/push', {
     method: 'POST',
@@ -1882,11 +1888,11 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
 
         for (let i = 0; i < recipients.length; i++) {
           const rec = recipients[i] || {};
-          const companyName = String(rec.companyName || '');
-          const contactName = String(rec.contactName || 'ご担当者様');
+          const companyName = String(rec.companyName || '').trim() || '貴社';
+          const contactName = String(rec.contactName || '').trim() || 'ご担当者様';
           const bodyText = bodyTemplate
-            .replace(/\{\{company_name\}\}/g, companyName || '貴社')
-            .replace(/\{\{contact_name\}\}/g, contactName || 'ご担当者様');
+            .replace(/\{\{\s*company_name\s*\}\}|\{(?:company_name|会社名|企業名|法人名)\}/g, companyName)
+            .replace(/\{\{\s*(?:contact_name|recipient_name)\s*\}\}|\{(?:contact_name|recipient_name|name|お名前|氏名|宛名)\}/g, contactName);
 
           const contactId = rec.contactId && UUID_RE.test(String(rec.contactId)) ? String(rec.contactId) : null;
           const companyId = rec.companyId && UUID_RE.test(String(rec.companyId)) ? String(rec.companyId) : null;
