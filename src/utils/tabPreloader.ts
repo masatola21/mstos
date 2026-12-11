@@ -30,6 +30,7 @@ export const tabLoaders = {
   ChatView: () => import('../components/ai-president/ChatView'),
   KnowledgeHubView: () => import('../components/ai-president/KnowledgeHubView'),
   TasksView: () => import('../components/ai-president/TasksView'),
+  MuseIntegrationView: () => import('../components/muse/MuseIntegrationView'),
 } as const;
 
 const TAB_TO_LOADER_KEYS: Record<string, Array<keyof typeof tabLoaders>> = {
@@ -61,6 +62,7 @@ const TAB_TO_LOADER_KEYS: Record<string, Array<keyof typeof tabLoaders>> = {
   ai_presets: ['AiPresetsAutomationsHub'],
   automations: ['AiPresetsAutomationsHub'],
   category_hub: ['CategoryHubView'],
+  muse_integration: ['MuseIntegrationView'],
 };
 
 export function preloadTabChunk(tabId: string): void {

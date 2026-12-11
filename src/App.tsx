@@ -49,6 +49,7 @@ const AiPresetsAutomationsHub = React.lazy(() => tabLoaders.AiPresetsAutomations
 const ContactsLineHub = React.lazy(() => import('./components/ContactsLineHub').then((m) => ({ default: m.ContactsLineHub })));
 const IntegratedCalendarWorkspace = React.lazy(() => tabLoaders.IntegratedCalendarWorkspace().then((m) => ({ default: m.IntegratedCalendarWorkspace })));
 const UnifiedInboxView = React.lazy(() => tabLoaders.UnifiedInboxView().then((m) => ({ default: m.UnifiedInboxView })));
+const MuseIntegrationView = React.lazy(() => tabLoaders.MuseIntegrationView().then((m) => ({ default: m.MuseIntegrationView })));
 const QuickPresidentDrawer = React.lazy(() => import('./components/matrix/QuickPresidentDrawer').then((m) => ({ default: m.QuickPresidentDrawer })));
 import { SendDrawerProvider, useSendDrawer } from './context/SendDrawerContext';
 import { getPageAssistantProfile } from './utils/pageAssistantProfiles';
@@ -3675,6 +3676,23 @@ function AppContent() {
             onUpdateAutomation={handleUpdateAutomation}
             onAddAutomation={handleAddAutomation}
             onDeleteAutomation={handleDeleteAutomation}
+          />
+        )}
+
+        {currentTab === 'muse_integration' && (
+          <MuseIntegrationView
+            onKnowledgeOrRuleApplied={(actionType) => {
+              if (
+                user &&
+                (actionType === 'automation_rule_change' ||
+                  actionType === 'knowledge_create' ||
+                  actionType === 'knowledge_update')
+              ) {
+                void reloadWorkspaceFromCloudPurely(user.id)
+                  .then((data) => hydrateWorkspaceState(data))
+                  .catch(() => {});
+              }
+            }}
           />
         )}
 

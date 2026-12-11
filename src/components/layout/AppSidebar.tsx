@@ -128,6 +128,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
       defaultOpen: true,
       items: [
         { id: 'ai_chat', label: 'AI社長室・対話' },
+        { id: 'muse_integration', label: 'Muse連携API・承認' },
       ],
     },
     {

@@ -43,6 +43,7 @@ const VALID_WORKSPACE_TABS = new Set<string>([
   'ai_approvals',
   'ai_presets',
   'ai_knowledge',
+  'muse_integration',
 ]);
 
 export function normalizeWorkspaceTab(rawTab: string | null | undefined): UnifiedNavTab | null {

@@ -114,6 +114,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         return { category: '管理・その他', page: '専門AI・自動化ルール' };
       case 'automations':
         return { category: '管理・その他', page: 'AI自動化・承認ルール' };
+      case 'muse_integration':
+        return { category: 'AI経営室', page: 'Muse 連携API・承認キュー' };
       default:
         return { category: 'MST AI経営OS', page: String(currentTab) };
     }

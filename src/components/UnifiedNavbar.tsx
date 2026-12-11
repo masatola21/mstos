@@ -50,7 +50,8 @@ export type UnifiedNavTab =
   | 'ai_tasks'
   | 'ai_approvals'
   | 'ai_presets'
-  | 'ai_knowledge';
+  | 'ai_knowledge'
+  | 'muse_integration';
 
 export type NavSection = 'mst' | 'matrix' | 'ai_president';
 
@@ -84,7 +85,8 @@ export const UnifiedNavbar: React.FC<UnifiedNavbarProps> = ({
       currentTab === 'ai_chat' ||
       currentTab === 'ai_presets' ||
       currentTab === 'ai_knowledge' ||
-      currentTab === 'automations'
+      currentTab === 'automations' ||
+      currentTab === 'muse_integration'
     ) {
       return 'ai_president';
     }

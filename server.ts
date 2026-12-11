@@ -12,6 +12,7 @@ import { promises as dnsPromises } from 'node:dns';
 import fs from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
 import { parseIcalendar } from './server/icalParser.js';
+import { createMuseApiRouter } from './server/museApiRouter.js';
 import {
   EMAIL_ATTACHMENTS_BUCKET,
   downloadResendAttachmentBytes,
@@ -206,7 +207,7 @@ const MAX_CHAT_CONTEXT_CHARACTERS = 16000;
 app.use((req, res, next) => {
   res.header('Access-Control-Allow-Origin', '*');
   res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-  res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
+  res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, X-Muse-Api-Key');
   res.header('Access-Control-Max-Age', '86400');
   if (req.method === 'OPTIONS') {
     return res.sendStatus(204);
@@ -4787,6 +4788,7 @@ app.post('/api/email/webhook', express.raw({ type: 'application/json', limit: '2
 
 app.use(express.json({ limit: '80mb' }));
 app.use(express.urlencoded({ extended: false, limit: '20kb' }));
+app.use(createMuseApiRouter({ createEmailUnsubscribeUrl }));
 
 // SSRF対策: Webhook URLの検証ヘルパー（HTTPSのみ、ローカル・プライベートIP拒否）
 function isSafePublicHttpsUrl(urlStr: string): { safe: boolean; reason?: string } {
