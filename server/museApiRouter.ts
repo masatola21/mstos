@@ -243,10 +243,13 @@ async function fetchUserSummaryRaw(
     formsRes,
     dismissedRes,
   ] = await Promise.all([
-    userClient.from('deals').select('id,deal_name,proposal_plan_name,total_amount,amount,proposal_status,stage,status'),
+    userClient.from('deals').select('id,proposal_plan_name,total_amount,proposal_status,status'),
     userClient.from('leads').select('id', { count: 'exact', head: true }),
     userClient.from('customers').select('id', { count: 'exact', head: true }),
-    userClient.from('customer_invoices').select('id,legacy_id,status,amount,tax_amount,issue_date,due_date,paid_at'),
+    userClient
+      .from('customer_invoices')
+      .select('id,legacy_id,status,amount,tax_amount,issue_date,due_date,paid_at')
+      .eq('owner_id', ownerId),
     userClient.from('mst_ai_tasks').select('id,title,status,priority,due_date').eq('user_id', ownerId),
     userClient.from('mst_ai_approvals').select('id,status').eq('user_id', ownerId),
     userClient.from('muse_approval_queue').select('id,status,action_type').eq('owner_id', ownerId),
@@ -366,22 +369,22 @@ async function fetchUserSalesRaw(
     userClient
       .from('prospects')
       .select(
-        'id,company_id,contact_id,approach_method,status,email,contact_person,target_flag,is_selected,last_contacted_at,ai_reason,created_at,updated_at',
+        'id,company_id,source,approach_method,status,email,opted_out,contact_person,target_flag,last_contacted_at,ai_reason,created_at,updated_at',
       )
       .order('created_at', { ascending: false })
       .limit(limit),
     userClient
       .from('deals')
       .select(
-        'id,company_id,lead_id,product_id,deal_name,proposal_plan_name,total_amount,amount,proposal_status,stage,status,close_date,meeting_date,next_followup_at,created_at,updated_at',
+        'id,company_id,lead_id,product_id,proposal_plan_name,total_amount,proposal_status,status,proposal_date,meeting_date,next_followup_at,created_at,updated_at',
       )
       .order('created_at', { ascending: false })
       .limit(limit),
-    userClient.from('companies').select('id,company_name,industry,status,source'),
-    userClient.from('contacts').select('id,company_id,full_name,email,line_user_id,email_consent_status,status'),
+    userClient.from('companies').select('id,company_name,industry,status'),
+    userClient.from('contacts').select('id,company_id,full_name,email,line_user_id,email_consent_status,source'),
     userClient
       .from('communication_outbox')
-      .select('id,company_id,recipient_contact_id,channel,source_type,recipient_address,subject,status,sent_at,created_at')
+      .select('id,recipient_contact_id,channel,source_type,recipient_address,subject,status,sent_at,created_at')
       .eq('owner_id', ownerId)
       .order('created_at', { ascending: false })
       .limit(200),

@@ -216,12 +216,9 @@ BEGIN
 
   SELECT COALESCE(jsonb_agg(jsonb_build_object(
     'id', d.id,
-    'deal_name', d.deal_name,
     'proposal_plan_name', d.proposal_plan_name,
     'total_amount', d.total_amount,
-    'amount', d.amount,
     'proposal_status', d.proposal_status,
-    'stage', d.stage,
     'status', d.status
   )), '[]'::jsonb)
   INTO v_deals
@@ -240,7 +237,8 @@ BEGIN
     'paid_at', inv.paid_at
   )), '[]'::jsonb)
   INTO v_invoices
-  FROM public.customer_invoices inv;
+  FROM public.customer_invoices inv
+  WHERE inv.owner_id = v_key.owner_id;
 
   SELECT COALESCE(jsonb_agg(jsonb_build_object(
     'id', t.id,
@@ -292,7 +290,7 @@ BEGIN
   FROM (
     SELECT id, from_email, subject, received_at, is_read
     FROM public.email_inbox_messages
-    WHERE (owner_id = v_key.owner_id OR owner_id IS NULL)
+    WHERE owner_id = v_key.owner_id
       AND is_read = false
     ORDER BY received_at DESC
     LIMIT 200
@@ -382,7 +380,7 @@ BEGIN
   FROM (
     SELECT id, from_email, to_emails, subject, text_body, html_body, received_at, is_read
     FROM public.email_inbox_messages
-    WHERE (owner_id = v_key.owner_id OR owner_id IS NULL)
+    WHERE owner_id = v_key.owner_id
       AND is_read = false
     ORDER BY received_at ASC
     LIMIT v_lim
@@ -487,7 +485,7 @@ BEGIN
     INTO v_email_row
     FROM public.email_inbox_messages
     WHERE id::text = v_thread_id
-      AND (owner_id = v_key.owner_id OR owner_id IS NULL)
+      AND owner_id = v_key.owner_id
     LIMIT 1;
 
     IF NOT FOUND THEN
@@ -505,7 +503,7 @@ BEGIN
           'timestamp', em.received_at
         ) AS item
         FROM public.email_inbox_messages em
-        WHERE (em.owner_id = v_key.owner_id OR em.owner_id IS NULL)
+        WHERE em.owner_id = v_key.owner_id
           AND lower(em.from_email) = lower(v_thread_id)
         UNION ALL
         SELECT jsonb_build_object(
@@ -544,7 +542,7 @@ BEGIN
         'timestamp', em.received_at
       ) AS item
       FROM public.email_inbox_messages em
-      WHERE (em.owner_id = v_key.owner_id OR em.owner_id IS NULL)
+      WHERE em.owner_id = v_key.owner_id
         AND lower(em.from_email) = lower(v_email_row.from_email)
       UNION ALL
       SELECT jsonb_build_object(
@@ -676,8 +674,8 @@ BEGIN
   SELECT COALESCE(jsonb_agg(p), '[]'::jsonb)
   INTO v_prospects
   FROM (
-    SELECT id, company_id, contact_id, approach_method, status, email, contact_person,
-           target_flag, is_selected, last_contacted_at, ai_reason, created_at, updated_at
+    SELECT id, company_id, source, approach_method, status, email, opted_out, contact_person,
+           target_flag, last_contacted_at, ai_reason, created_at, updated_at
     FROM public.prospects
     ORDER BY created_at DESC
     LIMIT v_lim
@@ -686,8 +684,8 @@ BEGIN
   SELECT COALESCE(jsonb_agg(d), '[]'::jsonb)
   INTO v_deals
   FROM (
-    SELECT id, company_id, lead_id, product_id, deal_name, proposal_plan_name,
-           total_amount, amount, proposal_status, stage, status, close_date,
+    SELECT id, company_id, lead_id, product_id, proposal_plan_name,
+           total_amount, proposal_status, status, proposal_date,
            meeting_date, next_followup_at, created_at, updated_at
     FROM public.deals
     ORDER BY created_at DESC
@@ -699,8 +697,7 @@ BEGIN
     'id', c.id,
     'company_name', c.company_name,
     'industry', c.industry,
-    'status', c.status,
-    'source', c.source
+    'status', c.status
   )), '[]'::jsonb)
   INTO v_companies
   FROM public.companies c;
@@ -713,7 +710,7 @@ BEGIN
     'email', ct.email,
     'line_user_id', ct.line_user_id,
     'email_consent_status', ct.email_consent_status,
-    'status', ct.status
+    'source', ct.source
   )), '[]'::jsonb)
   INTO v_contacts
   FROM public.contacts ct;
@@ -721,7 +718,7 @@ BEGIN
   SELECT COALESCE(jsonb_agg(ob), '[]'::jsonb)
   INTO v_outbox
   FROM (
-    SELECT id, company_id, recipient_contact_id, channel, source_type, recipient_address,
+    SELECT id, recipient_contact_id, channel, source_type, recipient_address,
            subject, status, sent_at, created_at
     FROM public.communication_outbox
     WHERE owner_id = v_key.owner_id
@@ -1047,17 +1044,28 @@ BEGIN
           'contactId', ct.id,
           'contactName', COALESCE(ct.full_name, p.contact_person, 'ご担当者様'),
           'email', COALESCE(ct.email, p.email, ''),
-          'emailConsentStatus', COALESCE(ct.email_consent_status, 'unknown'),
+          'emailConsentStatus', CASE
+            WHEN COALESCE(p.opted_out, false) OR COALESCE(ct.email_consent_status, '') = 'opted_out' THEN 'opted_out'
+            ELSE COALESCE(ct.email_consent_status, 'unknown')
+          END,
           'lineUserId', ct.line_user_id,
           'deliverable', (
             COALESCE(ct.email, p.email, '') <> ''
+            AND NOT COALESCE(p.opted_out, false)
             AND COALESCE(ct.email_consent_status, '') <> 'opted_out'
           )
         )), '[]'::jsonb)
         INTO v_recipients
         FROM public.prospects p
         LEFT JOIN public.companies comp ON comp.id = p.company_id
-        LEFT JOIN public.contacts ct ON ct.id = p.contact_id
+        LEFT JOIN LATERAL (
+          SELECT ct.id, ct.full_name, ct.email, ct.email_consent_status, ct.line_user_id
+          FROM public.contacts ct
+          WHERE (p.email IS NOT NULL AND trim(p.email) <> '' AND lower(ct.email) = lower(p.email))
+             OR ct.company_id = p.company_id
+          ORDER BY (lower(COALESCE(ct.email, '')) = lower(COALESCE(p.email, ''))) DESC, ct.created_at ASC
+          LIMIT 1
+        ) ct ON true
         WHERE p.id::text = ANY(v_prospect_ids);
 
         v_payload := v_payload || jsonb_build_object('resolvedRecipients', v_recipients);
@@ -1600,13 +1608,23 @@ BEGIN
       'contactId', ct.id,
       'contactName', COALESCE(ct.full_name, p.contact_person, 'ご担当者様'),
       'email', COALESCE(ct.email, p.email, ''),
-      'emailConsentStatus', COALESCE(ct.email_consent_status, 'unknown'),
+      'emailConsentStatus', CASE
+        WHEN COALESCE(p.opted_out, false) OR COALESCE(ct.email_consent_status, '') = 'opted_out' THEN 'opted_out'
+        ELSE COALESCE(ct.email_consent_status, 'unknown')
+      END,
       'lineUserId', ct.line_user_id
     )), '[]'::jsonb)
     INTO v_recipients
     FROM public.prospects p
     LEFT JOIN public.companies comp ON comp.id = p.company_id
-    LEFT JOIN public.contacts ct ON ct.id = p.contact_id
+    LEFT JOIN LATERAL (
+      SELECT ct.id, ct.full_name, ct.email, ct.email_consent_status, ct.line_user_id
+      FROM public.contacts ct
+      WHERE (p.email IS NOT NULL AND trim(p.email) <> '' AND lower(ct.email) = lower(p.email))
+         OR ct.company_id = p.company_id
+      ORDER BY (lower(COALESCE(ct.email, '')) = lower(COALESCE(p.email, ''))) DESC, ct.created_at ASC
+      LIMIT 1
+    ) ct ON true
     WHERE p.id::text = ANY(v_prospect_ids);
   END IF;
 
@@ -1657,12 +1675,11 @@ BEGIN
   END IF;
 
   INSERT INTO public.communication_outbox (
-    owner_id, company_id, recipient_contact_id, channel, source_type,
+    owner_id, recipient_contact_id, channel, source_type,
     recipient_address, subject, body_text, status, provider_message_id,
     sent_at, consent_basis, consent_confirmed_at, created_at, updated_at
   ) VALUES (
     v_owner_id,
-    p_company_id,
     p_contact_id,
     p_channel,
     COALESCE(NULLIF(p_source_type, ''), 'muse_approved_send'),

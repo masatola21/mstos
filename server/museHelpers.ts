@@ -512,25 +512,40 @@ export function buildSalesDataFromRaw(raw: RawMuseSalesPayload) {
     if (c?.id) companiesMap.set(String(c.id), c);
   }
   const contactsMap = new Map<string, any>();
+  const contactsByEmail = new Map<string, any>();
+  const contactsByCompany = new Map<string, any>();
   for (const ct of Array.isArray(raw.contacts) ? raw.contacts : []) {
     if (ct?.id) contactsMap.set(String(ct.id), ct);
+    const em = String(ct?.email || '').trim().toLowerCase();
+    if (em && !contactsByEmail.has(em)) contactsByEmail.set(em, ct);
+    const compId = ct?.company_id ? String(ct.company_id) : '';
+    if (compId && !contactsByCompany.has(compId)) contactsByCompany.set(compId, ct);
   }
   const outboxHistory = Array.isArray(raw.outbox_history) ? raw.outbox_history : [];
   const automationJobs = Array.isArray(raw.automation_jobs) ? raw.automation_jobs : [];
 
   const latestOutboxByContact = new Map<string, string>();
   const outboxByContact = new Map<string, any[]>();
+  const latestOutboxByEmail = new Map<string, string>();
+  const outboxByEmail = new Map<string, any[]>();
   for (const ob of outboxHistory) {
+    const ts = String(ob?.sent_at || ob?.created_at || '');
     const cid = ob?.recipient_contact_id ? String(ob.recipient_contact_id) : '';
-    if (!cid) continue;
-    const ts = String(ob.sent_at || ob.created_at || '');
-    const existingTs = latestOutboxByContact.get(cid);
-    if (!existingTs || ts > existingTs) {
-      latestOutboxByContact.set(cid, ts);
+    if (cid) {
+      const existingTs = latestOutboxByContact.get(cid);
+      if (!existingTs || ts > existingTs) latestOutboxByContact.set(cid, ts);
+      const arr = outboxByContact.get(cid) || [];
+      arr.push(ob);
+      outboxByContact.set(cid, arr);
     }
-    const arr = outboxByContact.get(cid) || [];
-    arr.push(ob);
-    outboxByContact.set(cid, arr);
+    const addr = String(ob?.recipient_address || '').trim().toLowerCase();
+    if (addr) {
+      const existingEmailTs = latestOutboxByEmail.get(addr);
+      if (!existingEmailTs || ts > existingEmailTs) latestOutboxByEmail.set(addr, ts);
+      const arr = outboxByEmail.get(addr) || [];
+      arr.push(ob);
+      outboxByEmail.set(addr, arr);
+    }
   }
 
   const dealsRaw = Array.isArray(raw.deals) ? raw.deals : [];
@@ -546,8 +561,8 @@ export function buildSalesDataFromRaw(raw: RawMuseSalesPayload) {
       proposalPlanName: d.proposal_plan_name || '',
       amount: Number(d.total_amount ?? d.amount ?? 0) || 0,
       proposalStatus: d.proposal_status || d.stage || d.status || '未設定',
-      stage: d.stage || '',
-      closeDate: d.close_date || null,
+      stage: d.stage || d.proposal_status || d.status || '',
+      closeDate: d.close_date || d.proposal_date || null,
       meetingDate: d.meeting_date || null,
       nextFollowupAt: d.next_followup_at || null,
       createdAt: d.created_at,
@@ -590,23 +605,45 @@ export function buildSalesDataFromRaw(raw: RawMuseSalesPayload) {
 
   const prospects = (Array.isArray(raw.prospects) ? raw.prospects : []).map((p) => {
     const company = p.company_id ? companiesMap.get(String(p.company_id)) : null;
-    const contact = p.contact_id ? contactsMap.get(String(p.contact_id)) : null;
-    const sendHistory = p.contact_id ? (outboxByContact.get(String(p.contact_id)) || []).slice(0, 10) : [];
+    const prospectEmailLower = String(p.email || '').trim().toLowerCase();
+    const contact =
+      (p.contact_id ? contactsMap.get(String(p.contact_id)) : null) ||
+      (prospectEmailLower ? contactsByEmail.get(prospectEmailLower) : null) ||
+      (p.company_id ? contactsByCompany.get(String(p.company_id)) : null) ||
+      null;
+    const resolvedContactId = p.contact_id || contact?.id || null;
+    const resolvedEmail = contact?.email || p.email || '';
+    const resolvedEmailLower = String(resolvedEmail).trim().toLowerCase();
+    const sendHistory = resolvedContactId
+      ? (outboxByContact.get(String(resolvedContactId)) || []).slice(0, 10)
+      : resolvedEmailLower
+        ? (outboxByEmail.get(resolvedEmailLower) || []).slice(0, 10)
+        : [];
     const dealProgress = p.company_id ? dealsByCompany.get(String(p.company_id)) || [] : [];
+    const emailConsentStatus =
+      p.opted_out || contact?.email_consent_status === 'opted_out'
+        ? 'opted_out'
+        : contact?.email_consent_status || 'unknown';
     return {
       id: String(p.id),
       companyId: p.company_id || null,
       companyName: company?.company_name || '見込み企業（会社未設定）',
       industry: company?.industry || null,
-      contactId: p.contact_id || null,
+      source: p.source || null,
+      contactId: resolvedContactId,
       contactName: contact?.full_name || p.contact_person || 'ご担当者様',
-      email: contact?.email || p.email || '',
-      emailConsentStatus: contact?.email_consent_status || 'unknown',
+      email: resolvedEmail,
+      optedOut: Boolean(p.opted_out),
+      emailConsentStatus,
       lineUserId: contact?.line_user_id || null,
       approachMethod: p.approach_method || 'メール',
       status: p.status || '新規',
       targetFlag: Boolean(p.target_flag),
-      lastContactedAt: p.last_contacted_at || (p.contact_id ? latestOutboxByContact.get(String(p.contact_id)) : null) || null,
+      lastContactedAt:
+        p.last_contacted_at ||
+        (resolvedContactId ? latestOutboxByContact.get(String(resolvedContactId)) : null) ||
+        (resolvedEmailLower ? latestOutboxByEmail.get(resolvedEmailLower) : null) ||
+        null,
       aiReason: p.ai_reason || '',
       sendHistory,
       dealProgress,
@@ -623,8 +660,8 @@ export function buildSalesDataFromRaw(raw: RawMuseSalesPayload) {
     proposalPlanName: d.proposal_plan_name || '',
     amount: Number(d.total_amount ?? d.amount ?? 0) || 0,
     proposalStatus: d.proposal_status || d.stage || d.status || '未設定',
-    stage: d.stage || '',
-    closeDate: d.close_date || null,
+    stage: d.stage || d.proposal_status || d.status || '',
+    closeDate: d.close_date || d.proposal_date || null,
     meetingDate: d.meeting_date || null,
     nextFollowupAt: d.next_followup_at || null,
     createdAt: d.created_at,
