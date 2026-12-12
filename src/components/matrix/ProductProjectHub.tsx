@@ -144,6 +144,7 @@ export const ProductProjectHub: React.FC<ProductProjectHubProps> = ({
             onRestoreProduct={onRestoreProduct}
             onPublishProduct={onPublishProduct}
             onRecordUsage={onRecordUsage}
+            onOpenSalesLedger={onNavigateTab ? () => onNavigateTab('products') : undefined}
             onAddProjectWithTasks={onAddProjectWithTasks}
           />
         ) : (

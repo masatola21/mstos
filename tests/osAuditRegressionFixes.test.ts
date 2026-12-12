@@ -7,6 +7,7 @@ import {
 import {
   reconcileManagedProductsWithCrm,
   countProductsByStatus,
+  summarizeSalesCatalogProducts,
 } from '../src/utils/productSyncHelpers.js';
 import {
   deduplicateLineFriends,
@@ -20,6 +21,11 @@ import {
   hasDuplicateOpenWorkspaceTask,
   deduplicateWorkspaceTasks,
 } from '../src/utils/taskDeduplication.js';
+import {
+  computeTagDictionarySyncStatus,
+  normalizeTagLookupName,
+} from '../src/utils/tagSyncHelpers.js';
+import { UNIFIED_TAG_MASTER } from '../src/constants/tagMaster.js';
 import type { TaskItem } from '../src/types.js';
 import type { ManagedProduct } from '../src/types/matrix.js';
 
@@ -192,6 +198,106 @@ import type { ManagedProduct } from '../src/types/matrix.js';
     false,
     'Completed task should not block creating a fresh open task with the same title',
   );
+
+  // User-reported scenario: 1 open + 2 completed sharing the same title & artifact ID (knowledgeItemId)
+  const proposalDuplicates: TaskItem[] = [
+    baseTask({
+      id: 'prop-done-1',
+      title: '商談準備・初回提案資料の作成',
+      status: 'completed',
+      completedAt: 100_000,
+      knowledgeItemId: 'artifact-proposal-1',
+      relatedRecord: { type: 'deal', id: 'deal-99', label: '株式会社サンプル' },
+    }),
+    baseTask({
+      id: 'prop-open-1',
+      title: '商談準備・初回提案資料の作成',
+      status: 'waiting',
+      createdAt: 200_000,
+      knowledgeItemId: 'artifact-proposal-1',
+      relatedRecord: { type: 'deal', id: 'deal-99', label: '株式会社サンプル' },
+    }),
+    baseTask({
+      id: 'prop-done-2',
+      title: '商談準備・初回提案資料の作成',
+      status: 'completed',
+      completedAt: 5_000_000,
+      knowledgeItemId: 'artifact-proposal-1',
+    }),
+  ];
+  const dedupedProposals = deduplicateWorkspaceTasks(proposalDuplicates);
+  assert.equal(
+    dedupedProposals.length,
+    1,
+    '1 open + 2 completed tasks sharing the same title and artifact must collapse into 1 canonical task',
+  );
+  assert.equal(dedupedProposals[0].id, 'prop-open-1');
+  assert.equal(dedupedProposals[0].status, 'waiting');
+  assert.equal(dedupedProposals[0].knowledgeItemId, 'artifact-proposal-1');
+
+  assert.equal(
+    hasDuplicateOpenWorkspaceTask(dedupedProposals, {
+      title: '商談準備・初回提案資料の作成',
+      projectId: '',
+      knowledgeItemId: 'artifact-proposal-1',
+    }),
+    true,
+    'Duplicate task sharing title and knowledgeItemId must be blocked',
+  );
+
+  const completedOnlyDuplicates = deduplicateWorkspaceTasks([
+    baseTask({ id: 'done-a', title: '完了重複テスト', status: 'completed', completedAt: 100_000 }),
+    baseTask({ id: 'done-b', title: '完了重複テスト', status: 'completed', completedAt: 9_000_000, resultNotes: '詳細あり' }),
+  ]);
+  assert.equal(completedOnlyDuplicates.length, 1);
+  assert.equal(completedOnlyDuplicates[0].id, 'done-b');
+}
+
+// 6. Tag dictionary 27/27 sync status and legacy alias repair detection
+{
+  assert.equal(UNIFIED_TAG_MASTER.length, 27);
+  assert.equal(normalizeTagLookupName('見込み客（Ｈｏｔ）'), '見込み客(hot)');
+
+  const tagsWithLegacy26 = UNIFIED_TAG_MASTER.map((m) =>
+    m.name === '診断レポート送付済'
+      ? { id: 'db-legacy', name: '診断レポート送付済み' }
+      : { id: `db-${m.id}`, name: m.name },
+  );
+  const preRepair = computeTagDictionarySyncStatus(tagsWithLegacy26);
+  assert.equal(preRepair.syncedMasterCount, 26);
+  assert.equal(preRepair.totalMasterCount, 27);
+  assert.equal(preRepair.missingMasterTags[0]?.name, '診断レポート送付済');
+  assert.equal(preRepair.legacyRepairCandidates.length, 1);
+
+  const tagsFull27WithCustom = [
+    ...UNIFIED_TAG_MASTER.map((m) => ({ id: `db-${m.id}`, name: m.name })),
+    { id: 'db-custom-1', name: '独自VIPタグ' },
+  ];
+  const fullStatus = computeTagDictionarySyncStatus(tagsFull27WithCustom);
+  assert.equal(fullStatus.syncedMasterCount, 27);
+  assert.equal(fullStatus.customTagCount, 1);
+  assert.equal(fullStatus.missingMasterTags.length, 0);
+}
+
+// 7. Sales catalog summary and distinct CRM active+draft preservation
+{
+  const salesSummary = summarizeSalesCatalogProducts([
+    ...Array.from({ length: 17 }, () => ({ status: 'active' })),
+    { status: 'draft' },
+  ]);
+  assert.deepEqual(salesSummary, { total: 18, active: 17, draft: 1, inactive: 0 });
+
+  const twoDistinctCrmSameName = reconcileManagedProductsWithCrm(
+    [],
+    [
+      { id: 'crm-active-1', product_name: '共通プラン', status: 'active', initial_fee: 100000 },
+      { id: 'crm-draft-2', product_name: '共通プラン', status: 'draft', initial_fee: 120000 },
+    ],
+    new Set(),
+    new Set(),
+  );
+  assert.equal(twoDistinctCrmSameName.length, 2, 'Two distinct CRM rows (active + draft) must both remain linked');
+  assert.equal(countProductsByStatus(twoDistinctCrmSameName).crmLinked, 2);
 }
 
 console.log('osAuditRegressionFixes.test.ts: all assertions passed');

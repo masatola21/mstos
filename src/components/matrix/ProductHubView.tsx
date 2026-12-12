@@ -47,6 +47,7 @@ interface ProductHubViewProps {
   onPublishProduct: (product: ManagedProduct, fees: { initialFee: number; monthlyFee: number }) => Promise<void>;
   onAddProjectWithTasks?: (project: Project, tasks: TaskItem[]) => void;
   onRecordUsage?: (params: { endpoint: 'chat'; endpointName: string; model?: string; usage: ApiUsageData }) => void;
+  onOpenSalesLedger?: () => void;
   character?: CharacterConfig;
   userProfile?: UserProfile;
 }
@@ -66,6 +67,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
   onPublishProduct,
   onAddProjectWithTasks,
   onRecordUsage,
+  onOpenSalesLedger,
   character,
   userProfile,
 }) => {
@@ -368,11 +370,28 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
             </span>
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-slate-500">
+          <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
             <span>
-              全 {productCounts.total} 件 · CRM商品マスタ連携 {productCounts.crmLinked} 件
+              企画・開発カタログ全 <strong className="text-slate-700">{productCounts.total}</strong> 件
+              （取扱中 {productCounts.active}・開発中 {productCounts.developing}・停止 {productCounts.archived}）
+              · CRM販売台帳連携 <strong className="text-purple-700">{productCounts.crmLinked}</strong> 件
             </span>
           </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-2 border-b border-slate-100 bg-purple-50/40 text-[11px] text-slate-600">
+          <span>
+            対象範囲: 開発中・モニター品を含む社内商品企画カタログ全体です（見積・請求で使う公開済み商品のみ「販売商品・料金台帳」へ連携）。
+          </span>
+          {onOpenSalesLedger && (
+            <button
+              type="button"
+              onClick={onOpenSalesLedger}
+              className="text-purple-700 hover:text-purple-900 font-semibold hover:underline whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
+            >
+              販売商品・料金台帳を開く →
+            </button>
+          )}
         </div>
 
         {/* Draggable Category Filter Bar */}

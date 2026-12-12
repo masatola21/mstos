@@ -1722,11 +1722,17 @@ function AppContent() {
     const sourceLabel = event.sourceRecord?.company?.company_name || event.sourceRecord?.company_name || event.sourceRecord?.proposal_plan_name || event.sourceRecord?.id || '関連レコード';
     const targetRecordId = event.targetRecordId ? String(event.targetRecordId) : undefined;
     const duplicateCrmTask = targetRecordId
-      ? tasks.some((item) => item.id.startsWith('task-crm-')
-        && item.title === preset.title
-        && item.relatedRecord?.type === preset.relatedType
-        && item.relatedRecord.id === targetRecordId)
-      : false;
+      ? tasks.some(
+          (item) =>
+            item.title === preset.title &&
+            item.relatedRecord?.type === preset.relatedType &&
+            item.relatedRecord.id === targetRecordId,
+        )
+      : hasDuplicateOpenWorkspaceTask(tasks, {
+          title: preset.title,
+          projectId: '',
+          relatedRecord: { type: preset.relatedType, label: sourceLabel },
+        });
     if (duplicateCrmTask) return;
     const assigneeMode = AI_WORK_MODES.find((mode) => mode.id === preset.assigneeMode)!;
     const resolvedAssignee = resolveWorkMode(assigneeMode, aiModelSettings.roleOverrides);
@@ -1856,7 +1862,9 @@ function AppContent() {
         existingKnowledge: knowledgeItems,
         existingApprovals: approvals,
       });
-      const updated = tasks.map((t) => (t.id === updatedTask.id ? resolution.updatedTask : t));
+      const updated = deduplicateWorkspaceTasks(
+        tasks.map((t) => (t.id === updatedTask.id ? resolution.updatedTask : t)),
+      );
       setTasks(updated);
       saveTasks(updated);
 
@@ -1888,7 +1896,9 @@ function AppContent() {
       oldTask?.status === 'completed'
         ? { ...updatedTask, completedAt: undefined }
         : updatedTask;
-    const updated = tasks.map((t) => (t.id === updatedTask.id ? normalizedTask : t));
+    const updated = deduplicateWorkspaceTasks(
+      tasks.map((t) => (t.id === updatedTask.id ? normalizedTask : t)),
+    );
     setTasks(updated);
     saveTasks(updated);
     if (oldTask && oldTask.status !== normalizedTask.status) {
@@ -3243,6 +3253,13 @@ function AppContent() {
                 );
               }
             }}
+            onOpenProductHub={() => handleNavigateWorkspaceTab('product_hub')}
+            onProductsCatalogChanged={() => {
+              void syncAllProductsBidirectionally(matrixService.loadProducts()).then((synced) => {
+                matrixService.saveProducts(synced);
+                setProducts(synced);
+              });
+            }}
           />
         )}
 
@@ -3321,8 +3338,9 @@ function AppContent() {
             onAddProjectWithTasks={(newProject, newTasks) => {
               setProjects([newProject, ...projects]);
               saveProjects([newProject, ...projects]);
-              setTasks([...tasks, ...newTasks]);
-              saveTasks([...tasks, ...newTasks]);
+              const mergedProjectTasks = deduplicateWorkspaceTasks([...tasks, ...newTasks]);
+              setTasks(mergedProjectTasks);
+              saveTasks(mergedProjectTasks);
               recordActivityLog('project_created', `新商品プロジェクト「${newProject.name}」を作成`, 'AI社長');
               setActivityLogs(loadActivityLogs());
             }}

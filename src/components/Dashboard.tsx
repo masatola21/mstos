@@ -13,7 +13,7 @@ import {
   formatYearMonthLabel,
   getInvoiceAmounts,
 } from '../utils/monthlyRevenue';
-import { hasDuplicateOpenWorkspaceTask } from '../utils/taskDeduplication';
+import { deduplicateWorkspaceTasks, hasDuplicateOpenWorkspaceTask } from '../utils/taskDeduplication';
 import { 
   Building2, 
   Target, 
@@ -807,17 +807,18 @@ export const Dashboard: React.FC<DashboardProps> = ({
       }
     });
 
-    // 6. 営業関連タスク（本日締切、または未完了の最優先営業タスク）
-    tasks.forEach((t) => {
+    // 6. 営業関連タスク（重複整理済み・本日締切または最優先営業タスク）
+    deduplicateWorkspaceTasks(tasks).forEach((t) => {
       const isDueToday = t.dueDate && String(t.dueDate).slice(0, 10) <= todayStr;
       const isSalesRelated = t.workArea === 'sales_customer' || t.sourceCategory === 'sales_customer' || t.priority === 'high';
       const isTaskDone = t.status === 'completed' || completedItemIds.has(`task_${t.id}`);
       if (isDueToday || isSalesRelated) {
+        const relLabel = t.relatedRecord?.label ? `関連: ${t.relatedRecord.label} | ` : '';
         items.push({
           id: `task_${t.id}`,
           type: 'sales_task',
           title: `営業タスク: ${t.title}`,
-          subtitle: `担当: ${t.assignee?.name || '営業担当'} | 期限: ${t.dueDate || '本日'}`,
+          subtitle: `${relLabel}担当: ${t.assignee?.name || '営業担当'} | 期限: ${t.dueDate || '本日'}`,
           urgency: t.priority === 'high' ? 'critical' : 'high',
           timeLabel: t.dueDate ? `期限: ${t.dueDate.slice(5)}` : '本日中',
           completed: isTaskDone,

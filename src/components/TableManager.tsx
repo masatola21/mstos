@@ -11,6 +11,7 @@ import { getDealFlowSteps, getLeadFlowSteps, PipelineFlowStep } from '../utils/c
 import { Customer } from '../types/database';
 import { formatJapaneseDate, formatJapaneseDateTime } from '../utils/date';
 import { getViewCache, setViewCache } from '../utils/viewDataCache';
+import { summarizeSalesCatalogProducts } from '../utils/productSyncHelpers';
 import { 
   Search, 
   Plus, 
@@ -53,6 +54,8 @@ interface TableManagerProps {
   onOpenCreateTrigger?: boolean;
   onStageTransitionTask?: (event: { transitionType: TransitionType; sourceRecord: any; targetTable: 'leads' | 'deals' | 'customers'; targetRecordId?: string | number }) => void;
   onOpenCustomerWorkspace?: (companyId: string, destination: 'documents' | 'operations' | 'support_meetings' | 'diagnoses' | 'forms' | 'send', recordContext?: { tableKey: TableKey; recordId: string; leadId?: string; contactId?: string }) => void;
+  onOpenProductHub?: () => void;
+  onProductsCatalogChanged?: () => void;
 }
 
 const PipelineStepMiniBar: React.FC<{ steps: PipelineFlowStep[]; compact?: boolean }> = ({ steps, compact = false }) => {
@@ -112,6 +115,8 @@ export const TableManager: React.FC<TableManagerProps> = ({
   onOpenRls,
   onStageTransitionTask,
   onOpenCustomerWorkspace,
+  onOpenProductHub,
+  onProductsCatalogChanged,
 }) => {
   const config = TABLE_CONFIGS[currentTable];
   const tableCacheKey = `table:${currentTable}`;
@@ -474,6 +479,7 @@ export const TableManager: React.FC<TableManagerProps> = ({
           : `「${label}」を削除しました。`,
     );
     await executeLoadData({ silent: true, table: currentTable });
+    if (currentTable === 'products') onProductsCatalogChanged?.();
     window.setTimeout(() => setSuccessBanner(null), 5000);
   };
 
@@ -556,6 +562,7 @@ export const TableManager: React.FC<TableManagerProps> = ({
 
     // 必ず最新一覧をDBから再取得して整合性を担保
     await executeLoadData({ silent: true, table: currentTable });
+    if (currentTable === 'products') onProductsCatalogChanged?.();
 
     window.setTimeout(() => setSuccessBanner(null), 6000);
   };
@@ -629,8 +636,14 @@ export const TableManager: React.FC<TableManagerProps> = ({
       return;
     }
     setSuccessBanner(`「${record.company_name || record.proposal_plan_name || record.id}」の状態を「${newStatus}」に更新しました。`);
+    if (currentTable === 'products') onProductsCatalogChanged?.();
     window.setTimeout(() => setSuccessBanner(null), 3000);
   };
+
+  const salesCatalogSummary = React.useMemo(
+    () => (currentTable === 'products' ? summarizeSalesCatalogProducts(data) : null),
+    [currentTable, data],
+  );
 
   // ステータス列のユニーク候補を取得（フィルタ用）
   const statusOptions = Array.from(
@@ -799,9 +812,13 @@ export const TableManager: React.FC<TableManagerProps> = ({
               {config.name}
             </span>
           </div>
-          {currentTable === 'products' && (
+          {currentTable === 'products' && salesCatalogSummary && (
             <p className="text-xs text-slate-500 mt-0.5">
-              見積書・契約書・請求書で利用する販売商品・サービス料金マスタ（{loading ? '読込中…' : `登録済 ${data.length}件`}）です。
+              見積書・契約書・請求書で利用するCRM販売商品マスタ（
+              {loading
+                ? '読込中…'
+                : `全 ${salesCatalogSummary.total}件：販売中 ${salesCatalogSummary.active}件${salesCatalogSummary.draft > 0 ? `／下書き ${salesCatalogSummary.draft}件` : ''}${salesCatalogSummary.inactive > 0 ? `／停止 ${salesCatalogSummary.inactive}件` : ''}`}
+              ）です。
             </p>
           )}
         </div>
@@ -1009,11 +1026,24 @@ export const TableManager: React.FC<TableManagerProps> = ({
         </div>
       )}
 
-      {/* Product Master Drag Hint */}
+      {/* Product Master Scope & Drag Hint */}
       {currentTable === 'products' && (
-        <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-purple-50 border border-purple-200 text-purple-800 text-xs shadow-xs">
-          <GripVertical className="w-4 h-4 text-purple-600 shrink-0" />
-          <span>行をドラッグ＆ドロップすると商品の表示順を並び替えできます（ブラウザと商品設計に自動保存されます）</span>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-purple-50 border border-purple-200 text-purple-900 text-xs shadow-xs">
+          <div className="flex items-start sm:items-center gap-2">
+            <GripVertical className="w-4 h-4 text-purple-600 shrink-0 mt-0.5 sm:mt-0" />
+            <span>
+              対象範囲: 見積・契約・請求に公開済みのCRM販売商品マスタのみを表示しています（開発中・モニター品を含む社内全企画カタログは「新規商品企画」側で管理）。行のドラッグで並び替えも可能です。
+            </span>
+          </div>
+          {onOpenProductHub && (
+            <button
+              type="button"
+              onClick={onOpenProductHub}
+              className="text-purple-700 hover:text-purple-900 font-semibold hover:underline whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
+            >
+              新規商品企画を見る →
+            </button>
+          )}
         </div>
       )}
 
@@ -2125,7 +2155,8 @@ export const TableManager: React.FC<TableManagerProps> = ({
           editRecord={editRecord}
           onClose={() => setIsFormOpen(false)}
           onSuccess={() => {
-            loadData();
+            void loadData();
+            if (currentTable === 'products') onProductsCatalogChanged?.();
           }}
         />
       )}

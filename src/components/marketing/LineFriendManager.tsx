@@ -3,6 +3,7 @@ import { Check, Loader2, RefreshCw, Search, Tag, Users, WifiOff, Trash2 } from '
 import { getSupabase } from '../../lib/supabaseClient';
 import { InlineDeleteButton } from '../InlineDeleteButton';
 import { computeLineFriendStats, deduplicateLineFriends } from '../../utils/lineFriendStats';
+import { computeTagDictionarySyncStatus, syncMissingMasterTagsWithSupabase } from '../../utils/tagSyncHelpers';
 
 interface LineTag { id: string; name: string; color?: string | null; }
 interface Friend {
@@ -78,7 +79,24 @@ export const LineFriendManager: React.FC = () => {
       return;
     }
     const contactMap = new Map((contactResult.data || []).map((contact: any) => [contact.id, contact]));
-    const tagList = (tagResult.data || []) as LineTag[];
+    let tagList = (tagResult.data || []) as LineTag[];
+    const tagSyncStatus = computeTagDictionarySyncStatus(tagList);
+    if (tagSyncStatus.missingMasterTags.length > 0 || tagSyncStatus.legacyRepairCandidates.length > 0) {
+      try {
+        const outcome = await syncMissingMasterTagsWithSupabase(supabase, tagList);
+        if (outcome.insertedCount > 0 || outcome.repairedCount > 0) {
+          const { data: refreshedTags } = await supabase
+            .from('contact_tags')
+            .select('*')
+            .order('name', { ascending: true });
+          if (refreshedTags) {
+            tagList = refreshedTags as LineTag[];
+          }
+        }
+      } catch (autoSyncErr) {
+        console.warn('[LineFriendManager] Tag auto-sync skipped:', autoSyncErr);
+      }
+    }
     const tagMap = new Map(tagList.map(tag => [tag.id, tag]));
     const byFriend = new Map<string, LineTag[]>();
     (assignmentResult.data || []).forEach((row: any) => {

@@ -46,7 +46,7 @@ import {
 import { ApprovalsView } from './ApprovalsView';
 import { AI_WORK_MODES, RoleAIOverrides, resolveWorkMode } from '../../data/aiWorkModes';
 import { todayJst } from '../../utils/date';
-import { deduplicateSystemTasks, hasDuplicateOpenWorkspaceTask } from '../../utils/taskDeduplication';
+import { deduplicateSystemTasks, deduplicateWorkspaceTasks, hasDuplicateOpenWorkspaceTask } from '../../utils/taskDeduplication';
 import {
   MANUAL_COMMAND_OPTIONS,
   ManualTaskCommandId,
@@ -740,7 +740,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
     if (
       nextStatusForDupCheck !== 'completed' &&
       hasDuplicateOpenWorkspaceTask(
-        tasks,
+        uniqueTasks,
         {
           title: title.trim(),
           projectId,
@@ -898,6 +898,8 @@ export const TasksView: React.FC<TasksViewProps> = ({
     setTaskActionNotice(`タスク「${task.title}」のAI実行を停止しました。`);
   };
 
+  const uniqueTasks = useMemo(() => deduplicateWorkspaceTasks(tasks), [tasks]);
+
   const commandCounts = useMemo(() => {
     const counts: Record<SpecificManualTaskCommandId, number> = {
       generate_diagnosis_report: 0,
@@ -911,19 +913,19 @@ export const TasksView: React.FC<TasksViewProps> = ({
       const cmd = classifySystemTaskCommand(st);
       counts[cmd] += 1;
     });
-    tasks.forEach((t) => {
+    uniqueTasks.forEach((t) => {
       if (t.status === 'completed') return;
       const cmd = classifyWorkspaceTaskCommand(t);
       if (cmd) counts[cmd] += 1;
     });
     return counts;
-  }, [activeSystemTasks, tasks]);
+  }, [activeSystemTasks, uniqueTasks]);
 
   const importantManualCount = useMemo(() => {
     const sysCount = activeSystemTasks.filter((st) => isImportantManualSystemTask(st)).length;
-    const wsCount = tasks.filter((t) => isImportantManualWorkspaceTask(t)).length;
+    const wsCount = uniqueTasks.filter((t) => isImportantManualWorkspaceTask(t)).length;
     return sysCount + wsCount;
-  }, [activeSystemTasks, tasks]);
+  }, [activeSystemTasks, uniqueTasks]);
 
   const filteredSystemTasks = useMemo(() => {
     return activeSystemTasks.filter((st) => {
@@ -943,7 +945,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
     });
   }, [activeSystemTasks, taskFocusMode, manualCommandFilter, searchQuery]);
 
-  const filteredTasks = tasks.filter((t) => {
+  const filteredTasks = uniqueTasks.filter((t) => {
     if (taskFocusMode === 'important_manual' && !isImportantManualWorkspaceTask(t)) return false;
     if (manualCommandFilter !== 'all') {
       const cmd = classifyWorkspaceTaskCommand(t);
@@ -1261,34 +1263,34 @@ export const TasksView: React.FC<TasksViewProps> = ({
               <RefreshCw className={`w-3.5 h-3.5 text-slate-500 ${systemTasksLoading ? 'animate-spin' : ''}`} />
               <span>更新</span>
             </button>
-            {tasks.some((t) => t.status === 'completed') && (
+            {uniqueTasks.some((t) => t.status === 'completed') && (
               <button
                 type="button"
                 onClick={() => setBatchDeleteState({
                   target: 'completed',
                   label: '完了タスク',
-                  taskIds: tasks.filter((t) => t.status === 'completed').map((t) => t.id),
+                  taskIds: uniqueTasks.filter((t) => t.status === 'completed').map((t) => t.id),
                 })}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 text-xs font-medium transition-all cursor-pointer"
                 title="完了したタスクを一括削除して一覧を整理"
               >
                 <Trash2 className="w-3.5 h-3.5 text-slate-400" />
-                <span>完了タスク整理 ({tasks.filter((t) => t.status === 'completed').length})</span>
+                <span>完了タスク整理 ({uniqueTasks.filter((t) => t.status === 'completed').length})</span>
               </button>
             )}
-            {tasks.length > 0 && (
+            {uniqueTasks.length > 0 && (
               <button
                 type="button"
                 onClick={() => setBatchDeleteState({
                   target: 'all',
                   label: 'すべての通常タスク',
-                  taskIds: tasks.map((t) => t.id),
+                  taskIds: uniqueTasks.map((t) => t.id),
                 })}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 hover:border-rose-300 text-xs font-semibold transition-all cursor-pointer"
                 title="登録されている通常タスクをすべて削除"
               >
                 <Trash2 className="w-3.5 h-3.5 text-rose-600" />
-                <span>タスク全削除 (全{tasks.length}件)</span>
+                <span>タスク全削除 (全{uniqueTasks.length}件)</span>
               </button>
             )}
             <button
@@ -1348,7 +1350,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    すべて表示 ({activeSystemTasks.length + tasks.length})
+                    すべて表示 ({activeSystemTasks.length + uniqueTasks.length})
                   </button>
                 </div>
                 {taskFocusMode === 'important_manual' && (
@@ -1739,7 +1741,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
           {/* 通常・業務タスク（詳細絞り込み） */}
           <div className="p-4 rounded-xl bg-white border border-slate-200 flex flex-wrap items-center gap-3 text-xs">
             <span className="text-xs font-bold text-slate-800 mr-1 tabular-nums">
-              業務タスク ({filteredTasks.length} / {tasks.length}件)
+              業務タスク ({filteredTasks.length} / {uniqueTasks.length}件)
             </span>
 
             {/* Status Filter */}
@@ -1750,9 +1752,9 @@ export const TasksView: React.FC<TasksViewProps> = ({
                 onChange={(e) => setFilterStatus(e.target.value)}
                 className="rounded-xl bg-white border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-purple-500 cursor-pointer shadow-2xs"
               >
-                <option value="all">すべて ({tasks.length})</option>
-                <option value="incomplete">未完了 ({tasks.filter(t => t.status !== 'completed').length})</option>
-                <option value="completed">完了 ({tasks.filter(t => t.status === 'completed').length})</option>
+                <option value="all">すべて ({uniqueTasks.length})</option>
+                <option value="incomplete">未完了 ({uniqueTasks.filter(t => t.status !== 'completed').length})</option>
+                <option value="completed">完了 ({uniqueTasks.filter(t => t.status === 'completed').length})</option>
               </select>
             </div>
 

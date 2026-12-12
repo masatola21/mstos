@@ -29,6 +29,12 @@ import { InlineDeleteButton } from './InlineDeleteButton';
 import { UNIFIED_TAG_MASTER, TAG_CATEGORIES, MasterTag } from '../constants/tagMaster';
 import { getViewCache, setViewCache } from '../utils/viewDataCache';
 import { computeLineFriendStats, deduplicateLineFriends } from '../utils/lineFriendStats';
+import {
+  computeTagDictionarySyncStatus,
+  findMasterTagMatch,
+  normalizeTagLookupName,
+  syncMissingMasterTagsWithSupabase,
+} from '../utils/tagSyncHelpers';
 
 interface ContactsLineCacheSnapshot {
   people: PersonRow[];
@@ -152,11 +158,27 @@ export const ContactsLineHub: React.FC<Props> = ({
       const queryError = friendResult.error || tagResult.error || assignmentResult.error;
       if (queryError) throw new Error(queryError.message || '連絡先・LINE情報を読み込めませんでした。');
 
-      const rawTags = (tagResult.data || []) as { id: string; name: string; color?: string | null; description?: string | null }[];
-      const masterMap = new Map(UNIFIED_TAG_MASTER.map((m) => [m.name.toLowerCase(), m]));
+      let rawTags = (tagResult.data || []) as { id: string; name: string; color?: string | null; description?: string | null }[];
+      const preSyncStatus = computeTagDictionarySyncStatus(rawTags);
+      if (preSyncStatus.missingMasterTags.length > 0 || preSyncStatus.legacyRepairCandidates.length > 0) {
+        try {
+          const syncOutcome = await syncMissingMasterTagsWithSupabase(supabase, rawTags);
+          if (syncOutcome.insertedCount > 0 || syncOutcome.repairedCount > 0) {
+            const { data: refreshedTags } = await supabase
+              .from('contact_tags')
+              .select('*')
+              .order('name', { ascending: true });
+            if (refreshedTags) {
+              rawTags = refreshedTags as typeof rawTags;
+            }
+          }
+        } catch (autoSyncErr) {
+          console.warn('[ContactsLineHub] Tag auto-sync skipped:', autoSyncErr);
+        }
+      }
 
       const tagList: LineTag[] = rawTags.map((t) => {
-        const master = masterMap.get(t.name.toLowerCase());
+        const master = findMasterTagMatch(t.name);
         return {
           id: t.id,
           name: t.name,
@@ -267,22 +289,21 @@ export const ContactsLineHub: React.FC<Props> = ({
     setError('');
     setNotice('');
     try {
-      const existingNames = new Set(tags.map((t) => t.name.toLowerCase()));
-      const missingMasterTags = UNIFIED_TAG_MASTER.filter(
-        (m) => !existingNames.has(m.name.toLowerCase())
-      );
-      if (!missingMasterTags.length) {
-        setNotice(`共通タグ辞書（全${UNIFIED_TAG_MASTER.length}種）はすべて登録済みです。`);
+      const status = computeTagDictionarySyncStatus(tags);
+      if (status.missingMasterTags.length === 0 && status.legacyRepairCandidates.length === 0) {
+        setNotice(`共通タグ辞書（全${UNIFIED_TAG_MASTER.length}種）はすべて同期済みです。`);
         return;
       }
-      const inserts = missingMasterTags.map((m) => ({
-        name: m.name,
-        color: m.color,
-        description: m.description,
-      }));
-      const { error: insertErr } = await supabase.from('contact_tags').insert(inserts);
-      if (insertErr) throw insertErr;
-      setNotice(`共通タグ辞書から ${missingMasterTags.length} 件のタグをCRMに同期しました。`);
+      const outcome = await syncMissingMasterTagsWithSupabase(
+        supabase,
+        tags.map((t) => ({ id: t.id, name: t.name, color: t.color, description: t.description })),
+      );
+      const changed = outcome.insertedCount + outcome.repairedCount;
+      setNotice(
+        changed > 0
+          ? `共通タグ辞書（全${UNIFIED_TAG_MASTER.length}種）を同期しました（新規 ${outcome.insertedCount}件${outcome.repairedCount > 0 ? `・表記統一 ${outcome.repairedCount}件` : ''}）。`
+          : `共通タグ辞書（全${UNIFIED_TAG_MASTER.length}種）はすべて同期済みです。`,
+      );
       await load();
     } catch (err: any) {
       setError('タグ辞書同期エラー: ' + (err.message || '同期に失敗しました'));
@@ -416,7 +437,9 @@ export const ContactsLineHub: React.FC<Props> = ({
     setNotice('');
     try {
       // Find or create in contact_tags
-      let targetTag = tags.find((t) => t.name.toLowerCase() === master.name.toLowerCase());
+      let targetTag = tags.find(
+        (t) => normalizeTagLookupName(t.name) === normalizeTagLookupName(master.name),
+      );
       if (!targetTag) {
         const { data: createdTag, error: tagErr } = await supabase
           .from('contact_tags')
@@ -655,10 +678,8 @@ export const ContactsLineHub: React.FC<Props> = ({
     }
   };
 
-  const syncedMasterTagsCount = useMemo(() => {
-    const existingNames = new Set(tags.map((t) => t.name.trim().toLowerCase()));
-    return UNIFIED_TAG_MASTER.filter((m) => existingNames.has(m.name.trim().toLowerCase())).length;
-  }, [tags]);
+  const tagSyncStatus = useMemo(() => computeTagDictionarySyncStatus(tags), [tags]);
+  const syncedMasterTagsCount = tagSyncStatus.syncedMasterCount;
 
   // Filter tags by category for filter pills
   const filteredTags = useMemo(() => {
@@ -670,7 +691,7 @@ export const ContactsLineHub: React.FC<Props> = ({
   // Combined master + custom tags for friend inline picker
   const pickerMasterItems = useMemo(() => {
     const query = pickerSearch.trim().toLowerCase();
-    const existingMap = new Map(tags.map((t) => [t.name.toLowerCase(), t]));
+    const existingMap = new Map(tags.map((t) => [normalizeTagLookupName(t.name), t]));
 
     const items: Array<{
       id: string;
@@ -685,7 +706,7 @@ export const ContactsLineHub: React.FC<Props> = ({
 
     // Master tags
     UNIFIED_TAG_MASTER.forEach((m) => {
-      const dbTag = existingMap.get(m.name.toLowerCase());
+      const dbTag = existingMap.get(normalizeTagLookupName(m.name));
       items.push({
         id: dbTag?.id || m.id,
         name: m.name,
@@ -760,13 +781,17 @@ export const ContactsLineHub: React.FC<Props> = ({
           <button
             onClick={() => void syncMasterTags()}
             disabled={saving}
-            title={`マーケティング配信共通タグ辞書（全${UNIFIED_TAG_MASTER.length}種）を一括同期します（独自タグ含む登録総数: ${tags.length}種）`}
-            className="flex items-center gap-1.5 rounded-lg border border-purple-200 bg-purple-50 px-3 py-1.5 text-xs font-semibold text-purple-700 hover:bg-purple-100 transition cursor-pointer disabled:opacity-40 shadow-2xs"
+            title={`マーケティング配信共通タグ辞書（全${UNIFIED_TAG_MASTER.length}種）を一括同期します${tagSyncStatus.customTagCount > 0 ? `（独自タグ ${tagSyncStatus.customTagCount}種を含む登録総数: ${tags.length}種）` : `（登録総数: ${tags.length}種）`}`}
+            className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition cursor-pointer disabled:opacity-40 shadow-2xs ${
+              syncedMasterTagsCount >= UNIFIED_TAG_MASTER.length
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                : 'border-purple-200 bg-purple-50 text-purple-700 hover:bg-purple-100'
+            }`}
           >
             <BookOpen className="h-3.5 w-3.5" />
             <span>
-              タグ辞書全同期 ({syncedMasterTagsCount}/{UNIFIED_TAG_MASTER.length})
-              {tags.length > syncedMasterTagsCount ? ` · 計${tags.length}種` : ''}
+              タグ辞書{syncedMasterTagsCount >= UNIFIED_TAG_MASTER.length ? '同期済' : '全同期'} ({syncedMasterTagsCount}/{UNIFIED_TAG_MASTER.length})
+              {tagSyncStatus.customTagCount > 0 ? ` · 独自${tagSyncStatus.customTagCount}種` : ''}
             </span>
           </button>
           <button

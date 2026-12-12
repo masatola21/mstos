@@ -55,25 +55,31 @@ export function deduplicateManagedProducts(products: ManagedProduct[]): ManagedP
 
     if (existingIdx !== undefined) {
       const current = result[existingIdx];
-      if (scoreProductRichness(product) > scoreProductRichness(current)) {
-        result[existingIdx] = {
-          ...current,
-          ...product,
-          customFields: { ...(current.customFields || {}), ...(product.customFields || {}) },
-        };
+      const bothDistinctCrm =
+        Boolean(current.salesCatalogPublishedAt) &&
+        Boolean(product.salesCatalogPublishedAt) &&
+        String(current.id).trim() !== String(product.id).trim();
+      if (!bothDistinctCrm) {
+        if (scoreProductRichness(product) > scoreProductRichness(current)) {
+          result[existingIdx] = {
+            ...current,
+            ...product,
+            customFields: { ...(current.customFields || {}), ...(product.customFields || {}) },
+          };
+        }
+        const kept = result[existingIdx];
+        byId.set(String(kept.id).trim(), existingIdx);
+        if (kept.code) byCode.set(String(kept.code).trim(), existingIdx);
+        if (nameKey) byName.set(nameKey, existingIdx);
+        continue;
       }
-      const kept = result[existingIdx];
-      byId.set(String(kept.id).trim(), existingIdx);
-      if (kept.code) byCode.set(String(kept.code).trim(), existingIdx);
-      if (nameKey) byName.set(nameKey, existingIdx);
-      continue;
     }
 
     const idx = result.length;
     result.push(product);
     byId.set(idKey, idx);
     if (codeKey) byCode.set(codeKey, idx);
-    if (nameKey) byName.set(nameKey, idx);
+    if (nameKey && !byName.has(nameKey)) byName.set(nameKey, idx);
   }
 
   return result;
@@ -109,14 +115,14 @@ export function reconcileManagedProductsWithCrm(
   const byCode = new Map<string, ManagedProduct>();
   const byName = new Map<string, ManagedProduct>();
 
-  const registerProduct = (p: ManagedProduct) => {
+  const registerProduct = (p: ManagedProduct, overwriteName = false) => {
     byId.set(String(p.id).trim(), p);
     if (p.code) byCode.set(String(p.code).trim(), p);
     const nameKey = normalizeProductName(p.name);
-    if (nameKey && !byName.has(nameKey)) byName.set(nameKey, p);
+    if (nameKey && (overwriteName || !byName.has(nameKey))) byName.set(nameKey, p);
   };
 
-  filteredLocal.forEach(registerProduct);
+  filteredLocal.forEach((p) => registerProduct(p));
 
   const crmIds = new Set<string>();
   const crmMatchedProductRefs = new Set<ManagedProduct>();
@@ -127,10 +133,11 @@ export function reconcileManagedProductsWithCrm(
     crmIds.add(crmId);
 
     const crmNameKey = normalizeProductName(crm.product_name);
+    const byNameMatch = crmNameKey ? byName.get(crmNameKey) : undefined;
     const existing =
       byId.get(crmId) ||
       byCode.get(crmId) ||
-      (crmNameKey ? byName.get(crmNameKey) : undefined);
+      (byNameMatch && !crmMatchedProductRefs.has(byNameMatch) ? byNameMatch : undefined);
 
     if (existing) {
       const updatedStatus = mapCrmStatus(crm.status);
@@ -159,7 +166,7 @@ export function reconcileManagedProductsWithCrm(
       };
       const oldId = String(existing.id).trim();
       if (oldId !== crmId) byId.delete(oldId);
-      registerProduct(synced);
+      registerProduct(synced, true);
       crmMatchedProductRefs.add(synced);
     } else {
       const archetype = inferProductArchetypeFromType(crm.product_type);
@@ -191,7 +198,7 @@ export function reconcileManagedProductsWithCrm(
         createdAt: crm.created_at ? Date.parse(crm.created_at) || Date.now() : Date.now(),
         updatedAt: crm.updated_at ? Date.parse(crm.updated_at) || Date.now() : Date.now(),
       };
-      registerProduct(imported);
+      registerProduct(imported, true);
       crmMatchedProductRefs.add(imported);
     }
   }
@@ -231,5 +238,25 @@ export function countProductsByStatus(products: ManagedProduct[]) {
     developing,
     archived,
     crmLinked,
+  };
+}
+
+export function summarizeSalesCatalogProducts(rows: Array<{ status?: string | null }>) {
+  let active = 0;
+  let draft = 0;
+  let inactive = 0;
+
+  for (const row of rows) {
+    const status = String(row?.status || '').trim().toLowerCase();
+    if (status === 'draft' || status === 'developing') draft += 1;
+    else if (status === 'inactive' || status === 'archived') inactive += 1;
+    else active += 1;
+  }
+
+  return {
+    total: rows.length,
+    active,
+    draft,
+    inactive,
   };
 }
