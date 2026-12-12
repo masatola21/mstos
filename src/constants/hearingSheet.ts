@@ -7,7 +7,7 @@
  * - 他のファイルに依存しない(サーバー・画面・テストのどこからでも読める)。
  */
 
-import type { ProposalKind } from './proposalChapters';
+import type { ProposalKind } from './proposalChapters.js';
 
 export const HEARING_CORE_VERSION = 'core_v1';
 

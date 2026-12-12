@@ -185,6 +185,25 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
     checkedAt: string;
   } | null>(null);
 
+  const readMuseApiError = useCallback(async (res: Response, fallback: string): Promise<string> => {
+    const text = await res.text().catch(() => '');
+    if (text) {
+      try {
+        const parsed = JSON.parse(text) as { error?: unknown; message?: unknown };
+        const msg =
+          typeof parsed?.error === 'string' && parsed.error.trim()
+            ? parsed.error.trim()
+            : typeof parsed?.message === 'string' && parsed.message.trim()
+              ? parsed.message.trim()
+              : '';
+        if (msg) return msg;
+      } catch {
+        // Non-JSON response (e.g. Vercel 500/404 or proxy error)
+      }
+    }
+    return res.status ? `${fallback}（HTTP ${res.status}）` : fallback;
+  }, []);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     setErrorMsg(null);
@@ -197,16 +216,13 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
       ]);
 
       if (!queueRes.ok) {
-        const err = await queueRes.json().catch(() => ({}));
-        throw new Error(err.error || '承認キューを取得できませんでした。');
+        throw new Error(await readMuseApiError(queueRes, '承認キューを取得できませんでした。'));
       }
       if (!keysRes.ok) {
-        const err = await keysRes.json().catch(() => ({}));
-        throw new Error(err.error || 'APIキー一覧を取得できませんでした。');
+        throw new Error(await readMuseApiError(keysRes, 'APIキー一覧を取得できませんでした。'));
       }
       if (!logsRes.ok) {
-        const err = await logsRes.json().catch(() => ({}));
-        throw new Error(err.error || '実行ログを取得できませんでした。');
+        throw new Error(await readMuseApiError(logsRes, '実行ログを取得できませんでした。'));
       }
 
       const [queueJson, keysJson, logsJson] = await Promise.all([
@@ -230,7 +246,7 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [onQueueCountChange]);
+  }, [onQueueCountChange, readMuseApiError]);
 
   useEffect(() => {
     void loadAll();

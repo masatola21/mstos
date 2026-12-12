@@ -1860,4 +1860,34 @@ export function normalizeMuseDocumentSendDraftInput(
   };
 }
 
+export function normalizeMuseSupabaseUrl(rawUrl: string): string {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return '';
+  const dashboardMatch = trimmed.match(/supabase\.com\/dashboard\/project\/([a-zA-Z0-9_-]+)/);
+  if (dashboardMatch && dashboardMatch[1]) {
+    return `https://${dashboardMatch[1]}.supabase.co`;
+  }
+  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    return new URL(withScheme).origin;
+  } catch {
+    return trimmed.replace(/\/+$/, '');
+  }
+}
+
+export function formatMuseDbError(err: any, fallbackMessage: string): string {
+  if (!err) return fallbackMessage;
+  const code = String(err.code || '').trim();
+  const rawMsg = String(err.message || err.details || err.hint || '').trim();
+  if (
+    code === 'PGRST205' ||
+    code === '42P01' ||
+    /Could not find the table.*muse_|relation .*muse_.* does not exist/i.test(rawMsg)
+  ) {
+    return 'Muse連携用テーブルが未作成です。Supabase SQL Editor で Muse連携マイグレーション（20261211000000_muse_integration_api.sql 〜 20261214000000_muse_documents_api.sql）を適用してください。';
+  }
+  return rawMsg || fallbackMessage;
+}
+
+
 

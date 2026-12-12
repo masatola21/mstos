@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import http from 'node:http';
 import express from 'express';
 import {
@@ -12,12 +14,14 @@ import {
   computeElapsedInfo,
   extractMuseApiKeyFromHeaders,
   extractUserJwtFromHeaders,
+  formatMuseDbError,
   generateMuseApiKey,
   hashMuseApiKey,
   inferScopeFromMuseKeyPrefix,
   normalizeMuseArticleDraftInput,
   normalizeMuseDocumentDraftInput,
   normalizeMuseDocumentSendDraftInput,
+  normalizeMuseSupabaseUrl,
 } from '../server/museHelpers.js';
 import { createMuseApiRouter } from '../server/museApiRouter.js';
 
@@ -820,6 +824,113 @@ describe('Muse Important Documents API (STEP 1-5, PDF Export, & Approval-Gated S
       else process.env.RESEND_API_KEY = prevResendKey;
       if (prevResendFrom === undefined) delete process.env.RESEND_FROM_EMAIL;
       else process.env.RESEND_FROM_EMAIL = prevResendFrom;
+    }
+  });
+
+  it('ensures all runtime relative imports reachable from api/index.ts specify .js or .json extensions for Node ESM / Vercel', () => {
+    const visited = new Set<string>();
+    const missing: Array<{ file: string; spec: string }> = [];
+
+    const walk = (filePath: string) => {
+      const abs = path.resolve(filePath);
+      if (visited.has(abs) || !fs.existsSync(abs)) return;
+      visited.add(abs);
+      const src = fs.readFileSync(abs, 'utf8');
+      const re = /(?:import|export)\s+(?!type\b)([\s\S]*?)\s+from\s+['"](\.[^"']+)['"]/g;
+      let match: RegExpExecArray | null;
+      while ((match = re.exec(src)) !== null) {
+        const spec = match[2];
+        if (!spec.endsWith('.js') && !spec.endsWith('.json')) {
+          missing.push({ file: path.relative('.', abs), spec });
+        }
+        const base = path.resolve(path.dirname(abs), spec.replace(/\.js$/, ''));
+        const nextTarget = fs.existsSync(`${base}.ts`)
+          ? `${base}.ts`
+          : fs.existsSync(`${base}.tsx`)
+            ? `${base}.tsx`
+            : fs.existsSync(`${base}.js`)
+              ? `${base}.js`
+              : fs.existsSync(path.join(base, 'index.ts'))
+                ? path.join(base, 'index.ts')
+                : null;
+        if (nextTarget) walk(nextTarget);
+      }
+    };
+
+    walk('api/index.ts');
+    assert.ok(visited.size > 10);
+    assert.deepEqual(missing, []);
+  });
+
+  it('normalizes Supabase URLs, handles missing Muse tables cleanly, and never emits empty DB errors', async () => {
+    assert.equal(
+      normalizeMuseSupabaseUrl('https://supabase.com/dashboard/project/abc123xyz'),
+      'https://abc123xyz.supabase.co',
+    );
+    assert.equal(normalizeMuseSupabaseUrl('https://abc123xyz.supabase.co/rest/v1/'), 'https://abc123xyz.supabase.co');
+
+    const missingTableMsg = formatMuseDbError(
+      { code: 'PGRST205', message: "Could not find the table 'public.muse_approval_queue' in the schema cache" },
+      '承認キューの取得に失敗しました。',
+    );
+    assert.ok(missingTableMsg.includes('マイグレーション'));
+    assert.equal(formatMuseDbError({ message: '' }, '承認キューの取得に失敗しました。'), '承認キューの取得に失敗しました。');
+
+    // Also verifies VITE_SUPABASE_PUBLISHABLE_KEY fallback and non-empty error JSON on /api/muse/queue
+    const prevUrl = process.env.SUPABASE_URL;
+    const prevViteUrl = process.env.VITE_SUPABASE_URL;
+    const prevAnon = process.env.SUPABASE_ANON_KEY;
+    const prevVitePub = process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+    const prevFetch = globalThis.fetch;
+
+    delete process.env.SUPABASE_URL;
+    delete process.env.SUPABASE_ANON_KEY;
+    process.env.VITE_SUPABASE_URL = 'https://example.supabase.co/';
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_test_key';
+
+    globalThis.fetch = (async (input: any) => {
+      const url = typeof input === 'string' ? input : String(input?.url || '');
+      if (url.includes('/auth/v1/user')) {
+        return new Response(JSON.stringify({ id: '11111111-1111-1111-1111-111111111111', email: 'owner@example.com' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/rest/v1/muse_approval_queue')) {
+        return new Response(JSON.stringify({ code: 'PGRST205', message: '' }), {
+          status: 404,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return prevFetch(input);
+    }) as typeof fetch;
+
+    const app = express();
+    app.use(express.json());
+    app.use(createMuseApiRouter());
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+
+    try {
+      const address = server.address() as { port: number };
+      const res = await originalFetch(prevFetch, `http://127.0.0.1:${address.port}/api/muse/queue?status=all&limit=100`, {
+        headers: { Authorization: `Bearer ${makeFakeJwt('authenticated')}` },
+      });
+      assert.equal(res.status, 500);
+      const body = (await res.json()) as { error?: string };
+      assert.ok(typeof body.error === 'string' && body.error.length > 0);
+      assert.ok(body.error.includes('マイグレーション'));
+    } finally {
+      globalThis.fetch = prevFetch;
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      if (prevUrl === undefined) delete process.env.SUPABASE_URL;
+      else process.env.SUPABASE_URL = prevUrl;
+      if (prevViteUrl === undefined) delete process.env.VITE_SUPABASE_URL;
+      else process.env.VITE_SUPABASE_URL = prevViteUrl;
+      if (prevAnon === undefined) delete process.env.SUPABASE_ANON_KEY;
+      else process.env.SUPABASE_ANON_KEY = prevAnon;
+      if (prevVitePub === undefined) delete process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+      else process.env.VITE_SUPABASE_PUBLISHABLE_KEY = prevVitePub;
     }
   });
 });

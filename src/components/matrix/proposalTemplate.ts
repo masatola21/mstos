@@ -15,8 +15,8 @@ import {
   getChapter,
   type ProposalKind,
   type ProposalPaymentMode,
-} from '../../constants/proposalChapters';
-import { extractProposalHintsFromHearing, type CoreAnswers } from '../../constants/hearingSheet';
+} from '../../constants/proposalChapters.js';
+import { extractProposalHintsFromHearing, type CoreAnswers } from '../../constants/hearingSheet.js';
 
 export const PROPOSAL_DOCUMENT_TITLE = '経営・業務改善 ご提案書';
 

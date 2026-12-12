@@ -1,12 +1,12 @@
 import { 
   todayJst 
-} from '../../utils/date';
+} from '../../utils/date.js';
 import {
   getEndOfNextMonthDate,
   getOneMonthLaterDate,
   calculateMilestoneAmounts,
   calculateInstallmentAmounts,
-} from '../../utils/billingUtils';
+} from '../../utils/billingUtils.js';
 
 import {
   getProposalReportHtml,
@@ -14,8 +14,8 @@ import {
   PROPOSAL_DOCUMENT_TITLE,
   defaultPaymentTermsFor,
   defaultP5For,
-} from './proposalTemplate';
-import { kindFromPaymentMode, addDaysToIsoDate, PROPOSAL_VALID_DAYS } from '../../constants/proposalChapters';
+} from './proposalTemplate.js';
+import { kindFromPaymentMode, addDaysToIsoDate, PROPOSAL_VALID_DAYS } from '../../constants/proposalChapters.js';
 
 export type DocTemplateType = 'contract' | 'proposal' | 'invoice' | 'report' | 'estimate' | 'monthly_report';
 export type PaymentMode = 'lump_sum' | 'retainer' | 'milestone' | 'installments_3' | 'installments_6' | 'hybrid_setup_retainer';

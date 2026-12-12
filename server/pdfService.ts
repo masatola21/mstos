@@ -14,9 +14,20 @@ interface CustomerDoc {
 // 日本語フォント(Noto Sans JP / SIL OFL)をリポジトリに同梱する。
 // サーバー(Vercel)にはシステムフォントがないため、同梱しないと日本語が文字化けする。
 // vercel.json の includeFiles で server/fonts/** をデプロイに含める。
+function getSafeFontsDir(): string | null {
+  try {
+    if (typeof import.meta !== 'undefined' && import.meta?.url) {
+      return path.join(path.dirname(fileURLToPath(import.meta.url)), 'fonts', 'NotoSansJP-Regular.ttf');
+    }
+  } catch {
+    // ignore in non-ESM runtimes
+  }
+  return null;
+}
+
 const FONT_CANDIDATES = [
   path.join(process.cwd(), 'server', 'fonts', 'NotoSansJP-Regular.ttf'),
-  path.join(path.dirname(fileURLToPath(import.meta.url)), 'fonts', 'NotoSansJP-Regular.ttf'),
+  ...(getSafeFontsDir() ? [getSafeFontsDir() as string] : []),
   '/usr/share/fonts/opentype/unifont/unifont_jp.otf',
 ];
 

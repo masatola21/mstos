@@ -13,12 +13,14 @@ import {
   escapeDocumentHtml,
   extractMuseApiKeyFromHeaders,
   extractUserJwtFromHeaders,
+  formatMuseDbError,
   generateMuseApiKey,
   hashMuseApiKey,
   inferScopeFromMuseKeyPrefix,
   normalizeMuseArticleDraftInput,
   normalizeMuseDocumentDraftInput,
   normalizeMuseDocumentSendDraftInput,
+  normalizeMuseSupabaseUrl,
   sanitizeDocumentBodyHtml,
   type MuseKeyScope,
   type RawMuseDocumentDetailPayload,
@@ -38,17 +40,19 @@ const EMAIL_RE = /^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/;
 function resolveAnonSupabaseConfig():
   | { ok: true; url: string; anonKey: string }
   | { ok: false; error: string } {
-  const url = String(
+  const url = normalizeMuseSupabaseUrl(
     process.env.SUPABASE_URL ||
       process.env.VITE_SUPABASE_URL ||
       process.env.NEXT_PUBLIC_SUPABASE_URL ||
       '',
-  ).trim();
+  );
   const anonKey = String(
     process.env.SUPABASE_ANON_KEY ||
       process.env.VITE_SUPABASE_ANON_KEY ||
+      process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
       process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+      process.env.SUPABASE_PUBLISHABLE_KEY ||
       '',
   ).trim();
 
@@ -80,7 +84,7 @@ function createUserClient(url: string, anonKey: string, userJwt: string): Supaba
 }
 
 function handleMuseError(res: Response, err: unknown, fallbackMessage: string) {
-  const msg = String((err as any)?.message || err || fallbackMessage);
+  const msg = formatMuseDbError(err, String((err as any)?.message || err || fallbackMessage));
   if (msg.includes('MUSE_UNAUTHORIZED:')) {
     return res.status(401).json({ error: msg.replace(/^.*MUSE_UNAUTHORIZED:\s*/u, '') });
   }
@@ -773,7 +777,7 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
       .eq('owner_id', auth.user.id)
       .order('created_at', { ascending: false });
 
-    if (error) return res.status(500).json({ error: error.message });
+    if (error) return res.status(500).json({ error: formatMuseDbError(error, 'APIキー一覧を取得できませんでした。') });
     return res.json({ keys: data || [] });
   });
 
@@ -805,7 +809,7 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
       .single();
 
     if (error || !data) {
-      return res.status(500).json({ error: error?.message || 'APIキーを発行できませんでした。' });
+      return res.status(500).json({ error: formatMuseDbError(error, 'APIキーを発行できませんでした。') });
     }
 
     await auth.userClient.from('muse_execution_logs').insert({
@@ -843,7 +847,7 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
       .select('id,name,scope,key_prefix,created_at,last_used_at,revoked_at,replaced_by_id')
       .maybeSingle();
 
-    if (error) return res.status(500).json({ error: error.message });
+    if (error) return res.status(500).json({ error: formatMuseDbError(error, 'APIキーの失効に失敗しました。') });
     if (!data) return res.status(404).json({ error: '有効なAPIキーが見つかりません。' });
 
     await auth.userClient.from('muse_execution_logs').insert({
@@ -1671,7 +1675,7 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
       }
 
       const { data, error } = await query;
-      if (error) return res.status(500).json({ error: error.message });
+      if (error) return res.status(500).json({ error: formatMuseDbError(error, '承認キューの取得に失敗しました。') });
       return res.json({ items: data || [] });
     } catch (err) {
       return handleMuseError(res, err, '承認キューの取得に失敗しました。');
@@ -1714,6 +1718,10 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
           .order('changed_at', { ascending: false })
           .limit(100),
       ]);
+
+      if (logsRes.error) {
+        return res.status(500).json({ error: formatMuseDbError(logsRes.error, '実行ログの取得に失敗しました。') });
+      }
 
       return res.json({
         logs: logsRes.data || [],
