@@ -28,6 +28,7 @@ import { RecordFormModal } from './RecordFormModal';
 import { InlineDeleteButton } from './InlineDeleteButton';
 import { UNIFIED_TAG_MASTER, TAG_CATEGORIES, MasterTag } from '../constants/tagMaster';
 import { getViewCache, setViewCache } from '../utils/viewDataCache';
+import { computeLineFriendStats, deduplicateLineFriends } from '../utils/lineFriendStats';
 
 interface ContactsLineCacheSnapshot {
   people: PersonRow[];
@@ -186,7 +187,8 @@ export const ContactsLineHub: React.FC<Props> = ({
           .filter((contact) => contact.line_user_id)
           .map((contact) => [contact.line_user_id as string, contact])
       );
-      const friends = ((friendResult.data || []) as Omit<LineFriend, 'tags'>[]).map((friend) => ({
+      const rawFriends = deduplicateLineFriends((friendResult.data || []) as Omit<LineFriend, 'tags'>[]);
+      const friends = rawFriends.map((friend) => ({
         ...friend,
         tags: tagsByFriend.get(friend.id) || [],
       }));
@@ -270,7 +272,7 @@ export const ContactsLineHub: React.FC<Props> = ({
         (m) => !existingNames.has(m.name.toLowerCase())
       );
       if (!missingMasterTags.length) {
-        setNotice('共通タグ辞書（全16種）はすべて登録済みです。');
+        setNotice(`共通タグ辞書（全${UNIFIED_TAG_MASTER.length}種）はすべて登録済みです。`);
         return;
       }
       const inserts = missingMasterTags.map((m) => ({
@@ -799,19 +801,22 @@ export const ContactsLineHub: React.FC<Props> = ({
             />
           </div>
           <div className="flex gap-1 rounded-lg bg-slate-100 p-1 border border-slate-200">
-            {(
-              [
-                ['all', `すべて (${people.length})`],
+            {(() => {
+              const lineFriendStats = computeLineFriendStats(people.flatMap((p) => p.lineFriends));
+              return (
                 [
-                  'line',
-                  `LINE友だちのみ (${people.filter((p) => p.lineFriends.length > 0).length})`,
-                ],
-                [
-                  'no-line',
-                  `LINE未連携 (${people.filter((p) => p.lineFriends.length === 0).length})`,
-                ],
-              ] as [FilterMode, string][]
-            ).map(([value, label]) => (
+                  ['all', `すべて (${people.length})`],
+                  [
+                    'line',
+                    `LINE友だちのみ (${lineFriendStats.total})`,
+                  ],
+                  [
+                    'no-line',
+                    `LINE未連携 (${people.filter((p) => p.lineFriends.length === 0).length})`,
+                  ],
+                ] as [FilterMode, string][]
+              );
+            })().map(([value, label]) => (
               <button
                 key={value}
                 onClick={() => setFilter(value)}
@@ -1535,7 +1540,7 @@ export const ContactsLineHub: React.FC<Props> = ({
               className="flex items-center gap-1.5 rounded-lg border border-purple-200 bg-purple-50 px-3 py-1.5 text-xs font-semibold text-purple-700 hover:bg-purple-100 transition cursor-pointer disabled:opacity-40 shadow-2xs"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${saving ? 'animate-spin' : ''}`} />
-              <span>辞書全16種を一括同期</span>
+              <span>辞書全{UNIFIED_TAG_MASTER.length}種を一括同期</span>
             </button>
           </div>
 
@@ -1597,7 +1602,7 @@ export const ContactsLineHub: React.FC<Props> = ({
                     ))}
                     {!sectionTags.length && (
                       <span className="text-xs text-slate-400 italic">
-                        未同期（「辞書全16種を一括同期」を押すと登録されます）
+                        {`未同期（「辞書全${UNIFIED_TAG_MASTER.length}種を一括同期」を押すと登録されます）`}
                       </span>
                     )}
                   </div>

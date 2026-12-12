@@ -44,6 +44,7 @@ import { seedMissingDefaultKnowledge } from '../data/defaultKnowledge';
 import { getSupabase } from '../lib/supabaseClient';
 import { MarketingScenario } from '../types/marketing';
 import { loadMarketingScenarios, saveMarketingScenarios, deduplicateMarketingScenarios, hasLocalMarketingScenariosCache } from '../utils/marketingStorage';
+import { deduplicateWorkspaceTasks } from '../utils/taskDeduplication';
 import {
   AIModelSettings,
   hasLocalAIModelSettingsCache,
@@ -839,7 +840,7 @@ export function applyWorkspaceData(data: WorkspaceData): void {
   saveUserProfile(data.userProfile);
   saveAIModelSettings(data.aiModelSettings);
   saveProjects(data.projects);
-  saveTasks(data.tasks);
+  saveTasks(deduplicateWorkspaceTasks(data.tasks || []));
   saveApprovals(data.approvals);
   saveActivityLogs(data.activityLogs);
   savePricingRates(data.pricingRates);
@@ -948,7 +949,7 @@ export async function loadOrMigrateWorkspaceData(userId: string): Promise<Worksp
           localAiSettingsReady
         ),
         projects: mergeRecords(remote.projects || [], localDefaults.projects, baseline.projects || []),
-        tasks: mergeRecords(remote.tasks || [], localDefaults.tasks, baseline.tasks || []),
+        tasks: deduplicateWorkspaceTasks(mergeRecords(remote.tasks || [], localDefaults.tasks, baseline.tasks || [])),
         approvals: mergeRecords(remote.approvals || [], localDefaults.approvals, baseline.approvals || []),
         activityLogs: mergeRecords(remote.activityLogs || [], localDefaults.activityLogs, baseline.activityLogs || []).slice(0, 100),
         tokenUsage: mergeRecords(remote.tokenUsage || [], localDefaults.tokenUsage, baseline.tokenUsage || []).slice(0, 300),
@@ -1005,7 +1006,7 @@ export async function loadOrMigrateWorkspaceData(userId: string): Promise<Worksp
       ? mergeRecords(relationalAI.knowledgeItems, localDefaults.knowledgeItems, baseline.knowledgeItems || [])
       : relationalAI.knowledgeItems;
     merged.projects = mergeRecords(relationalAI.projects, localDefaults.projects, baseline.projects || []);
-    merged.tasks = mergeRecords(relationalAI.tasks, localDefaults.tasks, baseline.tasks || []);
+    merged.tasks = deduplicateWorkspaceTasks(mergeRecords(relationalAI.tasks, localDefaults.tasks, baseline.tasks || []));
     merged.approvals = mergeRecords(relationalAI.approvals, localDefaults.approvals, baseline.approvals || []);
     merged.automations = mergeRecords(relationalAI.automations, localDefaults.automations, baseline.automations || []);
     merged.activityLogs = mergeRecords(relationalAI.activityLogs, localDefaults.activityLogs, baseline.activityLogs || []).slice(0, 100);
@@ -1552,7 +1553,7 @@ export async function reloadWorkspaceFromCloudPurely(userId: string): Promise<Wo
     cloudData.workModeHistories = relationalAI.workModeHistories;
     cloudData.knowledgeItems = relationalAI.knowledgeItems;
     cloudData.projects = relationalAI.projects;
-    cloudData.tasks = relationalAI.tasks;
+    cloudData.tasks = deduplicateWorkspaceTasks(relationalAI.tasks);
     cloudData.approvals = relationalAI.approvals;
     cloudData.automations = relationalAI.automations;
     cloudData.activityLogs = relationalAI.activityLogs.slice(0, 100);

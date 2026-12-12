@@ -18,6 +18,7 @@ import {
   sortCrmRowsForCanonical,
   buildConsolidatedCrmPatch,
 } from '../src/utils/crmPipelineFlow.js';
+import { findDuplicateSystemTaskMatch } from '../src/utils/taskDeduplication.js';
 
 export type TimeRexBookingAction = 'confirmed' | 'rescheduled' | 'cancelled' | 'reminder';
 
@@ -553,18 +554,30 @@ async function ensureTaskDeduplicated(
   }
 ) {
   try {
-    const { data: existingTasks } = await db
-      .from('tasks')
-      .select('id, title, status')
-      .ilike('title', `%${params.dedupNeedle}%`)
-      .limit(5);
+    const [{ data: needleTasks }, { data: recentTasks }] = await Promise.all([
+      db
+        .from('tasks')
+        .select('id, title, description, status')
+        .ilike('title', `%${params.dedupNeedle}%`)
+        .limit(20),
+      db
+        .from('tasks')
+        .select('id, title, description, status')
+        .order('created_at', { ascending: false })
+        .limit(200),
+    ]);
 
-    const alreadyExists = (existingTasks || []).some((t: any) => {
-      const title = String(t.title || '');
-      if (params.skipIfDoneExists && title.includes(params.dedupNeedle)) return true;
-      return title === params.title || (t.status !== 'done' && title.includes(params.dedupNeedle));
+    const mergedMap = new Map<string, any>();
+    for (const row of [...(needleTasks || []), ...(recentTasks || [])]) {
+      if (row?.id && !mergedMap.has(row.id)) mergedMap.set(row.id, row);
+    }
+    const existingTasks = Array.from(mergedMap.values());
+
+    const duplicateMatch = findDuplicateSystemTaskMatch(existingTasks, params.title, {
+      includeClosed: Boolean(params.skipIfDoneExists),
+      extraMatchNeedle: params.dedupNeedle,
     });
-    if (alreadyExists) return false;
+    if (duplicateMatch) return false;
 
     const taskPayload: any = {
       title: params.title,

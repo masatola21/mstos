@@ -13,6 +13,7 @@ interface AppShellProps {
   workspaceSaveError?: string;
   pageAssistantEmoji: string;
   onOpenQuickAiDrawer: () => void;
+  onOpenGlobalSearch: () => void;
   onOpenConfig: () => void;
   onOpenRls: () => void;
   onOpenPricing: () => void;
@@ -34,6 +35,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   workspaceSaveError,
   pageAssistantEmoji,
   onOpenQuickAiDrawer,
+  onOpenGlobalSearch,
   onOpenConfig,
   onOpenRls,
   onOpenPricing,
@@ -77,6 +79,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           workspaceSyncStatus={workspaceSyncStatus}
           workspaceSaveError={workspaceSaveError}
           onOpenQuickAiDrawer={onOpenQuickAiDrawer}
+          onOpenGlobalSearch={onOpenGlobalSearch}
           pageAssistantEmoji={pageAssistantEmoji}
           onOpenProfile={onOpenProfile}
           onRetrySync={onRetrySync}

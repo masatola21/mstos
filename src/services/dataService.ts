@@ -3,6 +3,7 @@ import { TableKey, Company, Product, Lead, Prospect, Deal, Customer, Diagnosis, 
 import { executeDealWonAutomation } from './dealWonAutomationService';
 import { matrixService } from './matrixService';
 import { deduceLeadInquiryType } from '../utils/leadClassification';
+import { fetchAllDiagnosisSubmissions, summarizeDiagnosisSubmissions } from '../utils/diagnosisCountHelpers';
 import {
   resolveNonDowngradingLeadStatus,
   resolveNonDowngradingDealStatus,
@@ -1752,7 +1753,7 @@ export async function fetchDiagnosisCounts(): Promise<{
   }
 
   try {
-    const { data, error } = await supabase.from('diagnosis_submissions').select('status');
+    const { data, exactCount, error } = await fetchAllDiagnosisSubmissions<{ status?: string | null }>(supabase, 'status');
     if (error) {
       return {
         total: 0,
@@ -1761,29 +1762,10 @@ export async function fetchDiagnosisCounts(): Promise<{
       };
     }
 
-    const byStatus: Record<DiagnosisStatus, number> = {
-      received: 0,
-      completed: 0,
-      generating: 0,
-      reported: 0
-    };
-
-    (data || []).forEach((row: any) => {
-      const raw = String(row.status || '').toLowerCase();
-      if (raw === 'received') {
-        byStatus.received += 1;
-      } else if (raw === 'reviewing' || raw === 'generating') {
-        byStatus.generating += 1;
-      } else if (raw === 'completed') {
-        byStatus.completed += 1;
-      } else if (raw === 'rejected' || raw === 'reported') {
-        byStatus.reported += 1;
-      }
-    });
-
+    const summary = summarizeDiagnosisSubmissions(data, exactCount);
     return {
-      total: data?.length || 0,
-      byStatus
+      total: summary.total,
+      byStatus: summary.byStatus,
     };
   } catch (err: any) {
     return {

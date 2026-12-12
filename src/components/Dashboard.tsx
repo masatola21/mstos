@@ -13,6 +13,7 @@ import {
   formatYearMonthLabel,
   getInvoiceAmounts,
 } from '../utils/monthlyRevenue';
+import { hasDuplicateOpenWorkspaceTask } from '../utils/taskDeduplication';
 import { 
   Building2, 
   Target, 
@@ -224,6 +225,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [quickTaskTitle, setQuickTaskTitle] = useState('');
   const [quickTaskPriority, setQuickTaskPriority] = useState<Priority>('high');
   const [isSubmittingTask, setIsSubmittingTask] = useState(false);
+  const [quickTaskError, setQuickTaskError] = useState('');
 
   // キルスイッチ管理
   const [automationControls, setAutomationControls] = useState<Array<{
@@ -953,12 +955,18 @@ export const Dashboard: React.FC<DashboardProps> = ({
   // インライン・クイックタスク登録
   const handleQuickAddTask = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!quickTaskTitle.trim() || isSubmittingTask) return;
+    const trimmedTitle = quickTaskTitle.trim();
+    if (!trimmedTitle || isSubmittingTask) return;
+    if (hasDuplicateOpenWorkspaceTask(tasks, { title: trimmedTitle, projectId: '' })) {
+      setQuickTaskError('同じ名前の未完了タスクが既に存在します。');
+      return;
+    }
+    setQuickTaskError('');
     setIsSubmittingTask(true);
     try {
       if (onCreateTask) {
         onCreateTask({
-          title: quickTaskTitle.trim(),
+          title: trimmedTitle,
           description: '営業ダッシュボードの本日の最優先アクションから直接作成',
           projectId: '',
           completionCriteria: '営業アクションの完了確認',
@@ -1328,37 +1336,47 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </div>
 
         {/* Quick Add Action Item Bar */}
-        <form onSubmit={handleQuickAddTask} className="pt-2 border-t border-slate-200/80 flex flex-col sm:flex-row items-center gap-2">
-          <div className="relative flex-1 w-full">
-            <input
-              type="text"
-              value={quickTaskTitle}
-              onChange={(e) => setQuickTaskTitle(e.target.value)}
-              placeholder="+ 本日の営業やること・タスクを即時追加... (Enterで登録)"
-              className="w-full text-xs bg-white border border-slate-200 rounded-xl px-3.5 py-2 text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-2xs"
-            />
-          </div>
+        <form onSubmit={handleQuickAddTask} className="pt-2 border-t border-slate-200/80 space-y-1.5">
+          <div className="flex flex-col sm:flex-row items-center gap-2">
+            <div className="relative flex-1 w-full">
+              <input
+                type="text"
+                value={quickTaskTitle}
+                onChange={(e) => {
+                  setQuickTaskTitle(e.target.value);
+                  if (quickTaskError) setQuickTaskError('');
+                }}
+                placeholder="+ 本日の営業やること・タスクを即時追加... (Enterで登録)"
+                className="w-full text-xs bg-white border border-slate-200 rounded-xl px-3.5 py-2 text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-2xs"
+              />
+            </div>
 
-          <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-            <select
-              value={quickTaskPriority}
-              onChange={(e) => setQuickTaskPriority(e.target.value as Priority)}
-              className="text-xs bg-white border border-slate-200 rounded-xl px-2.5 py-2 text-slate-700 focus:outline-none shadow-2xs"
-            >
-              <option value="high">🟠 高優先</option>
-              <option value="medium">🔵 通常</option>
-              <option value="low">⚪ 低優先</option>
-            </select>
+            <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+              <select
+                value={quickTaskPriority}
+                onChange={(e) => setQuickTaskPriority(e.target.value as Priority)}
+                className="text-xs bg-white border border-slate-200 rounded-xl px-2.5 py-2 text-slate-700 focus:outline-none shadow-2xs"
+              >
+                <option value="high">🟠 高優先</option>
+                <option value="medium">🔵 通常</option>
+                <option value="low">⚪ 低優先</option>
+              </select>
 
-            <button
-              type="submit"
-              disabled={!quickTaskTitle.trim() || isSubmittingTask}
-              className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-1 transition-colors disabled:opacity-40 cursor-pointer shadow-xs shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>追加</span>
-            </button>
+              <button
+                type="submit"
+                disabled={!quickTaskTitle.trim() || isSubmittingTask}
+                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-1 transition-colors disabled:opacity-40 cursor-pointer shadow-xs shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>追加</span>
+              </button>
+            </div>
           </div>
+          {quickTaskError && (
+            <p role="alert" className="text-[11px] font-medium text-rose-600 pl-1">
+              {quickTaskError}
+            </p>
+          )}
         </form>
       </section>
 

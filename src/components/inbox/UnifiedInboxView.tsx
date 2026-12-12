@@ -41,6 +41,7 @@ import {
   matchesEntityFilter,
 } from '../../utils/entityFilter';
 import { getViewCache, setViewCache } from '../../utils/viewDataCache';
+import { fetchAllDiagnosisSubmissions, summarizeDiagnosisSubmissions } from '../../utils/diagnosisCountHelpers';
 
 interface UnifiedInboxCacheSnapshot {
   counts: {
@@ -318,7 +319,7 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
     }
     try {
       const [subRes, formRes, custRes] = await Promise.all([
-        db.from('diagnosis_submissions').select('*').order('submitted_at', { ascending: false }).limit(200),
+        fetchAllDiagnosisSubmissions<SubmissionItem>(db, '*'),
         db.from('diagnosis_forms').select('id,name,form_type,public_slug,definition'),
         db.from('customers').select('company_id'),
       ]);
@@ -375,8 +376,9 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
       }
 
       if (!subRes.error) {
-        const syncedTotal = Math.max(latestCountsRef.current.formsTotal, nextSubmissions.length);
-        const syncedReceived = nextSubmissions.filter((item) => item.status === 'received').length;
+        const summary = summarizeDiagnosisSubmissions(nextSubmissions, subRes.exactCount);
+        const syncedTotal = summary.total;
+        const syncedReceived = summary.byStatus.received;
         if (
           latestCountsRef.current.formsTotal !== syncedTotal ||
           latestCountsRef.current.formsReceived !== syncedReceived
@@ -558,6 +560,7 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
       const failed = ids.length - deleted.size;
       setSubmissionNotice(`${deleted.size}件の回答を削除しました。` + (failed > 0 ? `（${failed}件は削除できませんでした）` : ''));
       void loadCounts();
+      window.dispatchEvent(new CustomEvent('mst:crm-data-changed', { detail: { tableKey: 'diagnosis_submissions' } }));
     } catch (err: any) {
       setSubmissionError(err?.message || '回答を削除できませんでした。');
     } finally {
@@ -577,6 +580,7 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
     } else {
       setSubmissions((prev) => prev.map((s) => (s.id === sub.id ? { ...s, status: newStatus } : s)));
       void loadCounts();
+      window.dispatchEvent(new CustomEvent('mst:crm-data-changed', { detail: { tableKey: 'diagnosis_submissions' } }));
     }
   };
 

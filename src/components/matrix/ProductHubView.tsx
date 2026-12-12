@@ -30,6 +30,7 @@ import { ProductCoCreationWizard } from './ProductCoCreationWizard';
 import { generateNextProductCode, formatProductPrice } from '../../services/productCatalogService';
 import { calculateProductKPIs } from '../../services/businessSummaryService';
 import { matrixService } from '../../services/matrixService';
+import { countProductsByStatus } from '../../utils/productSyncHelpers';
 
 interface ProductHubViewProps {
   products: ManagedProduct[];
@@ -69,7 +70,8 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
   userProfile,
 }) => {
   const [selectedProductId, setSelectedProductId] = useState<string>(products[0]?.id || '');
-  const [productListView, setProductListView] = useState<'active' | 'archived'>('active');
+  const [productListView, setProductListView] = useState<'active' | 'developing' | 'archived'>('active');
+  const productCounts = React.useMemo(() => countProductsByStatus(products), [products]);
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('ALL');
   const [draggedProductId, setDraggedProductId] = useState<string | null>(null);
   const [dragOverProductId, setDragOverProductId] = useState<string | null>(null);
@@ -342,7 +344,11 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 px-4 py-3 gap-2">
           <div className="flex items-center gap-2 flex-wrap">
             <div className="flex gap-1 bg-slate-100 p-0.5 rounded-xl border border-slate-200">
-              {(['active', 'archived'] as const).map((view) => (
+              {([
+                ['active', `取扱中 (${productCounts.active})`],
+                ['developing', `開発・モニター (${productCounts.developing})`],
+                ['archived', `取扱停止 (${productCounts.archived})`],
+              ] as const).map(([view, label]) => (
                 <button
                   key={view}
                   type="button"
@@ -351,7 +357,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
                     productListView === view ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {view === 'active' ? '取扱中' : '取扱停止'}
+                  {label}
                 </button>
               ))}
             </div>
@@ -363,7 +369,9 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
           </div>
 
           <div className="flex items-center gap-2 text-xs text-slate-500">
-            <span>全 {products.filter((p) => (p.status === 'archived') === (productListView === 'archived')).length} 件</span>
+            <span>
+              全 {productCounts.total} 件 · CRM商品マスタ連携 {productCounts.crmLinked} 件
+            </span>
           </div>
         </div>
 
@@ -436,8 +444,13 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
         {/* Product Rows */}
         <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
           {(() => {
+            const matchesListView = (status?: string) => {
+              if (productListView === 'archived') return status === 'archived';
+              if (productListView === 'developing') return status === 'developing';
+              return status !== 'archived' && status !== 'developing';
+            };
             const displayProducts = products
-              .filter((p) => (p.status === 'archived') === (productListView === 'archived'))
+              .filter((p) => matchesListView(p.status))
               .filter((p) => selectedCategoryFilter === 'ALL' || p.category === selectedCategoryFilter);
 
             if (displayProducts.length === 0) {
@@ -445,9 +458,11 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
                 <p className="px-4 py-6 text-center text-xs text-slate-400">
                   {productListView === 'archived'
                     ? '取扱停止の商品はありません。'
+                    : productListView === 'developing'
+                    ? '開発・モニター段階の商品はありません。'
                     : selectedCategoryFilter !== 'ALL'
                     ? `「${selectedCategoryFilter}」の商品はありません。`
-                    : '商品はありません。'}
+                    : '取扱中の商品はありません。'}
                 </p>
               );
             }

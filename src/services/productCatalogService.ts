@@ -1,6 +1,7 @@
 import { getSupabase } from '../lib/supabaseClient';
 import { ManagedProduct, ProductArchetype, PricingModel } from '../types/matrix';
 import { matrixService } from './matrixService';
+import { reconcileManagedProductsWithCrm } from '../utils/productSyncHelpers';
 
 export interface ProductCatalogFees {
   initialFee: number;
@@ -287,87 +288,13 @@ export async function syncAllProductsBidirectionally(
     }
 
     const pendingDeletions = matrixService.getPendingDeletions(matrixService.getActiveUserId());
-    const managedMap = new Map<string, ManagedProduct>(
-      managedProducts
-        .filter((p) => !pendingDeletions.products.has(p.id))
-        .map((p) => [p.id, p])
-    );
-    const crmIds = new Set(crmProducts.map((c) => c.id));
-
-    // 1. Process CRM products: update existing or import new (excluding pending deletions)
-    crmProducts.forEach((crm) => {
-      if (pendingDeletions.products.has(crm.id)) return;
-
-      const existing = managedMap.get(crm.id);
-      if (existing) {
-        // Sync CRM price/status updates back to managed product if CRM was edited
-        const updatedStatus =
-          crm.status === 'inactive'
-            ? 'archived'
-            : crm.status === 'draft'
-            ? 'developing'
-            : 'active';
-        if (
-          existing.name !== crm.product_name ||
-          existing.salesInitialFee !== (crm.initial_fee ?? 0) ||
-          existing.salesMonthlyFee !== (crm.monthly_fee ?? 0) ||
-          (existing.status === 'active' && updatedStatus !== 'active') ||
-          crm.pricing_model !== undefined ||
-          crm.price_range_max !== undefined ||
-          crm.price_note !== undefined
-        ) {
-          existing.name = crm.product_name;
-          existing.salesInitialFee = crm.initial_fee ?? 0;
-          existing.salesMonthlyFee = crm.monthly_fee ?? 0;
-          if (crm.pricing_model) existing.pricingModel = crm.pricing_model as PricingModel;
-          if (crm.price_range_max !== undefined) existing.priceRangeMax = crm.price_range_max;
-          if (crm.price_note !== undefined) existing.priceNote = crm.price_note;
-          existing.salesCatalogPublishedAt = Date.now();
-        }
-      } else {
-        // New product found in CRM (e.g. registered in TableManager) -> import into managed products
-        const archetype = inferArchetype(crm.product_type);
-        const imported: ManagedProduct = {
-          id: crm.id,
-          name: crm.product_name || '新規商品',
-          code: crm.id,
-          category: crm.product_type || '標準サービス',
-          archetype,
-          price: crm.initial_fee || crm.monthly_fee || 0,
-          pricingModel: (crm.pricing_model as PricingModel) || 'fixed',
-          priceRangeMax: crm.price_range_max ?? undefined,
-          priceNote: crm.price_note || undefined,
-          salesInitialFee: crm.initial_fee ?? 0,
-          salesMonthlyFee: crm.monthly_fee ?? 0,
-          description: crm.description || '',
-          status: crm.status === 'inactive' ? 'archived' : crm.status === 'draft' ? 'developing' : 'active',
-          customFields: {
-            phase: crm.phase || '',
-          },
-          kpis: {
-            targetRevenue: ((crm.initial_fee || crm.monthly_fee || 100000)) * 10,
-            currentRevenue: 0,
-            activeClients: 0,
-          },
-          salesCatalogPublishedAt: Date.now(),
-          createdAt: crm.created_at ? Date.parse(crm.created_at) || Date.now() : Date.now(),
-          updatedAt: crm.updated_at ? Date.parse(crm.updated_at) || Date.now() : Date.now(),
-        };
-        managedMap.set(imported.id, imported);
-      }
-    });
-
-    // 2. If a managed product was marked as published to CRM but is now gone from CRM
-    // (i.e. user deleted it from the CRM product master), clear its published state
-    // so it NEVER gets pushed back to CRM without explicit user action!
-    managedMap.forEach((p) => {
-      if (!crmIds.has(p.id) && p.salesCatalogPublishedAt) {
-        delete p.salesCatalogPublishedAt;
-      }
-    });
-
     const sampleIds = matrixService.SAMPLE_RECORD_IDS?.products || new Set(['prd-sys-01', 'prd-ret-02', 'prd-med-04', 'prd-dig-03']);
-    return Array.from(managedMap.values()).filter((p) => !pendingDeletions.products.has(p.id) && !sampleIds.has(p.id));
+    return reconcileManagedProductsWithCrm(
+      managedProducts,
+      crmProducts,
+      pendingDeletions.products,
+      sampleIds,
+    );
   } catch (err) {
     console.warn('商品マスタ双方向同期エラー:', err);
     return managedProducts;

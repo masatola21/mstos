@@ -1,5 +1,19 @@
 import type { AIModelSetting, AIProviderId } from '../data/aiModels';
 
+export interface OwnerCompanyProfile {
+  companyName: string;
+  representativeName: string;
+  postalCode: string;
+  address: string;
+  phone: string;
+  websiteUrl: string;
+  businessSummary: string;
+  senderName: string;
+  senderEmail: string;
+  replyToEmail: string;
+  bookingUrl: string;
+}
+
 export interface UserProfile {
   userName: string;
   userOccupation: string;
@@ -7,6 +21,7 @@ export interface UserProfile {
   userHobbies: string;
   userValues: string;
   userNotes: string;
+  companyProfile?: OwnerCompanyProfile;
 }
 
 export type AvatarColor = 'indigo' | 'emerald' | 'amber' | 'rose' | 'violet' | 'cyan' | 'fuchsia' | 'sky';

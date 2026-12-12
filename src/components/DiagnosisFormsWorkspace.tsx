@@ -6,6 +6,7 @@ import {
   buildEntityFilterOptions,
   matchesEntityFilter,
 } from '../utils/entityFilter';
+import { fetchAllDiagnosisSubmissions } from '../utils/diagnosisCountHelpers';
 
 export interface PublicMaterial {
   id: string;
@@ -349,7 +350,7 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
     try {
       const [formResult, answerResult, materialResult] = await Promise.all([
         supabase.from('diagnosis_forms').select('*').neq('status', 'archived').neq('public_slug', 'care-package-inquiry').not('name', 'ilike', '%経営課題%').order('created_at', { ascending: false }),
-        supabase.from('diagnosis_submissions').select('*').order('submitted_at', { ascending: false }).limit(200),
+        fetchAllDiagnosisSubmissions<Submission>(supabase, '*'),
         supabase.from('public_materials').select('*').order('sort_order', { ascending: true }),
       ]);
       if (formResult.error) throw formResult.error;
@@ -751,6 +752,7 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
     setNotice(`フォーム「${form.name}」と関連する回答データを削除しました。`);
     resetForm();
     await load();
+    window.dispatchEvent(new CustomEvent('mst:crm-data-changed', { detail: { tableKey: 'diagnosis_submissions' } }));
   };
 
   const updateSubmission = async (submission: Submission, status: Submission['status']) => {
@@ -761,6 +763,7 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
     }).eq('id', submission.id);
     if (updateError) { setError(updateError.message); return; }
     await load();
+    window.dispatchEvent(new CustomEvent('mst:crm-data-changed', { detail: { tableKey: 'diagnosis_submissions' } }));
   };
 
   const publicUrl = (form: DiagnosisForm) => window.location.origin + '/f/' + encodeURIComponent(form.public_slug);
@@ -1129,7 +1132,7 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
             </div>
 
             <div className="flex items-center gap-2 text-xs text-slate-500 shrink-0">
-              <span>表示中: <strong className="text-slate-800">{visibleAnswers.length}</strong> 件</span>
+              <span>表示中: <strong className="text-slate-800">{visibleAnswers.length}</strong> / 全 {answers.length} 件</span>
               {hasActiveAnswerFilters && (
                 <button
                   type="button"

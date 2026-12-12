@@ -57,6 +57,8 @@ import {
   reconcileCompanyCrmDuplicates,
 } from './server/timerexSyncService.js';
 import { calculateBillingAmount, determineContractMonthlyFee, isContractAlreadyBilled, getEndOfNextMonthDate } from './src/utils/billingUtils.js';
+import { computeLineFriendStats } from './src/utils/lineFriendStats.js';
+import { findDuplicateSystemTaskMatch } from './src/utils/taskDeduplication.js';
 import {
   decodeHtmlEntities,
   decodeHttpResponseBuffer,
@@ -1389,6 +1391,62 @@ export async function resolveSystemOwnerId(fallbackOwnerId?: string | null): Pro
     if (userData?.users?.[0]?.id) return userData.users[0].id;
   } catch {}
   return null;
+}
+
+async function insertSystemTaskIfNotExists(
+  payload: {
+    owner_id: string;
+    title: string;
+    description: string;
+    status?: string;
+    priority?: string;
+    due_date?: string;
+    created_at?: string;
+  },
+  opts?: { extraMatchNeedle?: string | null; skipIfDoneExists?: boolean; logPrefix?: string },
+): Promise<boolean> {
+  if (!lineSupabase) return false;
+  try {
+    const query = lineSupabase
+      .from('tasks')
+      .select('id, title, description, status')
+      .order('created_at', { ascending: false })
+      .limit(200);
+    const { data: recentTasks } = await query;
+
+    let candidateRows = (recentTasks || []) as any[];
+    if (opts?.extraMatchNeedle) {
+      const { data: needleTasks } = await lineSupabase
+        .from('tasks')
+        .select('id, title, description, status')
+        .ilike('description', `%${opts.extraMatchNeedle}%`)
+        .limit(10);
+      if (needleTasks && needleTasks.length > 0) {
+        const seen = new Set(candidateRows.map((r) => r.id));
+        for (const r of needleTasks) {
+          if (r?.id && !seen.has(r.id)) candidateRows.push(r);
+        }
+      }
+    }
+
+    const dup = findDuplicateSystemTaskMatch(candidateRows, payload.title, {
+      includeClosed: Boolean(opts?.skipIfDoneExists),
+      extraMatchNeedle: opts?.extraMatchNeedle,
+    });
+    if (dup) {
+      return false;
+    }
+
+    const { error } = await lineSupabase.from('tasks').insert(payload);
+    if (error) {
+      console.error(`${opts?.logPrefix || '[SystemTask]'} タスク起票エラー:`, error.message, error.code);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn(`${opts?.logPrefix || '[SystemTask]'} タスク起票重複チェック警告:`, err);
+    return false;
+  }
 }
 
 async function resolveWorkspaceOwnerIds(primaryUserId?: string | null): Promise<string[]> {
@@ -3031,6 +3089,29 @@ async function processLinePostback(event: any, contact: any, eventId: string, bo
     let replyMessage: Record<string, any> | null = null;
     let inboxBody = '';
 
+    const resolveWcPlaceholders = async (text: string): Promise<string> => {
+      let recipientName = String(contact?.full_name || '').trim();
+      if (!recipientName || /^\{.+\}$/.test(recipientName)) {
+        const { data: lf } = await lineSupabase!
+          .from('line_friends')
+          .select('display_name')
+          .eq('line_user_id', userId)
+          .maybeSingle();
+        if (lf?.display_name && String(lf.display_name).trim()) {
+          recipientName = String(lf.display_name).trim();
+        }
+      }
+      if (!recipientName || /^\{.+\}$/.test(recipientName)) {
+        recipientName = 'お客様';
+      }
+      const vars = expandMessageVarAliases({
+        name: recipientName,
+        recipient_name: recipientName,
+        company_name: String(contact?.company_name || '').trim() || '貴社',
+      });
+      return replaceMessagePlaceholders(text, vars);
+    };
+
     if (choice.route === 'form' || choice.id === 'diagnosis') {
       const formSlug = choice.id === 'diagnosis' ? 'business-diagnosis' : (choice.formSlug || 'business-diagnosis');
       const contactParam = contact?.id ? `&cid=${encodeURIComponent(contact.id)}` : '';
@@ -3054,9 +3135,8 @@ async function processLinePostback(event: any, contact: any, eventId: string, bo
         };
         inboxBody = '[無料診断案内: URL未設定のため案内文のみ送信]';
       } else {
-        const recipientName = contact?.full_name || 'お客様';
-        const cardTitle = String(patternDiagnosis.title || '📊 3分無料経営診断').trim();
-        const cardBody = String(patternDiagnosis.body || '').replace(/\{recipient_name\}/g, recipientName);
+        const cardTitle = await resolveWcPlaceholders(String(patternDiagnosis.title || '📊 3分無料経営診断').trim());
+        const cardBody = await resolveWcPlaceholders(String(patternDiagnosis.body || ''));
         const buttonLabel = String(patternDiagnosis.buttonLabel || '診断を始める（約3分）').trim().slice(0, 20) || '診断を始める';
         replyMessage = {
           type: 'flex',
@@ -3089,14 +3169,15 @@ async function processLinePostback(event: any, contact: any, eventId: string, bo
         inboxBody = `[無料経営診断案内Flex送信: ${formUrl}]`;
       }
     } else if (choice.id === 'consult' || choice.route === 'chat') {
-      const recipientName = contact?.full_name || 'お客様';
-      const greetingText = String(patternA.greetingBody || '').replace(/\{recipient_name\}/g, recipientName);
+      const consultTitle = await resolveWcPlaceholders(String(patternA.title || ''));
+      const greetingText = await resolveWcPlaceholders(String(patternA.greetingBody || ''));
+      const consultFooterNote = await resolveWcPlaceholders(String(patternA.footerNote || ''));
       const bookingUrl = await resolveOwnerBookingUrl();
       const bookingButtonLabel = String(patternA.bookingButtonLabel || '').trim().slice(0, 20);
 
       replyMessage = {
         type: 'flex',
-        altText: `【個別相談】${patternA.title || '大橋真人よりご挨拶・ご相談のご案内'}`,
+        altText: `【個別相談】${consultTitle || '大橋真人よりご挨拶・ご相談のご案内'}`,
         contents: {
           type: 'bubble',
           body: {
@@ -3104,7 +3185,7 @@ async function processLinePostback(event: any, contact: any, eventId: string, bo
             layout: 'vertical',
             spacing: 'md',
             contents: [
-              { type: 'text', text: patternA.title, weight: 'bold', size: 'lg', color: '#1E293B', wrap: true },
+              { type: 'text', text: consultTitle || patternA.title, weight: 'bold', size: 'lg', color: '#1E293B', wrap: true },
               {
                 type: 'text',
                 text: greetingText,
@@ -3142,11 +3223,11 @@ async function processLinePostback(event: any, contact: any, eventId: string, bo
                     : []),
                 ],
               },
-              ...(patternA.footerNote
+              ...(consultFooterNote
                 ? [
                     {
                       type: 'text',
-                      text: patternA.footerNote,
+                      text: consultFooterNote,
                       size: 'xs',
                       color: '#475569',
                       wrap: true,
@@ -3176,8 +3257,7 @@ async function processLinePostback(event: any, contact: any, eventId: string, bo
       inboxBody = '[個別相談受付: 大橋真人よりLINE直通チャット相談案内（パターンA）を送信]';
     } else if (choice.id === 'care' || choice.route === 'care_interactive') {
       // パターンB: 介護保険外サービス開業相談 (Q1 Flex送信)
-      const recipientName = contact?.full_name || 'お客様';
-      const q1GreetingText = String(patternB.q1.greeting || '').replace(/\{recipient_name\}/g, recipientName);
+      const q1GreetingText = await resolveWcPlaceholders(String(patternB.q1.greeting || ''));
       replyMessage = {
         type: 'flex',
         altText: '【介護保険外開業】現在の状況についてお聞かせください',
@@ -4125,7 +4205,22 @@ async function processLineFollowWelcome(event: any, contact: any, eventId: strin
         allForms: pubForms,
         appUrl,
       };
-      const contactForVars = { ...(contact || {}), line_user_id: contact?.line_user_id || userId };
+      let friendDisplayName: string | null = null;
+      if (!contact?.full_name || /^\{.+\}$/.test(String(contact.full_name).trim())) {
+        const { data: welcomeFriend } = await lineSupabase
+          .from('line_friends')
+          .select('display_name')
+          .eq('line_user_id', userId)
+          .maybeSingle();
+        if (welcomeFriend?.display_name && String(welcomeFriend.display_name).trim()) {
+          friendDisplayName = String(welcomeFriend.display_name).trim();
+        }
+      }
+      const contactForVars = {
+        ...(contact || {}),
+        line_user_id: contact?.line_user_id || userId,
+        ...(friendDisplayName ? { line_display_name: friendDisplayName } : {}),
+      };
 
       if (replyType === 'flex' && payload && typeof payload === 'object') {
         const flexTarget = extractWelcomeFlexTarget(payload);
@@ -7296,34 +7391,26 @@ app.all('/api/cron/billing-automation', async (req, res) => {
             .eq('id', inv.id);
         }
 
-        // 督促タスクが既に起票されているか重複チェック（title または description に請求番号やIDを含むタスク）
+        // 督促タスクが既に起票されているか重複チェック（請求タグまたは同一タイトルの未完了タスク）
         const taskTag = inv.invoice_number || inv.id.slice(0, 8);
-        const { data: existingTasks } = await lineSupabase
-          .from('tasks')
-          .select('id')
-          .ilike('description', `%${taskTag}%`)
-          .limit(1);
-
-        if (!existingTasks || existingTasks.length === 0) {
-          const invAmt = (inv.amount || 0) + (inv.tax_amount || 0);
-          const taskOwnerId = await resolveSystemOwnerId(inv.owner_id);
-          if (!taskOwnerId) {
-            console.error('[BillingOverdue] 督促タスク起票スキップ: owner_id が解決できませんでした (invoiceId: ' + inv.id + ')');
-          } else {
-            const taskInsert = await lineSupabase.from('tasks').insert({
+        const invAmt = (inv.amount || 0) + (inv.tax_amount || 0);
+        const taskOwnerId = await resolveSystemOwnerId(inv.owner_id);
+        if (!taskOwnerId) {
+          console.error('[BillingOverdue] 督促タスク起票スキップ: owner_id が解決できませんでした (invoiceId: ' + inv.id + ')');
+        } else {
+          const inserted = await insertSystemTaskIfNotExists(
+            {
               owner_id: taskOwnerId,
               title: `【支払督促・要確認】${inv.recipient_name || '取引先'} 請求書未払い（期限: ${inv.due_date}）`,
               description: `請求番号: ${inv.invoice_number || inv.id}、金額: ¥${invAmt.toLocaleString('ja-JP')}のお支払期日（${inv.due_date}）が経過しています。入金状況を確認の上、必要に応じて督促の連絡を行ってください。`,
               status: 'todo',
               priority: 'urgent',
               due_date: todayStr,
-            });
-
-            if (taskInsert.error) {
-              console.error('[BillingOverdue] 督促タスク起票エラー:', taskInsert.error.message, taskInsert.error.code);
-            } else {
-              summary.reminderTasksCreated++;
-            }
+            },
+            { extraMatchNeedle: taskTag, logPrefix: '[BillingOverdue]' }
+          );
+          if (inserted) {
+            summary.reminderTasksCreated++;
           }
         }
       }
@@ -9126,7 +9213,7 @@ app.post('/api/communications/send', async (req, res) => {
           body: inboxBody,
           status: 'sent',
           received_at: sentAt,
-        }, { onConflict: 'owner_id,line_event_id,direction', ignoreDuplicates: true });
+        }, { onConflict: 'owner_id,line_event_id,direction', ignoreDuplicates: false });
       } catch (inboxSyncErr) {
         console.warn('[SendLine] Inbox history sync warning:', inboxSyncErr);
       }
@@ -9242,7 +9329,11 @@ app.post('/api/communications/send', async (req, res) => {
       }
     }
 
-    return res.json({ status: 'sent', providerMessageId });
+    return res.json({
+      status: 'sent',
+      providerMessageId,
+      resolvedBodyText: resolvedLineSnapshot?.body_text ?? resolvedEmailSnapshot?.body_text ?? null,
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : '送信に失敗しました。';
     await updateOutboxWithSenderFallback(
@@ -10623,18 +10714,17 @@ app.post(
             const taskInserts: PromiseLike<any>[] = [];
             if (isMaterialDownload && !materialReady) {
               taskInserts.push(
-                lineSupabase.from('tasks').insert({
-                  owner_id: formTaskOwnerId,
-                  title: `【未設定警告】資料URLが未登録です（${name} 様の資料請求）`,
-                  description: `資料請求（${requestedMaterialText || slug}）を受領しましたが、公開資料マスタ（public_materials）およびフォーム定義に有効な資料URLが未設定です。至急URLを設定し、申込者（${name}様 / ${email}）へ資料を送付してください。`,
-                  status: 'todo',
-                  priority: 'urgent',
-                  due_date: new Date().toISOString().slice(0, 10),
-                }).then(({ error: warningTaskErr }) => {
-                  if (warningTaskErr) {
-                    console.error('[PublicForm] 資料URL未設定警告タスク起票エラー:', warningTaskErr.message, warningTaskErr.code);
-                  }
-                })
+                insertSystemTaskIfNotExists(
+                  {
+                    owner_id: formTaskOwnerId,
+                    title: `【未設定警告】資料URLが未登録です（${name} 様の資料請求）`,
+                    description: `資料請求（${requestedMaterialText || slug}）を受領しましたが、公開資料マスタ（public_materials）およびフォーム定義に有効な資料URLが未設定です。至急URLを設定し、申込者（${name}様 / ${email}）へ資料を送付してください。`,
+                    status: 'todo',
+                    priority: 'urgent',
+                    due_date: new Date().toISOString().slice(0, 10),
+                  },
+                  { logPrefix: '[PublicForm]' }
+                )
               );
             }
 
@@ -10680,18 +10770,17 @@ app.post(
                   ].join('\n');
 
             taskInserts.push(
-              lineSupabase.from('tasks').insert({
-                owner_id: formTaskOwnerId,
-                title: taskTitle,
-                description: taskDescription,
-                status: 'todo',
-                priority: isConsultationInquiry && emailStatus !== 'sent' ? 'urgent' : 'high',
-                due_date: new Date().toISOString().slice(0, 10),
-              }).then(({ error: responseTaskErr }) => {
-                if (responseTaskErr) {
-                  console.error('[PublicForm] フォーム回答対応タスク起票エラー:', responseTaskErr.message, responseTaskErr.code);
-                }
-              })
+              insertSystemTaskIfNotExists(
+                {
+                  owner_id: formTaskOwnerId,
+                  title: taskTitle,
+                  description: taskDescription,
+                  status: 'todo',
+                  priority: isConsultationInquiry && emailStatus !== 'sent' ? 'urgent' : 'high',
+                  due_date: new Date().toISOString().slice(0, 10),
+                },
+                { logPrefix: '[PublicForm]' }
+              )
             );
 
             await Promise.all(taskInserts);
@@ -12729,7 +12818,7 @@ app.get('/api/inbox/summary', requireAuth, async (req, res) => {
         .limit(400),
       lineSupabase
         .from('line_friends')
-        .select('line_user_id,display_name'),
+        .select('line_user_id,display_name,status,consent_status,updated_at'),
       lineSupabase
         .from('diagnosis_submissions')
         .select('id', { count: 'exact', head: true }),
@@ -12857,7 +12946,8 @@ app.get('/api/inbox/summary', requireAuth, async (req, res) => {
     const formsReceived = Number(subCountRes.count || 0);
     const lineAwaitingReply = awaitingConversations.length;
     const totalAttentionCount = lineAwaitingReply + emailUnread + formsReceived;
-    const lineFriendsCount = Array.isArray(friendsRes.data) ? friendsRes.data.length : 0;
+    const lineFriendStats = computeLineFriendStats(Array.isArray(friendsRes.data) ? (friendsRes.data as any[]) : []);
+    const lineFriendsCount = lineFriendStats.total;
     const lineConfigured = Boolean(lineChannelAccessToken || lineIntegrationRes?.data?.bot_user_id);
 
     return res.json({
@@ -12870,6 +12960,8 @@ app.get('/api/inbox/summary', requireAuth, async (req, res) => {
       lineConfigured,
       lineBotUserId: lineIntegrationRes?.data?.bot_user_id || null,
       lineFriendsCount,
+      lineActiveFriendsCount: lineFriendStats.active,
+      lineDeliverableFriendsCount: lineFriendStats.deliverable,
       latestLineInbound,
       latestEmailUnread,
       awaitingConversations: awaitingConversations.slice(0, 10),
@@ -15273,23 +15365,23 @@ app.post('/api/public/documents/:id/apply', async (req, res) => {
       await enqueueScenariosForContact(resolvedContractContactId, 'contract_signed');
     }
 
-    // 社内向け通知タスクの起票
+    // 社内向け通知タスクの起票（同名重複を防止）
     try {
       if (!docOwnerId) {
         console.error('[DocumentApply] 成約タスク起票スキップ: owner_id が解決できませんでした (docId: ' + doc.id + ')');
       } else {
-        const { error: applyTaskErr } = await lineSupabase.from('tasks').insert({
-          owner_id: docOwnerId,
-          title: '【🎉即時成約】' + compLabel + ' 様よりWeb申込・発注を受領しました',
-          description: '書類「' + doc.title + '」のWeb申込ボタンより発注が確定し、商談（' + finalDealId + '）が即座に「成約」となりました。金額: ' + (resolvedTotalAmount > 0 ? resolvedTotalAmount.toLocaleString('ja-JP') + '円' : '未定') + '。初回キックオフや契約締結手続きを進めてください。',
-          status: 'todo',
-          priority: 'high',
-          due_date: todayStr,
-          created_at: nowIso,
-        });
-        if (applyTaskErr) {
-          console.error('[DocumentApply] 即時成約タスク起票エラー:', applyTaskErr.message, applyTaskErr.code);
-        }
+        await insertSystemTaskIfNotExists(
+          {
+            owner_id: docOwnerId,
+            title: '【🎉即時成約】' + compLabel + ' 様よりWeb申込・発注を受領しました',
+            description: '書類「' + doc.title + '」のWeb申込ボタンより発注が確定し、商談（' + finalDealId + '）が即座に「成約」となりました。金額: ' + (resolvedTotalAmount > 0 ? resolvedTotalAmount.toLocaleString('ja-JP') + '円' : '未定') + '。初回キックオフや契約締結手続きを進めてください。',
+            status: 'todo',
+            priority: 'high',
+            due_date: todayStr,
+            created_at: nowIso,
+          },
+          { logPrefix: '[DocumentApply]' }
+        );
       }
     } catch (taskErr) {
       console.warn('Auto task insertion warning:', taskErr);

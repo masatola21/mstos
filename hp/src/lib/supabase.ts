@@ -255,7 +255,7 @@ export interface IntakeSubmissionPayload {
   inquiryType: 'consultation' | 'material' | 'diagnosis' | 'care_package';
   source?: string;
   notes?: string;
-  answers?: Record<string, string | boolean>;
+  answers?: Record<string, string | boolean | string[]>;
   customFields?: Record<string, any>;
 }
 

@@ -121,6 +121,7 @@ import {
   recordTokenUsage,
 } from './utils/storage';
 import { loadMarketingScenarios, saveMarketingScenarios, deduplicateMarketingScenarios } from './utils/marketingStorage';
+import { deduplicateWorkspaceTasks, hasDuplicateOpenWorkspaceTask } from './utils/taskDeduplication';
 import { PRESET_CHARACTERS } from './data/presets';
 import { AI_WORK_MODES, getAIWorkMode, resolveWorkMode, AIWorkModeId, RoleAIOverride } from './data/aiWorkModes';
 import { AIModelSetting, AIProviderId, AI_PROVIDERS, isProviderId } from './data/aiModels';
@@ -526,7 +527,7 @@ function AppContent() {
   const [userProfile, setUserProfile] = useState<UserProfile>(() => loadUserProfile());
   const [topGoal, setTopGoal] = useState<string>(() => loadTopGoal());
   const [projects, setProjects] = useState<Project[]>(() => loadProjects());
-  const [tasks, setTasks] = useState<TaskItem[]>(() => loadTasks());
+  const [tasks, setTasks] = useState<TaskItem[]>(() => deduplicateWorkspaceTasks(loadTasks()));
   const [approvals, setApprovals] = useState<ApprovalItem[]>(() => loadApprovals());
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>(() => loadActivityLogs());
   const [pricingRates, setPricingRates] = useState<ModelPricingRate[]>(() => loadPricingRates());
@@ -706,6 +707,18 @@ function AppContent() {
     };
   }, []);
 
+  // Global Cmd+K / Ctrl+K shortcut for 全体検索
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setIsGlobalSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
   // Keep persisted route & history.state synchronized with current tab/context at all times
   useEffect(() => {
     persistWorkspaceRoute({
@@ -775,7 +788,7 @@ function AppContent() {
         setUserProfile(data.userProfile);
         setAiModelSettings(data.aiModelSettings);
         setProjects(data.projects);
-        setTasks(data.tasks);
+        setTasks(deduplicateWorkspaceTasks(data.tasks || []));
         setApprovals(data.approvals);
         setActivityLogs(data.activityLogs);
         setPricingRates(data.pricingRates);
@@ -831,7 +844,7 @@ function AppContent() {
     setUserProfile(data.userProfile);
     setAiModelSettings(data.aiModelSettings);
     setProjects(data.projects);
-    setTasks(data.tasks);
+    setTasks(deduplicateWorkspaceTasks(data.tasks || []));
     setApprovals(data.approvals);
     setActivityLogs(data.activityLogs);
     setPricingRates(data.pricingRates);
@@ -1799,7 +1812,7 @@ function AppContent() {
     }
 
     if (tasksToPrepend.length === 0) return;
-    const nextTasks = [...tasksToPrepend, ...tasks];
+    const nextTasks = deduplicateWorkspaceTasks([...tasksToPrepend, ...tasks]);
     setTasks(nextTasks);
     saveTasks(nextTasks);
     recordActivityLog('task_created', `CRMの段階移行からタスク「${tasksToPrepend[0].title}」を作成しました（関連: ${sourceLabel}）`, 'システム');
@@ -1810,6 +1823,9 @@ function AppContent() {
   };
 
   const handleCreateTask = (taskData: Omit<TaskItem, 'id' | 'createdAt' | 'updatedAt'>) => {
+    if (taskData.status !== 'completed' && hasDuplicateOpenWorkspaceTask(tasks, taskData)) {
+      return;
+    }
     const newTask: TaskItem = {
       ...taskData,
       dueDate: taskData.dueDate || (() => {
@@ -1821,7 +1837,7 @@ function AppContent() {
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
-    const updated = [newTask, ...tasks];
+    const updated = deduplicateWorkspaceTasks([newTask, ...tasks]);
     setTasks(updated);
     saveTasks(updated);
     recordActivityLog(
@@ -2237,7 +2253,7 @@ function AppContent() {
       updatedAt: Date.now() + idx,
     });
     });
-    const updatedTasks = [...tasks, ...newTasks];
+    const updatedTasks = deduplicateWorkspaceTasks([...tasks, ...newTasks]);
     setTasks(updatedTasks);
     saveTasks(updatedTasks);
 
@@ -2558,9 +2574,6 @@ function AppContent() {
 
     const createdTasks: TaskItem[] = [];
     for (const rule of matchingRules) {
-      if (tasks.some((item) => item.sourceAutomationId === rule.id && item.sourceAutomationRecordId === input.recordId)) {
-        continue;
-      }
       const assignedWorkModeId = rule.workModeId || input.workModeId;
       const mode = AI_WORK_MODES.find((item) => item.id === assignedWorkModeId) || AI_WORK_MODES[0];
       const resolved = resolveWorkMode(mode, aiModelSettings.roleOverrides);
@@ -2569,6 +2582,16 @@ function AppContent() {
       const dueDate = `${due.getFullYear()}-${String(due.getMonth() + 1).padStart(2, '0')}-${String(due.getDate()).padStart(2, '0')}`;
       const isCustomRule = rule.id !== input.ruleId;
       const taskTitle = isCustomRule ? `${rule.name}｜${input.title}` : input.title;
+      if (
+        tasks.some((item) => item.sourceAutomationId === rule.id && item.sourceAutomationRecordId === input.recordId) ||
+        hasDuplicateOpenWorkspaceTask([...tasks, ...createdTasks], {
+          title: taskTitle,
+          projectId: '',
+          relatedRecord: input.relatedRecord,
+        })
+      ) {
+        continue;
+      }
       createdTasks.push({
         id: `task-automation-${rule.id}-${input.recordId}`,
         title: taskTitle,
@@ -2595,7 +2618,7 @@ function AppContent() {
     }
 
     if (createdTasks.length === 0) return false;
-    const nextTasks = [...createdTasks, ...tasks];
+    const nextTasks = deduplicateWorkspaceTasks([...createdTasks, ...tasks]);
     setTasks(nextTasks);
     saveTasks(nextTasks);
     setActivityLogs(loadActivityLogs());
@@ -3856,19 +3879,21 @@ function AppContent() {
       )}
 
       {isProfileModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm overflow-y-auto">
-          <div className="relative w-full max-w-4xl">
+        <div className="fixed inset-0 z-50 flex items-start justify-center p-4 bg-slate-950/80 backdrop-blur-sm overflow-y-auto">
+          <div className="relative w-full max-w-4xl my-6 rounded-3xl bg-slate-50 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto">
             <button
+              type="button"
               onClick={() => closeModalWithHistory('profile')}
-              className="absolute top-4 right-4 z-10 p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white"
+              className="sticky top-3 float-right mr-3 z-10 p-2 rounded-xl bg-white border border-slate-200 text-slate-500 hover:text-slate-900 shadow-xs cursor-pointer"
+              aria-label="閉じる"
             >
               ✕
             </button>
             <UserProfileEditor
               userProfile={userProfile}
+              initialTab="company"
               onSaveProfile={(prof) => {
                 handleUpdateUserProfile(prof);
-                closeModalWithHistory('profile');
               }}
             />
           </div>
@@ -3909,8 +3934,9 @@ function AppContent() {
               createdAt: Date.now() + idx,
               updatedAt: Date.now() + idx,
             }));
-            setTasks([...tasks, ...generatedTasks]);
-            saveTasks([...tasks, ...generatedTasks]);
+            const nextPlanTasks = deduplicateWorkspaceTasks([...tasks, ...generatedTasks]);
+            setTasks(nextPlanTasks);
+            saveTasks(nextPlanTasks);
 
             recordActivityLog(
               'plan_imported',
@@ -3965,8 +3991,9 @@ function AppContent() {
               saveProjects(restored.projects);
             }
             if (restored.tasks) {
-              setTasks(restored.tasks);
-              saveTasks(restored.tasks);
+              const dedupedRestoredTasks = deduplicateWorkspaceTasks(restored.tasks);
+              setTasks(dedupedRestoredTasks);
+              saveTasks(dedupedRestoredTasks);
             }
             if (restored.approvals) {
               setApprovals(restored.approvals);

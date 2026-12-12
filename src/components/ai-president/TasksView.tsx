@@ -46,6 +46,7 @@ import {
 import { ApprovalsView } from './ApprovalsView';
 import { AI_WORK_MODES, RoleAIOverrides, resolveWorkMode } from '../../data/aiWorkModes';
 import { todayJst } from '../../utils/date';
+import { deduplicateSystemTasks, hasDuplicateOpenWorkspaceTask } from '../../utils/taskDeduplication';
 import {
   MANUAL_COMMAND_OPTIONS,
   ManualTaskCommandId,
@@ -262,6 +263,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
   const [copiedDraftTaskId, setCopiedDraftTaskId] = useState<string | null>(null);
   const [isUploadingAttachment, setIsUploadingAttachment] = useState(false);
   const [attachmentError, setAttachmentError] = useState('');
+  const [taskFormError, setTaskFormError] = useState('');
 
   // Approval Request Modal State
   const [approvalModalTask, setApprovalModalTask] = useState<TaskItem | null>(null);
@@ -272,6 +274,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
 
   // System Auto-Created Tasks State
   const [systemTasks, setSystemTasks] = useState<SystemTask[]>([]);
+  const duplicateSystemTaskIdsRef = useRef<Record<string, string[]>>({});
   const [systemTasksLoading, setSystemTasksLoading] = useState(false);
   const [systemTasksError, setSystemTasksError] = useState<string | null>(null);
   const [completingSystemTaskId, setCompletingSystemTaskId] = useState<string | null>(null);
@@ -370,7 +373,9 @@ export const TasksView: React.FC<TasksViewProps> = ({
       if (error) {
         throw error;
       }
-      setSystemTasks((data || []) as SystemTask[]);
+      const { tasks: dedupedSystemTasks, siblingIdsByCanonicalId } = deduplicateSystemTasks((data || []) as SystemTask[]);
+      duplicateSystemTaskIdsRef.current = siblingIdsByCanonicalId;
+      setSystemTasks(dedupedSystemTasks);
       void loadSubmissionReportContext(supabase);
     } catch (err: any) {
       setSystemTasksError(err?.message || '不明なエラー');
@@ -469,10 +474,11 @@ export const TasksView: React.FC<TasksViewProps> = ({
       if (!supabase) {
         throw new Error('Supabaseクライアントを初期化できませんでした。');
       }
-      const { error } = await supabase
-        .from('tasks')
-        .update({ status: 'done' })
-        .eq('id', taskId);
+      const targetIds = Array.from(new Set([taskId, ...(duplicateSystemTaskIdsRef.current[taskId] || [])]));
+      const { error } =
+        targetIds.length === 1
+          ? await supabase.from('tasks').update({ status: 'done' }).eq('id', taskId)
+          : await supabase.from('tasks').update({ status: 'done' }).in('id', targetIds);
 
       if (error) {
         throw error;
@@ -498,6 +504,9 @@ export const TasksView: React.FC<TasksViewProps> = ({
   const confirmDeleteSystemTasks = async () => {
     if (!systemDeleteConfirm || systemDeleteConfirm.ids.length === 0) return;
     const ids = systemDeleteConfirm.ids;
+    const expandedIds = Array.from(
+      new Set(ids.flatMap((id) => [id, ...(duplicateSystemTaskIdsRef.current[id] || [])])),
+    );
     if (ids.length === 1) setDeletingSystemTaskId(ids[0]);
     setIsBulkDeletingSystemTasks(true);
     setSystemTaskActionError(null);
@@ -507,9 +516,9 @@ export const TasksView: React.FC<TasksViewProps> = ({
         throw new Error('Supabaseクライアントを初期化できませんでした。');
       }
       const { error } =
-        ids.length === 1
-          ? await supabase.from('tasks').delete().eq('id', ids[0])
-          : await supabase.from('tasks').delete().in('id', ids);
+        expandedIds.length === 1
+          ? await supabase.from('tasks').delete().eq('id', expandedIds[0])
+          : await supabase.from('tasks').delete().in('id', expandedIds);
 
       if (error) {
         throw error;
@@ -604,6 +613,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
     setResultNotes('');
     setArtifactUrl('');
     setAttachmentError('');
+    setTaskFormError('');
     setIsModalOpen(true);
   };
 
@@ -625,6 +635,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
     setResultNotes(task.resultNotes || '');
     setArtifactUrl(task.artifactUrl || '');
     setAttachmentError('');
+    setTaskFormError('');
 
     if (task.assignee.type === 'human') setAssigneeType('human');
     else if (task.assignee.type === 'external_ai') setAssigneeType('external_ai');
@@ -708,7 +719,41 @@ export const TasksView: React.FC<TasksViewProps> = ({
   };
 
   const handleSave = () => {
-    if (!title.trim()) return;
+    if (!title.trim()) {
+      setTaskFormError('タスク名を入力してください。');
+      return;
+    }
+
+    const relatedRecordValue =
+      relatedRecordType === 'none'
+        ? undefined
+        : {
+            type: relatedRecordType,
+            id: relatedRecordId.trim() || undefined,
+            label: relatedRecordLabel.trim() || undefined,
+          };
+
+    const nextStatusForDupCheck: TaskStatus = editingTask
+      ? (status === 'completed' ? 'completed' : 'waiting')
+      : status;
+
+    if (
+      nextStatusForDupCheck !== 'completed' &&
+      hasDuplicateOpenWorkspaceTask(
+        tasks,
+        {
+          title: title.trim(),
+          projectId,
+          relatedRecord: relatedRecordValue,
+        },
+        editingTask?.id,
+      )
+    ) {
+      setTaskFormError('同じ名前の未完了タスクが既に存在します。既存タスクを更新するか別の名前を指定してください。');
+      return;
+    }
+
+    setTaskFormError('');
 
     let assignee: TaskItem['assignee'] = { type: 'human', name: '人間' };
     if (assigneeType === 'human') {
@@ -748,7 +793,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
         sourceCategory,
         dueDate: dueDate || undefined,
         taskKind,
-        relatedRecord: relatedRecordType === 'none' ? undefined : { type: relatedRecordType, id: relatedRecordId.trim() || undefined, label: relatedRecordLabel.trim() || undefined },
+        relatedRecord: relatedRecordValue,
         priority,
         status: nextStatus,
         completedAt: nextStatus === 'completed' ? (editingTask.completedAt || Date.now()) : undefined,
@@ -767,7 +812,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
         sourceCategory,
         dueDate: dueDate || undefined,
         taskKind,
-        relatedRecord: relatedRecordType === 'none' ? undefined : { type: relatedRecordType, id: relatedRecordId.trim() || undefined, label: relatedRecordLabel.trim() || undefined },
+        relatedRecord: relatedRecordValue,
         priority,
         status,
         assignee,
@@ -2211,10 +2256,18 @@ export const TasksView: React.FC<TasksViewProps> = ({
                     <input
                       type="text"
                       value={title}
-                      onChange={(e) => setTitle(e.target.value)}
+                      onChange={(e) => {
+                        setTitle(e.target.value);
+                        if (taskFormError) setTaskFormError('');
+                      }}
                       placeholder="例: コア機能の要件定義書を作成"
                       className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs"
                     />
+                    {taskFormError && (
+                      <p role="alert" className="mt-1.5 text-[11px] font-medium text-rose-600">
+                        {taskFormError}
+                      </p>
+                    )}
                   </div>
 
                   <div>

@@ -19,6 +19,7 @@ import {
 import { BusinessCategory, BUSINESS_CATEGORIES, ManagedContract, ManagedInvoice, ManagedToolAsset, ManagedProduct } from '../../types/matrix';
 import { Project, TaskItem, ApprovalItem } from '../../types/ai-president';
 import { monthJst, todayJst } from '../../utils/date';
+import { countProductsByStatus } from '../../utils/productSyncHelpers';
 
 interface CategoryHubViewProps {
   products: ManagedProduct[];
@@ -86,6 +87,7 @@ export const CategoryHubView: React.FC<CategoryHubViewProps> = ({
   const overdueInvoicesTotal = overdueInvoices.reduce((sum, invoice) => sum + grossAmount(invoice), 0);
   const activeContracts = contracts.filter(c => c.status === 'signed');
   const pendingApprovals = approvals.filter(a => a.status === 'pending');
+  const productCounts = countProductsByStatus(products);
 
   return (
     <div className="space-y-6">
@@ -250,7 +252,7 @@ export const CategoryHubView: React.FC<CategoryHubViewProps> = ({
                 </p>
               </div>
               <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-                商品数: {products.length}品目
+                取扱中: {productCounts.active}品目{productCounts.developing > 0 ? `（開発・モニター ${productCounts.developing}）` : ''}
               </span>
             </div>
 

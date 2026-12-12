@@ -18,7 +18,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Install dependencies
         run: |
@@ -36,3 +36,9 @@ jobs:
 
       - name: Build Application
         run: npm run build
+
+      - name: Type Check & Build HP
+        run: |
+          npm --prefix hp ci || npm --prefix hp install
+          ./hp/node_modules/.bin/tsc -p hp/tsconfig.json --noEmit
+          npm --prefix hp run build

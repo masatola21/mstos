@@ -18,6 +18,7 @@ import {
   resolveWebApplyDealPlanName,
   isGenericDocumentTitle,
 } from '../utils/crmPipelineFlow';
+import { findDuplicateSystemTaskMatch } from '../utils/taskDeduplication';
 
 interface PublicDocument {
   id: string;
@@ -512,16 +513,24 @@ export const PublicDocumentApplyView: React.FC<PublicDocumentApplyViewProps> = (
           }).eq('id', doc.leadId);
         }
 
-        // 社内タスク起票
+        // 社内タスク起票（同名重複を防止）
         try {
-          await supabase.from('tasks').insert({
-            title: `【🎉即時成約】${doc?.companyName || '顧客企業'} 様よりWeb申込・発注を受領しました`,
-            description: `書類「${doc?.title}」のWeb申込ボタンより発注が確定し、商談（${appliedDealId}）が即座に「成約」となりました。金額: ${totalAmount > 0 ? totalAmount.toLocaleString('ja-JP') + '円' : '未定'}。初回キックオフや契約締結手続きを進めてください。`,
-            status: 'todo',
-            priority: 'high',
-            due_date: todayStr,
-            created_at: nowIso,
-          });
+          const instantWonTitle = `【🎉即時成約】${doc?.companyName || '顧客企業'} 様よりWeb申込・発注を受領しました`;
+          const { data: existingOpenTasks } = await supabase
+            .from('tasks')
+            .select('id,title,status')
+            .neq('status', 'done')
+            .limit(100);
+          if (!findDuplicateSystemTaskMatch((existingOpenTasks || []) as any[], instantWonTitle)) {
+            await supabase.from('tasks').insert({
+              title: instantWonTitle,
+              description: `書類「${doc?.title}」のWeb申込ボタンより発注が確定し、商談（${appliedDealId}）が即座に「成約」となりました。金額: ${totalAmount > 0 ? totalAmount.toLocaleString('ja-JP') + '円' : '未定'}。初回キックオフや契約締結手続きを進めてください。`,
+              status: 'todo',
+              priority: 'high',
+              due_date: todayStr,
+              created_at: nowIso,
+            });
+          }
         } catch {
           // ignore task error
         }

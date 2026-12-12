@@ -26,6 +26,7 @@ import {
   buildEntityFilterOptions,
   matchesEntityFilter,
 } from '../../utils/entityFilter';
+import { resolveOutboxDisplayText } from '../../utils/lineMessageDisplay';
 
 export interface OutboxMessage {
   id: string;
@@ -44,6 +45,7 @@ export interface OutboxMessage {
   subject?: string | null;
   body_text?: string | null;
   body_html?: string | null;
+  line_message_payload?: Record<string, any> | null;
   status: 'draft' | 'awaiting_approval' | 'queued' | 'sending' | 'sent' | 'failed' | 'canceled';
   consent_basis?: string | null;
   error_message?: string | null;
@@ -122,6 +124,7 @@ export const CommunicationOutboxHistoryView: React.FC<Props> = () => {
   const [messages, setMessages] = useState<OutboxMessage[]>([]);
   const [contacts, setContacts] = useState<Record<string, { full_name: string; company_name?: string; company_id?: string | null; email?: string | null; line_user_id?: string | null }>>({});
   const [emailContacts, setEmailContacts] = useState<Record<string, { full_name: string; company_name?: string; company_id?: string | null; contact_id?: string | null }>>({});
+  const [lineContacts, setLineContacts] = useState<Record<string, { full_name: string; company_name?: string; company_id?: string | null; contact_id?: string | null }>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -146,7 +149,7 @@ export const CommunicationOutboxHistoryView: React.FC<Props> = () => {
     }
 
     try {
-      const [outboxRes, contactsRes, companiesRes, leadsRes, sendSettingsRes] = await Promise.all([
+      const [outboxRes, contactsRes, companiesRes, leadsRes, lineFriendsRes, sendSettingsRes] = await Promise.all([
         supabase
           .from('communication_outbox')
           .select('*')
@@ -155,6 +158,7 @@ export const CommunicationOutboxHistoryView: React.FC<Props> = () => {
         supabase.from('contacts').select('id, full_name, email, company_id, line_user_id'),
         supabase.from('companies').select('id, company_name'),
         supabase.from('leads').select('id, name, company_name, email, company_id, contact_id'),
+        supabase.from('line_friends').select('line_user_id, display_name, contact_id'),
         supabase.from('email_send_settings').select('sender_name, sender_email, reply_to_email').maybeSingle(),
       ]);
 
@@ -178,6 +182,7 @@ export const CommunicationOutboxHistoryView: React.FC<Props> = () => {
 
       const contactMap: Record<string, { full_name: string; company_name?: string; company_id?: string | null; email?: string | null; line_user_id?: string | null }> = {};
       const emailMap: Record<string, { full_name: string; company_name?: string; company_id?: string | null; contact_id?: string | null }> = {};
+      const lineMap: Record<string, { full_name: string; company_name?: string; company_id?: string | null; contact_id?: string | null }> = {};
 
       (leadsRes.data || []).forEach((ld: any) => {
         if (ld.email) {
@@ -208,10 +213,39 @@ export const CommunicationOutboxHistoryView: React.FC<Props> = () => {
             contact_id: ct.id,
           };
         }
+        if (ct.line_user_id) {
+          lineMap[String(ct.line_user_id).trim()] = {
+            full_name: ct.full_name,
+            company_name: info.company_name,
+            company_id: ct.company_id || null,
+            contact_id: ct.id,
+          };
+        }
+      });
+
+      (lineFriendsRes.data || []).forEach((lf: any) => {
+        const luid = String(lf.line_user_id || '').trim();
+        if (!luid) return;
+        const linkedContact = lf.contact_id ? contactMap[lf.contact_id] : null;
+        const existing = lineMap[luid];
+        const resolvedName = String(existing?.full_name || linkedContact?.full_name || lf.display_name || '').trim();
+        lineMap[luid] = {
+          full_name: resolvedName,
+          company_name: existing?.company_name || linkedContact?.company_name,
+          company_id: existing?.company_id || linkedContact?.company_id || null,
+          contact_id: existing?.contact_id || lf.contact_id || null,
+        };
+        if (lf.contact_id && contactMap[lf.contact_id] && !String(contactMap[lf.contact_id].full_name || '').trim() && lf.display_name) {
+          contactMap[lf.contact_id] = {
+            ...contactMap[lf.contact_id],
+            full_name: String(lf.display_name).trim(),
+          };
+        }
       });
 
       setContacts(contactMap);
       setEmailContacts(emailMap);
+      setLineContacts(lineMap);
       setMessages((outboxRes.data || []) as OutboxMessage[]);
       setLastUpdatedAt(new Date());
     } catch (err: any) {
@@ -342,22 +376,63 @@ export const CommunicationOutboxHistoryView: React.FC<Props> = () => {
     return res;
   }, [messages]);
 
+  const resolveOutboxContact = (m: OutboxMessage) => {
+    const contactById = m.recipient_contact_id ? contacts[m.recipient_contact_id] : null;
+    const emailLookup =
+      m.recipient_address && m.channel === 'email'
+        ? emailContacts[m.recipient_address.trim().toLowerCase()]
+        : null;
+    const lineLookup =
+      m.recipient_address && m.channel === 'line'
+        ? lineContacts[m.recipient_address.trim()]
+        : m.channel === 'line' && contactById?.line_user_id
+          ? lineContacts[contactById.line_user_id.trim()]
+          : null;
+    const fullName = String(
+      contactById?.full_name || lineLookup?.full_name || emailLookup?.full_name || '',
+    ).trim();
+    const companyName =
+      contactById?.company_name || lineLookup?.company_name || emailLookup?.company_name || undefined;
+    if (!fullName && !companyName) return null;
+    return {
+      full_name: fullName || (m.recipient_address || '宛先未指定'),
+      company_name: companyName,
+    };
+  };
+
+  const formatOutboxSubject = (m: OutboxMessage, contactInfo: { full_name: string; company_name?: string } | null): string => {
+    return resolveOutboxDisplayText(m.subject, {
+      contactFullName: contactInfo?.full_name,
+      companyName: contactInfo?.company_name,
+      isAlreadySent: m.status !== 'draft',
+    });
+  };
+
+  const formatOutboxBody = (m: OutboxMessage, contactInfo: { full_name: string; company_name?: string } | null): string => {
+    const rawBody =
+      m.body_text ||
+      (m.channel === 'line' && m.line_message_payload && typeof m.line_message_payload.altText === 'string'
+        ? m.line_message_payload.altText
+        : '');
+    return resolveOutboxDisplayText(rawBody, {
+      contactFullName: contactInfo?.full_name,
+      companyName: contactInfo?.company_name,
+      isAlreadySent: m.status !== 'draft',
+    });
+  };
+
   const entityOptions = useMemo(
     () =>
       buildEntityFilterOptions(
         messages.map((m) => {
-          const contactById = m.recipient_contact_id ? contacts[m.recipient_contact_id] : null;
-          const emailLookup = m.recipient_address && m.channel === 'email'
-            ? emailContacts[m.recipient_address.trim().toLowerCase()]
-            : null;
-          const contactInfo = contactById || emailLookup;
+          const contactInfo = resolveOutboxContact(m);
           return {
             companyName: contactInfo?.company_name || null,
             personName: contactInfo?.full_name || null,
           };
         }),
       ),
-    [messages, contacts, emailContacts],
+    [messages, contacts, emailContacts, lineContacts],
   );
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
@@ -382,11 +457,7 @@ export const CommunicationOutboxHistoryView: React.FC<Props> = () => {
         return false;
       }
 
-      const contactById = m.recipient_contact_id ? contacts[m.recipient_contact_id] : null;
-      const emailLookup = m.recipient_address && m.channel === 'email'
-        ? emailContacts[m.recipient_address.trim().toLowerCase()]
-        : null;
-      const contactInfo = contactById || emailLookup;
+      const contactInfo = resolveOutboxContact(m);
 
       if (!matchesEntityFilter(entityFilter, contactInfo?.company_name || null, contactInfo?.full_name || null)) {
         return false;
@@ -397,15 +468,15 @@ export const CommunicationOutboxHistoryView: React.FC<Props> = () => {
         const recipientText = (m.recipient_address || '').toLowerCase();
         const contactName = (contactInfo?.full_name || '').toLowerCase();
         const compName = (contactInfo?.company_name || '').toLowerCase();
-        const subjectText = (m.subject || '').toLowerCase();
-        const bodyText = (m.body_text || '').toLowerCase();
+        const subjectText = formatOutboxSubject(m, contactInfo).toLowerCase();
+        const bodyText = formatOutboxBody(m, contactInfo).toLowerCase();
         if (!recipientText.includes(q) && !contactName.includes(q) && !compName.includes(q) && !subjectText.includes(q) && !bodyText.includes(q)) {
           return false;
         }
       }
       return true;
     });
-  }, [messages, statusFilter, channelFilter, entityFilter, searchQuery, contacts, emailContacts]);
+  }, [messages, statusFilter, channelFilter, entityFilter, searchQuery, contacts, emailContacts, lineContacts]);
 
   return (
     <div className="space-y-5">
@@ -658,7 +729,9 @@ export const CommunicationOutboxHistoryView: React.FC<Props> = () => {
                     bg: 'bg-slate-100',
                     border: 'border-slate-200',
                   };
-                  const contactInfo = (msg.recipient_contact_id ? contacts[msg.recipient_contact_id] : null) || (msg.recipient_address ? emailContacts[msg.recipient_address.trim().toLowerCase()] : null);
+                  const contactInfo = resolveOutboxContact(msg);
+                  const displaySubject = formatOutboxSubject(msg, contactInfo);
+                  const displayBody = formatOutboxBody(msg, contactInfo);
                   const isSelected = selectedIds.has(msg.id);
 
                   return (
@@ -737,11 +810,11 @@ export const CommunicationOutboxHistoryView: React.FC<Props> = () => {
                             </span>
                           )}
                           <span className="font-semibold text-slate-900 truncate block">
-                            {msg.subject || (msg.body_text ? msg.body_text.slice(0, 30) : '件名なし')}
+                            {displaySubject || (displayBody ? displayBody.slice(0, 30) : '件名なし')}
                           </span>
                         </div>
                         <div className="text-[11px] text-slate-500 truncate">
-                          {msg.body_text ? msg.body_text.replace(/\s+/g, ' ').slice(0, 60) : '（本文なし）'}
+                          {displayBody ? displayBody.replace(/\s+/g, ' ').slice(0, 60) : '（本文なし）'}
                         </div>
                       </td>
 
@@ -849,7 +922,7 @@ export const CommunicationOutboxHistoryView: React.FC<Props> = () => {
                   <span className="text-slate-500 block text-[11px]">送信先 / 企業・担当者</span>
                   <div className="font-semibold text-slate-800">
                     {(() => {
-                      const c = (selectedMessage.recipient_contact_id ? contacts[selectedMessage.recipient_contact_id] : null) || (selectedMessage.recipient_address ? emailContacts[selectedMessage.recipient_address.trim().toLowerCase()] : null);
+                      const c = resolveOutboxContact(selectedMessage);
                       if (c) {
                         return (
                           <span>
@@ -1007,7 +1080,7 @@ export const CommunicationOutboxHistoryView: React.FC<Props> = () => {
                 <div>
                   <span className="text-slate-500 block font-semibold mb-1">件名</span>
                   <div className="p-2.5 rounded-xl border border-slate-200 bg-white font-bold text-slate-900 text-sm">
-                    {selectedMessage.subject}
+                    {formatOutboxSubject(selectedMessage, resolveOutboxContact(selectedMessage))}
                   </div>
                 </div>
               )}
@@ -1047,7 +1120,8 @@ export const CommunicationOutboxHistoryView: React.FC<Props> = () => {
                 </div>
 
                 {selectedMessage.channel === 'email' && selectedMessage.body_text ? (() => {
-                  const rawBody = selectedMessage.body_text || '';
+                  const selectedContact = resolveOutboxContact(selectedMessage);
+                  const rawBody = formatOutboxBody(selectedMessage, selectedContact);
                   const parsed = extractEmailFooterParts(rawBody);
                   const resolvedSenderEmail = String(
                     selectedMessage.sender_email || parsed.signatureEmail || defaultEmailSender.senderEmail
@@ -1081,7 +1155,7 @@ export const CommunicationOutboxHistoryView: React.FC<Props> = () => {
                   );
                 })() : (
                   <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 font-mono text-slate-800 leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto">
-                    {selectedMessage.body_text || '（プレビュー用テキストなし）'}
+                    {formatOutboxBody(selectedMessage, resolveOutboxContact(selectedMessage)) || '（プレビュー用テキストなし）'}
                   </div>
                 )}
               </div>

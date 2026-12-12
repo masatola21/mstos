@@ -24,6 +24,8 @@ import {
   loadDismissedLineAwaitingMap,
   saveDismissedLineAwaitingMap,
 } from '../../utils/inboxReadState';
+import { resolveLineDisplayBody } from '../../utils/lineMessageDisplay';
+import { computeLineFriendStats, deduplicateLineFriends } from '../../utils/lineFriendStats';
 
 type InboxMessage={id:string;line_event_id:string;direction:'inbound'|'outbound';contact_id:string|null;line_user_id:string;body:string;status:string;received_at:string};
 // 画面表示に影響しうる項目。これらが変わらなければ一覧を再描画しない。
@@ -57,6 +59,7 @@ type LineInboxCacheSnapshot = {
   messages: InboxMessage[];
   friends: Record<string, LineFriend>;
   contactsByLineUser: Record<string, string>;
+  contactNamesByLineUser?: Record<string, string>;
   rules: ReplyRule[];
   templates: ReplyTemplate[];
   tags: Tag[];
@@ -84,6 +87,7 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
   const [messages,setMessages]=useState<InboxMessage[]>(() => initialCache?.messages || []);
   const [friends,setFriends]=useState<Record<string,LineFriend>>(() => initialCache?.friends || {});
   const [contactsByLineUser,setContactsByLineUser]=useState<Record<string,string>>(() => initialCache?.contactsByLineUser || {});
+  const [contactNamesByLineUser,setContactNamesByLineUser]=useState<Record<string,string>>(() => initialCache?.contactNamesByLineUser || {});
   const [rules,setRules]=useState<ReplyRule[]>(() => initialCache?.rules || []);
   const [templates,setTemplates]=useState<ReplyTemplate[]>(() => initialCache?.templates || []);
   const [activeView,setActiveView]=useState<'inbox'|'templates'>('inbox');
@@ -236,7 +240,7 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
       db.from('line_channel_integrations').select('owner_id,bot_user_id,auto_reply_enabled').maybeSingle(),
       db.from('line_auto_reply_templates').select('*').order('created_at',{ascending:false}),
       db.from('line_friends').select('line_user_id,display_name,picture_url,contact_id,status,consent_status'),
-      db.from('contacts').select('id,line_user_id').not('line_user_id','is',null),
+      db.from('contacts').select('id,line_user_id,full_name').not('line_user_id','is',null),
       headersPromise.then((headers) =>
         fetch('/api/line/awaiting-dismissed', { headers })
           .then((res) => (res.ok ? res.json() : null))
@@ -266,20 +270,29 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
     let nextFriends: Record<string, LineFriend> = friends;
     if(fResult?.data){
       const map:Record<string,LineFriend>={};
-      for(const item of fResult.data as LineFriend[]){
+      for(const item of deduplicateLineFriends(fResult.data as LineFriend[])){
         if(item.line_user_id) map[item.line_user_id]=item;
       }
       nextFriends = map;
       setFriends(map);
     }
     let nextContactsByLineUser: Record<string, string> = contactsByLineUser;
+    let nextContactNamesByLineUser: Record<string, string> = contactNamesByLineUser;
     if(contactsRes?.data){
       const cMap:Record<string,string>={};
-      for(const c of contactsRes.data as {id:string;line_user_id:string}[]){
-        if(c.line_user_id) cMap[c.line_user_id]=c.id;
+      const nameMap:Record<string,string>={};
+      for(const c of contactsRes.data as {id:string;line_user_id:string;full_name?:string|null}[]){
+        if(c.line_user_id) {
+          cMap[c.line_user_id]=c.id;
+          if (c.full_name && String(c.full_name).trim()) {
+            nameMap[c.line_user_id] = String(c.full_name).trim();
+          }
+        }
       }
       nextContactsByLineUser = cMap;
+      nextContactNamesByLineUser = nameMap;
       setContactsByLineUser(cMap);
+      setContactNamesByLineUser(nameMap);
     }
     if (dismissedRes?.dismissedMap && typeof dismissedRes.dismissedMap === 'object') {
       const serverMap = dismissedRes.dismissedMap as Record<string, string>;
@@ -304,6 +317,7 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
       messages: nextMessages,
       friends: nextFriends,
       contactsByLineUser: nextContactsByLineUser,
+      contactNamesByLineUser: nextContactNamesByLineUser,
       rules: nextRules,
       templates: nextTemplates,
       tags: nextTags,
@@ -840,10 +854,18 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
       const response=await fetch('/api/communications/send',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({outboxId:outbox.id})});
       const result=await response.json().catch(()=>({}));
       if(!response.ok||result.status!=='sent')throw new Error(result.error||'返信を送信できませんでした。');
+      const resolvedBodyToSave =
+        typeof result.resolvedBodyText === 'string' && result.resolvedBodyText.trim()
+          ? result.resolvedBodyText
+          : resolveLineDisplayBody(replyDraft.trim(), {
+              friendDisplayName: currentFriend?.display_name,
+              contactFullName: contactNamesByLineUser[selectedLineUserId],
+              isAlreadySent: true,
+            });
       const {error:saveError}=await db.from('line_inbox_messages').upsert({
         owner_id:ownerId,line_event_id:'manual-'+outbox.id,direction:'outbound',contact_id:contactId,
-        line_user_id:selectedLineUserId,message_type:'text',body:replyDraft.trim(),status:'sent',received_at:new Date().toISOString(),
-      },{onConflict:'owner_id,line_event_id,direction',ignoreDuplicates:true});
+        line_user_id:selectedLineUserId,message_type:'text',body:resolvedBodyToSave,status:'sent',received_at:new Date().toISOString(),
+      },{onConflict:'owner_id,line_event_id,direction',ignoreDuplicates:false});
       if(saveError)throw saveError;
       if(dismissedAwaitingMap[selectedLineUserId]){
         const nextMap={...dismissedAwaitingMap};
@@ -984,7 +1006,11 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
                       >
                         <div className="whitespace-pre-wrap leading-relaxed">
                           <LinkifiedText
-                            text={message.body}
+                            text={resolveLineDisplayBody(message.body, {
+                              friendDisplayName: activeFriend?.display_name,
+                              contactFullName: contactNamesByLineUser[selectedLineUserId],
+                              isAlreadySent: true,
+                            })}
                             linkClassName={
                               isOutbound
                                 ? 'underline text-white hover:text-emerald-100 break-all'
@@ -1028,7 +1054,8 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
   if (chatOnly) {
     const isLineEffectivelyLinked = Boolean(integration || serverLineConfigured || serverLineBotUserId);
     const effectiveBotId = integration?.bot_user_id || serverLineBotUserId;
-    const effectiveFriendsCount = Math.max(Object.keys(friends).length, serverLineFriendsCount);
+    const friendStats = computeLineFriendStats(Object.values(friends));
+    const effectiveFriendsCount = hasLoadedRef.current ? friendStats.total : serverLineFriendsCount;
     return (
       <div className="space-y-4">
         {/* すっきりとした単一のツールバー */}
@@ -1291,8 +1318,9 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
                   const lastMsg = conversation.items[conversation.items.length - 1];
                   const isSelected = selectedLineUserId === conversation.lineUserId;
                   const friend = friends[conversation.lineUserId];
-                  const displayName = friend?.display_name || conversation.lineUserId;
-                  const hasCustomName = Boolean(friend?.display_name);
+                  const resolvedName = friend?.display_name || contactNamesByLineUser[conversation.lineUserId] || '';
+                  const displayName = resolvedName || conversation.lineUserId;
+                  const hasCustomName = Boolean(resolvedName);
                   const unreadCount = conversation.unreadCount;
 
                   return (
@@ -1349,7 +1377,13 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
                         )}
                         <div className="flex items-center justify-between gap-2 mt-1">
                           <div className={`truncate text-xs ${unreadCount > 0 || conversation.awaitingReply ? 'font-semibold text-slate-900' : 'text-slate-600'}`}>
-                            {lastMsg?.body || '（本文なし）'}
+                            {lastMsg?.body
+                              ? resolveLineDisplayBody(lastMsg.body, {
+                                  friendDisplayName: friend?.display_name,
+                                  contactFullName: contactNamesByLineUser[conversation.lineUserId],
+                                  isAlreadySent: true,
+                                })
+                              : '（本文なし）'}
                           </div>
                           {unreadCount > 0 && (
                             <span
@@ -1373,7 +1407,7 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
               <span className="text-slate-600">チャット履歴</span>
               {selectedLineUserId && (() => {
                 const activeFriend = friends[selectedLineUserId];
-                const activeName = activeFriend?.display_name || selectedLineUserId;
+                const activeName = activeFriend?.display_name || contactNamesByLineUser[selectedLineUserId] || selectedLineUserId;
                 return (
                   <div className="flex items-center gap-2">
                     <div className="flex items-center gap-2 max-w-[240px]">
@@ -1495,7 +1529,11 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
                         >
                           <div className="whitespace-pre-wrap leading-relaxed">
                             <LinkifiedText
-                              text={message.body}
+                              text={resolveLineDisplayBody(message.body, {
+                                friendDisplayName: activeFriend?.display_name,
+                                contactFullName: contactNamesByLineUser[selectedLineUserId],
+                                isAlreadySent: true,
+                              })}
                               linkClassName={
                                 isOutbound
                                   ? 'underline text-white hover:text-emerald-100 break-all'
@@ -1646,7 +1684,7 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
                 ) : (
                   visibleConversations.map((conversation) => {
                     const friend = friends[conversation.lineUserId];
-                    const displayName = friend?.display_name || conversation.lineUserId;
+                    const displayName = friend?.display_name || contactNamesByLineUser[conversation.lineUserId] || conversation.lineUserId;
                     const unreadCount = conversation.unreadCount;
                     return (
                       <button
@@ -1675,7 +1713,18 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
                             </span>
                           )}
                         </div>
-                        <div className={`truncate text-sm mt-0.5 ${unreadCount > 0 || conversation.awaitingReply ? 'font-bold text-slate-950' : 'font-medium text-slate-800'}`}>{conversation.items[conversation.items.length - 1]?.body || '（本文なし）'}</div>
+                        <div className={`truncate text-sm mt-0.5 ${unreadCount > 0 || conversation.awaitingReply ? 'font-bold text-slate-950' : 'font-medium text-slate-800'}`}>
+                          {(() => {
+                            const lastItem = conversation.items[conversation.items.length - 1];
+                            return lastItem?.body
+                              ? resolveLineDisplayBody(lastItem.body, {
+                                  friendDisplayName: friend?.display_name,
+                                  contactFullName: contactNamesByLineUser[conversation.lineUserId],
+                                  isAlreadySent: true,
+                                })
+                              : '（本文なし）';
+                          })()}
+                        </div>
                         <div className="text-[10px] text-slate-400 mt-1">{new Date(conversation.items[conversation.items.length - 1]?.received_at || '').toLocaleString()}</div>
                       </button>
                     );
@@ -1750,17 +1799,26 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
                     </div>
                   )}
                   <div className="mt-3 max-h-[420px] space-y-2 overflow-auto rounded-xl bg-slate-50 p-4 border border-slate-200">
-                    {activeConversation.items.map((message) => (
-                      <div
-                        key={message.id}
-                        className={'max-w-[85%] rounded-xl px-4 py-2 text-sm ' + (message.direction === 'outbound' ? 'ml-auto bg-emerald-600 text-white' : 'bg-white text-slate-900 border border-slate-200 shadow-xs')}
-                      >
-                        <div className="whitespace-pre-wrap leading-relaxed">{message.body}</div>
-                        <div className={`mt-1 text-[10px] ${message.direction === 'outbound' ? 'text-emerald-100' : 'text-slate-400'}`}>
-                          {new Date(message.received_at).toLocaleString()}
+                    {activeConversation.items.map((message) => {
+                      const activeFriend = friends[selectedLineUserId];
+                      return (
+                        <div
+                          key={message.id}
+                          className={'max-w-[85%] rounded-xl px-4 py-2 text-sm ' + (message.direction === 'outbound' ? 'ml-auto bg-emerald-600 text-white' : 'bg-white text-slate-900 border border-slate-200 shadow-xs')}
+                        >
+                          <div className="whitespace-pre-wrap leading-relaxed">
+                            {resolveLineDisplayBody(message.body, {
+                              friendDisplayName: activeFriend?.display_name,
+                              contactFullName: contactNamesByLineUser[selectedLineUserId],
+                              isAlreadySent: true,
+                            })}
+                          </div>
+                          <div className={`mt-1 text-[10px] ${message.direction === 'outbound' ? 'text-emerald-100' : 'text-slate-400'}`}>
+                            {new Date(message.received_at).toLocaleString()}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                   <div className="mt-3 flex gap-2">
                     <textarea

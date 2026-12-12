@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Loader2, RefreshCw, Search, Tag, Users, WifiOff, Trash2 } from 'lucide-react';
 import { getSupabase } from '../../lib/supabaseClient';
 import { InlineDeleteButton } from '../InlineDeleteButton';
+import { computeLineFriendStats, deduplicateLineFriends } from '../../utils/lineFriendStats';
 
 interface LineTag { id: string; name: string; color?: string | null; }
 interface Friend {
@@ -66,7 +67,7 @@ export const LineFriendManager: React.FC = () => {
       setLoading(false);
       return;
     }
-    const rawFriends = friendResult.data || [];
+    const rawFriends = deduplicateLineFriends(friendResult.data || []);
     const contactIds = [...new Set(rawFriends.map((f: any) => f.contact_id).filter(Boolean))];
     const contactResult = contactIds.length
       ? await supabase.from('contacts').select('id, full_name, email').in('id', contactIds)
@@ -249,7 +250,18 @@ export const LineFriendManager: React.FC = () => {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
         <section className="rounded-2xl border border-slate-800 bg-slate-900/70">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 p-4">
-            <div className="flex items-center gap-2 text-sm font-bold text-white"><Users className="h-4 w-4 text-emerald-400" />友だち一覧 <span className="text-xs font-normal text-slate-400">{friends.length}人</span></div>
+            <div className="flex items-center gap-2 text-sm font-bold text-white">
+              <Users className="h-4 w-4 text-emerald-400" />
+              友だち一覧{' '}
+              <span className="text-xs font-normal text-slate-400">
+                {(() => {
+                  const stats = computeLineFriendStats(friends);
+                  return stats.active !== stats.total
+                    ? `${stats.total}名（有効 ${stats.active}名）`
+                    : `${stats.total}名`;
+                })()}
+              </span>
+            </div>
             <div className="relative min-w-48 flex-1 sm:max-w-xs">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
               <input value={search} onChange={event => setSearch(event.target.value)} placeholder="名前・メール・タグで検索" className="w-full rounded-lg border border-slate-700 bg-slate-950 py-2 pl-9 pr-3 text-xs text-white outline-none focus:border-emerald-500" />
