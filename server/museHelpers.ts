@@ -12,6 +12,55 @@ import {
   inferRelatedServiceHrefFromText,
   normalizeRelatedServiceHref,
 } from '../src/utils/articleRelatedService.js';
+import {
+  DOCUMENT_TYPE_LABELS,
+  filterDocuments,
+  getDocumentStatusLabel,
+  normalizeDocumentStatus,
+  resolveDocumentContactName,
+  resolveEffectiveDocumentType,
+  summarizeOutboxByDocument,
+  type DocumentCompanyRef,
+  type DocumentContactRef,
+  type DocumentOutboxLog,
+  type DocumentRecordLike,
+  type DocumentStatusFilter,
+  type EffectiveDocumentType,
+} from '../src/utils/documentManagement.js';
+import {
+  extractDocVarTextFromHtml,
+  replacePlaceholderWithDocVar,
+} from '../src/utils/documentHtmlSync.js';
+import {
+  CORE_TEMPLATES,
+  getDynamicTemplateHtml,
+  getTemplateDefaultValues,
+  type InvoiceSubtype,
+  type PaymentMode,
+} from '../src/components/matrix/documentGenerators.js';
+import {
+  MULTILINE_KEYS as PROPOSAL_MULTILINE_KEYS,
+  PROPOSAL_DOCUMENT_TITLE,
+  defaultP5For,
+  defaultPaymentTermsFor,
+} from '../src/components/matrix/proposalTemplate.js';
+import {
+  PROPOSAL_VALID_DAYS,
+  addDaysToIsoDate,
+  kindFromPaymentMode,
+} from '../src/constants/proposalChapters.js';
+import {
+  calcProposalFees,
+  formatYen,
+  parseYen,
+} from '../src/utils/proposalFees.js';
+import {
+  calculateInstallmentAmounts,
+  calculateMilestoneAmounts,
+  getEndOfNextMonthDate,
+  getOneMonthLaterDate,
+} from '../src/utils/billingUtils.js';
+import { todayJst } from '../src/utils/date.js';
 
 export type MuseKeyScope = 'read' | 'write';
 
@@ -983,4 +1032,832 @@ export function normalizeMuseArticleDraftInput(
     },
   };
 }
+
+// =============================================================================
+// 重要書類（STEP 1〜5: 提案書・見積書・契約書・請求書・月次報告書）
+// =============================================================================
+
+export type MuseDocumentStepType =
+  | 'proposal'
+  | 'estimate'
+  | 'contract'
+  | 'invoice'
+  | 'monthly_report';
+
+export interface MuseDocumentDealRef {
+  id: string;
+  proposal_plan_name?: string | null;
+  total_amount?: number | null;
+  proposal_status?: string | null;
+  status?: string | null;
+}
+
+export interface RawMuseDocumentsPayload {
+  documents?: DocumentRecordLike[];
+  companies?: DocumentCompanyRef[];
+  contacts?: DocumentContactRef[];
+  deals?: MuseDocumentDealRef[];
+  outbox_history?: DocumentOutboxLog[];
+}
+
+export interface RawMuseDocumentDetailPayload {
+  document?: DocumentRecordLike | null;
+  company?: DocumentCompanyRef | null;
+  contact?: DocumentContactRef | null;
+  deal?: MuseDocumentDealRef | null;
+  outbox_history?: DocumentOutboxLog[];
+}
+
+const DOC_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DOC_EMAIL_RE = /^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/;
+
+const VALID_PAYMENT_MODES = new Set<PaymentMode>([
+  'lump_sum',
+  'retainer',
+  'milestone',
+  'installments_3',
+  'installments_6',
+  'hybrid_setup_retainer',
+]);
+
+const VALID_INVOICE_SUBTYPES = new Set<InvoiceSubtype>([
+  'lump_sum',
+  'retainer',
+  'deposit',
+  'completion',
+  'installment',
+  'hybrid_setup_retainer',
+]);
+
+const EXTRA_MULTILINE_DOC_KEYS = new Set<string>([
+  'monthly_summary',
+  'accomplishments',
+  'next_actions',
+  'bank_account_info',
+  'payment_terms',
+]);
+
+export function escapeDocumentHtml(raw: string): string {
+  return String(raw || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function sanitizeDocumentBodyHtml(rawHtml: string): string {
+  return String(rawHtml || '')
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<(iframe|object|embed|form|base|meta|link)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(iframe|object|embed|base|meta|link)\b[^>]*\/?>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/\s(href|src|action)\s*=\s*(?:"\s*(?:javascript|vbscript|data:text\/html)[^"]*"|'\s*(?:javascript|vbscript|data:text\/html)[^']*')/gi, ' $1="#"');
+}
+
+export function extractPlainTextFromDocumentHtml(html: string): string {
+  if (!html) return '';
+  return String(html)
+    .replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|h1|h2|h3|h4|h5|h6|li|tr|blockquote)>/gi, '\n')
+    .replace(/<(td|th)\b[^>]*>/gi, ' ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function formatDocDateJa(iso: string): string {
+  return iso ? iso.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$1年$2月$3日') : '';
+}
+
+function formatMaybeYen(raw: unknown): string {
+  if (raw === undefined || raw === null) return '';
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return formatYen(Math.max(0, Math.floor(raw)));
+  }
+  const s = String(raw).trim();
+  if (!s) return '';
+  if (/^\d+(?:\.\d+)?$/.test(s)) {
+    return formatYen(Math.max(0, Math.floor(Number(s))));
+  }
+  return s;
+}
+
+export function resolveMuseDocumentStepType(rawType: unknown): MuseDocumentStepType | null {
+  const s = String(rawType || '').trim().toLowerCase();
+  if (!s) return null;
+  if (s === 'proposal' || s === 'step1' || s === 'step_1' || s === 'tpl-proposal-report' || s === '提案書') {
+    return 'proposal';
+  }
+  if (s === 'estimate' || s === 'step2' || s === 'step_2' || s === 'tpl-unified-estimate' || s === '見積書' || s === '御見積書') {
+    return 'estimate';
+  }
+  if (s === 'contract' || s === 'step3' || s === 'step_3' || s === 'tpl-unified-contract' || s === '契約書' || s === '業務委託基本契約書') {
+    return 'contract';
+  }
+  if (s === 'invoice' || s === 'step4' || s === 'step_4' || s === 'tpl-unified-invoice' || s === '請求書' || s === '御請求書') {
+    return 'invoice';
+  }
+  if (
+    s === 'monthly_report' ||
+    s === 'monthly' ||
+    s === 'report' ||
+    s === 'step5' ||
+    s === 'step_5' ||
+    s === 'tpl-monthly-report-01' ||
+    s === '月次報告書' ||
+    s === '月次業務報告書'
+  ) {
+    return 'monthly_report';
+  }
+  return null;
+}
+
+function templateIdForStepType(stepType: MuseDocumentStepType): string {
+  switch (stepType) {
+    case 'proposal':
+      return 'tpl-proposal-report';
+    case 'estimate':
+      return 'tpl-unified-estimate';
+    case 'contract':
+      return 'tpl-unified-contract';
+    case 'invoice':
+      return 'tpl-unified-invoice';
+    case 'monthly_report':
+      return 'tpl-monthly-report-01';
+  }
+}
+
+function formatDocumentSummaryItem(
+  doc: DocumentRecordLike,
+  companies: DocumentCompanyRef[],
+  contacts: DocumentContactRef[],
+  deals: MuseDocumentDealRef[],
+  outboxMap: ReturnType<typeof summarizeOutboxByDocument>,
+) {
+  const effectiveType = resolveEffectiveDocumentType(doc);
+  const normStatus = normalizeDocumentStatus(doc.status);
+  const isFinalized = normStatus === 'approved' || normStatus === 'sent';
+  const company = doc.company_id ? companies.find((c) => c.id === doc.company_id) : undefined;
+  const deal = doc.deal_id ? deals.find((d) => d.id === doc.deal_id) : undefined;
+  const contactName = resolveDocumentContactName(doc, contacts);
+  const outbox = outboxMap[doc.id];
+
+  return {
+    id: doc.id,
+    title: doc.title || DOCUMENT_TYPE_LABELS[effectiveType] || '書類',
+    rawDocumentType: doc.document_type || null,
+    documentType: effectiveType,
+    documentTypeLabel: DOCUMENT_TYPE_LABELS[effectiveType],
+    rawStatus: doc.status || 'draft',
+    status: normStatus,
+    statusLabel: getDocumentStatusLabel(doc.status),
+    isFinalized,
+    pdfAvailable: isFinalized,
+    pdfPath: isFinalized ? `/api/muse/documents/${doc.id}/pdf` : null,
+    companyId: doc.company_id || null,
+    companyName: company?.company_name || null,
+    contactId: doc.contact_id || null,
+    contactName: contactName || null,
+    dealId: doc.deal_id || null,
+    dealName: deal?.proposal_plan_name || null,
+    leadId: doc.lead_id || null,
+    createdAt: doc.created_at || null,
+    updatedAt: doc.updated_at || doc.created_at || null,
+    sendHistorySummary: outbox
+      ? {
+          totalLogs: outbox.totalLogs,
+          sentCount: outbox.sentCount,
+          failedCount: outbox.failedCount,
+          emailSentCount: outbox.emailSentCount,
+          lineSentCount: outbox.lineSentCount,
+          lastSentAt: outbox.lastSentAt,
+        }
+      : {
+          totalLogs: 0,
+          sentCount: 0,
+          failedCount: 0,
+          emailSentCount: 0,
+          lineSentCount: 0,
+          lastSentAt: null,
+        },
+  };
+}
+
+export function buildDocumentsListFromRaw(
+  raw: RawMuseDocumentsPayload,
+  filters: {
+    type?: string;
+    status?: string;
+    companyName?: string;
+    companyId?: string;
+    q?: string;
+    limit?: number;
+  } = {},
+) {
+  const allDocs = Array.isArray(raw.documents) ? raw.documents : [];
+  const companies = Array.isArray(raw.companies) ? raw.companies : [];
+  const contacts = Array.isArray(raw.contacts) ? raw.contacts : [];
+  const deals = Array.isArray(raw.deals) ? raw.deals : [];
+  const outboxHistory = Array.isArray(raw.outbox_history) ? raw.outbox_history : [];
+  const outboxMap = summarizeOutboxByDocument(outboxHistory);
+
+  // SalesOperationsWorkspace と同一の全体カウント
+  const summaryCounts = {
+    total: allDocs.length,
+    draft: 0,
+    approved: 0,
+    sent: 0,
+    archived: 0,
+  };
+  const typeCounts: Record<EffectiveDocumentType, number> = {
+    proposal: 0,
+    estimate: 0,
+    contract: 0,
+    invoice: 0,
+    monthly_report: 0,
+    diagnosis_report: 0,
+    other: 0,
+  };
+  for (const doc of allDocs) {
+    summaryCounts[normalizeDocumentStatus(doc.status)] += 1;
+    typeCounts[resolveEffectiveDocumentType(doc)] += 1;
+  }
+
+  const rawStatus = String(filters.status || 'all').trim().toLowerCase();
+  const statusFilter: DocumentStatusFilter =
+    rawStatus === 'draft' || rawStatus === 'approved' || rawStatus === 'sent' || rawStatus === 'archived'
+      ? rawStatus
+      : 'all';
+
+  const rawType = String(filters.type || 'all').trim().toLowerCase();
+  const stepAlias = resolveMuseDocumentStepType(rawType);
+  const typeFilter: 'all' | EffectiveDocumentType =
+    rawType === 'all' || !rawType
+      ? 'all'
+      : stepAlias
+        ? stepAlias
+        : rawType === 'diagnosis_report' || rawType === 'other'
+          ? rawType
+          : 'all';
+
+  const q = String(filters.q || '').trim();
+  const companyNameNeedle = String(filters.companyName || '').trim().toLowerCase();
+  const companyIdFilter = String(filters.companyId || '').trim();
+  const limit = Math.max(1, Math.min(Number(filters.limit || 100) || 100, 300));
+
+  let filtered = filterDocuments(allDocs, companies, contacts, {
+    query: q,
+    statusFilter,
+    typeFilter,
+  });
+
+  if (companyIdFilter) {
+    filtered = filtered.filter((d) => String(d.company_id || '') === companyIdFilter);
+  }
+  if (companyNameNeedle) {
+    filtered = filtered.filter((d) => {
+      const compName = d.company_id
+        ? companies.find((c) => c.id === d.company_id)?.company_name || ''
+        : '';
+      return compName.toLowerCase().includes(companyNameNeedle);
+    });
+  }
+
+  const mapped = filtered
+    .slice(0, limit)
+    .map((doc) => formatDocumentSummaryItem(doc, companies, contacts, deals, outboxMap));
+
+  return {
+    total: filtered.length,
+    summaryCounts,
+    typeCounts,
+    documents: mapped,
+  };
+}
+
+export function buildDocumentDetailFromRaw(raw: RawMuseDocumentDetailPayload) {
+  const doc = raw.document;
+  if (!doc) return null;
+  const companies = raw.company ? [raw.company] : [];
+  const contacts = raw.contact ? [raw.contact] : [];
+  const deals = raw.deal ? [raw.deal] : [];
+  const outboxHistory = Array.isArray(raw.outbox_history) ? raw.outbox_history : [];
+  const outboxMap = summarizeOutboxByDocument(outboxHistory);
+
+  const base = formatDocumentSummaryItem(doc, companies, contacts, deals, outboxMap);
+  const safeHtml = sanitizeDocumentBodyHtml(doc.body_html || '');
+  const fields = extractDocVarTextFromHtml(safeHtml);
+  const bodyText = extractPlainTextFromDocumentHtml(safeHtml);
+
+  return {
+    ...base,
+    contactEmail: raw.contact?.email || null,
+    bodyHtml: safeHtml,
+    bodyText,
+    fields,
+    sendHistory: outboxHistory.map((ob) => ({
+      id: ob.id,
+      channel: ob.channel || 'email',
+      status: ob.status || 'sent',
+      recipientAddress: ob.recipient_address || null,
+      subject: ob.subject || null,
+      sentAt: ob.sent_at || null,
+      createdAt: ob.created_at || null,
+      errorMessage: ob.error_message || null,
+    })),
+  };
+}
+
+export interface NormalizedMuseDocumentDraft {
+  documentId: string | null;
+  documentType: MuseDocumentStepType;
+  templateId: string;
+  paymentMode: PaymentMode;
+  invoiceSubtype: InvoiceSubtype;
+  title: string;
+  summary: string;
+  companyId: string | null;
+  contactId: string | null;
+  dealId: string | null;
+  leadId: string | null;
+  fields: Record<string, string>;
+  items: Array<{ name: string; amount?: number; description?: string }>;
+  bodyHtml: string;
+  bodyText: string;
+}
+
+export const MUSE_DOCUMENT_STEP_SPECS = CORE_TEMPLATES.map((tpl) => ({
+  stepNum: tpl.stepNum,
+  type: tpl.type,
+  templateId: tpl.id,
+  title: tpl.title,
+  description: tpl.description,
+  variables: tpl.variables.map((v) => ({
+    key: v.key,
+    label: v.label,
+    defaultValue: v.defaultValue,
+  })),
+}));
+
+export function normalizeMuseDocumentDraftInput(
+  rawBody: Record<string, any> | null | undefined,
+): { ok: true; draft: NormalizedMuseDocumentDraft } | { ok: false; error: string } {
+  const body = rawBody && typeof rawBody === 'object' ? rawBody : {};
+
+  const stepType = resolveMuseDocumentStepType(
+    body.type ?? body.documentType ?? body.document_type ?? body.templateId ?? body.step,
+  );
+  if (!stepType) {
+    return {
+      ok: false,
+      error:
+        "type（documentType）は 'proposal'（STEP1）, 'estimate'（STEP2）, 'contract'（STEP3）, 'invoice'（STEP4）, 'monthly_report'（STEP5）のいずれかを指定してください。",
+    };
+  }
+
+  const templateId = templateIdForStepType(stepType);
+  const rawPaymentMode = String(body.paymentMode || 'lump_sum').trim() as PaymentMode;
+  const paymentMode: PaymentMode = VALID_PAYMENT_MODES.has(rawPaymentMode) ? rawPaymentMode : 'lump_sum';
+
+  const inferredInvoiceSubtype: InvoiceSubtype =
+    paymentMode === 'milestone'
+      ? 'deposit'
+      : paymentMode === 'installments_3' || paymentMode === 'installments_6'
+        ? 'installment'
+        : (paymentMode as InvoiceSubtype);
+  const rawInvoiceSubtype = String(body.invoiceSubtype || inferredInvoiceSubtype).trim() as InvoiceSubtype;
+  const invoiceSubtype: InvoiceSubtype = VALID_INVOICE_SUBTYPES.has(rawInvoiceSubtype)
+    ? rawInvoiceSubtype
+    : inferredInvoiceSubtype;
+
+  const documentId = body.documentId ? String(body.documentId).trim() : null;
+  if (documentId && !DOC_UUID_RE.test(documentId)) {
+    return { ok: false, error: 'documentId は有効なUUID形式で指定してください。' };
+  }
+
+  const companyId = body.companyId ? String(body.companyId).trim() : null;
+  const contactId = body.contactId ? String(body.contactId).trim() : null;
+  if (contactId && !DOC_UUID_RE.test(contactId)) {
+    return { ok: false, error: 'contactId は有効なUUID形式で指定してください。' };
+  }
+  const dealId = body.dealId ? String(body.dealId).trim() : null;
+  const leadId = body.leadId ? String(body.leadId).trim() : null;
+  if (leadId && !DOC_UUID_RE.test(leadId)) {
+    return { ok: false, error: 'leadId は有効なUUID形式で指定してください。' };
+  }
+
+  const today = todayJst();
+  const baseDefaults = getTemplateDefaultValues(templateId, today, paymentMode, invoiceSubtype);
+  // 提案書は「商談で決まった値のみ使用」だが、請求書/見積書等も指定値を優先して上書きする
+  const templateMeta = CORE_TEMPLATES.find((t) => t.id === templateId)!;
+  const allowedKeys = new Set<string>(templateMeta.variables.map((v) => v.key));
+  // テンプレート内部プレースホルダ用派生キーも許可
+  for (const extraKey of [
+    'initial_fee',
+    'initial_fee_tax',
+    'initial_fee_tax_included',
+    'monthly_fee',
+    'monthly_fee_tax',
+    'monthly_fee_tax_included',
+    'deposit_tax',
+    'deposit_total',
+    'completion_tax',
+    'completion_total',
+    'installment_subtotal',
+    'installment_tax',
+    'installment_total',
+    'installment_amount',
+    'client_name',
+    'sender_company',
+    'sender_rep',
+    'sender_address',
+  ]) {
+    allowedKeys.add(extraKey);
+  }
+
+  const rawItems = Array.isArray(body.items) ? body.items : [];
+  const items: Array<{ name: string; amount?: number; description?: string }> = rawItems
+    .filter((it: any) => it && typeof it === 'object' && String(it.name || it.title || '').trim())
+    .map((it: any) => ({
+      name: String(it.name || it.title || '').trim(),
+      amount: typeof it.amount === 'number' && Number.isFinite(it.amount) ? Math.floor(it.amount) : undefined,
+      description: it.description ? String(it.description).trim() : undefined,
+    }));
+
+  const rawFieldsObj: Record<string, any> = {
+    ...(body.variables && typeof body.variables === 'object' && !Array.isArray(body.variables) ? body.variables : {}),
+    ...(body.fields && typeof body.fields === 'object' && !Array.isArray(body.fields) ? body.fields : {}),
+  };
+
+  // トップレベルの便利指定もマージ（例: clientCompany, projectName, subtotalAmount など）
+  for (const key of allowedKeys) {
+    if (body[key] !== undefined && body[key] !== null && rawFieldsObj[key] === undefined) {
+      rawFieldsObj[key] = body[key];
+    }
+  }
+  const aliasPairs: Array<[string, string]> = [
+    ['clientCompany', 'client_company'],
+    ['clientName', 'client_name'],
+    ['clientRep', 'client_rep'],
+    ['clientAddress', 'client_address'],
+    ['projectName', 'project_name'],
+    ['proposalTitle', 'proposal_title'],
+    ['reportTitle', 'report_title'],
+    ['targetMonth', 'target_month'],
+    ['billingMonth', 'billing_month'],
+    ['invoiceNumber', 'invoice_number'],
+    ['issueDate', 'issue_date'],
+    ['dueDate', 'due_date'],
+    ['startDate', 'start_date'],
+    ['endDate', 'end_date'],
+    ['paymentTerms', 'payment_terms'],
+    ['bankAccountInfo', 'bank_account_info'],
+    ['subtotalAmount', 'subtotal_amount'],
+    ['taxAmount', 'tax_amount'],
+    ['totalAmount', 'total_amount'],
+    ['initialFee', 'initial_fee'],
+    ['monthlyFee', 'monthly_fee'],
+    ['monthlySummary', 'monthly_summary'],
+    ['nextActions', 'next_actions'],
+  ];
+  for (const [camel, snake] of aliasPairs) {
+    if (body[camel] !== undefined && body[camel] !== null && rawFieldsObj[snake] === undefined) {
+      rawFieldsObj[snake] = body[camel];
+    }
+  }
+
+  // items 配列から project_name / subtotal_amount を補完
+  if (items.length > 0) {
+    if (!rawFieldsObj.project_name) {
+      rawFieldsObj.project_name = items.map((i) => i.name).join('・');
+    }
+    if (!rawFieldsObj.proposal_title && stepType === 'estimate') {
+      rawFieldsObj.proposal_title = `${rawFieldsObj.project_name} 御見積書`;
+    }
+    const itemsSum = items.reduce((acc, it) => acc + (it.amount && it.amount > 0 ? it.amount : 0), 0);
+    if (itemsSum > 0 && rawFieldsObj.subtotal_amount === undefined) {
+      rawFieldsObj.subtotal_amount = itemsSum;
+    }
+  }
+
+  const fields: Record<string, string> = {};
+  if (stepType === 'proposal') {
+    // STEP 1 (提案書): defaults + 入力値の統合
+    const kind = kindFromPaymentMode(paymentMode);
+    const p5 = defaultP5For(kind);
+    fields.sender_company = '有限会社MST';
+    fields.sender_rep = '大橋真人';
+    fields.sender_address = '〒503-0981 岐阜県大垣市桧町127番地';
+    fields.issue_date = formatDocDateJa(today);
+    fields.due_date = formatDocDateJa(addDaysToIsoDate(today, PROPOSAL_VALID_DAYS));
+    fields.p5_requests = p5.requests;
+    fields.p5_prerequisites = p5.prerequisites;
+    fields.p5_exclusions = p5.exclusions;
+    fields.p6_payment_terms = defaultPaymentTermsFor(paymentMode);
+
+    for (const [k, v] of Object.entries(rawFieldsObj)) {
+      if (v === undefined || v === null) continue;
+      fields[k] = String(v);
+    }
+
+    // 費用フィールドを自動計算（明示指定がなければ計算値を入れる）
+    const initFee = parseYen(fields.p4_initial_fee);
+    const monFee = parseYen(fields.p4_monthly_fee);
+    const discount = parseYen(fields.p4_discount);
+    if (
+      fields.p4_initial_fee !== undefined ||
+      fields.p4_monthly_fee !== undefined ||
+      fields.p4_discount !== undefined
+    ) {
+      if (fields.p4_initial_fee !== undefined) fields.p4_initial_fee = formatYen(initFee);
+      if (fields.p4_monthly_fee !== undefined) fields.p4_monthly_fee = formatYen(monFee);
+      fields.p4_discount = formatYen(discount);
+      const calc = calcProposalFees({ initialFee: initFee, monthlyFee: monFee, discount });
+      if (!fields.p4_subtotal) fields.p4_subtotal = formatYen(calc.subtotal);
+      if (!fields.p4_tax) fields.p4_tax = formatYen(calc.tax);
+      if (!fields.p4_total) fields.p4_total = formatYen(calc.total);
+    }
+  } else {
+    // STEP 2〜5: テンプレートのデフォルトをベースに指定項目を上書き＆税額自動計算
+    Object.assign(fields, baseDefaults);
+    if (stepType === 'estimate' || stepType === 'contract' || stepType === 'invoice') {
+      // companyId 指定時、宛先企業名が未指定ならサンプル文字列をクリアして解決させる
+      if (companyId && !rawFieldsObj.client_company) {
+        fields.client_company = '';
+      }
+      if (contactId && !rawFieldsObj.client_name) {
+        fields.client_name = '';
+      }
+    }
+    if (stepType === 'invoice' && !rawFieldsObj.invoice_number) {
+      fields.invoice_number = `INV-${today.replace(/-/g, '')}-${String(Math.floor(100 + Math.random() * 900))}`;
+    }
+
+    for (const [k, v] of Object.entries(rawFieldsObj)) {
+      if (v === undefined || v === null) continue;
+      fields[k] = String(v);
+    }
+
+    // 金額系が指定されていれば消費税・税込・分割/手付残金を自動計算
+    const numericMoneyKeys = [
+      'subtotal_amount',
+      'tax_amount',
+      'total_amount',
+      'initial_fee',
+      'monthly_fee',
+      'deposit_subtotal',
+      'deposit_tax',
+      'deposit_total',
+      'completion_subtotal',
+      'completion_tax',
+      'completion_total',
+      'installment_subtotal',
+      'installment_tax',
+      'installment_total',
+      'installment_amount',
+      'total_project_amount',
+    ];
+    for (const mk of numericMoneyKeys) {
+      if (rawFieldsObj[mk] !== undefined) {
+        fields[mk] = formatMaybeYen(rawFieldsObj[mk]);
+      }
+    }
+
+    const hasInitOrMonthly = rawFieldsObj.initial_fee !== undefined || rawFieldsObj.monthly_fee !== undefined;
+    const initVal = parseYen(fields.initial_fee);
+    const monVal = parseYen(fields.monthly_fee);
+    if (rawFieldsObj.initial_fee !== undefined) {
+      const initTax = Math.floor(initVal * 0.1);
+      if (!rawFieldsObj.initial_fee_tax) fields.initial_fee_tax = formatYen(initTax);
+      if (!rawFieldsObj.initial_fee_tax_included) fields.initial_fee_tax_included = formatYen(initVal + initTax);
+    }
+    if (rawFieldsObj.monthly_fee !== undefined) {
+      const monTax = Math.floor(monVal * 0.1);
+      if (!rawFieldsObj.monthly_fee_tax) fields.monthly_fee_tax = formatYen(monTax);
+      if (!rawFieldsObj.monthly_fee_tax_included) fields.monthly_fee_tax_included = formatYen(monVal + monTax);
+    }
+
+    let subVal = parseYen(fields.subtotal_amount);
+    if (rawFieldsObj.subtotal_amount === undefined && hasInitOrMonthly) {
+      subVal =
+        paymentMode === 'hybrid_setup_retainer' || invoiceSubtype === 'hybrid_setup_retainer'
+          ? initVal + monVal
+          : paymentMode === 'retainer' || invoiceSubtype === 'retainer'
+            ? monVal
+            : initVal;
+      fields.subtotal_amount = formatYen(subVal);
+    }
+
+    if (rawFieldsObj.subtotal_amount !== undefined || hasInitOrMonthly) {
+      const taxVal = rawFieldsObj.tax_amount !== undefined ? parseYen(fields.tax_amount) : Math.floor(subVal * 0.1);
+      const totalVal = rawFieldsObj.total_amount !== undefined ? parseYen(fields.total_amount) : subVal + taxVal;
+      fields.tax_amount = formatYen(taxVal);
+      fields.total_amount = formatYen(totalVal);
+      if (rawFieldsObj.total_project_amount === undefined) {
+        fields.total_project_amount = formatYen(subVal);
+      }
+
+      if (paymentMode === 'milestone' || invoiceSubtype === 'deposit' || invoiceSubtype === 'completion') {
+        const depRatePct = Math.max(10, Math.min(90, Number(fields.deposit_rate || 50) || 50));
+        const ms = calculateMilestoneAmounts(subVal, depRatePct / 100);
+        if (!rawFieldsObj.deposit_rate) fields.deposit_rate = String(depRatePct);
+        if (!rawFieldsObj.completion_rate) fields.completion_rate = String(100 - depRatePct);
+        if (!rawFieldsObj.deposit_subtotal) fields.deposit_subtotal = formatYen(ms.depositSubtotal);
+        if (!rawFieldsObj.deposit_tax) fields.deposit_tax = formatYen(ms.depositTax);
+        if (!rawFieldsObj.deposit_total) fields.deposit_total = formatYen(ms.depositTotalWithTax);
+        if (!rawFieldsObj.completion_subtotal) fields.completion_subtotal = formatYen(ms.completionSubtotal);
+        if (!rawFieldsObj.completion_tax) fields.completion_tax = formatYen(ms.completionTax);
+        if (!rawFieldsObj.completion_total) fields.completion_total = formatYen(ms.completionTotalWithTax);
+      }
+
+      if (
+        paymentMode === 'installments_3' ||
+        paymentMode === 'installments_6' ||
+        invoiceSubtype === 'installment'
+      ) {
+        const count =
+          Number(fields.installment_count || (paymentMode === 'installments_6' ? 6 : 3)) || 3;
+        const inst = calculateInstallmentAmounts(subVal, count);
+        const instNum = Math.max(1, Math.min(count, Number(fields.installment_number || 1) || 1));
+        const targetInst = inst.installments[instNum - 1] || inst.installments[0];
+        if (!rawFieldsObj.installment_count) fields.installment_count = String(count);
+        if (!rawFieldsObj.installment_number) fields.installment_number = String(instNum);
+        if (targetInst) {
+          if (!rawFieldsObj.installment_subtotal) fields.installment_subtotal = formatYen(targetInst.subtotal);
+          if (!rawFieldsObj.installment_tax) fields.installment_tax = formatYen(targetInst.tax);
+          if (!rawFieldsObj.installment_total) fields.installment_total = formatYen(targetInst.totalWithTax);
+          if (!rawFieldsObj.installment_amount) fields.installment_amount = formatYen(targetInst.totalWithTax);
+        }
+      }
+    }
+
+    if (stepType === 'estimate' && !fields.due_date) {
+      fields.due_date = formatDocDateJa(getOneMonthLaterDate(today));
+    } else if (!fields.due_date) {
+      fields.due_date = formatDocDateJa(getEndOfNextMonthDate(today));
+    }
+  }
+
+  // 日付フィールドが YYYY-MM-DD で渡された場合も YYYY年MM月DD日 に整形
+  for (const dateKey of ['issue_date', 'due_date', 'start_date', 'end_date']) {
+    if (fields[dateKey] && /^\d{4}-\d{2}-\d{2}$/.test(fields[dateKey].trim())) {
+      fields[dateKey] = formatDocDateJa(fields[dateKey].trim());
+    }
+  }
+
+  const rawCustomHtml =
+    typeof body.bodyHtml === 'string' && body.bodyHtml.trim()
+      ? body.bodyHtml
+      : typeof body.html === 'string' && body.html.trim()
+        ? body.html
+        : '';
+
+  let renderedHtml = '';
+  if (rawCustomHtml) {
+    renderedHtml = sanitizeDocumentBodyHtml(rawCustomHtml);
+  } else {
+    let tplHtml = getDynamicTemplateHtml(templateId, paymentMode, invoiceSubtype);
+    tplHtml = tplHtml.replace(/\{\{apply_url\}\}/g, 'https://corp.mstcorp.info/docs/preview');
+
+    // 変数プレースホルダを data-doc-var 付きで安全に埋め込み
+    const allTemplateKeys = Array.from(new Set(Array.from(tplHtml.matchAll(/\{\{(\w+)\}\}/g)).map((m) => m[1])));
+    for (const key of allTemplateKeys) {
+      let val = fields[key] ?? '';
+      if (key === 'client_company' && !val && companyId) {
+        val = '__MUSE_COMPANY_NAME__';
+      } else if (key === 'client_name' && !val && contactId) {
+        val = '__MUSE_CONTACT_NAME__';
+      }
+      const isMultiline = PROPOSAL_MULTILINE_KEYS.has(key) || EXTRA_MULTILINE_DOC_KEYS.has(key);
+      const formattedHtml = isMultiline
+        ? escapeDocumentHtml(val).replace(/\n/g, '<br>')
+        : escapeDocumentHtml(val);
+      tplHtml = replacePlaceholderWithDocVar(tplHtml, key, formattedHtml);
+    }
+    renderedHtml = sanitizeDocumentBodyHtml(tplHtml);
+  }
+
+  const defaultTitle =
+    stepType === 'proposal'
+      ? fields.proposal_title
+        ? `${PROPOSAL_DOCUMENT_TITLE}（${fields.proposal_title}）`
+        : PROPOSAL_DOCUMENT_TITLE
+      : stepType === 'estimate'
+        ? fields.proposal_title || `${fields.project_name || ''} 御見積書`.trim()
+        : stepType === 'contract'
+          ? fields.project_name
+            ? `業務委託基本契約書（${fields.project_name}）`
+            : '業務委託基本契約書'
+          : stepType === 'invoice'
+            ? fields.project_name
+              ? `御請求書（${fields.project_name}）`
+              : '御請求書'
+            : fields.report_title || '月次業務報告書';
+
+  const title = String(body.title || '').trim() || defaultTitle;
+  const summary =
+    String(body.summary || '').trim() ||
+    `${templateMeta.stepNum} ${DOCUMENT_TYPE_LABELS[stepType]}「${title}」の下書き（承認後に確定・PDF化可能）`;
+
+  return {
+    ok: true,
+    draft: {
+      documentId,
+      documentType: stepType,
+      templateId,
+      paymentMode,
+      invoiceSubtype,
+      title,
+      summary,
+      companyId,
+      contactId,
+      dealId,
+      leadId,
+      fields,
+      items,
+      bodyHtml: renderedHtml,
+      bodyText: extractPlainTextFromDocumentHtml(renderedHtml),
+    },
+  };
+}
+
+export interface NormalizedMuseDocumentSendDraft {
+  documentId: string;
+  recipientEmail: string | null;
+  contactId: string | null;
+  companyId: string | null;
+  subject: string;
+  body: string;
+  attachPdf: boolean;
+  deliveryFormat: 'pdf_attachment' | 'web_link' | 'both';
+  title: string;
+  summary: string;
+}
+
+export function normalizeMuseDocumentSendDraftInput(
+  rawBody: Record<string, any> | null | undefined,
+): { ok: true; draft: NormalizedMuseDocumentSendDraft } | { ok: false; error: string } {
+  const body = rawBody && typeof rawBody === 'object' ? rawBody : {};
+  const documentId = String(body.documentId || '').trim();
+  if (!DOC_UUID_RE.test(documentId)) {
+    return { ok: false, error: '送信対象の documentId（UUID）を指定してください。' };
+  }
+
+  const recipientEmailRaw = String(body.recipientEmail || body.recipientAddress || '').trim();
+  if (recipientEmailRaw && !DOC_EMAIL_RE.test(recipientEmailRaw)) {
+    return { ok: false, error: 'recipientEmail のメールアドレス形式が不正です。' };
+  }
+
+  const contactId = body.contactId ? String(body.contactId).trim() : null;
+  if (contactId && !DOC_UUID_RE.test(contactId)) {
+    return { ok: false, error: 'contactId は有効なUUID形式で指定してください。' };
+  }
+  const companyId = body.companyId ? String(body.companyId).trim() : null;
+
+  const emailBody = String(body.body || '').trim();
+  if (!emailBody) {
+    return { ok: false, error: '送信メール本文（body）を指定してください。' };
+  }
+
+  const subject = String(body.subject || '').trim();
+  const attachPdf = body.attachPdf !== false;
+  const rawFormat = String(body.deliveryFormat || (attachPdf ? 'pdf_attachment' : 'web_link')).trim();
+  const deliveryFormat: 'pdf_attachment' | 'web_link' | 'both' =
+    rawFormat === 'web_link' || rawFormat === 'both' || rawFormat === 'pdf_attachment'
+      ? rawFormat
+      : attachPdf
+        ? 'pdf_attachment'
+        : 'web_link';
+
+  const title = String(body.title || '').trim() || `重要書類メール送信案 (${documentId.slice(0, 8)})`;
+  const summary =
+    String(body.summary || '').trim() ||
+    `${recipientEmailRaw || '担当者宛'} への重要書類メール送信案（承認後に送信・履歴記録）`;
+
+  return {
+    ok: true,
+    draft: {
+      documentId,
+      recipientEmail: recipientEmailRaw || null,
+      contactId,
+      companyId,
+      subject,
+      body: emailBody,
+      attachPdf,
+      deliveryFormat,
+      title,
+      summary,
+    },
+  };
+}
+
 

@@ -1,18 +1,28 @@
 import express, { type Request, type Response } from 'express';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { prepareEmailPayloadContent } from './emailFooter.js';
+import { generateDocumentPdf } from './pdfService.js';
+import { normalizeDocumentStatus } from '../src/utils/documentManagement.js';
 import {
   assertIsAnonSupabaseKey,
+  buildDocumentDetailFromRaw,
+  buildDocumentsListFromRaw,
   buildInboxItemsFromRaw,
   buildSalesDataFromRaw,
   buildSummaryFromRaw,
+  escapeDocumentHtml,
   extractMuseApiKeyFromHeaders,
   extractUserJwtFromHeaders,
   generateMuseApiKey,
   hashMuseApiKey,
   inferScopeFromMuseKeyPrefix,
   normalizeMuseArticleDraftInput,
+  normalizeMuseDocumentDraftInput,
+  normalizeMuseDocumentSendDraftInput,
+  sanitizeDocumentBodyHtml,
   type MuseKeyScope,
+  type RawMuseDocumentDetailPayload,
+  type RawMuseDocumentsPayload,
   type RawMuseInboxPayload,
   type RawMuseSalesPayload,
   type RawMuseSummaryPayload,
@@ -480,6 +490,94 @@ async function fetchUserSalesRaw(
   };
 }
 
+async function fetchUserDocumentsRaw(
+  userClient: SupabaseClient,
+  ownerId: string,
+  limit: number,
+): Promise<RawMuseDocumentsPayload> {
+  const [docsRes, companiesData, contactsData, dealsData, outboxRes] = await Promise.all([
+    userClient
+      .from('customer_documents')
+      .select('id,title,document_type,status,body_html,company_id,contact_id,lead_id,deal_id,diagnosis_id,created_at,updated_at')
+      .eq('owner_id', ownerId)
+      .order('created_at', { ascending: false })
+      .limit(limit),
+    runSchemaResilientList(
+      () => userClient.from('companies').select('id,company_name').limit(1000),
+      () => userClient.from('companies').select('id,company_name'),
+    ),
+    runSchemaResilientList(
+      () => userClient.from('contacts').select('id,company_id,full_name,email,line_user_id').limit(2000),
+      () => userClient.from('contacts').select('id,company_id,full_name,email,line_user_id'),
+    ),
+    runSchemaResilientList(
+      () => userClient.from('deals').select('id,proposal_plan_name,total_amount,proposal_status,status').limit(500),
+      () => userClient.from('deals').select('id,proposal_plan_name,total_amount,proposal_status'),
+    ),
+    userClient
+      .from('communication_outbox')
+      .select('id,document_id,channel,status,recipient_address,subject,sent_at,created_at,error_message')
+      .eq('owner_id', ownerId)
+      .not('document_id', 'is', null)
+      .order('created_at', { ascending: false })
+      .limit(500),
+  ]);
+
+  if (docsRes.error) {
+    throw docsRes.error;
+  }
+
+  return {
+    documents: docsRes.data || [],
+    companies: companiesData,
+    contacts: contactsData,
+    deals: dealsData,
+    outbox_history: outboxRes.data || [],
+  };
+}
+
+async function fetchUserDocumentDetailRaw(
+  userClient: SupabaseClient,
+  ownerId: string,
+  docId: string,
+): Promise<RawMuseDocumentDetailPayload | null> {
+  const { data: doc, error } = await userClient
+    .from('customer_documents')
+    .select('id,title,document_type,status,body_html,company_id,contact_id,lead_id,deal_id,diagnosis_id,created_at,updated_at')
+    .eq('id', docId)
+    .eq('owner_id', ownerId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!doc) return null;
+
+  const [compRes, contactRes, dealRes, outboxRes] = await Promise.all([
+    doc.company_id
+      ? userClient.from('companies').select('id,company_name').eq('id', doc.company_id).maybeSingle()
+      : Promise.resolve({ data: null }),
+    doc.contact_id
+      ? userClient.from('contacts').select('id,company_id,full_name,email,line_user_id').eq('id', doc.contact_id).maybeSingle()
+      : Promise.resolve({ data: null }),
+    doc.deal_id
+      ? userClient.from('deals').select('id,proposal_plan_name,total_amount,proposal_status,status').eq('id', doc.deal_id).maybeSingle()
+      : Promise.resolve({ data: null }),
+    userClient
+      .from('communication_outbox')
+      .select('id,document_id,channel,status,recipient_address,subject,sent_at,created_at,error_message')
+      .eq('owner_id', ownerId)
+      .eq('document_id', doc.id)
+      .order('created_at', { ascending: false })
+      .limit(100),
+  ]);
+
+  return {
+    document: doc,
+    company: (compRes as any)?.data || null,
+    contact: (contactRes as any)?.data || null,
+    deal: (dealRes as any)?.data || null,
+    outbox_history: outboxRes.data || [],
+  };
+}
+
 async function sendSingleResendEmail(params: {
   to: string;
   subject: string;
@@ -488,6 +586,8 @@ async function sendSingleResendEmail(params: {
   isTransactional?: boolean;
   emailSettings?: { sender_name?: string; sender_email?: string; reply_to_email?: string } | null;
   createEmailUnsubscribeUrl?: (contactId: string) => string;
+  embeddedHtmlSection?: string;
+  attachments?: Array<{ filename: string; content: string; content_type?: string }>;
 }): Promise<{
   providerMessageId: string;
   sentBodyText: string;
@@ -532,6 +632,7 @@ async function sendSingleResendEmail(params: {
     senderEmail: resolvedFrom,
     unsubscribeUrl,
     logoUrl: process.env.EMAIL_SIGNATURE_LOGO_URL,
+    embeddedHtmlSection: params.embeddedHtmlSection,
   });
 
   const response = await fetch('https://api.resend.com/emails', {
@@ -546,6 +647,7 @@ async function sendSingleResendEmail(params: {
       subject: params.subject,
       text: payloadContent.text,
       html: payloadContent.html,
+      ...(params.attachments && params.attachments.length > 0 ? { attachments: params.attachments } : {}),
       ...(unsubscribeUrl
         ? {
             headers: {
@@ -587,6 +689,7 @@ async function recordMuseSendArtifacts(
     p_sender_name?: string | null;
     p_sender_email?: string | null;
     p_reply_to_email?: string | null;
+    p_document_id?: string | null;
   },
 ): Promise<void> {
   const { error } = await client.rpc('muse_api_record_send_artifacts', args);
@@ -595,9 +698,16 @@ async function recordMuseSendArtifacts(
   if (
     error.code === 'PGRST202' ||
     msg.includes('Could not find the function') ||
-    msg.includes('sender_name')
+    msg.includes('sender_name') ||
+    msg.includes('document_id')
   ) {
-    const { p_sender_name: _sn, p_sender_email: _se, p_reply_to_email: _rt, ...legacyArgs } = args;
+    const {
+      p_sender_name: _sn,
+      p_sender_email: _se,
+      p_reply_to_email: _rt,
+      p_document_id: _di,
+      ...legacyArgs
+    } = args;
     const { error: fallbackErr } = await client.rpc('muse_api_record_send_artifacts', legacyArgs);
     if (fallbackErr) throw fallbackErr;
     return;
@@ -1379,6 +1489,156 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
     }
   });
 
+  // 重要書類一覧（種別・ステータス・会社名で絞り込み）
+  router.get('/api/muse/documents', async (req, res) => {
+    const auth = await resolveReadAuth(req, res);
+    if (!auth) return;
+
+    const type = String(req.query?.type || 'all').trim();
+    const status = String(req.query?.status || 'all').trim();
+    const companyName = String(req.query?.companyName ?? req.query?.company ?? '').trim();
+    const companyId = String(req.query?.companyId || '').trim();
+    const q = String(req.query?.q || '').trim();
+    const limit = Math.max(1, Math.min(Number(req.query?.limit || 100) || 100, 300));
+
+    try {
+      let raw: RawMuseDocumentsPayload;
+      if (auth.mode === 'muse_key') {
+        const { data, error } = await auth.anonClient.rpc('muse_api_get_documents', {
+          p_key_hash: auth.keyHash,
+          p_limit: 300,
+        });
+        if (error) return handleMuseError(res, error, '重要書類一覧の取得に失敗しました。');
+        raw = (data || {}) as RawMuseDocumentsPayload;
+      } else {
+        raw = await fetchUserDocumentsRaw(auth.userClient, auth.user.id, 300);
+      }
+
+      return res.json(
+        buildDocumentsListFromRaw(raw, {
+          type,
+          status,
+          companyName,
+          companyId,
+          q,
+          limit,
+        }),
+      );
+    } catch (err) {
+      return handleMuseError(res, err, '重要書類一覧の取得に失敗しました。');
+    }
+  });
+
+  // 重要書類詳細（本文・構造化項目・紐付け先・ステータス・送信履歴）
+  router.get('/api/muse/documents/:id', async (req, res) => {
+    const auth = await resolveReadAuth(req, res);
+    if (!auth) return;
+
+    const docId = String(req.params.id || '').trim();
+    if (!UUID_RE.test(docId)) {
+      return res.status(400).json({ error: '書類IDは有効なUUID形式で指定してください。' });
+    }
+
+    try {
+      let raw: RawMuseDocumentDetailPayload | null = null;
+      if (auth.mode === 'muse_key') {
+        const { data, error } = await auth.anonClient.rpc('muse_api_get_document', {
+          p_key_hash: auth.keyHash,
+          p_document_id: docId,
+        });
+        if (error) return handleMuseError(res, error, '重要書類の取得に失敗しました。');
+        raw = (data || null) as RawMuseDocumentDetailPayload | null;
+      } else {
+        raw = await fetchUserDocumentDetailRaw(auth.userClient, auth.user.id, docId);
+      }
+
+      if (!raw || !raw.document) {
+        return res.status(404).json({ error: '対象の重要書類が見つかりません。' });
+      }
+      return res.json({ document: buildDocumentDetailFromRaw(raw) });
+    } catch (err) {
+      return handleMuseError(res, err, '重要書類の取得に失敗しました。');
+    }
+  });
+
+  // 確定済み重要書類のPDF取得（approved / sent のみ許可）
+  router.get('/api/muse/documents/:id/pdf', async (req, res) => {
+    const auth = await resolveReadAuth(req, res);
+    if (!auth) return;
+
+    const docId = String(req.params.id || '').trim();
+    if (!UUID_RE.test(docId)) {
+      return res.status(400).json({ error: '書類IDは有効なUUID形式で指定してください。' });
+    }
+
+    try {
+      let raw: RawMuseDocumentDetailPayload | null = null;
+      if (auth.mode === 'muse_key') {
+        const { data, error } = await auth.anonClient.rpc('muse_api_get_document', {
+          p_key_hash: auth.keyHash,
+          p_document_id: docId,
+        });
+        if (error) return handleMuseError(res, error, 'PDF対象の重要書類を取得できませんでした。');
+        raw = (data || null) as RawMuseDocumentDetailPayload | null;
+      } else {
+        raw = await fetchUserDocumentDetailRaw(auth.userClient, auth.user.id, docId);
+      }
+
+      if (!raw || !raw.document) {
+        return res.status(404).json({ error: '対象の重要書類が見つかりません。' });
+      }
+
+      const normStatus = normalizeDocumentStatus(raw.document.status);
+      if (normStatus !== 'approved' && normStatus !== 'sent') {
+        return res.status(409).json({
+          error: '確定済み（approved / sent）の書類のみPDFを取得できます。下書きは承認・確定後にPDF化してください。',
+          status: normStatus,
+        });
+      }
+
+      const companyName = String(raw.company?.company_name || '').trim();
+      const pdfBuffer = await generateDocumentPdf(
+        {
+          id: raw.document.id,
+          title: raw.document.title || '書類',
+          document_type: raw.document.document_type ?? undefined,
+          body_html: raw.document.body_html || '',
+          created_at: raw.document.created_at,
+        },
+        companyName,
+      );
+
+      const safeTitle =
+        String(raw.document.title || 'document')
+          .replace(/[\r\n/\\:*?"<>|]/g, '_')
+          .trim() || 'document';
+      const encodedFilename = encodeURIComponent(`${safeTitle}.pdf`);
+
+      if (String(req.query?.format || '').trim().toLowerCase() === 'base64') {
+        return res.json({
+          documentId: raw.document.id,
+          title: raw.document.title || '書類',
+          status: normStatus,
+          filename: `${safeTitle}.pdf`,
+          contentType: 'application/pdf',
+          sizeBytes: pdfBuffer.length,
+          base64: pdfBuffer.toString('base64'),
+        });
+      }
+
+      const isDownload = req.query?.download === '1' || req.query?.download === 'true';
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        `${isDownload ? 'attachment' : 'inline'}; filename="document.pdf"; filename*=UTF-8''${encodedFilename}`,
+      );
+      res.setHeader('Cache-Control', 'no-store');
+      return res.send(pdfBuffer);
+    } catch (err) {
+      return handleMuseError(res, err, 'PDFの生成に失敗しました。');
+    }
+  });
+
   router.get('/api/muse/queue', async (req, res) => {
     const auth = await resolveReadAuth(req, res);
     if (!auth) return;
@@ -1478,7 +1738,9 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
         | 'automation_rule_change'
         | 'article_publish'
         | 'knowledge_create'
-        | 'knowledge_update';
+        | 'knowledge_update'
+        | 'document_create'
+        | 'document_send';
       title: string;
       summary: string;
       targetRef: Record<string, any>;
@@ -1735,6 +1997,78 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
     });
   });
 
+  // 2-6. 重要書類の下書き作成（承認後に確定・PDF化可能）
+  router.post('/api/muse/drafts/document', async (req, res) => {
+    const normalized = normalizeMuseDocumentDraftInput(req.body);
+    if (!normalized.ok) {
+      return res.status(400).json({ error: normalized.error });
+    }
+    const draft = normalized.draft;
+    const actionLabel = draft.documentId ? '重要書類更新案' : '重要書類作成案';
+
+    return createDraftQueueItem(req, res, {
+      actionType: 'document_create',
+      title: `${actionLabel}: ${draft.title}`,
+      summary: draft.summary,
+      targetRef: {
+        documentId: draft.documentId,
+        documentType: draft.documentType,
+        templateId: draft.templateId,
+        companyId: draft.companyId,
+        contactId: draft.contactId,
+        dealId: draft.dealId,
+        leadId: draft.leadId,
+      },
+      draftPayload: {
+        documentId: draft.documentId,
+        documentType: draft.documentType,
+        templateId: draft.templateId,
+        paymentMode: draft.paymentMode,
+        invoiceSubtype: draft.invoiceSubtype,
+        title: draft.title,
+        companyId: draft.companyId,
+        contactId: draft.contactId,
+        dealId: draft.dealId,
+        leadId: draft.leadId,
+        fields: draft.fields,
+        items: draft.items,
+        bodyHtml: draft.bodyHtml,
+        bodyText: draft.bodyText,
+      },
+    });
+  });
+
+  // 2-7. 確定済み重要書類のメール送信下書き作成（承認後にPDF添付メール送信＋履歴記録）
+  router.post('/api/muse/drafts/document-send', async (req, res) => {
+    const normalized = normalizeMuseDocumentSendDraftInput(req.body);
+    if (!normalized.ok) {
+      return res.status(400).json({ error: normalized.error });
+    }
+    const draft = normalized.draft;
+
+    return createDraftQueueItem(req, res, {
+      actionType: 'document_send',
+      title: draft.title,
+      summary: draft.summary,
+      targetRef: {
+        documentId: draft.documentId,
+        companyId: draft.companyId,
+        contactId: draft.contactId,
+        recipientEmail: draft.recipientEmail,
+      },
+      draftPayload: {
+        documentId: draft.documentId,
+        recipientEmail: draft.recipientEmail,
+        contactId: draft.contactId,
+        companyId: draft.companyId,
+        subject: draft.subject,
+        body: draft.body,
+        attachPdf: draft.attachPdf,
+        deliveryFormat: draft.deliveryFormat,
+      },
+    });
+  });
+
   // ===========================================================================
   // 3. 承認・却下エンドポイント（OSログインユーザー専用・APIキーでは承認不可）
   // ===========================================================================
@@ -1968,6 +2302,153 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
           throw new Error('送信可能な宛先が0件でした（配信停止済みまたは連絡先未設定）。');
         }
         externalResult = { channel, sentCount, skippedCount, details };
+      } else if (queueItem?.action_type === 'document_send') {
+        if (killSwitchPaused) {
+          throw new Error(`自動配信・送信の緊急停止（キルスイッチ）が有効のため書類送信を中止しました: ${killSwitchReason}`);
+        }
+        const doc = ((prepData as any)?.document || null) as Record<string, any> | null;
+        const docCompanyName = String((prepData as any)?.document_company_name || '').trim();
+        const docContact = ((prepData as any)?.document_contact || null) as Record<string, any> | null;
+
+        if (!doc || !doc.id) {
+          throw new Error('送信対象の重要書類が見つかりません。');
+        }
+        const docNormStatus = normalizeDocumentStatus(doc.status);
+        if (docNormStatus !== 'approved' && docNormStatus !== 'sent') {
+          throw new Error('確定済み（approved / sent）の重要書類のみ送信できます。下書きは先に承認・確定してください。');
+        }
+
+        const toEmail = String(payload.recipientEmail || payload.recipientAddress || docContact?.email || '').trim();
+        if (!EMAIL_RE.test(toEmail)) {
+          throw new Error(`送信先メールアドレスが未設定または不正です (${toEmail || '空'})`);
+        }
+
+        const resolvedContactId =
+          payload.contactId && UUID_RE.test(String(payload.contactId))
+            ? String(payload.contactId)
+            : doc.contact_id && UUID_RE.test(String(doc.contact_id))
+              ? String(doc.contact_id)
+              : null;
+        const resolvedCompanyId =
+          payload.companyId && UUID_RE.test(String(payload.companyId))
+            ? String(payload.companyId)
+            : doc.company_id && UUID_RE.test(String(doc.company_id))
+              ? String(doc.company_id)
+              : null;
+
+        const subject = String(payload.subject || '').trim() || `【重要書類のご案内】${doc.title || '書類'}`;
+        const bodyText = String(payload.body || '').trim();
+        if (!bodyText) {
+          throw new Error('送信メール本文が空のため送信できません。');
+        }
+
+        const attachPdf = payload.attachPdf !== false;
+        const deliveryFormat = String(
+          payload.deliveryFormat || (attachPdf ? 'pdf_attachment' : 'web_link'),
+        ).trim();
+
+        const attachments: Array<{ filename: string; content: string; content_type?: string }> = [];
+        const safeTitle =
+          String(doc.title || 'document')
+            .replace(/[\r\n/\\:*?"<>|]/g, '_')
+            .trim() || 'document';
+        if (attachPdf || deliveryFormat === 'pdf_attachment' || deliveryFormat === 'both') {
+          const pdfBuffer = await generateDocumentPdf(
+            {
+              id: String(doc.id),
+              title: String(doc.title || '書類'),
+              document_type: doc.document_type,
+              body_html: doc.body_html || '',
+              created_at: doc.created_at,
+            },
+            docCompanyName,
+          );
+          attachments.push({
+            filename: `${safeTitle}.pdf`,
+            content: pdfBuffer.toString('base64'),
+            content_type: 'application/pdf',
+          });
+        }
+
+        let embeddedHtmlSection = '';
+        if (deliveryFormat === 'web_link' || deliveryFormat === 'both') {
+          let docBaseUrl = 'https://corp.mstcorp.info';
+          const candidateBase = String(process.env.PUBLIC_APP_URL || process.env.APP_URL || '').trim();
+          if (candidateBase) {
+            try {
+              const parsed = new URL(candidateBase);
+              if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+                docBaseUrl = parsed.origin;
+              }
+            } catch {
+              // ignore invalid env URL and keep canonical base URL
+            }
+          }
+          const docIdEnc = encodeURIComponent(String(doc.id));
+          const viewUrl = `${docBaseUrl}/docs/${docIdEnc}`;
+          const pdfDlUrl = `${docBaseUrl}/api/public/documents/${docIdEnc}/pdf?download=1`;
+          const escapedTitle = escapeDocumentHtml(String(doc.title || '書類'));
+          const safeDocBodyHtml = sanitizeDocumentBodyHtml(String(doc.body_html || ''))
+            .replace(/https?:\/\/[^"'\s]+\/(?:apply|docs)\/preview|\/(?:apply|docs)\/preview/g, `${viewUrl}#apply-cta-section`);
+
+          embeddedHtmlSection = [
+            '<div style="margin:24px 0 12px 0;border:1px solid #cbd5e1;border-radius:12px;overflow:hidden;background-color:#ffffff;">',
+            '  <div style="background-color:#f8fafc;border-bottom:1px solid #e2e8f0;padding:14px 18px;">',
+            `    <div style="font-size:13px;font-weight:700;color:#0f172a;margin:0 0 10px 0;">送付書類：${escapedTitle}</div>`,
+            '    <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">',
+            '      <tr>',
+            '        <td style="padding:0 8px 0 0;">',
+            `          <a href="${viewUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:8px 16px;border-radius:7px;background-color:#059669;color:#ffffff;text-decoration:none;font-size:12px;font-weight:700;">Web上で内容を確認</a>`,
+            '        </td>',
+            '        <td style="padding:0;">',
+            `          <a href="${pdfDlUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:8px 16px;border-radius:7px;background-color:#ffffff;border:1px solid #cbd5e1;color:#0f172a;text-decoration:none;font-size:12px;font-weight:700;">PDFをダウンロード</a>`,
+            '        </td>',
+            '      </tr>',
+            '    </table>',
+            '  </div>',
+            `  <div style="padding:20px;background-color:#ffffff;color:#0f172a;font-size:13px;line-height:1.7;">${safeDocBodyHtml}</div>`,
+            '</div>',
+          ].join('\n');
+        }
+
+        const { providerMessageId, sentBodyText, senderName, senderEmail, replyToEmail } = await sendSingleResendEmail({
+          to: toEmail,
+          subject,
+          bodyText,
+          contactId: resolvedContactId,
+          isTransactional: true,
+          emailSettings,
+          embeddedHtmlSection: embeddedHtmlSection || undefined,
+          attachments: attachments.length > 0 ? attachments : undefined,
+          createEmailUnsubscribeUrl: deps.createEmailUnsubscribeUrl,
+        });
+
+        await recordMuseSendArtifacts(client, {
+          p_key_hash: keyHashArg,
+          p_channel: 'email',
+          p_contact_id: resolvedContactId,
+          p_company_id: resolvedCompanyId,
+          p_recipient_address: toEmail,
+          p_subject: subject,
+          p_body_text: sentBodyText,
+          p_source_type: 'customer_document',
+          p_provider_message_id: providerMessageId,
+          p_prospect_id: null,
+          p_sender_name: senderName,
+          p_sender_email: senderEmail,
+          p_reply_to_email: replyToEmail,
+          p_document_id: String(doc.id),
+        });
+
+        externalResult = {
+          channel: 'email',
+          documentId: String(doc.id),
+          title: String(doc.title || ''),
+          recipientAddress: toEmail,
+          providerMessageId,
+          pdfAttached: attachments.length > 0,
+          deliveryFormat,
+        };
       }
     } catch (sendErr: any) {
       externalError = sendErr?.message || '送信処理でエラーが発生しました。';

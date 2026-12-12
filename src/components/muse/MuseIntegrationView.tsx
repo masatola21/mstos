@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { getAuthHeaders } from '../../lib/supabaseClient';
 import { formatJapaneseDateTime } from '../../utils/date';
+import { CORE_TEMPLATES } from '../matrix/documentGenerators';
 
 type SubTab = 'queue' | 'keys' | 'logs' | 'docs';
 type QueueFilterStatus = 'all' | 'pending' | 'approved' | 'executed' | 'rejected' | 'failed';
@@ -40,7 +41,9 @@ interface MuseQueueItem {
     | 'automation_rule_change'
     | 'article_publish'
     | 'knowledge_create'
-    | 'knowledge_update';
+    | 'knowledge_update'
+    | 'document_create'
+    | 'document_send';
   title: string;
   summary: string;
   target_ref: Record<string, any>;
@@ -105,6 +108,8 @@ const ACTION_TYPE_LABEL: Record<string, string> = {
   article_publish: '記事投稿・予約',
   knowledge_create: '社内ナレッジ追加',
   knowledge_update: '社内ナレッジ更新',
+  document_create: '重要書類作成・確定',
+  document_send: '重要書類メール送信',
 };
 
 const QUEUE_STATUS_META: Record<
@@ -373,6 +378,9 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
       );
       if (executeNow) {
         window.dispatchEvent(new Event('mst:crm-data-changed'));
+        if (item.action_type === 'document_create' || item.action_type === 'document_send') {
+          window.dispatchEvent(new CustomEvent('mst:documents-changed'));
+        }
         onKnowledgeOrRuleApplied?.(item.action_type);
       }
       await loadAll();
@@ -420,6 +428,9 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
       if (!res.ok) throw new Error(json.error || '実行処理に失敗しました。');
       setSuccessMsg(`「${item.title}」を実行しました。`);
       window.dispatchEvent(new Event('mst:crm-data-changed'));
+      if (item.action_type === 'document_create' || item.action_type === 'document_send') {
+        window.dispatchEvent(new CustomEvent('mst:documents-changed'));
+      }
       onKnowledgeOrRuleApplied?.(item.action_type);
       await loadAll();
     } catch (err: any) {
@@ -606,7 +617,7 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
 
           {filteredQueueItems.length === 0 ? (
             <div className="rounded-lg border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
-              該当する承認キューアイテムはありません。Museからの書き込み提案（返信案・営業アプローチ・ルール変更・記事・ナレッジ）がここに登録されます。
+              該当する承認キューアイテムはありません。Museからの書き込み提案（返信案・営業アプローチ・重要書類の作成/送信・ルール変更・記事・ナレッジ）がここに登録されます。
             </div>
           ) : (
             <div className="space-y-3">
@@ -897,6 +908,93 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                         )}
                         <pre className="whitespace-pre-wrap font-sans text-xs text-slate-800 bg-white border border-slate-200 rounded p-2.5 max-h-48 overflow-y-auto">
                           {String(payload.body || payload.content || '')}
+                        </pre>
+                      </div>
+                    )}
+
+                    {item.action_type === 'document_create' && (
+                      <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5 text-xs">
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-slate-600">
+                          <span>
+                            書類種別: <strong className="text-slate-900">{String(payload.documentType || '—')}</strong>
+                          </span>
+                          <span>
+                            タイトル: <strong className="text-slate-900">{String(payload.title || '—')}</strong>
+                          </span>
+                          {payload.paymentMode && (
+                            <span>
+                              支払条件: <strong className="font-mono text-slate-900">{String(payload.paymentMode)}</strong>
+                            </span>
+                          )}
+                          {payload.companyId && (
+                            <span className="font-mono">
+                              会社ID: <strong className="text-slate-900">{String(payload.companyId)}</strong>
+                            </span>
+                          )}
+                          {payload.contactId && (
+                            <span className="font-mono">
+                              担当者ID: <strong className="text-slate-900">{String(payload.contactId).slice(0, 8)}</strong>
+                            </span>
+                          )}
+                          {payload.dealId && (
+                            <span className="font-mono">
+                              商談ID: <strong className="text-slate-900">{String(payload.dealId)}</strong>
+                            </span>
+                          )}
+                        </div>
+                        {payload.beforeState && (
+                          <div className="rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
+                            既存書類（ID: <span className="font-mono">{String(payload.beforeState.id || payload.documentId)}</span> / 現在の状態: {String(payload.beforeState.status || 'draft')}）を更新して確定します
+                          </div>
+                        )}
+                        {payload.fields && typeof payload.fields === 'object' && (
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5 rounded border border-slate-200 bg-white p-2.5 text-[11px] text-slate-700">
+                            {Object.entries(payload.fields as Record<string, any>)
+                              .filter(([, v]) => v !== undefined && v !== null && String(v).trim() !== '')
+                              .slice(0, 16)
+                              .map(([k, v]) => (
+                                <div key={k} className="truncate">
+                                  <span className="font-mono font-semibold text-slate-500">{k}: </span>
+                                  <span className="text-slate-900">{String(v)}</span>
+                                </div>
+                              ))}
+                          </div>
+                        )}
+                        {payload.bodyText && (
+                          <pre className="whitespace-pre-wrap font-sans text-xs text-slate-800 bg-white border border-slate-200 rounded p-2.5 max-h-48 overflow-y-auto">
+                            {String(payload.bodyText)}
+                          </pre>
+                        )}
+                      </div>
+                    )}
+
+                    {item.action_type === 'document_send' && (
+                      <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-slate-600">
+                          <span>
+                            対象書類: <strong className="text-slate-900">{String(payload.documentTitle || item.target_ref?.documentTitle || payload.documentId)}</strong>
+                          </span>
+                          <span>
+                            宛先: <strong className="font-mono text-slate-900">{String(payload.recipientEmail || payload.recipientAddress || 'CRM連絡先から解決')}</strong>
+                          </span>
+                          {payload.subject && (
+                            <span>
+                              件名: <strong className="text-slate-900">{String(payload.subject)}</strong>
+                            </span>
+                          )}
+                          <span>
+                            送付形式:{' '}
+                            <strong className="text-slate-900">
+                              {payload.deliveryFormat === 'both'
+                                ? 'PDF添付 + Webプレビュー'
+                                : payload.deliveryFormat === 'web_link'
+                                  ? 'Webプレビュー'
+                                  : 'PDF添付'}
+                            </strong>
+                          </span>
+                        </div>
+                        <pre className="whitespace-pre-wrap font-sans text-xs text-slate-800 bg-white border border-slate-200 rounded p-2.5 max-h-48 overflow-y-auto">
+                          {String(payload.body || '')}
                         </pre>
                       </div>
                     )}
@@ -1354,11 +1452,16 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                     ['P1 · read', 'GET /api/muse/sales/leads | prospects | deals', 'リード・開拓リスト＆送信履歴・商談進捗'],
                     ['P1 · read', 'GET /api/muse/rules', '自動送信ルール一覧（MAシナリオ / AIルール / LINE自動返信）'],
                     ['P1 · read', 'GET /api/muse/knowledge & /api/muse/knowledge/:id', '社内ナレッジ検索・一覧・本文取得'],
+                    ['P1 · read', 'GET /api/muse/documents', '重要書類一覧取得（type / status / companyName / companyId / q で絞込・画面集計と一致）'],
+                    ['P1 · read', 'GET /api/muse/documents/:id', '重要書類詳細取得（本文HTML/テキスト・構造化項目・紐付け先・ステータス・送信履歴）'],
+                    ['P1 · read', 'GET /api/muse/documents/:id/pdf', '確定済み書類（approved / sent）のPDFバイナリ取得（?download=1 / ?format=base64 対応・下書きは409）'],
                     ['P2 · write', 'POST /api/muse/drafts/reply', '受信トレイ返信（LINE/メール）の下書き作成'],
                     ['P2 · write', 'POST /api/muse/drafts/sales-outreach', '営業アプローチ下書き作成（送信先リスト解決・確認付）'],
                     ['P2 · write', 'POST /api/muse/drafts/rule-change', '自動送信ルール変更案の作成（beforeState保存）'],
                     ['P2 · write', 'POST /api/muse/drafts/article', '記事投稿・予約の下書き作成（metaTitle・metaDescription※excerpt兼用・keywords・relatedService・eyecatchImage・videoUrl対応）'],
                     ['P2 · write', 'POST /api/muse/drafts/knowledge', '社内ナレッジ追加・更新の下書き作成'],
+                    ['P2 · write', 'POST /api/muse/drafts/document', '重要書類（STEP1〜5）の作成・更新下書き作成（承認後に確定・PDF化可能）'],
+                    ['P2 · write', 'POST /api/muse/drafts/document-send', '確定済み重要書類のメール送信下書き作成（承認後にPDF添付送信＋送信履歴記録）'],
                     ['OS User', 'POST /api/muse/queue/:id/approve | reject', 'OSログインユーザーによる承認・却下（Museキー不可）'],
                     ['P2 · write', 'POST /api/muse/execute/:id', '承認済みアイテムの実行・ログ/変更履歴記録'],
                   ].map(([phase, ep, desc], i) => (
@@ -1378,6 +1481,43 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
               <div>
                 必須: <code className="font-mono">title</code>, <code className="font-mono">content</code>（<code className="font-mono">body</code> も可） /
                 任意: <code className="font-mono">category</code>, <code className="font-mono">slug</code>, <code className="font-mono">outline</code>, <code className="font-mono">metaTitle</code>, <code className="font-mono">metaDescription</code>（<code className="font-mono">excerpt</code> と相互兼用・両方同期）, <code className="font-mono">keywords</code>（配列またはカンマ区切り文字列・<code className="font-mono">keyword</code> 兼用）, <code className="font-mono">relatedService</code>（サービス名・パス・または <code className="font-mono">relatedServiceName / relatedServiceHref / productId</code>）, <code className="font-mono">eyecatchImage</code>（URL または標準画像キー <code className="font-mono">strategy / it-dx / marketing / system / consulting / blueprint / hero</code>）, <code className="font-mono">videoUrl</code>, <code className="font-mono">tags</code>, <code className="font-mono">publishAction</code>（<code className="font-mono">draft | publish | schedule</code>）, <code className="font-mono">scheduledAt</code>
+              </div>
+            </div>
+
+            {/* 重要書類 STEP 1〜5 項目構造仕様 */}
+            <div className="rounded border border-slate-200 bg-slate-50 p-3 space-y-3 text-[11px] text-slate-700">
+              <div className="space-y-1">
+                <div className="font-semibold text-slate-900 text-xs">
+                  重要書類（STEP 1〜5）作成・送信 API 仕様（<code className="font-mono">POST /api/muse/drafts/document</code> / <code className="font-mono">/document-send</code>）
+                </div>
+                <div>
+                  <strong>作成・更新共通パラメータ:</strong> 必須 <code className="font-mono">type</code>（<code className="font-mono">proposal | estimate | contract | invoice | monthly_report</code>） / 任意 <code className="font-mono">documentId</code>（既存下書き更新用UUID）, <code className="font-mono">title</code>, <code className="font-mono">companyId</code>, <code className="font-mono">contactId</code>, <code className="font-mono">dealId</code>, <code className="font-mono">leadId</code>, <code className="font-mono">paymentMode</code>（<code className="font-mono">lump_sum | retainer | milestone | installments_3 | installments_6 | hybrid_setup_retainer</code>）, <code className="font-mono">invoiceSubtype</code>（<code className="font-mono">lump_sum | retainer | deposit | completion | installment | hybrid_setup_retainer</code>）, <code className="font-mono">fields</code>（下記STEP別項目キーの連想配列・<code className="font-mono">variables</code>も可）, <code className="font-mono">items</code>（<code className="font-mono">[{'{ name, amount, description }'}]</code>から小計/税額を自動計算）
+                </div>
+                <div>
+                  <strong>メール送信パラメータ（<code className="font-mono">POST /api/muse/drafts/document-send</code>）:</strong> 必須 <code className="font-mono">documentId</code>（確定済み <code className="font-mono">approved / sent</code> のみ）, <code className="font-mono">body</code> / 任意 <code className="font-mono">recipientEmail</code>（未指定時は書類または <code className="font-mono">contactId</code> のメールを自動解決）, <code className="font-mono">contactId</code>, <code className="font-mono">subject</code>, <code className="font-mono">attachPdf</code>（既定 <code className="font-mono">true</code>）, <code className="font-mono">deliveryFormat</code>（<code className="font-mono">pdf_attachment | web_link | both</code>）。承認後の実行時にPDF添付メール送信・<code className="font-mono">communication_outbox</code> 記録・書類ステータス <code className="font-mono">sent</code> 更新が行われます。
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
+                {CORE_TEMPLATES.map((tpl) => (
+                  <div key={tpl.id} className="rounded border border-slate-200 bg-white p-2.5 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <div className="font-bold text-slate-900">
+                        {tpl.stepNum}: {tpl.title}（<code className="font-mono text-[10px]">{tpl.type}</code>）
+                      </div>
+                      <span className="font-mono text-[10px] text-slate-500">{tpl.id}</span>
+                    </div>
+                    <p className="text-[11px] text-slate-600">{tpl.description}</p>
+                    <div className="max-h-40 overflow-y-auto border-t border-slate-100 pt-1.5 space-y-0.5">
+                      {tpl.variables.map((v) => (
+                        <div key={v.key} className="flex items-baseline justify-between gap-2 text-[10px]">
+                          <code className="font-mono font-semibold text-slate-800 shrink-0">{v.key}</code>
+                          <span className="text-slate-600 truncate text-right">{v.label}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           </div>

@@ -4,6 +4,8 @@ import http from 'node:http';
 import express from 'express';
 import {
   assertIsAnonSupabaseKey,
+  buildDocumentDetailFromRaw,
+  buildDocumentsListFromRaw,
   buildInboxItemsFromRaw,
   buildSalesDataFromRaw,
   buildSummaryFromRaw,
@@ -14,6 +16,8 @@ import {
   hashMuseApiKey,
   inferScopeFromMuseKeyPrefix,
   normalizeMuseArticleDraftInput,
+  normalizeMuseDocumentDraftInput,
+  normalizeMuseDocumentSendDraftInput,
 } from '../server/museHelpers.js';
 import { createMuseApiRouter } from '../server/museApiRouter.js';
 
@@ -132,6 +136,43 @@ describe('Muse API Keys & Security Enforcement', () => {
         headers: { 'X-Muse-Api-Key': writeKey },
       });
       assert.equal(writeOnDeleteKeyRes.status, 403);
+
+      // 5. Document endpoints enforce read vs write separation
+      const unauthDocsRes = await fetch(`${baseUrl}/api/muse/documents`);
+      assert.equal(unauthDocsRes.status, 401);
+
+      const writeOnDocsRes = await fetch(`${baseUrl}/api/muse/documents`, {
+        headers: { 'X-Muse-Api-Key': writeKey },
+      });
+      assert.equal(writeOnDocsRes.status, 403);
+
+      const writeOnDocDetailRes = await fetch(`${baseUrl}/api/muse/documents/00000000-0000-0000-0000-000000000001`, {
+        headers: { 'X-Muse-Api-Key': writeKey },
+      });
+      assert.equal(writeOnDocDetailRes.status, 403);
+
+      const writeOnDocPdfRes = await fetch(`${baseUrl}/api/muse/documents/00000000-0000-0000-0000-000000000001/pdf`, {
+        headers: { 'X-Muse-Api-Key': writeKey },
+      });
+      assert.equal(writeOnDocPdfRes.status, 403);
+
+      const readOnDocDraftRes = await fetch(`${baseUrl}/api/muse/drafts/document`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Muse-Api-Key': readKey },
+        body: JSON.stringify({ type: 'estimate', projectName: 'テスト見積' }),
+      });
+      assert.equal(readOnDocDraftRes.status, 403);
+
+      const readOnDocSendDraftRes = await fetch(`${baseUrl}/api/muse/drafts/document-send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Muse-Api-Key': readKey },
+        body: JSON.stringify({
+          documentId: '00000000-0000-0000-0000-000000000001',
+          recipientEmail: 'client@example.com',
+          body: '書類をお送りします。',
+        }),
+      });
+      assert.equal(readOnDocSendDraftRes.status, 403);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       if (prevUrl === undefined) delete process.env.SUPABASE_URL;
@@ -388,5 +429,403 @@ describe('Muse Summary, Inbox, and Sales Parity Logic', () => {
     assert.equal(unsafeVideo.ok, false);
   });
 });
+
+describe('Muse Important Documents API (STEP 1-5, PDF Export, & Approval-Gated Send)', () => {
+  it('normalizes all STEP 1-5 document drafts, calculates tax/fees, sanitizes XSS, and round-trips variables', () => {
+    // STEP 2: Estimate with items + XSS payload in client_company
+    const est = normalizeMuseDocumentDraftInput({
+      type: 'estimate',
+      companyId: 'comp-123',
+      paymentMode: 'milestone',
+      items: [
+        { name: 'AI業務設計', amount: 200000 },
+        { name: '運用構築支援', amount: 100000 },
+      ],
+      fields: {
+        client_company: '<script>alert(1)</script>株式会社ミライ',
+        deposit_rate: '50',
+      },
+    });
+    assert.equal(est.ok, true);
+    if (est.ok) {
+      assert.equal(est.draft.documentType, 'estimate');
+      assert.equal(est.draft.templateId, 'tpl-unified-estimate');
+      assert.equal(est.draft.fields.subtotal_amount, '300,000');
+      assert.equal(est.draft.fields.tax_amount, '30,000');
+      assert.equal(est.draft.fields.total_amount, '330,000');
+      assert.equal(est.draft.fields.deposit_subtotal, '150,000');
+      assert.equal(est.draft.fields.completion_subtotal, '150,000');
+      assert.ok(!est.draft.bodyHtml.includes('<script>'));
+
+      const detail = buildDocumentDetailFromRaw({
+        document: {
+          id: '11111111-1111-1111-1111-111111111111',
+          title: est.draft.title,
+          document_type: est.draft.documentType,
+          status: 'approved',
+          body_html: est.draft.bodyHtml,
+          company_id: 'comp-123',
+          created_at: '2026-12-11T00:00:00Z',
+        },
+        company: { id: 'comp-123', company_name: '株式会社ミライ' },
+      });
+      assert.ok(detail);
+      assert.equal(detail.fields.subtotal_amount, '300,000');
+      assert.equal(detail.fields.total_amount, '330,000');
+      assert.equal(detail.pdfAvailable, true);
+      assert.equal(detail.isFinalized, true);
+    }
+
+    // STEP 1 Proposal, STEP 3 Contract, STEP 4 Invoice, STEP 5 Monthly Report
+    const prop = normalizeMuseDocumentDraftInput({
+      type: 'proposal',
+      companyId: 'comp-123',
+      fields: {
+        proposal_title: 'DX推進ご提案',
+        p4_initial_fee: '300000',
+        p4_monthly_fee: '100000',
+      },
+    });
+    assert.equal(prop.ok, true);
+    if (prop.ok) {
+      assert.equal(prop.draft.templateId, 'tpl-proposal-report');
+      assert.equal(prop.draft.fields.p4_subtotal, '400,000');
+      assert.equal(prop.draft.fields.p4_tax, '40,000');
+      assert.equal(prop.draft.fields.p4_total, '440,000');
+      assert.ok(prop.draft.bodyHtml.includes('__MUSE_COMPANY_NAME__'));
+    }
+
+    const contract = normalizeMuseDocumentDraftInput({
+      type: 'contract',
+      paymentMode: 'installments_3',
+      subtotalAmount: 300000,
+    });
+    assert.equal(contract.ok, true);
+    if (contract.ok) {
+      assert.equal(contract.draft.fields.installment_amount, '110,000');
+    }
+
+    const invoice = normalizeMuseDocumentDraftInput({
+      type: 'invoice',
+      subtotalAmount: 500000,
+      companyId: 'comp-123',
+    });
+    assert.equal(invoice.ok, true);
+    if (invoice.ok) {
+      assert.equal(invoice.draft.fields.total_amount, '550,000');
+      assert.ok(invoice.draft.fields.invoice_number.startsWith('INV-'));
+      assert.ok(invoice.draft.bodyHtml.includes('__MUSE_COMPANY_NAME__'));
+    }
+
+    const report = normalizeMuseDocumentDraftInput({
+      type: 'monthly_report',
+      fields: {
+        client_company: 'テスト商事',
+        target_month: '2026年12月',
+        monthly_summary: 'KPIを120%達成しました。',
+        accomplishments: '自動集計の導入',
+        next_actions: '来月フェーズ2着手',
+      },
+    });
+    assert.equal(report.ok, true);
+    if (report.ok) {
+      assert.equal(report.draft.templateId, 'tpl-monthly-report-01');
+      assert.ok(report.draft.bodyText.includes('KPIを120%達成しました。'));
+    }
+
+    const badType = normalizeMuseDocumentDraftInput({ type: 'unknown_doc_type' });
+    assert.equal(badType.ok, false);
+  });
+
+  it('matches UI status normalization, type inference, filtering, and outbox summary counts', () => {
+    const list = buildDocumentsListFromRaw(
+      {
+        documents: [
+          {
+            id: 'd1',
+            title: 'A社 御見積書',
+            document_type: 'other',
+            status: 'queued', // UI normalizes queued -> approved
+            company_id: 'c1',
+            contact_id: 'ct1',
+            created_at: '2026-12-11T02:00:00Z',
+          },
+          {
+            id: 'd2',
+            title: 'B社 業務委託基本契約書',
+            document_type: 'contract',
+            status: 'awaiting_approval', // UI normalizes awaiting_approval -> draft
+            company_id: 'c2',
+            created_at: '2026-12-11T01:00:00Z',
+          },
+          {
+            id: 'd3',
+            title: 'A社 12月分 御請求書',
+            document_type: 'invoice',
+            status: 'sent',
+            company_id: 'c1',
+            created_at: '2026-12-11T00:00:00Z',
+          },
+        ],
+        companies: [
+          { id: 'c1', company_name: '株式会社アルファ' },
+          { id: 'c2', company_name: 'ベータ株式会社' },
+        ],
+        contacts: [{ id: 'ct1', company_id: 'c1', full_name: '高橋一郎', email: 'takahashi@alpha.jp' }],
+        deals: [],
+        outbox_history: [
+          {
+            id: 'ob1',
+            document_id: 'd3',
+            channel: 'email',
+            status: 'sent',
+            recipient_address: 'takahashi@alpha.jp',
+            subject: 'ご請求書送付',
+            sent_at: '2026-12-11T00:30:00Z',
+          },
+        ],
+      },
+      { type: 'estimate', status: 'approved', companyName: 'アルファ' },
+    );
+
+    // summaryCounts reflect ALL documents (matching SalesOperationsWorkspace)
+    assert.equal(list.summaryCounts.total, 3);
+    assert.equal(list.summaryCounts.approved, 1);
+    assert.equal(list.summaryCounts.draft, 1);
+    assert.equal(list.summaryCounts.sent, 1);
+    assert.equal(list.typeCounts.estimate, 1); // inferred from '御見積書' title
+    assert.equal(list.typeCounts.contract, 1);
+    assert.equal(list.typeCounts.invoice, 1);
+
+    // Filtered list returns matching estimate
+    assert.equal(list.total, 1);
+    assert.equal(list.documents[0].id, 'd1');
+    assert.equal(list.documents[0].documentType, 'estimate');
+    assert.equal(list.documents[0].status, 'approved');
+    assert.equal(list.documents[0].pdfAvailable, true);
+    assert.equal(list.documents[0].contactName, '高橋一郎');
+  });
+
+  it('rejects draft PDFs with 409, exports finalized PDF binary/base64, and executes approved document_send with PDF attachment', async () => {
+    const prevUrl = process.env.SUPABASE_URL;
+    const prevAnon = process.env.SUPABASE_ANON_KEY;
+    const prevResendKey = process.env.RESEND_API_KEY;
+    const prevResendFrom = process.env.RESEND_FROM_EMAIL;
+    const prevFetch = globalThis.fetch;
+
+    process.env.SUPABASE_URL = 'https://mock.supabase.co';
+    process.env.SUPABASE_ANON_KEY = makeFakeJwt('anon');
+    process.env.RESEND_API_KEY = 're_test_mock_key';
+    process.env.RESEND_FROM_EMAIL = 'MST <contact@mstcorp.info>';
+
+    const draftDocId = '11111111-1111-1111-1111-111111111111';
+    const approvedDocId = '22222222-2222-2222-2222-222222222222';
+    const queueId = '33333333-3333-3333-3333-333333333333';
+
+    const draftDocHtml = '<div><h1>御見積書</h1><p>下書きテスト</p></div>';
+    const approvedDocHtml =
+      '<div><h1>御見積書</h1><p>株式会社テスト 御中</p><p>税込合計: <span data-doc-var="total_amount">330,000</span>円</p></div>';
+
+    let recordedSendRpcArgs: any = null;
+    let resendPayload: any = null;
+
+    globalThis.fetch = (async (input: any, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.url;
+
+      if (url.startsWith('https://mock.supabase.co/rest/v1/rpc/')) {
+        const fnName = url.split('/rpc/')[1]?.split('?')[0];
+        const body = init?.body ? JSON.parse(String(init.body)) : {};
+
+        if (fnName === 'muse_api_get_document') {
+          const doc =
+            body.p_document_id === draftDocId
+              ? {
+                  id: draftDocId,
+                  title: '下書き見積書',
+                  document_type: 'estimate',
+                  status: 'draft',
+                  body_html: draftDocHtml,
+                  company_id: 'c1',
+                }
+              : {
+                  id: approvedDocId,
+                  title: '確定済み見積書',
+                  document_type: 'estimate',
+                  status: 'approved',
+                  body_html: approvedDocHtml,
+                  company_id: 'c1',
+                  contact_id: '44444444-4444-4444-4444-444444444444',
+                  created_at: '2026-12-11T00:00:00Z',
+                };
+          return new Response(
+            JSON.stringify({
+              document: doc,
+              company: { id: 'c1', company_name: '株式会社テスト' },
+              contact: { id: '44444444-4444-4444-4444-444444444444', full_name: '田中様', email: 'tanaka@test.jp' },
+              deal: null,
+              outbox_history: [],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+
+        if (fnName === 'muse_api_claim_approved') {
+          return new Response(JSON.stringify({ actor: 'Muse' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+
+        if (fnName === 'muse_api_prepare_send_execution') {
+          return new Response(
+            JSON.stringify({
+              queue_item: {
+                id: queueId,
+                action_type: 'document_send',
+                draft_payload: {
+                  documentId: approvedDocId,
+                  recipientEmail: 'tanaka@test.jp',
+                  subject: 'お見積書のご案内',
+                  body: '田中様\nお見積書をお送りいたします。',
+                  attachPdf: true,
+                  deliveryFormat: 'pdf_attachment',
+                },
+              },
+              kill_switch_paused: false,
+              email_settings: { sender_name: '有限会社MST', sender_email: 'contact@mstcorp.info' },
+              document: {
+                id: approvedDocId,
+                title: '確定済み見積書',
+                document_type: 'estimate',
+                status: 'approved',
+                body_html: approvedDocHtml,
+                company_id: 'c1',
+                contact_id: '44444444-4444-4444-4444-444444444444',
+                created_at: '2026-12-11T00:00:00Z',
+              },
+              document_company_name: '株式会社テスト',
+              document_contact: {
+                id: '44444444-4444-4444-4444-444444444444',
+                full_name: '田中様',
+                email: 'tanaka@test.jp',
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+
+        if (fnName === 'muse_api_record_send_artifacts') {
+          recordedSendRpcArgs = body;
+          return new Response('null', { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+
+        if (fnName === 'muse_api_apply_and_complete') {
+          return new Response(
+            JSON.stringify({
+              id: queueId,
+              status: 'executed',
+              action_type: 'document_send',
+              execution_result: body.p_external_result,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+      }
+
+      if (url === 'https://api.resend.com/emails') {
+        resendPayload = init?.body ? JSON.parse(String(init.body)) : {};
+        return new Response(JSON.stringify({ id: 'resend_msg_doc_123' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      return new Response(JSON.stringify({ error: `Unexpected fetch: ${url}` }), { status: 500 });
+    }) as typeof fetch;
+
+    const app = express();
+    app.use(express.json());
+    app.use(createMuseApiRouter());
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+
+    try {
+      const address = server.address() as { port: number };
+      const baseUrl = `http://127.0.0.1:${address.port}`;
+      const readKey = generateMuseApiKey('read').rawKey;
+      const writeKey = generateMuseApiKey('write').rawKey;
+
+      // 1. Draft document PDF request is blocked with 409
+      const draftPdfRes = await originalFetch(prevFetch, `${baseUrl}/api/muse/documents/${draftDocId}/pdf`, {
+        headers: { 'X-Muse-Api-Key': readKey },
+      });
+      assert.equal(draftPdfRes.status, 409);
+
+      // 2. Approved document PDF returns binary application/pdf starting with %PDF-
+      const okPdfRes = await originalFetch(prevFetch, `${baseUrl}/api/muse/documents/${approvedDocId}/pdf`, {
+        headers: { 'X-Muse-Api-Key': readKey },
+      });
+      assert.equal(okPdfRes.status, 200);
+      assert.equal(okPdfRes.headers.get('content-type'), 'application/pdf');
+      const pdfBytes = Buffer.from(await okPdfRes.arrayBuffer());
+      assert.equal(pdfBytes.subarray(0, 5).toString('ascii'), '%PDF-');
+
+      // 3. Base64 format option works too
+      const b64PdfRes = await originalFetch(
+        prevFetch,
+        `${baseUrl}/api/muse/documents/${approvedDocId}/pdf?format=base64`,
+        { headers: { 'X-Muse-Api-Key': readKey } },
+      );
+      assert.equal(b64PdfRes.status, 200);
+      const b64Json = (await b64PdfRes.json()) as any;
+      assert.ok(String(b64Json.base64 || '').startsWith('JVBERi0'));
+
+      // 4. Send validation fails cleanly on bad email
+      const badSendInput = normalizeMuseDocumentSendDraftInput({
+        documentId: approvedDocId,
+        recipientEmail: 'not-an-email',
+        body: '本文',
+      });
+      assert.equal(badSendInput.ok, false);
+
+      // 5. Execute approved document_send sends email with PDF attachment & records communication_outbox.document_id
+      const execRes = await originalFetch(prevFetch, `${baseUrl}/api/muse/execute/${queueId}`, {
+        method: 'POST',
+        headers: { 'X-Muse-Api-Key': writeKey },
+      });
+      assert.equal(execRes.status, 200);
+      const execJson = (await execRes.json()) as any;
+      assert.equal(execJson.executed, true);
+      assert.equal(execJson.queueItem.execution_result.pdfAttached, true);
+      assert.equal(execJson.queueItem.execution_result.providerMessageId, 'resend_msg_doc_123');
+
+      assert.ok(resendPayload);
+      assert.deepEqual(resendPayload.to, ['tanaka@test.jp']);
+      assert.equal(resendPayload.attachments?.length, 1);
+      assert.equal(resendPayload.attachments?.[0]?.content_type, 'application/pdf');
+      assert.ok(String(resendPayload.attachments?.[0]?.content || '').startsWith('JVBERi0'));
+
+      assert.ok(recordedSendRpcArgs);
+      assert.equal(recordedSendRpcArgs.p_source_type, 'customer_document');
+      assert.equal(recordedSendRpcArgs.p_document_id, approvedDocId);
+      assert.equal(recordedSendRpcArgs.p_provider_message_id, 'resend_msg_doc_123');
+    } finally {
+      globalThis.fetch = prevFetch;
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      if (prevUrl === undefined) delete process.env.SUPABASE_URL;
+      else process.env.SUPABASE_URL = prevUrl;
+      if (prevAnon === undefined) delete process.env.SUPABASE_ANON_KEY;
+      else process.env.SUPABASE_ANON_KEY = prevAnon;
+      if (prevResendKey === undefined) delete process.env.RESEND_API_KEY;
+      else process.env.RESEND_API_KEY = prevResendKey;
+      if (prevResendFrom === undefined) delete process.env.RESEND_FROM_EMAIL;
+      else process.env.RESEND_FROM_EMAIL = prevResendFrom;
+    }
+  });
+});
+
+function originalFetch(realFetch: typeof fetch, input: string, init?: RequestInit) {
+  return realFetch(input, init);
+}
 
 
