@@ -132,7 +132,11 @@ const ModelSettingsModal = React.lazy(() => import('./components/ai-president/Mo
 import { useProviderStatus } from './components/ai-president/ModelSettingEditor';
 import { matrixService } from './services/matrixService';
 import { todayJst } from './utils/date';
-import { publishManagedProductToSalesCatalog, syncManagedProductToSalesCatalog } from './services/productCatalogService';
+import {
+  publishManagedProductToSalesCatalog,
+  syncAllProductsBidirectionally,
+  syncManagedProductToSalesCatalog,
+} from './services/productCatalogService';
 import { deleteWorkspaceAttachment, downloadWorkspaceAttachment, uploadWorkspaceAttachment } from './services/knowledgeAttachmentService';
 import { readAiChatResponse } from './utils/aiChatResponse';
 import {
@@ -528,6 +532,8 @@ function AppContent() {
   const [topGoal, setTopGoal] = useState<string>(() => loadTopGoal());
   const [projects, setProjects] = useState<Project[]>(() => loadProjects());
   const [tasks, setTasks] = useState<TaskItem[]>(() => deduplicateWorkspaceTasks(loadTasks()));
+  const tasksRef = useRef<TaskItem[]>(tasks);
+  tasksRef.current = tasks;
   const [approvals, setApprovals] = useState<ApprovalItem[]>(() => loadApprovals());
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>(() => loadActivityLogs());
   const [pricingRates, setPricingRates] = useState<ModelPricingRate[]>(() => loadPricingRates());
@@ -1829,9 +1835,12 @@ function AppContent() {
   };
 
   const handleCreateTask = (taskData: Omit<TaskItem, 'id' | 'createdAt' | 'updatedAt'>) => {
-    if (taskData.status !== 'completed' && hasDuplicateOpenWorkspaceTask(tasks, taskData)) {
+    const currentTasks = tasksRef.current;
+    if (taskData.status !== 'completed' && hasDuplicateOpenWorkspaceTask(currentTasks, taskData)) {
       return;
     }
+    const now = Date.now();
+    const uniqueSuffix = Math.random().toString(36).slice(2, 6);
     const newTask: TaskItem = {
       ...taskData,
       dueDate: taskData.dueDate || (() => {
@@ -1839,11 +1848,12 @@ function AppContent() {
         d.setDate(d.getDate() + 7);
         return d.toISOString().slice(0, 10);
       })(),
-      id: `task-${Date.now()}`,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
+      id: `task-${now}-${uniqueSuffix}`,
+      createdAt: now,
+      updatedAt: now,
     };
-    const updated = deduplicateWorkspaceTasks([newTask, ...tasks]);
+    const updated = deduplicateWorkspaceTasks([newTask, ...currentTasks]);
+    tasksRef.current = updated;
     setTasks(updated);
     saveTasks(updated);
     recordActivityLog(

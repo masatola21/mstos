@@ -106,14 +106,21 @@ export function deduplicateSystemTasks<T extends SystemTaskLike>(tasks: T[]): {
   return { tasks: result, siblingIdsByCanonicalId };
 }
 
+export function getWorkspaceTaskArtifactKeys(
+  task: Pick<TaskItem, 'knowledgeItemId' | 'artifactUrl'>,
+): string[] {
+  const keys: string[] = [];
+  const knowledgeId = String(task.knowledgeItemId || '').trim();
+  if (knowledgeId) keys.push(`knowledge:${knowledgeId}`);
+  const artifactUrl = String(task.artifactUrl || '').trim();
+  if (artifactUrl) keys.push(`url:${artifactUrl}`);
+  return keys;
+}
+
 export function getWorkspaceTaskArtifactKey(
   task: Pick<TaskItem, 'knowledgeItemId' | 'artifactUrl'>,
 ): string {
-  const knowledgeId = String(task.knowledgeItemId || '').trim();
-  if (knowledgeId) return `knowledge:${knowledgeId}`;
-  const artifactUrl = String(task.artifactUrl || '').trim();
-  if (artifactUrl) return `url:${artifactUrl}`;
-  return '';
+  return getWorkspaceTaskArtifactKeys(task)[0] || '';
 }
 
 export function buildWorkspaceTaskDedupKey(
@@ -135,13 +142,14 @@ export function hasDuplicateOpenWorkspaceTask(
   const normTitle = normalizeTaskTitle(candidate.title);
   if (!normTitle) return false;
   const targetKey = buildWorkspaceTaskDedupKey(candidate);
-  const targetArtifactKey = getWorkspaceTaskArtifactKey(candidate);
+  const targetArtifactKeys = getWorkspaceTaskArtifactKeys(candidate);
   return tasks.some((t) => {
     if (ignoreTaskId && t.id === ignoreTaskId) return false;
     if (t.status === 'completed') return false;
     if (buildWorkspaceTaskDedupKey(t) === targetKey) return true;
-    if (targetArtifactKey && normalizeTaskTitle(t.title) === normTitle) {
-      return getWorkspaceTaskArtifactKey(t) === targetArtifactKey;
+    if (targetArtifactKeys.length > 0 && normalizeTaskTitle(t.title) === normTitle) {
+      const existingArtifactKeys = getWorkspaceTaskArtifactKeys(t);
+      return targetArtifactKeys.some((k) => existingArtifactKeys.includes(k));
     }
     return false;
   });
@@ -209,27 +217,37 @@ export function deduplicateWorkspaceTasks(tasks: TaskItem[]): TaskItem[] {
 
     const normTitle = normalizeTaskTitle(task.title);
     const dedupKey = normTitle ? buildWorkspaceTaskDedupKey(task) : `id:${task.id}`;
-    const artifactKey = getWorkspaceTaskArtifactKey(task);
-    const artifactLookupKey = normTitle && artifactKey ? `${normTitle}@@${artifactKey}` : '';
+    const artifactLookupKeys = normTitle
+      ? getWorkspaceTaskArtifactKeys(task).map((k) => `${normTitle}@@${k}`)
+      : [];
 
-    const matchedIdx =
-      indexByDedupKey.get(dedupKey) ??
-      (artifactLookupKey ? indexByArtifactKey.get(artifactLookupKey) : undefined);
+    let matchedIdx = indexByDedupKey.get(dedupKey);
+    if (matchedIdx === undefined) {
+      for (const lookupKey of artifactLookupKeys) {
+        const hit = indexByArtifactKey.get(lookupKey);
+        if (hit !== undefined) {
+          matchedIdx = hit;
+          break;
+        }
+      }
+    }
 
     if (matchedIdx !== undefined) {
       const merged = pickPreferredWorkspaceTask(canonicalList[matchedIdx], task);
       canonicalList[matchedIdx] = merged;
       indexByDedupKey.set(dedupKey, matchedIdx);
-      const mergedDedupKey = normalizeTaskTitle(merged.title)
+      const mergedNormTitle = normalizeTaskTitle(merged.title);
+      const mergedDedupKey = mergedNormTitle
         ? buildWorkspaceTaskDedupKey(merged)
         : `id:${merged.id}`;
       indexByDedupKey.set(mergedDedupKey, matchedIdx);
-      if (artifactLookupKey) {
-        indexByArtifactKey.set(artifactLookupKey, matchedIdx);
+      for (const lookupKey of artifactLookupKeys) {
+        indexByArtifactKey.set(lookupKey, matchedIdx);
       }
-      const mergedArtifact = getWorkspaceTaskArtifactKey(merged);
-      if (normTitle && mergedArtifact) {
-        indexByArtifactKey.set(`${normTitle}@@${mergedArtifact}`, matchedIdx);
+      if (mergedNormTitle) {
+        for (const k of getWorkspaceTaskArtifactKeys(merged)) {
+          indexByArtifactKey.set(`${mergedNormTitle}@@${k}`, matchedIdx);
+        }
       }
       continue;
     }
@@ -237,8 +255,8 @@ export function deduplicateWorkspaceTasks(tasks: TaskItem[]): TaskItem[] {
     const nextIdx = canonicalList.length;
     canonicalList.push(task);
     indexByDedupKey.set(dedupKey, nextIdx);
-    if (artifactLookupKey) {
-      indexByArtifactKey.set(artifactLookupKey, nextIdx);
+    for (const lookupKey of artifactLookupKeys) {
+      indexByArtifactKey.set(lookupKey, nextIdx);
     }
   }
 

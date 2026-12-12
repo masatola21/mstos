@@ -185,11 +185,13 @@ export const TasksView: React.FC<TasksViewProps> = ({
     return () => window.removeEventListener('mst_menu_visibility_change', handleVisibilityChange);
   }, []);
 
+  const uniqueTasks = useMemo(() => deduplicateWorkspaceTasks(tasks), [tasks]);
+
   const showApprovalsTab = showAllMenus || pendingApprovalsCount > 0;
   const showLogsTab = showAllMenus;
 
   const visibleSections = [
-    { id: 'tasks' as const, label: `タスク (${tasks.length})` },
+    { id: 'tasks' as const, label: `タスク (${uniqueTasks.length})` },
     ...(showApprovalsTab ? [{ id: 'approvals' as const, label: `承認待ち・判断 (${pendingApprovalsCount})` }] : []),
     ...(showLogsTab ? [{ id: 'logs' as const, label: `活動履歴 (${activityLogs.length})` }] : []),
   ];
@@ -745,6 +747,8 @@ export const TasksView: React.FC<TasksViewProps> = ({
           title: title.trim(),
           projectId,
           relatedRecord: relatedRecordValue,
+          knowledgeItemId: editingTask?.knowledgeItemId,
+          artifactUrl: artifactUrl.trim() || undefined,
         },
         editingTask?.id,
       )
@@ -897,8 +901,6 @@ export const TasksView: React.FC<TasksViewProps> = ({
     });
     setTaskActionNotice(`タスク「${task.title}」のAI実行を停止しました。`);
   };
-
-  const uniqueTasks = useMemo(() => deduplicateWorkspaceTasks(tasks), [tasks]);
 
   const commandCounts = useMemo(() => {
     const counts: Record<SpecificManualTaskCommandId, number> = {

@@ -251,6 +251,25 @@ import type { ManagedProduct } from '../src/types/matrix.js';
   ]);
   assert.equal(completedOnlyDuplicates.length, 1);
   assert.equal(completedOnlyDuplicates[0].id, 'done-b');
+
+  const crossArtifactDuplicates = deduplicateWorkspaceTasks([
+    baseTask({
+      id: 'art-1',
+      title: '商談準備・初回提案資料の作成',
+      status: 'completed',
+      knowledgeItemId: 'kn-1',
+      artifactUrl: 'https://example.com/proposal/1',
+    }),
+    baseTask({
+      id: 'art-2',
+      title: '商談準備・初回提案資料の作成',
+      status: 'waiting',
+      artifactUrl: 'https://example.com/proposal/1',
+    }),
+  ]);
+  assert.equal(crossArtifactDuplicates.length, 1);
+  assert.equal(crossArtifactDuplicates[0].id, 'art-2');
+  assert.equal(crossArtifactDuplicates[0].knowledgeItemId, 'kn-1');
 }
 
 // 6. Tag dictionary 27/27 sync status and legacy alias repair detection
@@ -268,6 +287,15 @@ import type { ManagedProduct } from '../src/types/matrix.js';
   assert.equal(preRepair.totalMasterCount, 27);
   assert.equal(preRepair.missingMasterTags[0]?.name, '診断レポート送付済');
   assert.equal(preRepair.legacyRepairCandidates.length, 1);
+
+  const tagsWithLegacyBooking = UNIFIED_TAG_MASTER.map((m) =>
+    m.name === '個別相談予約済み'
+      ? { id: 'db-legacy-book', name: '個別相談予約済' }
+      : { id: `db-${m.id}`, name: m.name },
+  );
+  const preRepairBooking = computeTagDictionarySyncStatus(tagsWithLegacyBooking);
+  assert.equal(preRepairBooking.syncedMasterCount, 26);
+  assert.equal(preRepairBooking.legacyRepairCandidates[0]?.masterTag.name, '個別相談予約済み');
 
   const tagsFull27WithCustom = [
     ...UNIFIED_TAG_MASTER.map((m) => ({ id: `db-${m.id}`, name: m.name })),

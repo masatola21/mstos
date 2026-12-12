@@ -11,8 +11,15 @@ const LEGACY_TAG_NAME_ALIASES: Record<string, string> = {
   '診断レポート送付済み': '診断レポート送付済',
   '診断レポート送信済': '診断レポート送付済',
   '診断レポート送信済み': '診断レポート送付済',
+  '診断受検済': '診断受検済み',
+  '個別相談予約済': '個別相談予約済み',
+  '相談実施済': '相談実施済み',
+  '提案書提示済': '提案書提示済み',
+  'web問合せ': 'Web問い合わせ',
+  'ウェブ問い合わせ': 'Web問い合わせ',
   'line友達追加': 'LINE友だち追加',
   'line友だち追加': 'LINE友だち追加',
+  'line友達': 'LINE友だち追加',
 };
 
 export function normalizeTagLookupName(name?: string | null): string {
@@ -116,6 +123,17 @@ function isMissingDescriptionColumnError(err: any): boolean {
   );
 }
 
+function isMissingOnConflictConstraintError(err: any): boolean {
+  if (!err) return false;
+  const code = String(err.code || '');
+  const msg = String(err.message || '').toLowerCase();
+  return (
+    code === '42P10' ||
+    msg.includes('no unique or exclusion constraint') ||
+    msg.includes('on conflict')
+  );
+}
+
 export async function syncMissingMasterTagsWithSupabase(
   supabase: any,
   existingTags: DbContactTagLike[],
@@ -184,25 +202,46 @@ export async function syncMissingMasterTagsWithSupabase(
     return { insertedCount: missing.length, repairedCount };
   }
 
-  // 3. Per-tag fallback so one conflicting row never blocks the remaining tags
+  // 3. Per-tag fallback so one conflicting row or missing unique constraint never blocks the remaining tags
   let insertedCount = 0;
   for (const m of missing) {
-    let { error: singleErr } = await supabase
-      .from('contact_tags')
-      .upsert(
-        { name: m.name, color: m.color, description: m.description },
-        { onConflict: 'name', ignoreDuplicates: true },
-      );
-    if (singleErr && isMissingDescriptionColumnError(singleErr)) {
-      const retrySingle = await supabase
+    let singleErr: any = null;
+    if (isMissingOnConflictConstraintError(upsertErr)) {
+      const insRes = await supabase
+        .from('contact_tags')
+        .insert({ name: m.name, color: m.color, description: m.description });
+      singleErr = insRes.error;
+      if (singleErr && isMissingDescriptionColumnError(singleErr)) {
+        const retryIns = await supabase
+          .from('contact_tags')
+          .insert({ name: m.name, color: m.color });
+        singleErr = retryIns.error;
+      }
+    } else {
+      const upRes = await supabase
         .from('contact_tags')
         .upsert(
-          { name: m.name, color: m.color },
+          { name: m.name, color: m.color, description: m.description },
           { onConflict: 'name', ignoreDuplicates: true },
         );
-      singleErr = retrySingle.error;
+      singleErr = upRes.error;
+      if (singleErr && isMissingDescriptionColumnError(singleErr)) {
+        const retrySingle = await supabase
+          .from('contact_tags')
+          .upsert(
+            { name: m.name, color: m.color },
+            { onConflict: 'name', ignoreDuplicates: true },
+          );
+        singleErr = retrySingle.error;
+      }
+      if (singleErr && isMissingOnConflictConstraintError(singleErr)) {
+        const insFallback = await supabase
+          .from('contact_tags')
+          .insert({ name: m.name, color: m.color });
+        singleErr = insFallback.error;
+      }
     }
-    if (!singleErr) {
+    if (!singleErr || String(singleErr.code || '') === '23505') {
       insertedCount += 1;
     }
   }
