@@ -271,8 +271,11 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
           if (!emailTotal && typeof emailData.count === 'number') {
             emailTotal = emailData.count;
           }
-          if (typeof emailData.unreadCount === 'number' && (emailData.unreadCount > 0 || summaryEmailUnread === null || summaryEmailUnread === 0)) {
-            emailUnread = emailData.unreadCount;
+          if (typeof emailData.unreadCount === 'number') {
+            emailUnread =
+              summaryEmailUnread !== null
+                ? Math.max(emailData.unreadCount, summaryEmailUnread)
+                : emailData.unreadCount;
           } else if (summaryEmailUnread !== null) {
             emailUnread = summaryEmailUnread;
           } else if (emailTotal > 0) {

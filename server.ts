@@ -7325,6 +7325,35 @@ async function processMarketingAutomationJobs(options: { forceImmediate?: boolea
         });
         if(saveError)throw saveError;
         await lineSupabase.from('marketing_automation_jobs').update({status:'sent',updated_at:sentAt,error_message:null}).eq('id',job.id);
+        if (effectiveChannel === 'line' && recipientAddress) {
+          try {
+            const msgType = resolvedOutboxLinePayload?.type && ['image', 'video', 'flex', 'text'].includes(String(resolvedOutboxLinePayload.type))
+              ? String(resolvedOutboxLinePayload.type)
+              : 'text';
+            const altText = resolvedOutboxLinePayload?.altText ? String(resolvedOutboxLinePayload.altText) : '';
+            const inboxBody =
+              msgType === 'image'
+                ? '[画像メッセージ]'
+                : msgType === 'video'
+                  ? '[動画メッセージ]'
+                  : msgType === 'flex'
+                    ? (altText ? `[Flexメッセージ: ${altText}]` : (resolvedOutboxBodyText || initialOutboxBody || '[Flexメッセージ]'))
+                    : (resolvedOutboxBodyText || initialOutboxBody || '');
+            await lineSupabase.from('line_inbox_messages').upsert({
+              owner_id: job.owner_id,
+              line_event_id: `auto-${outboxId}`,
+              direction: 'outbound',
+              contact_id: contact.id,
+              line_user_id: recipientAddress,
+              message_type: msgType,
+              body: inboxBody,
+              status: 'sent',
+              received_at: sentAt,
+            }, { onConflict: 'owner_id,line_event_id,direction', ignoreDuplicates: false });
+          } catch (inboxSyncErr) {
+            console.warn('[AutomationQueue] LINE inbox history sync warning:', inboxSyncErr);
+          }
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : '自動配信に失敗しました。';
         if (outboxId) {
@@ -9042,8 +9071,9 @@ app.post('/api/marketing/test-send', requireAuth, async (req, res) => {
       lineMessage.type === 'text'
         ? lineMessage.text
         : personalize(scenarioConfig.messageBody || scenarioConfig.flexBody || lineMessage.altText || '');
+    const testSentAt = new Date().toISOString();
     try {
-      await lineSupabase.from('communication_outbox').insert({
+      const { data: outboxRow } = await lineSupabase.from('communication_outbox').insert({
         owner_id: authUser.id,
         channel: 'line',
         recipient_contact_id: contact.id,
@@ -9053,10 +9083,34 @@ app.post('/api/marketing/test-send', requireAuth, async (req, res) => {
         company_id: contact.company_id || null,
         source_type: 'marketing_test_send',
         status: 'sent',
-        sent_at: new Date().toISOString(),
-        consent_confirmed_at: new Date().toISOString(),
+        sent_at: testSentAt,
+        consent_confirmed_at: testSentAt,
         consent_basis: '管理者による実機テスト送信',
-      });
+      }).select('id').single();
+
+      const testEventId = outboxRow?.id ? `test-${outboxRow.id}` : `test-${Date.now()}`;
+      const testMsgType = ['image', 'video', 'flex', 'text'].includes(String(lineMessage.type))
+        ? String(lineMessage.type)
+        : 'text';
+      const testInboxBody =
+        testMsgType === 'image'
+          ? '[画像メッセージ]'
+          : testMsgType === 'video'
+            ? '[動画メッセージ]'
+            : testMsgType === 'flex'
+              ? (lineMessage.altText ? `[Flexメッセージ: ${lineMessage.altText}]` : (resolvedTestBodyText || '[Flexメッセージ]'))
+              : (resolvedTestBodyText || '');
+      await lineSupabase.from('line_inbox_messages').upsert({
+        owner_id: authUser.id,
+        line_event_id: testEventId,
+        direction: 'outbound',
+        contact_id: contact.id,
+        line_user_id: lineUserId,
+        message_type: testMsgType,
+        body: testInboxBody,
+        status: 'sent',
+        received_at: testSentAt,
+      }, { onConflict: 'owner_id,line_event_id,direction', ignoreDuplicates: false });
     } catch {
       // 監査ログ登録失敗はレスポンスに影響させない
     }
@@ -12352,31 +12406,41 @@ app.get('/api/inbox/email/messages', requireAuth, async (req, res) => {
     const withSince = (query: any) => (since ? query.gte('received_at', since) : query);
 
     if (countOnly) {
+      const workspaceOwnerIds = await resolveWorkspaceOwnerIds(user.id);
+      const ownerFilter = `owner_id.in.(${workspaceOwnerIds.join(',')}),owner_id.is.null`;
+
       let countRes = await lineSupabase
         .from('email_inbox_messages')
         .select('id', { count: 'exact', head: true })
-        .or(`owner_id.eq.${user.id},owner_id.is.null`);
-      if (countRes.error) {
-        // 一覧取得と同じ方針で、オーナー条件なしにフォールバック
-        countRes = await lineSupabase.from('email_inbox_messages').select('id', { count: 'exact', head: true });
+        .or(ownerFilter);
+      if (countRes.error || (countRes.count || 0) === 0) {
+        const fbCount = await lineSupabase.from('email_inbox_messages').select('id', { count: 'exact', head: true });
+        if (!fbCount.error && (countRes.error || (fbCount.count || 0) > 0)) {
+          countRes = fbCount;
+        }
       }
       if (countRes.error) throw new Error(countRes.error.message);
 
       let unreadCount: number | null = null;
       try {
-        let unreadRes = await lineSupabase
+        let unreadRowsRes = await lineSupabase
           .from('email_inbox_messages')
-          .select('id', { count: 'exact', head: true })
-          .eq('is_read', false)
-          .or(`owner_id.eq.${user.id},owner_id.is.null`);
-        if (unreadRes.error) {
-          unreadRes = await lineSupabase
+          .select('id,is_read')
+          .or(ownerFilter)
+          .order('received_at', { ascending: false })
+          .limit(1000);
+        if (unreadRowsRes.error || !Array.isArray(unreadRowsRes.data) || unreadRowsRes.data.length === 0) {
+          const fbUnread = await lineSupabase
             .from('email_inbox_messages')
-            .select('id', { count: 'exact', head: true })
-            .eq('is_read', false);
+            .select('id,is_read')
+            .order('received_at', { ascending: false })
+            .limit(1000);
+          if (!fbUnread.error && Array.isArray(fbUnread.data)) {
+            unreadRowsRes = fbUnread;
+          }
         }
-        if (!unreadRes.error && typeof unreadRes.count === 'number') {
-          unreadCount = unreadRes.count;
+        if (!unreadRowsRes.error && Array.isArray(unreadRowsRes.data)) {
+          unreadCount = unreadRowsRes.data.filter((row: any) => row.is_read !== true).length;
         }
       } catch {
         // is_read カラム未適用環境では null のまま返し、フロント側のフォールバックに任せる
@@ -13107,6 +13171,41 @@ app.post('/api/line/friends/ensure-contact', requireAuth, async (req, res) => {
     });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message || 'LINE友だちと連絡先の紐付けに失敗しました。' });
+  }
+});
+
+// LINE受信トレイ履歴へ過去・自動配信・一斉配信の送信履歴を統合するための取得API
+app.get('/api/line/inbox/outbound-history', requireAuth, async (req, res) => {
+  if (!lineSupabase) return res.status(503).json({ error: 'DB接続が設定されていません。' });
+  const user = (req as any).user;
+  try {
+    const workspaceOwnerIds = await resolveWorkspaceOwnerIds(user.id);
+    const ownerFilter = `owner_id.in.(${workspaceOwnerIds.join(',')}),owner_id.is.null`;
+    const cols = 'id,owner_id,recipient_contact_id,recipient_address,body_text,line_message_payload,source_type,status,sent_at,created_at';
+    let q = await lineSupabase
+      .from('communication_outbox')
+      .select(cols)
+      .eq('channel', 'line')
+      .eq('status', 'sent')
+      .or(ownerFilter)
+      .order('sent_at', { ascending: false })
+      .limit(500);
+    if (q.error || !Array.isArray(q.data) || q.data.length === 0) {
+      const fb = await lineSupabase
+        .from('communication_outbox')
+        .select(cols)
+        .eq('channel', 'line')
+        .eq('status', 'sent')
+        .order('sent_at', { ascending: false })
+        .limit(500);
+      if (!fb.error && Array.isArray(fb.data)) {
+        q = fb;
+      }
+    }
+    if (q.error) throw new Error(q.error.message);
+    return res.json({ items: Array.isArray(q.data) ? q.data : [] });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'LINE送信履歴を取得できませんでした。' });
   }
 });
 

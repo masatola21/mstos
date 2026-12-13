@@ -327,7 +327,7 @@ export const UserProfileEditor: React.FC<UserProfileEditorProps> = ({
                 type="text"
                 value={companyData.phone}
                 onChange={(e) => setCompanyData({ ...companyData, phone: e.target.value })}
-                placeholder="電話番号（任意）"
+                placeholder="例: 0584-XX-XXXX（未設定の場合は代表番号を入力）"
                 className="rounded-xl bg-white border border-slate-200 px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-purple-500 shadow-2xs"
               />
               <input

@@ -822,6 +822,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
         : 0;
       const isSalesRelated = t.workArea === 'sales_customer' || t.sourceCategory === 'sales_customer' || t.priority === 'high';
       const isTaskDone = t.status === 'completed' || completedItemIds.has(`task_${t.id}`);
+      if (isTaskDone) {
+        const updatedDay = t.updatedAt ? new Date(t.updatedAt).toISOString().slice(0, 10) : '';
+        if (isOverdue || (updatedDay && updatedDay < todayStr) || (!dueStr && updatedDay !== todayStr)) {
+          return;
+        }
+      }
       if (isDueTodayOrOverdue || isSalesRelated) {
         const relLabel = t.relatedRecord?.label ? `関連: ${t.relatedRecord.label} | ` : '';
         items.push({
@@ -949,7 +955,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const filteredPriorityActions = useMemo(() => {
     return priorityActionItems.filter((item) => {
       if (actionCategoryFilter === 'completed') return item.completed;
-      if (item.completed && actionCategoryFilter !== 'all') return false;
+      if (item.completed) return false;
 
       if (actionCategoryFilter === 'all') return true;
       if (actionCategoryFilter === 'meeting') return item.type === 'meeting';
@@ -1168,7 +1174,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   本日の最優先営業アクション
                 </h2>
                 <span className="text-[11px] px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold border border-rose-200">
-                  要対応 {uncompletedActionsCount} 件
+                  要対応 {loading && !initialCache ? '...' : uncompletedActionsCount} 件
                 </span>
                 {completedActionsCount > 0 && (
                   <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold border border-emerald-200">
@@ -1225,7 +1231,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         <div className="flex items-center justify-between flex-wrap gap-2 pt-1">
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs font-semibold">
             {[
-              { key: 'all', label: `すべて (${totalActionsCount})` },
+              { key: 'all', label: `未対応すべて (${loading && !initialCache ? '...' : uncompletedActionsCount})` },
               { key: 'meeting', label: `📅 本日の面談 (${priorityActionItems.filter((i) => i.type === 'meeting' && !i.completed).length})` },
               { key: 'lead', label: `⚡ 反響即応 (${priorityActionItems.filter((i) => i.type === 'urgent_lead' && !i.completed).length})` },
               { key: 'deal', label: `💼 提案フォロー (${priorityActionItems.filter((i) => i.type === 'deal_followup' && !i.completed).length})` },
@@ -1252,7 +1258,17 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
         {/* Priority Actions List (1行に2つずつの2列グリッド表示でコンパクト化) */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {filteredPriorityActions.length === 0 ? (
+          {loading && !initialCache && filteredPriorityActions.length === 0 ? (
+            <>
+              {[0, 1].map((idx) => (
+                <div key={idx} className="p-4 rounded-2xl border border-slate-200 bg-white animate-pulse space-y-2.5">
+                  <div className="h-4 w-28 bg-slate-200 rounded" />
+                  <div className="h-4 w-3/4 bg-slate-200 rounded" />
+                  <div className="h-3 w-1/2 bg-slate-100 rounded" />
+                </div>
+              ))}
+            </>
+          ) : filteredPriorityActions.length === 0 ? (
             <div className="col-span-full p-8 text-center bg-white rounded-2xl border border-dashed border-slate-200 text-slate-500">
               <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2" />
               <p className="text-xs font-bold text-slate-700">このカテゴリの優先アクションはありません</p>
@@ -1420,7 +1436,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
           <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500 border-t border-slate-100 pt-2">
             <span>成約 / 顧客数</span>
-            <span className="font-bold text-slate-800">{pipelineSummary.wonCount} 件 / {counts.customers} 社</span>
+            <span className="font-bold text-slate-800">{loading && !initialCache ? '...' : `${pipelineSummary.wonCount} 件 / ${counts.customers} 社`}</span>
           </div>
         </div>
 
@@ -1445,7 +1461,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
           <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500 border-t border-slate-100 pt-2">
             <span>商談中 案件数</span>
-            <span className="font-bold text-slate-800">{pipelineSummary.count} 件</span>
+            <span className="font-bold text-slate-800">{loading && !initialCache ? '...' : `${pipelineSummary.count} 件`}</span>
           </div>
         </div>
 
@@ -1471,7 +1487,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
           <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500 border-t border-slate-100 pt-2">
             <span>商談化率</span>
-            <span className="font-bold text-purple-700">{leadToDealRate}%</span>
+            <span className="font-bold text-purple-700">{loading && !initialCache ? '...' : `${leadToDealRate}%`}</span>
           </div>
         </div>
 
@@ -1496,7 +1512,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
           <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500 border-t border-slate-100 pt-2">
             <span>成約件数</span>
-            <span className="font-bold text-slate-800">{pipelineSummary.wonCount} 件</span>
+            <span className="font-bold text-slate-800">{loading && !initialCache ? '...' : `${pipelineSummary.wonCount} 件`}</span>
           </div>
         </div>
 
@@ -1516,13 +1532,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
           <div className="mt-3 flex items-baseline gap-1.5">
             <span className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight font-mono">
-              {effectiveInvoices.length} 件
+              {loading && !initialCache ? '...' : `${effectiveInvoices.length} 件`}
             </span>
           </div>
           <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500 border-t border-slate-100 pt-2">
             <span>期日超過アラート</span>
             <span className={`font-bold ${revenuePeriodTotals.overdueCount > 0 ? 'text-rose-600' : 'text-slate-700'}`}>
-              {revenuePeriodTotals.overdueCount} 件
+              {loading && !initialCache ? '...' : `${revenuePeriodTotals.overdueCount} 件`}
             </span>
           </div>
         </div>
@@ -1842,8 +1858,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-200/80 text-amber-800 font-mono font-bold">Inflow</span>
             </div>
             <div className="mt-2 flex items-baseline justify-between">
-              <span className="text-xl font-black font-mono text-amber-950">{totalLeads}</span>
-              <span className="text-[10px] text-amber-800">未対応: {leadsList.filter(l => l.status === '未対応' || l.status === '新規').length}件</span>
+              <span className="text-xl font-black font-mono text-amber-950">{loading && !initialCache ? '...' : totalLeads}</span>
+              <span className="text-[10px] text-amber-800">未対応: {loading && !initialCache ? '...' : leadsList.filter(l => l.status === '未対応' || l.status === '新規').length}件</span>
             </div>
             <div className="mt-1 text-[10px] text-amber-700">問い合わせ・診断回答</div>
           </div>
@@ -1859,9 +1875,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </div>
             <div className="mt-2 flex items-baseline justify-between">
               <span className="text-xl font-black font-mono text-indigo-950">
-                {dealsList.filter(d => d.meeting_date).length + leadsList.filter(l => l.meeting_date).length}
+                {loading && !initialCache ? '...' : dealsList.filter(d => d.meeting_date).length + leadsList.filter(l => l.meeting_date).length}
               </span>
-              <span className="text-[10px] text-indigo-800">本日: {priorityActionItems.filter(i => i.type === 'meeting').length}件</span>
+              <span className="text-[10px] text-indigo-800">本日: {loading && !initialCache ? '...' : priorityActionItems.filter(i => i.type === 'meeting').length}件</span>
             </div>
             <div className="mt-1 text-[10px] text-indigo-700">予約日程・ヒアリング実施</div>
           </div>
@@ -1876,8 +1892,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-200/80 text-purple-800 font-mono font-bold">Proposal</span>
             </div>
             <div className="mt-2 flex items-baseline justify-between">
-              <span className="text-xl font-black font-mono text-purple-950">{pipelineSummary.count}</span>
-              <span className="text-[10px] text-purple-800 font-mono font-bold">¥{pipelineSummary.amount.toLocaleString()}</span>
+              <span className="text-xl font-black font-mono text-purple-950">{loading && !initialCache ? '...' : pipelineSummary.count}</span>
+              <span className="text-[10px] text-purple-800 font-mono font-bold">{loading && !initialCache ? '...' : `¥${pipelineSummary.amount.toLocaleString()}`}</span>
             </div>
             <div className="mt-1 text-[10px] text-purple-700">プラン提示・見積検討</div>
           </div>
@@ -1892,8 +1908,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-200/80 text-emerald-800 font-mono font-bold">Won</span>
             </div>
             <div className="mt-2 flex items-baseline justify-between">
-              <span className="text-xl font-black font-mono text-emerald-950">{pipelineSummary.wonCount}</span>
-              <span className="text-[10px] text-emerald-800 font-mono font-bold">¥{pipelineSummary.wonAmount.toLocaleString()}</span>
+              <span className="text-xl font-black font-mono text-emerald-950">{loading && !initialCache ? '...' : pipelineSummary.wonCount}</span>
+              <span className="text-[10px] text-emerald-800 font-mono font-bold">{loading && !initialCache ? '...' : `¥${pipelineSummary.wonAmount.toLocaleString()}`}</span>
             </div>
             <div className="mt-1 text-[10px] text-emerald-700">契約締結・請求・顧問開始</div>
           </div>
@@ -2024,7 +2040,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </div>
 
             <div className="space-y-2.5">
-              {leadsList.filter(l => l.status === '未対応' || l.status === '新規' || !l.status).length === 0 ? (
+              {loading && !initialCache ? (
+                <div className="p-4 text-center bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-500">
+                  反響リードを読み込み中...
+                </div>
+              ) : leadsList.filter(l => l.status === '未対応' || l.status === '新規' || !l.status).length === 0 ? (
                 <div className="p-4 text-center bg-slate-50 rounded-xl border border-slate-200">
                   <CheckCircle2 className="w-5 h-5 text-emerald-500 mx-auto mb-1" />
                   <p className="text-xs text-slate-600 font-medium">現在未対応の反響リードはありません</p>
@@ -2101,11 +2121,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
             <div className="pt-3 border-t border-slate-100 flex items-center justify-between bg-slate-50 p-3 rounded-xl">
               <div>
                 <span className="text-[10px] text-slate-500 block">フォーム総回答</span>
-                <span className="text-sm font-bold text-slate-900 font-mono">{diagnosisStats.total} 件</span>
+                <span className="text-sm font-bold text-slate-900 font-mono">{loading && !initialCache ? '...' : `${diagnosisStats.total} 件`}</span>
               </div>
               <div>
                 <span className="text-[10px] text-amber-700 block">未対応回答</span>
-                <span className="text-sm font-bold text-amber-700 font-mono">{diagnosisStats.byStatus.received} 件</span>
+                <span className="text-sm font-bold text-amber-700 font-mono">{loading && !initialCache ? '...' : `${diagnosisStats.byStatus.received} 件`}</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <button
@@ -2145,7 +2165,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
             <span className="text-xs text-slate-500 block">締結済み契約件数</span>
             <span className="text-xl font-black font-mono text-slate-900 mt-1 block">
-              {contracts.filter(c => c.status === 'signed').length} / {contracts.length} 件
+              {loading && !initialCache ? '...' : `${contracts.filter(c => c.status === 'signed').length} / ${contracts.length} 件`}
             </span>
             <span className="text-[10px] text-slate-400 mt-0.5 block">
               未締結: {contracts.filter(c => !['signed', 'active', 'effective', 'in_force', 'canceled', 'expired'].includes(String(c.status || ''))).length} 件 / 終了・解約: {contracts.filter(c => ['canceled', 'expired'].includes(String(c.status || ''))).length} 件
@@ -2157,7 +2177,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               今月発行請求書 ({formatYearMonthLabel(currentMonthKey)}・税込)
             </span>
             <span className="text-xl font-black font-mono tabular-nums text-slate-900 mt-1 block">
-              ¥{currentMonthIssuedSummary.totalWithTax.toLocaleString()}
+              {loading && !initialCache ? '...' : `¥${currentMonthIssuedSummary.totalWithTax.toLocaleString()}`}
             </span>
             <span className="text-[10px] text-slate-500 mt-0.5 block font-mono tabular-nums">
               今月発行: {currentMonthIssuedSummary.count} 件 / 今月入金: {currentMonthIssuedSummary.paidThisMonthCount} 件 / 累計未入金: {effectiveInvoices.filter(i => i.status === 'issued' || i.status === 'overdue').length} 件
@@ -2167,7 +2187,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
             <span className="text-xs text-slate-500 block">成約企業（顧客台帳）</span>
             <span className="text-xl font-black font-mono text-emerald-700 mt-1 block">
-              {counts.customers} 社
+              {loading && !initialCache ? '...' : `${counts.customers} 社`}
             </span>
             <span className="text-[10px] text-slate-400 mt-0.5 block">
               全社台帳とリアルタイム連動中

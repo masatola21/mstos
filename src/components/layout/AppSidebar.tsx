@@ -140,7 +140,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
         { id: 'materials_hub', label: '📁 資料・成果物ハブ（統合）' },
         { id: 'ai_knowledge', label: '社内ナレッジ保管庫（AI参照情報）' },
         { id: 'companies', label: '会社・商品台帳' },
-        { id: 'product_hub', label: '新規商品企画・プロジェクト開発' },
+        { id: 'product_hub', label: '新規商品企画メモ' },
         { id: 'automations', label: 'AI自動化ルール' },
         ...(showAllMenus ? [
           { id: 'custom_lists', label: '配信対象セグメント' },
@@ -169,10 +169,10 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
     if (currentTab === tabId) return true;
     if (tabId === 'companies' && (currentTab === 'companies' || currentTab === 'products')) return true;
     if (tabId === 'contacts' && currentTab === 'prospects') return true;
-    if ((tabId === 'leads' || tabId === 'deals') && (currentTab === 'leads' || currentTab === 'deals' || currentTab === 'customers')) return true;
-    if (tabId === 'product_hub' && currentTab === 'ai_projects') return true;
+    if (tabId === 'leads' && (currentTab === 'leads' || currentTab === 'deals' || currentTab === 'customers')) return true;
+    if (tabId === 'ai_tasks' && (currentTab === 'ai_tasks' || currentTab === 'ai_projects' || currentTab === 'ai_approvals')) return true;
     if (tabId === 'mst_dashboard' && (currentTab === 'mst_dashboard' || currentTab === 'inflow_dashboard')) return true;
-    if (tabId === 'communication_send' && (currentTab === 'deal_invitations' || currentTab === 'customer_meeting_invitations')) return true;
+    if (tabId === 'communication_send' && (currentTab === 'communication_send' || currentTab === 'deal_invitations' || currentTab === 'customer_meeting_invitations')) return true;
     return false;
   };
 

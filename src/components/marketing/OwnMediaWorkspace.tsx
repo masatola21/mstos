@@ -2907,7 +2907,9 @@ export const OwnMediaWorkspace: React.FC<{
                           ? (media[0]?.id ?? DEFAULT_OFFICIAL_MEDIA.id)
                           : '');
                       const linkedMedia = media.find((m) => m.id === resolvedMediaId);
-                      const cleanSlug = (art.payload?.slug || '').trim() || art.id.replace(/^article-/, '');
+                      const rawSlug = (art.payload?.slug || '').trim();
+                      const fallbackIdSlug = art.id.replace(/^article-/, '');
+                      const cleanSlug = rawSlug || (/^\d{10,}$/.test(fallbackIdSlug) ? '' : fallbackIdSlug);
                       const computedUrl =
                         art.payload?.publishedUrl ||
                         (isPosted && cleanSlug ? `${customMediaUrl.replace(/\/+$/, '')}/${cleanSlug}/` : '');
@@ -3568,7 +3570,7 @@ export const OwnMediaWorkspace: React.FC<{
                   <FileText className="h-3.5 w-3.5" />
                   公開コンテンツSEO（記事・商品）
                   <span className="rounded-full bg-emerald-100 text-emerald-700 px-1.5 py-0.5 text-[10px] font-bold">
-                    記事{articles.length}・商品{allProducts.length}
+                    公開 記事{publishedArticles.length}・商品{publishedProducts.length}
                   </span>
                 </button>
                 <button
@@ -4064,8 +4066,10 @@ export const OwnMediaWorkspace: React.FC<{
                       <div className="space-y-3">
                         {sortedArticles.map((article) => {
                           const isPub = ['公開', 'published', '公開済み'].includes(article.status || article.payload?.publishStatus || '');
-                          const slug = (article.payload?.slug || '').trim() || article.id.replace(/^article-/, '');
-                          const articleUrl = `${baseMediaDir}/${slug}/`;
+                          const rawSlug = (article.payload?.slug || '').trim();
+                          const fallbackSlug = article.id.replace(/^article-/, '');
+                          const slug = rawSlug || (/^\d{10,}$/.test(fallbackSlug) ? '' : fallbackSlug);
+                          const articleUrl = article.payload?.publishedUrl || (slug ? `${baseMediaDir}/${slug}/` : '');
                           const readiness = evaluateArticleSeoReadiness(article);
                           const matchedSeo = findSeoRecordForArticle(dedupedSeo.unique, article);
                           const imp = matchedSeo ? Number(matchedSeo.payload.impressions || 0) : 0;
@@ -4096,8 +4100,10 @@ export const OwnMediaWorkspace: React.FC<{
                                   </div>
                                   <h4 className="font-bold text-slate-900 text-sm leading-snug">{article.title}</h4>
                                   <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-400">
-                                    <span className="font-mono text-slate-500 truncate max-w-[320px]">/media/{safeDecodeDisplayUrl(slug)}/</span>
-                                    {isPub && (
+                                    <span className="font-mono text-slate-500 truncate max-w-[320px]">
+                                      {slug ? `/media/${safeDecodeDisplayUrl(slug)}/` : 'スラッグ未設定（保存時に自動設定）'}
+                                    </span>
+                                    {isPub && articleUrl && (
                                       <a
                                         href={articleUrl}
                                         target="_blank"

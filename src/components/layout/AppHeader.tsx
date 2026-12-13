@@ -61,12 +61,20 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 }) => {
   const { user, signOut } = useAuth();
 
-  // Breadcrumb mapping
+  // Breadcrumb mapping aligned 1-to-1 with AppSidebar groups
   const getBreadcrumbs = (): { category: string; page: string } => {
     switch (currentTab) {
       case 'mst_dashboard':
       case 'inflow_dashboard':
-        return { category: '営業・顧客管理', page: '営業Dashboard' };
+        return { category: '経営・デイリー業務', page: '営業Dashboard' };
+      case 'unified_calendar':
+        return { category: '経営・デイリー業務', page: '予定カレンダー' };
+      case 'inbox_hub':
+        return { category: '経営・デイリー業務', page: '統合受信トレイ' };
+      case 'ai_tasks':
+      case 'ai_projects':
+      case 'ai_approvals':
+        return { category: '経営・デイリー業務', page: '全社タスク・承認' };
       case 'ai_acquisition':
         return { category: '集客・営業開拓', page: '集客戦略・SNS・メディア' };
       case 'marketing_automation':
@@ -80,44 +88,36 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
       case 'leads':
       case 'deals':
         return { category: '営業・顧客管理', page: '商談パイプライン' };
-      case 'companies':
-        return { category: '営業・顧客管理', page: '会社・商品台帳' };
       case 'customers':
         return { category: '営業・顧客管理', page: '契約顧客台帳' };
-      case 'custom_lists':
-        return { category: '営業・顧客管理', page: '配信対象セグメント' };
       case 'document_templates':
         return { category: '営業・顧客管理', page: '重要書類・見積・契約' };
       case 'customer_operations':
         return { category: '営業・顧客管理', page: '契約・請求・顧問支援' };
-      case 'products':
-        return { category: '営業・顧客管理', page: '商品台帳' };
-      case 'inbox_hub':
-        return { category: 'デイリー業務', page: '統合受信トレイ' };
       case 'communication_send':
       case 'deal_invitations':
       case 'customer_meeting_invitations':
-        return { category: '全社共通・送受信', page: 'メール・LINE送信管理' };
-      case 'unified_calendar':
-        return { category: 'デイリー業務', page: '予定カレンダー（Google同期・全社日程）' };
-      case 'product_hub':
-        return { category: '管理・その他', page: '新規商品企画・プロジェクト開発' };
-      case 'materials_hub':
-        return { category: '営業・顧客管理', page: '資料・成果物ハブ（統合管理）' };
+        return { category: 'メール・LINE送信管理', page: 'メール・LINE送信管理' };
       case 'ai_chat':
         return { category: 'AI経営室', page: 'AI社長室・対話' };
-      case 'ai_tasks':
-        return { category: 'AI経営室', page: '全社タスク' };
-      case 'ai_projects':
-        return { category: 'AI経営室', page: 'プロジェクト管理' };
+      case 'muse_integration':
+        return { category: 'AI経営室', page: 'Muse連携API・承認' };
+      case 'materials_hub':
+        return { category: '管理・その他', page: '資料・成果物ハブ（統合）' };
       case 'ai_knowledge':
         return { category: '管理・その他', page: '社内ナレッジ保管庫（AI参照情報）' };
+      case 'companies':
+        return { category: '管理・その他', page: '会社・商品台帳' };
+      case 'products':
+        return { category: '管理・その他', page: '会社・商品台帳（商品マスタ）' };
+      case 'product_hub':
+        return { category: '管理・その他', page: '新規商品企画メモ' };
       case 'automations':
-        return { category: '管理・その他', page: 'AI自動化・承認ルール' };
-      case 'muse_integration':
-        return { category: 'AI経営室', page: 'Muse 連携API・承認キュー' };
+        return { category: '管理・その他', page: 'AI自動化ルール' };
+      case 'custom_lists':
+        return { category: '管理・その他', page: '配信対象セグメント' };
       default:
-        return { category: 'MST AI経営OS', page: String(currentTab) };
+        return { category: 'MST AI経営OS', page: '営業Dashboard' };
     }
   };
 

@@ -224,7 +224,19 @@ export const KnowledgeHubView: React.FC<KnowledgeHubViewProps> = ({ items, onSav
       </div>
 
       <div className="grid md:grid-cols-2 gap-3">
-        {visibleItems.map((item) => (
+        {visibleItems.map((item) => {
+          const previewText = String(item.content || '')
+            .replace(/```[\s\S]*?```/g, ' ')
+            .replace(/^#{1,6}\s+/gm, '')
+            .replace(/^\s*[-*+]\s+/gm, '・')
+            .replace(/^\s*\d+\.\s+/gm, '')
+            .replace(/^\s*>\s*/gm, '')
+            .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+            .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+            .replace(/(\*\*|__|\*|_|~~|`)/g, '')
+            .replace(/\n{3,}/g, '\n\n')
+            .trim();
+          return (
           <article
             key={item.id}
             role="button"
@@ -275,15 +287,18 @@ export const KnowledgeHubView: React.FC<KnowledgeHubViewProps> = ({ items, onSav
                   </button>
                 </div>
               </div>
-              <p className="mt-2 text-xs text-slate-500 whitespace-pre-wrap line-clamp-4">{item.content}</p>
+              <p className="mt-2 text-xs text-slate-500 whitespace-pre-wrap line-clamp-4">{previewText}</p>
             </div>
-            {item.tags.length > 0 && (
-              <div className="flex flex-wrap gap-1 mt-3">
-                {item.tags.map((tag) => <span key={tag} className="rounded-full bg-slate-100 border border-slate-200 px-2 py-0.5 text-[10px] text-slate-600">#{tag}</span>)}
-              </div>
-            )}
+            <div className="flex flex-wrap gap-1 mt-3">
+              {item.tags.length > 0 ? (
+                item.tags.map((tag) => <span key={tag} className="rounded-full bg-slate-100 border border-slate-200 px-2 py-0.5 text-[10px] text-slate-600">#{tag}</span>)
+              ) : (
+                <span className="rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] text-amber-700 font-medium">タグ未設定（クリックで設定）</span>
+              )}
+            </div>
           </article>
-        ))}
+          );
+        })}
         {visibleItems.length === 0 && <div className="md:col-span-2 rounded-2xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-400 bg-white">資料はまだありません。最初の方針書やMDを登録できます。</div>}
       </div>
 

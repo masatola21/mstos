@@ -276,10 +276,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
     const initialFee = manualArchetype === 'retainer' ? 0 : derivedPrice;
     const monthlyFee = manualArchetype === 'retainer' ? derivedPrice : 0;
     const generatedCode = generateNextProductCode(products, 'PRD');
-    const defaultTarget = manualArchetype === 'retainer'
-      ? (monthlyFee > 0 ? monthlyFee * 12 * 5 : 1000000)
-      : (derivedPrice > 0 ? derivedPrice * 10 : 1000000);
-    const userTarget = manualTargetRevenue !== '' ? Math.max(0, Number(manualTargetRevenue)) : defaultTarget;
+    const userTarget = manualTargetRevenue !== '' ? Math.max(0, Number(manualTargetRevenue)) : 0;
 
     onAddProduct({
       id: generatedCode,
@@ -320,22 +317,27 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
     <div className="space-y-6">
       {/* Top Banner / Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-2">
-        <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">商品マスタ・プロダクト設計</h1>
+        <div>
+          <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">新規商品企画メモ（簡易企画・価格試算）</h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            商品名・想定価格・目標売上メモを書き留める企画ノートです。商品の正マスタは「会社・商品台帳」に統一しています。
+          </p>
+        </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={() => setIsWizardOpen(true)}
             className="px-3 py-1.5 rounded-md bg-purple-600 hover:bg-purple-700 text-white font-medium text-xs flex items-center gap-1.5 transition-all cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5" />
-            <span>AIと商品設計</span>
+            <span>AIと企画メモ作成</span>
           </button>
           <button
             onClick={() => setIsNewProductModalOpen(true)}
             className="px-3 py-1.5 rounded-md bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>商品を手動追加</span>
+            <span>企画メモを追加</span>
           </button>
         </div>
       </div>
@@ -347,9 +349,9 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
           <div className="flex items-center gap-2 flex-wrap">
             <div className="flex gap-1 bg-slate-100 p-0.5 rounded-xl border border-slate-200">
               {([
-                ['active', `取扱中 (${productCounts.active})`],
-                ['developing', `開発・モニター (${productCounts.developing})`],
-                ['archived', `取扱停止 (${productCounts.archived})`],
+                ['active', `運用・掲載メモ (${productCounts.active})`],
+                ['developing', `企画・検討中 (${productCounts.developing})`],
+                ['archived', `停止・保管 (${productCounts.archived})`],
               ] as const).map(([view, label]) => (
                 <button
                   key={view}
@@ -372,16 +374,16 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
 
           <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
             <span>
-              企画・開発カタログ全 <strong className="text-slate-700">{productCounts.total}</strong> 件
-              （取扱中 {productCounts.active}・開発中 {productCounts.developing}・停止 {productCounts.archived}）
-              · CRM販売台帳連携 <strong className="text-purple-700">{productCounts.crmLinked}</strong> 件
+              企画メモ全 <strong className="text-slate-700">{productCounts.total}</strong> 件
+              （運用中 {productCounts.active}・企画中 {productCounts.developing}・停止 {productCounts.archived}）
+              · 商品台帳連携 <strong className="text-purple-700">{productCounts.crmLinked}</strong> 件
             </span>
           </div>
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-2 border-b border-slate-100 bg-purple-50/40 text-[11px] text-slate-600">
           <span>
-            対象範囲: 開発中・モニター品を含む社内商品企画カタログ全体です（見積・請求で使う公開済み商品のみ「販売商品・料金台帳」へ連携）。
+            商品の正式マスタ・見積単価の正は「会社・商品台帳」です。ここで固まった企画のみ商品台帳へ反映してください。
           </span>
           {onOpenSalesLedger && (
             <button
@@ -389,7 +391,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
               onClick={onOpenSalesLedger}
               className="text-purple-700 hover:text-purple-900 font-semibold hover:underline whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
             >
-              販売商品・料金台帳を開く →
+              会社・商品台帳（正マスタ）を開く →
             </button>
           )}
         </div>
@@ -706,13 +708,26 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
                   <span className="text-[10px] text-slate-400 block mt-0.5">入金済請求より</span>
                 </div>
                 <div className="p-3 bg-white border border-slate-200 rounded-xl text-center shadow-2xs">
-                  <span className="text-[10px] text-slate-500 block">目標売上 / 達成率</span>
-                  <span className="text-sm font-bold text-purple-700">
-                    ¥{(selectedProductKpi?.targetRevenue ?? 0).toLocaleString()}
-                  </span>
-                  <span className="text-[10px] text-purple-600 block mt-0.5 font-medium">
-                    達成率: {selectedProductKpi?.achievementRate ?? 0}%
-                  </span>
+                  <span className="text-[10px] text-slate-500 block">目標売上メモ / 達成率</span>
+                  {(selectedProductKpi?.targetRevenue ?? 0) > 0 ? (
+                    <>
+                      <span className="text-sm font-bold text-purple-700">
+                        ¥{(selectedProductKpi?.targetRevenue ?? 0).toLocaleString()}
+                      </span>
+                      <span className="text-[10px] text-purple-600 block mt-0.5 font-medium">
+                        達成率: {selectedProductKpi?.achievementRate ?? 0}%
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-sm font-bold text-slate-400">
+                        未設定
+                      </span>
+                      <span className="text-[10px] text-slate-400 block mt-0.5 font-medium">
+                        任意メモ
+                      </span>
+                    </>
+                  )}
                 </div>
               </div>
             </div>
@@ -720,9 +735,9 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
             {/* Sub-navigation Tabs */}
             <div className="flex space-x-2 mt-6 border-t border-slate-100 pt-4">
               {[
-                { id: 'overview', label: '① 概要・カスタム属性', icon: Layers },
-                { id: 'tasks', label: '② 開発・WBSタスク', icon: Code2 },
-                { id: 'marketing', label: '③ マーケティング・販促', icon: TrendingUp },
+                { id: 'overview', label: '① 企画メモ・価格', icon: Layers },
+                { id: 'tasks', label: '② 関連タスク確認', icon: Code2 },
+                { id: 'marketing', label: '③ 販促ツールメモ', icon: TrendingUp },
               ].map((tab) => {
                 const Icon = tab.icon;
                 const isActive = activeTab === tab.id;
@@ -746,83 +761,104 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
 
           {/* Subtab Contents */}
           <div className="p-6">
-            {/* 1. OVERVIEW & CUSTOM ATTRIBUTES */}
+            {/* 1. OVERVIEW & MEMO */}
             {activeTab === 'overview' && (
-              <div className="space-y-6">
-                <div>
-                  <h4 className="text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
-                    <Layers className="w-4 h-4 text-purple-600" />
-                    商品タイプ別 特有属性（カスタムフィールド）
-                  </h4>
+              <div className="space-y-5">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                    <span className="text-xs font-medium text-slate-500 block mb-1">想定価格（税抜）</span>
+                    <span className="text-sm font-semibold text-slate-900">
+                      {formatProductPrice(selectedProduct).label}
+                    </span>
+                    {selectedProduct.priceNote && (
+                      <p className="text-[11px] text-slate-500 mt-1">{selectedProduct.priceNote}</p>
+                    )}
+                  </div>
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                    <span className="text-xs font-medium text-slate-500 block mb-1">目標売上メモ</span>
+                    <span className="text-sm font-semibold text-slate-900">
+                      {(selectedProductKpi?.targetRevenue ?? selectedProduct.kpis?.targetRevenue ?? 0) > 0
+                        ? `¥${(selectedProductKpi?.targetRevenue ?? selectedProduct.kpis?.targetRevenue ?? 0).toLocaleString()}`
+                        : '未設定（任意メモ）'}
+                    </span>
+                  </div>
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                    <span className="text-xs font-medium text-slate-500 block mb-1">商品分類</span>
+                    <span className="text-sm font-semibold text-slate-900">
+                      {selectedProduct.category || PRODUCT_ARCHETYPES[selectedProduct.archetype]?.label || '未設定'}
+                    </span>
+                  </div>
+                </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {/* Archetype custom fields */}
-                    {PRODUCT_ARCHETYPES[selectedProduct.archetype]?.customFieldTemplates.map((field) => {
-                      const val = selectedProduct.customFields?.[field.key];
-                      return (
-                        <div key={field.key} className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-                          <span className="text-xs font-medium text-slate-500 block mb-1">
-                            {field.label}
-                          </span>
-                          {field.type === 'url' && val ? (
-                            <a
-                              href={String(val)}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="text-xs text-purple-600 hover:underline flex items-center gap-1 truncate font-medium"
-                            >
-                              <span>{String(val)}</span>
-                              <ExternalLink className="w-3 h-3 shrink-0" />
-                            </a>
-                          ) : (
-                            <span className="text-sm font-semibold text-slate-900">
-                              {val !== undefined && val !== null ? String(val) : '未設定'}
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                  <span className="text-xs font-medium text-slate-500 block mb-1">企画概要・メモ</span>
+                  <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">
+                    {selectedProduct.description || '企画メモは未入力です。「AIプロダクトを編集」から商品名・価格・メモを更新できます。'}
+                  </p>
+                </div>
+
+                <details className="rounded-xl border border-slate-200 bg-white">
+                  <summary className="cursor-pointer px-4 py-3 text-xs font-semibold text-slate-600 hover:text-purple-700 select-none">
+                    補足属性・標準セットメモを開く（任意）
+                  </summary>
+                  <div className="px-4 pb-4 pt-1 space-y-4 border-t border-slate-100">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pt-2">
+                      {PRODUCT_ARCHETYPES[selectedProduct.archetype]?.customFieldTemplates.map((field) => {
+                        const val = selectedProduct.customFields?.[field.key];
+                        return (
+                          <div key={field.key} className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                            <span className="text-xs font-medium text-slate-500 block mb-1">
+                              {field.label}
                             </span>
-                          )}
-                        </div>
-                      );
-                    })}
-
-                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-                      <span className="text-xs font-medium text-slate-500 block mb-1">
-                        目標売上 KPI
+                            {field.type === 'url' && val ? (
+                              <a
+                                href={String(val)}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-xs text-purple-600 hover:underline flex items-center gap-1 truncate font-medium"
+                              >
+                                <span>{String(val)}</span>
+                                <ExternalLink className="w-3 h-3 shrink-0" />
+                              </a>
+                            ) : (
+                              <span className="text-xs font-semibold text-slate-900">
+                                {val !== undefined && val !== null && String(val) !== '' ? String(val) : '未設定'}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div className="p-3 rounded-xl bg-purple-50/50 border border-purple-200">
+                      <span className="text-xs font-semibold text-purple-950 block mb-2">
+                        {PRODUCT_ARCHETYPES[selectedProduct.archetype]?.label} の参考チェック項目:
                       </span>
-                      <span className="text-sm font-semibold text-slate-900">
-                        ¥{(selectedProductKpi?.targetRevenue ?? selectedProduct.kpis?.targetRevenue ?? 0).toLocaleString()}
-                      </span>
+                      <div className="flex flex-wrap gap-2">
+                        {PRODUCT_ARCHETYPES[selectedProduct.archetype]?.typicalItems.map((item, idx) => (
+                          <span
+                            key={idx}
+                            className="text-xs px-2.5 py-1 rounded-lg bg-white text-purple-800 border border-purple-200 shadow-2xs"
+                          >
+                            ✓ {item}
+                          </span>
+                        ))}
+                      </div>
                     </div>
                   </div>
-                </div>
-
-                {/* Typical Items for this archetype */}
-                <div className="p-4 rounded-xl bg-purple-50/50 border border-purple-200">
-                  <span className="text-xs font-semibold text-purple-950 block mb-2">
-                    💡 {PRODUCT_ARCHETYPES[selectedProduct.archetype]?.label} で推奨される標準管理セット:
-                  </span>
-                  <div className="flex flex-wrap gap-2">
-                    {PRODUCT_ARCHETYPES[selectedProduct.archetype]?.typicalItems.map((item, idx) => (
-                      <span
-                        key={idx}
-                        className="text-xs px-2.5 py-1 rounded-lg bg-white text-purple-800 border border-purple-200 shadow-2xs"
-                      >
-                        ✓ {item}
-                      </span>
-                    ))}
-                  </div>
-                </div>
+                </details>
               </div>
             )}
 
-            {/* 2. TASKS / WBS */}
+            {/* 2. RELATED TASKS */}
             {activeTab === 'tasks' && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                     <Code2 className="w-4 h-4 text-purple-600" />
-                    商品開発・推進タスク一覧 ({selectedProduct?.name})
+                    関連タスク一覧 ({selectedProduct?.name})
                   </h4>
                   <span className="text-xs text-slate-500">
-                    関連 {productTasks.length} 件 / 全 {tasks.length} タスク中
+                    関連 {productTasks.length} 件 / 全社タスク {tasks.length} 件中（進行管理は全社タスク・承認画面に統合）
                   </span>
                 </div>
 
@@ -865,14 +901,14 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
                     ))
                   ) : (
                     <div className="p-6 rounded-xl bg-slate-50 border border-slate-200 text-center text-xs text-slate-500 space-y-2">
-                      <p>現在「{selectedProduct?.name}」に紐付く個別開発タスクはありません。</p>
+                      <p>現在「{selectedProduct?.name}」に紐付く個別タスクはありません。</p>
                       <button
                         type="button"
                         onClick={() => setIsWizardOpen(true)}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-50 text-purple-700 border border-purple-200 hover:bg-purple-100 font-semibold shadow-2xs transition"
                       >
                         <Sparkles className="w-3.5 h-3.5" />
-                        <span>AIとWBSタスクを自動策定する</span>
+                        <span>AIと企画メモ・タスクを作成</span>
                       </button>
                     </div>
                   )}
@@ -1221,16 +1257,16 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">目標売上（税抜・円）</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">目標売上メモ（税抜・円 / 任意）</label>
                 <input
                   type="number"
                   min="0"
                   value={manualTargetRevenue}
                   onChange={(e) => setManualTargetRevenue(e.target.value)}
-                  placeholder={manualPrice ? `空欄時は自動目安: ¥${((Number(manualPrice) || 0) * (manualArchetype === 'retainer' ? 60 : 10)).toLocaleString()}` : '例: 10000000'}
+                  placeholder="任意入力（例: 500000）"
                   className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs"
                 />
-                <span className="block mt-1 text-[10px] text-slate-400">達成を目指す売上目標。空欄の場合は価格とモデル種別に応じた目安を自動設定します。</span>
+                <span className="block mt-1 text-[10px] text-slate-400">任意の売上目標メモです（空欄時は「未設定」として保存します）。</span>
               </div>
 
               <div>

@@ -115,6 +115,8 @@ export const LINE_AUTOMATED_OUTBOUND_PREFIXES = [
   'care-q-',
   'sub-',
   'broadcast-',
+  'auto-',
+  'test-',
 ] as const;
 
 export const LINE_RULE_RESOLVED_PREFIX = 'rule-reply-';
@@ -144,6 +146,27 @@ export function isManualLineOutboundMessage(message: {
   line_event_id?: string | null;
 }): boolean {
   return message.direction === 'outbound' && !isAutomatedLineOutboundMessage(message);
+}
+
+export function getLineOutboundSourceLabel(lineEventId?: string | null): string {
+  const id = String(lineEventId || '').trim();
+  if (!id || id.startsWith('manual-')) return '手動返信';
+  if (id.startsWith('auto-')) return '自動配信';
+  if (id.startsWith('broadcast-')) return '一斉配信';
+  if (id.startsWith('test-')) return 'テスト送信';
+  if (
+    id.startsWith('welcome-') ||
+    id.startsWith('postback-') ||
+    id.startsWith('reply-') ||
+    id.startsWith('rule-reply-') ||
+    id.startsWith('reply-postback-') ||
+    id.startsWith('alert-postback-') ||
+    id.startsWith('care-q-') ||
+    id.startsWith('sub-')
+  ) {
+    return '自動応答';
+  }
+  return '送信済み';
 }
 
 const NO_REPLY_QUESTION_OR_REQUEST_RE =

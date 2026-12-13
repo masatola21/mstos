@@ -284,23 +284,39 @@ function AppContent() {
 
   const getTabFriendlyLabel = (tab: UnifiedNavTab): string => {
     switch (tab) {
-      case 'mst_dashboard': return '経営ダッシュボード';
+      case 'mst_dashboard':
+      case 'inflow_dashboard':
+        return '営業Dashboard';
       case 'unified_calendar': return '予定カレンダー';
       case 'inbox_hub': return '統合受信トレイ';
       case 'leads': return '反響リード';
       case 'deals': return '商談一覧';
-      case 'customers': return '顧客台帳';
+      case 'customers': return '契約顧客台帳';
       case 'document_templates': return '重要書類・見積・契約';
       case 'materials_hub': return '資料・成果物ハブ';
-      case 'customer_operations': return '支援案件・契約・請求';
+      case 'customer_operations': return '契約・請求・顧問支援';
       case 'mst_diagnoses': return 'フォーム作成・配布資料';
       case 'contacts': return '連絡先・LINE友だち';
       case 'prospects': return '見込み企業';
-      case 'ai_acquisition': return '集客戦略・SNS';
-      case 'marketing_automation': return '自動配信・シナリオ';
-      case 'companies': return '会社台帳';
+      case 'ai_acquisition': return '集客戦略・SNS・メディア';
+      case 'marketing_automation': return 'LINE・メール自動配信';
+      case 'companies': return '会社・商品台帳';
       case 'products': return '商品マスタ';
-      default: return String(tab);
+      case 'product_hub': return '新規商品企画メモ';
+      case 'ai_tasks':
+      case 'ai_projects':
+      case 'ai_approvals':
+        return '全社タスク・承認';
+      case 'ai_chat': return 'AI社長室・対話';
+      case 'ai_knowledge': return '社内ナレッジ保管庫';
+      case 'automations': return 'AI自動化ルール';
+      case 'muse_integration': return 'Muse連携API・承認';
+      case 'communication_send':
+      case 'deal_invitations':
+      case 'customer_meeting_invitations':
+        return 'メール・LINE送信管理';
+      case 'custom_lists': return '配信対象セグメント';
+      default: return '画面';
     }
   };
 
@@ -3324,10 +3340,10 @@ function AppContent() {
           />
         )}
 
-        {/* ================= SECTION 2: PRODUCT DEVELOPMENT & PROJECTS ================= */}
-        {(currentTab === 'product_hub' || currentTab === 'ai_projects') && (
+        {/* ================= SECTION 2: PRODUCT PLANNING MEMOS ================= */}
+        {currentTab === 'product_hub' && (
           <ProductProjectHub
-            activeTab={currentTab === 'ai_projects' ? 'ai_projects' : 'product_hub'}
+            activeTab="product_hub"
             onTabChange={(tab) => handleNavigateWorkspaceTab(tab)}
             products={products}
             contracts={contracts}
@@ -3697,7 +3713,7 @@ function AppContent() {
           />
         )}
 
-        {currentTab === 'ai_tasks' && (
+        {(currentTab === 'ai_tasks' || currentTab === 'ai_projects') && (
           <TasksView
             tasks={tasks}
             projects={projects}

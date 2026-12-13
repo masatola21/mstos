@@ -5,6 +5,7 @@ import {
   countUnreadLineByUser,
   countUnreadLineMessages,
   getLatestLineInboundAt,
+  getLineOutboundSourceLabel,
   isAutomatedLineOutboundMessage,
   isEmailMessageRead,
   isLineConversationAwaitingReply,
@@ -62,8 +63,17 @@ describe('Inbox Read/Unread State Helpers', () => {
     assert.equal(isAutomatedLineOutboundMessage({ direction: 'outbound', line_event_id: 'rule-reply-ev1' }), true);
     assert.equal(isAutomatedLineOutboundMessage({ direction: 'outbound', line_event_id: 'broadcast-out1' }), true);
     assert.equal(isAutomatedLineOutboundMessage({ direction: 'outbound', line_event_id: 'postback-ev1' }), true);
+    assert.equal(isAutomatedLineOutboundMessage({ direction: 'outbound', line_event_id: 'auto-step-1' }), true);
+    assert.equal(isAutomatedLineOutboundMessage({ direction: 'outbound', line_event_id: 'test-123' }), true);
+    assert.equal(isManualLineOutboundMessage({ direction: 'outbound', line_event_id: 'auto-step-1' }), false);
+    assert.equal(isManualLineOutboundMessage({ direction: 'outbound', line_event_id: 'test-123' }), false);
     assert.equal(isAutomatedLineOutboundMessage({ direction: 'outbound', line_event_id: 'manual-out1' }), false);
     assert.equal(isManualLineOutboundMessage({ direction: 'outbound', line_event_id: 'manual-out1' }), true);
+    assert.equal(getLineOutboundSourceLabel('manual-out1'), '手動返信');
+    assert.equal(getLineOutboundSourceLabel('auto-step-1'), '自動配信');
+    assert.equal(getLineOutboundSourceLabel('broadcast-out1'), '一斉配信');
+    assert.equal(getLineOutboundSourceLabel('test-123'), 'テスト送信');
+    assert.equal(getLineOutboundSourceLabel('reply-ev1'), '自動応答');
 
     // Only welcome outbound -> NOT awaiting reply
     assert.equal(

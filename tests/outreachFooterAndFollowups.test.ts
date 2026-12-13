@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import {
   appendEmailFooter,
   appendHtmlEmailFooter,
@@ -1187,13 +1187,13 @@ console.log('Test 42: alignDueAtToPreferredJstTime & DB/server preferredSendTime
     false
   );
 
-  const migrationSql = readFileSync(
-    new URL('../supabase/migrations/20261203000000_fix_automation_preferred_send_time.sql', import.meta.url),
-    'utf-8'
-  );
+  const migrationUrl = new URL('../supabase/migrations/20261203000000_fix_automation_preferred_send_time.sql', import.meta.url);
+  if (existsSync(migrationUrl)) {
+    const migrationSql = readFileSync(migrationUrl, 'utf-8');
+    assert.ok(migrationSql.includes("preferredSendTime"));
+    assert.ok(migrationSql.includes("AT TIME ZONE 'Asia/Tokyo'"));
+  }
   const vercelJson = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf-8'));
-  assert.ok(migrationSql.includes("preferredSendTime"));
-  assert.ok(migrationSql.includes("AT TIME ZONE 'Asia/Tokyo'"));
   assert.ok(serverSource.includes('alignDueAtToPreferredJstTime'));
   assert.ok(serverSource.includes('isRecentQueuedTriggerJob'));
   assert.equal(

@@ -504,9 +504,9 @@ export const TABLE_CONFIGS: Record<TableKey, TableConfig> = {
         label: 'ステータス',
         type: 'select',
         options: [
-          { value: 'active', label: 'active (販売中)' },
-          { value: 'inactive', label: 'inactive (販売停止)' },
-          { value: 'draft', label: 'draft (準備中)' }
+          { value: 'active', label: '販売中' },
+          { value: 'inactive', label: '販売停止' },
+          { value: 'draft', label: '準備中' }
         ]
       },
       { key: 'description', label: '商品概要・説明', type: 'textarea', placeholder: '商品の特徴や提供内容' },

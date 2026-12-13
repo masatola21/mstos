@@ -19,6 +19,7 @@ import {
   countUnreadLineByUser,
   countUnreadLineMessages,
   getLatestLineInboundAt,
+  getLineOutboundSourceLabel,
   isLineConversationAwaitingReply,
   isLineMessageUnread,
   loadDismissedLineAwaitingMap,
@@ -67,6 +68,73 @@ type LineInboxCacheSnapshot = {
 };
 
 const LINE_INBOX_CACHE_KEY = 'line_inbox_snapshot';
+
+interface OutboxLineRow {
+  id: string;
+  recipient_contact_id?: string | null;
+  recipient_address?: string | null;
+  body_text?: string | null;
+  line_message_payload?: { type?: string; altText?: string; text?: string } | null;
+  source_type?: string | null;
+  status?: string | null;
+  sent_at?: string | null;
+  created_at?: string | null;
+}
+
+function buildLineEventIdFromOutbox(row: OutboxLineRow): string {
+  const src = String(row.source_type || '').toLowerCase();
+  if (src === 'marketing_automation') return `auto-${row.id}`;
+  if (src === 'marketing_broadcast' || src === 'marketing_outreach') return `broadcast-${row.id}`;
+  if (src === 'marketing_test_send') return `test-${row.id}`;
+  return `manual-${row.id}`;
+}
+
+function resolveOutboxLineBody(row: OutboxLineRow): string {
+  const payload = row.line_message_payload && typeof row.line_message_payload === 'object' ? row.line_message_payload : null;
+  const msgType = String(payload?.type || 'text').toLowerCase();
+  const body = String(row.body_text || '').trim();
+  if (msgType === 'image') return body || '[画像メッセージ]';
+  if (msgType === 'video') return body || '[動画メッセージ]';
+  if (msgType === 'flex') {
+    if (payload?.altText) return `[Flexメッセージ: ${payload.altText}]`;
+    return body || '[Flexメッセージ]';
+  }
+  return body || String(payload?.text || '').trim() || '[送信メッセージ]';
+}
+
+function mergeLineInboxWithOutbox(inboxRows: InboxMessage[], outboxMessages: InboxMessage[]): InboxMessage[] {
+  if (outboxMessages.length === 0) return sortByReceivedAtDesc(inboxRows);
+  const existingEventIds = new Set(inboxRows.map((m) => String(m.line_event_id || '').trim()).filter(Boolean));
+  const existingIdSuffixes = new Set<string>();
+  for (const m of inboxRows) {
+    const ev = String(m.line_event_id || '').trim();
+    const match = ev.match(/^(?:auto|manual|broadcast|test)-(.+)$/);
+    if (match?.[1]) existingIdSuffixes.add(match[1]);
+  }
+
+  const additions: InboxMessage[] = [];
+  for (const ob of outboxMessages) {
+    const evId = String(ob.line_event_id || '').trim();
+    const rawId = ob.id.replace(/^outbox-/, '');
+    if (existingEventIds.has(evId) || existingIdSuffixes.has(rawId)) continue;
+
+    const obMs = Date.parse(ob.received_at || '');
+    const obBodyNorm = String(ob.body || '').trim();
+    const hasNearDuplicate = inboxRows.some((m) => {
+      if (m.direction !== 'outbound' || m.line_user_id !== ob.line_user_id) return false;
+      const mBodyNorm = String(m.body || '').trim();
+      if (!mBodyNorm || !obBodyNorm) return false;
+      const sameBody = mBodyNorm === obBodyNorm || mBodyNorm.includes(obBodyNorm) || obBodyNorm.includes(mBodyNorm);
+      if (!sameBody) return false;
+      const mMs = Date.parse(m.received_at || '');
+      return Number.isFinite(obMs) && Number.isFinite(mMs) && Math.abs(obMs - mMs) <= 120_000;
+    });
+    if (hasNearDuplicate) continue;
+    additions.push(ob);
+  }
+
+  return sortByReceivedAtDesc([...inboxRows, ...additions]);
+}
 
 export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
   initialLineUserId,
@@ -236,7 +304,7 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
     if(!currentUser){setError('ログインしてください。');return}
     setOwnerId(currentUser.id);
     const headersPromise = getAuthHeaders().catch(() => ({}));
-    const [m,r,t,i,templateResult,fResult,contactsRes,dismissedRes,summaryStatusRes]=await Promise.all([
+    const [m,r,t,i,templateResult,fResult,contactsRes,dismissedRes,summaryStatusRes,outboxHistoryRes]=await Promise.all([
       db.from('line_inbox_messages').select('*').order('received_at',{ascending:false}).limit(500),
       db.from('line_auto_reply_rules').select('*').order('priority',{ascending:true}),
       db.from('contact_tags').select('id,name').order('name'),
@@ -254,12 +322,32 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
           .then((res) => (res.ok ? res.json() : null))
           .catch(() => null),
       ),
+      headersPromise.then((headers) =>
+        fetch('/api/line/inbox/outbound-history', { headers })
+          .then((res) => (res.ok ? res.json() : null))
+          .catch(() => null),
+      ),
     ]);
     const missing=[m,r,i,templateResult].find(x=>x.error&&x.error.code==='PGRST205');
     if(missing){setError('受信箱・自動返信用のDBマイグレーションが未適用です。supabase/migrations/20261019130000_line_inbox_autoreply.sql、20261020140000_line_auto_reply_rich_messages.sql、20261020150000_line_auto_reply_templates.sql を適用してください。');return}
     const failed=[m,r,t,i,templateResult].find(x=>x.error)?.error;
     if(failed){setError(failed.message);return}
-    const nextMessages = replaceMessagesIfChanged(messagesRef.current,(m.data||[]) as InboxMessage[],LINE_LIST_KEYS);
+    const outboxRows = Array.isArray(outboxHistoryRes?.items) ? (outboxHistoryRes.items as OutboxLineRow[]) : [];
+    const convertedOutbox: InboxMessage[] = outboxRows
+      .filter((row) => Boolean(row.recipient_address))
+      .map((row) => ({
+        id: `outbox-${row.id}`,
+        line_event_id: buildLineEventIdFromOutbox(row),
+        direction: 'outbound' as const,
+        contact_id: row.recipient_contact_id || null,
+        line_user_id: String(row.recipient_address || ''),
+        body: resolveOutboxLineBody(row),
+        status: String(row.status || 'sent'),
+        received_at: String(row.sent_at || row.created_at || new Date().toISOString()),
+      }));
+    outboxMessagesRef.current = convertedOutbox;
+    const mergedInboxRows = mergeLineInboxWithOutbox((m.data||[]) as InboxMessage[], convertedOutbox);
+    const nextMessages = replaceMessagesIfChanged(messagesRef.current,mergedInboxRows,LINE_LIST_KEYS);
     setMessages(nextMessages);
     hasLoadedRef.current = true;
     const nextRules = (r.data||[]) as ReplyRule[];
@@ -333,6 +421,7 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
 
   // 差分取得の起点（最新の受信日時）を求めるため、最新の一覧を ref でも保持
   const messagesRef = useRef<InboxMessage[]>(messages);
+  const outboxMessagesRef = useRef<InboxMessage[]>([]);
   const hasLoadedRef = useRef(Boolean(initialCache));
   useEffect(() => {
     messagesRef.current = messages;
@@ -354,7 +443,7 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
       setMessages((prev) =>
         since
           ? upsertMessages(prev, incoming, LINE_LIST_KEYS)
-          : replaceMessagesIfChanged(prev, sortByReceivedAtDesc(incoming), LINE_LIST_KEYS)
+          : replaceMessagesIfChanged(prev, mergeLineInboxWithOutbox(incoming, outboxMessagesRef.current), LINE_LIST_KEYS)
       );
     } catch {
       // quiet
@@ -983,6 +1072,8 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
                 {activeConversation.items.map((message) => {
                   const activeFriend = friends[selectedLineUserId];
                   const isOutbound = message.direction === 'outbound';
+                  const outboundSourceLabel = isOutbound ? getLineOutboundSourceLabel(message.line_event_id) : '';
+                  const isAutomatedOutbound = isOutbound && outboundSourceLabel !== '手動返信';
                   return (
                     <div
                       key={message.id}
@@ -1006,7 +1097,9 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
                       <div
                         className={`max-w-[75%] rounded-2xl px-4 py-3 text-sm shadow-xs ${
                           isOutbound
-                            ? 'bg-emerald-600 text-white rounded-br-none'
+                            ? isAutomatedOutbound
+                              ? 'bg-teal-700 text-white rounded-br-none'
+                              : 'bg-emerald-600 text-white rounded-br-none'
                             : 'bg-white text-slate-900 rounded-tl-none border border-slate-200'
                         }`}
                       >
@@ -1024,8 +1117,13 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
                             }
                           />
                         </div>
-                        <div className={`mt-1 text-[11px] text-right ${isOutbound ? 'text-emerald-100' : 'text-slate-400'}`}>
-                          {new Date(message.received_at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                        <div className={`mt-1.5 flex items-center justify-end gap-1.5 text-[11px] ${isOutbound ? 'text-emerald-100' : 'text-slate-400'}`}>
+                          {isOutbound && outboundSourceLabel && (
+                            <span className="px-1.5 py-0.2 rounded bg-white/20 text-white text-[10px] font-semibold">
+                              {outboundSourceLabel}
+                            </span>
+                          )}
+                          <span>{new Date(message.received_at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
                         </div>
                       </div>
                     </div>
@@ -1519,6 +1617,8 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
                   {activeConversation.items.map((message) => {
                     const activeFriend = friends[selectedLineUserId];
                     const isOutbound = message.direction === 'outbound';
+                    const outboundSourceLabel = isOutbound ? getLineOutboundSourceLabel(message.line_event_id) : '';
+                    const isAutomatedOutbound = isOutbound && outboundSourceLabel !== '手動返信';
                     return (
                       <div
                         key={message.id}
@@ -1542,7 +1642,9 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
                         <div
                           className={`max-w-[80%] rounded-2xl px-4 py-2.5 text-xs shadow-xs ${
                             isOutbound
-                              ? 'bg-emerald-600 text-white rounded-br-none'
+                              ? isAutomatedOutbound
+                                ? 'bg-teal-700 text-white rounded-br-none'
+                                : 'bg-emerald-600 text-white rounded-br-none'
                               : 'bg-white text-slate-900 rounded-tl-none border border-slate-200'
                           }`}
                         >
@@ -1560,8 +1662,13 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
                               }
                             />
                           </div>
-                          <div className={`mt-1 text-[10px] text-right ${isOutbound ? 'text-emerald-100' : 'text-slate-400'}`}>
-                            {new Date(message.received_at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                          <div className={`mt-1 flex items-center justify-end gap-1.5 text-[10px] ${isOutbound ? 'text-emerald-100' : 'text-slate-400'}`}>
+                            {isOutbound && outboundSourceLabel && (
+                              <span className="px-1.5 py-0.2 rounded bg-white/20 text-white text-[9px] font-semibold">
+                                {outboundSourceLabel}
+                              </span>
+                            )}
+                            <span>{new Date(message.received_at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
                           </div>
                         </div>
                       </div>
@@ -1826,10 +1933,13 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
                   <div className="mt-3 max-h-[420px] space-y-2 overflow-auto rounded-xl bg-slate-50 p-4 border border-slate-200">
                     {activeConversation.items.map((message) => {
                       const activeFriend = friends[selectedLineUserId];
+                      const isOutbound = message.direction === 'outbound';
+                      const outboundSourceLabel = isOutbound ? getLineOutboundSourceLabel(message.line_event_id) : '';
+                      const isAutomatedOutbound = isOutbound && outboundSourceLabel !== '手動返信';
                       return (
                         <div
                           key={message.id}
-                          className={'max-w-[85%] rounded-xl px-4 py-2 text-sm ' + (message.direction === 'outbound' ? 'ml-auto bg-emerald-600 text-white' : 'bg-white text-slate-900 border border-slate-200 shadow-xs')}
+                          className={'max-w-[85%] rounded-xl px-4 py-2 text-sm ' + (isOutbound ? (isAutomatedOutbound ? 'ml-auto bg-teal-700 text-white' : 'ml-auto bg-emerald-600 text-white') : 'bg-white text-slate-900 border border-slate-200 shadow-xs')}
                         >
                           <div className="whitespace-pre-wrap leading-relaxed">
                             {resolveLineDisplayBody(message.body, {
@@ -1838,8 +1948,13 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
                               isAlreadySent: true,
                             })}
                           </div>
-                          <div className={`mt-1 text-[10px] ${message.direction === 'outbound' ? 'text-emerald-100' : 'text-slate-400'}`}>
-                            {new Date(message.received_at).toLocaleString()}
+                          <div className={`mt-1 flex items-center justify-end gap-1.5 text-[10px] ${isOutbound ? 'text-emerald-100' : 'text-slate-400'}`}>
+                            {isOutbound && outboundSourceLabel && (
+                              <span className="px-1.5 py-0.2 rounded bg-white/20 text-white text-[9px] font-semibold">
+                                {outboundSourceLabel}
+                              </span>
+                            )}
+                            <span>{new Date(message.received_at).toLocaleString()}</span>
                           </div>
                         </div>
                       );

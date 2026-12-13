@@ -12,12 +12,20 @@ export async function readAiChatResponse(response: Response): Promise<ParsedAiCh
 
   if (!response.ok) {
     const errText = await response.text().catch(() => '');
+    const isTimeout =
+      response.status === 504 ||
+      response.status === 408 ||
+      /FUNCTION_INVOCATION_TIMEOUT|timeout/i.test(errText);
+    const timeoutSuffix = isTimeout ? '（タイムアウト）' : '';
     try {
       const parsed = JSON.parse(errText);
-      throw new Error(parsed?.error || parsed?.message || `AIリクエストエラー (${response.status})`);
+      const baseMsg = parsed?.error || parsed?.message || `AIリクエストエラー (HTTP ${response.status})`;
+      const withStatus = /HTTP\s*\d{3}/i.test(baseMsg) ? baseMsg : `HTTP ${response.status}: ${baseMsg}`;
+      throw new Error(`${withStatus}${isTimeout && !withStatus.includes('タイムアウト') ? timeoutSuffix : ''}`);
     } catch (e: any) {
       if (e instanceof Error && e.message && !e.message.startsWith('Unexpected')) throw e;
-      throw new Error(errText || `AIリクエストエラー (${response.status})`);
+      const snippet = errText ? `: ${errText.slice(0, 200)}` : '';
+      throw new Error(`AIリクエストエラー (HTTP ${response.status})${timeoutSuffix}${snippet}`);
     }
   }
 
