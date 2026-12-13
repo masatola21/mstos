@@ -944,6 +944,53 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
         </div>
       </div>
 
+      {/* Synced Events Month Jump Notice (when synced events exist outside current month) */}
+      {viewMode === 'month' && (() => {
+        const currentMonthDates = new Set(monthDays.map((d) => d.dateStr));
+        const visibleGoogleCount = googleEvents.filter((e) => currentMonthDates.has(e.date)).length;
+        if (googleEvents.length === 0 || visibleGoogleCount > 0) return null;
+        const monthBuckets = Array.from(
+          googleEvents.reduce((map, ev) => {
+            const ym = String(ev.date || '').slice(0, 7);
+            if (/^\d{4}-\d{2}$/.test(ym)) map.set(ym, (map.get(ym) || 0) + 1);
+            return map;
+          }, new Map<string, number>()).entries()
+        ).sort((a, b) => b[0].localeCompare(a[0]));
+        if (monthBuckets.length === 0) return null;
+        return (
+          <div className="rounded-xl border border-sky-200 bg-sky-50/80 px-4 py-2.5 text-xs text-sky-900 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              Googleカレンダー同期済み <strong>{googleEvents.length}件</strong> の予定は別の月にあります（今月は0件）。
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {monthBuckets.slice(0, 3).map(([ym, cnt]) => {
+                const [yStr, mStr] = ym.split('-');
+                return (
+                  <button
+                    key={ym}
+                    type="button"
+                    onClick={() => {
+                      setCurrentYear(Number(yStr));
+                      setCurrentMonth(Number(mStr) - 1);
+                    }}
+                    className="rounded-lg bg-white hover:bg-sky-100 border border-sky-300 px-2.5 py-1 text-[11px] font-bold text-sky-800 cursor-pointer transition"
+                  >
+                    {Number(yStr)}年{Number(mStr)}月へ移動 ({cnt}件)
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => setViewMode('agenda')}
+                className="rounded-lg bg-sky-600 hover:bg-sky-700 px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer transition"
+              >
+                一覧で確認
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* ================= VIEW 1: MONTH VIEW ================= */}
       {viewMode === 'month' && (
         <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
@@ -1245,6 +1292,26 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                 {agendaGroups.upcoming.map((item) => (
+                  <AgendaEventCard
+                    key={item.id}
+                    item={item}
+                    onSelect={() => setSelectedEvent(item)}
+                    onJump={() => handleJumpToEvent(item)}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Past / Synced History Section */}
+          {agendaGroups.past.length > 0 && (
+            <div className="bg-slate-50/70 border border-slate-200 rounded-2xl p-4 shadow-sm">
+              <div className="text-sm font-bold text-slate-700 mb-3 pb-2 border-b border-slate-200 flex items-center gap-2">
+                <Clock className="w-4 h-4 text-slate-400" />
+                <span>過去の予定・同期履歴 ({agendaGroups.past.length}件)</span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {agendaGroups.past.map((item) => (
                   <AgendaEventCard
                     key={item.id}
                     item={item}

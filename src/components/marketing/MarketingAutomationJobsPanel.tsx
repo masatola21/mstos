@@ -247,9 +247,30 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
 
       if (apiRes.ok) {
         const payload = await apiRes.json();
-        setJobs(Array.isArray(payload.jobs) ? payload.jobs : []);
-        if (payload.statusCounts) setJobCounts(payload.statusCounts);
-        if (payload.channelCounts) setChannelCounts(payload.channelCounts);
+        const loadedJobs: JobView[] = Array.isArray(payload.jobs) ? payload.jobs : [];
+        setJobs(loadedJobs);
+        const rawStatusCounts = payload.statusCounts || {};
+        const apiTotalStatusCount = Object.values(rawStatusCounts).reduce((sum: number, v: any) => sum + (Number(v) || 0), 0);
+        if (apiTotalStatusCount > 0 || loadedJobs.length === 0) {
+          setJobCounts(rawStatusCounts);
+        } else {
+          const fallbackCounts: Record<JobStatus, number> = {
+            queued: 0, sending: 0, sent: 0, failed: 0, skipped: 0, canceled: 0,
+          };
+          for (const j of loadedJobs) {
+            if (j.status in fallbackCounts) fallbackCounts[j.status]++;
+          }
+          setJobCounts(fallbackCounts);
+        }
+        const rawChannelCounts = payload.channelCounts || {};
+        if ((rawChannelCounts.email || 0) + (rawChannelCounts.line || 0) > 0 || loadedJobs.length === 0) {
+          setChannelCounts(rawChannelCounts);
+        } else {
+          setChannelCounts({
+            email: loadedJobs.filter((j) => j.channel === 'email').length,
+            line: loadedJobs.filter((j) => j.channel === 'line').length,
+          });
+        }
         if (payload.diagnostics) setDiagnostics(payload.diagnostics);
         setError('');
         setLoading(false);
@@ -461,9 +482,18 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
     }
     return true;
   });
-  const runnerIsStale = !health?.runnerLastRunAt || Date.now() - Date.parse(health.runnerLastRunAt) > 15 * 60 * 1000;
+  const hasOverdueQueuedJob = Boolean(
+    health?.nextDueAt && !Number.isNaN(Date.parse(health.nextDueAt)) && Date.parse(health.nextDueAt) <= Date.now() - 30 * 60 * 1000
+  );
+  const runnerIsStale = Boolean(
+    health?.runnerLastRunAt && Date.now() - Date.parse(health.runnerLastRunAt) > 26 * 60 * 60 * 1000
+  );
   const cronEffectiveAt = health?.cronLastRunAt ?? null;
-  const cronIsStale = !cronEffectiveAt || Date.now() - Date.parse(cronEffectiveAt) > 15 * 60 * 1000;
+  const cronIsStale = Boolean(
+    cronEffectiveAt
+      ? Date.now() - Date.parse(cronEffectiveAt) > 26 * 60 * 60 * 1000
+      : hasOverdueQueuedJob
+  );
   const killSwitch = health?.killSwitch;
 
   return (
@@ -551,17 +581,21 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
               <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                 !health?.runnerLastRunAt
                   ? 'bg-slate-200 text-slate-700'
-                  : (runnerIsStale || cronIsStale)
+                  : (hasOverdueQueuedJob || runnerIsStale || cronIsStale)
                     ? 'bg-amber-100 text-amber-800'
                     : 'bg-emerald-100 text-emerald-800'
               }`}>
                 {!health?.runnerLastRunAt
                   ? '未実行'
-                  : runnerIsStale
-                    ? '15分以上経過'
-                    : cronIsStale
-                      ? '定期Cron停止/遅延'
-                      : '高頻度稼働中'}
+                  : hasOverdueQueuedJob
+                    ? '遅延あり（要確認）'
+                    : runnerIsStale
+                      ? '26時間以上未実行'
+                      : cronIsStale
+                        ? '定期Cron停止/遅延'
+                        : Date.now() - Date.parse(health.runnerLastRunAt) <= 15 * 60 * 1000
+                          ? '高頻度稼働中'
+                          : '待機・正常'}
               </span>
             </div>
             <p className="text-xs font-mono font-bold text-slate-900">
@@ -572,7 +606,11 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
             <p className="text-[10px] text-slate-500 mt-1">
               定期Cron最終実行:{' '}
               <span className="font-mono font-semibold text-slate-700">
-                {cronEffectiveAt ? new Date(cronEffectiveAt).toLocaleString('ja-JP') : '未記録（pg_cron / GitHub Actions要確認）'}
+                {cronEffectiveAt
+                  ? new Date(cronEffectiveAt).toLocaleString('ja-JP')
+                  : health?.runnerLastRunAt
+                    ? '日次/トリガー実行で待機中'
+                    : '未記録（スケジュール未発火）'}
               </span>
             </p>
           </div>
@@ -652,8 +690,8 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
                 <div key={errItem.id} className="p-2.5 bg-white rounded-lg border border-rose-200 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-rose-100 text-rose-800 uppercase">
-                        {errItem.channel}
+                      <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-rose-100 text-rose-800">
+                        {errItem.channel === 'line' ? 'LINE' : errItem.channel === 'email' ? 'メール' : errItem.channel}
                       </span>
                       <span className="text-[11px] font-mono text-slate-500">{new Date(errItem.updated_at).toLocaleString('ja-JP')}</span>
                     </div>
@@ -892,7 +930,12 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
           </div>
         )}
         {loading ? (
-          <p className="p-8 text-center text-sm text-slate-400">読み込み中…</p>
+          <div className="p-6 space-y-3 animate-pulse">
+            {[1, 2, 3, 4].map((idx) => (
+              <div key={idx} className="h-16 rounded-xl bg-slate-100 border border-slate-200/60" />
+            ))}
+            <p className="text-center text-xs text-slate-400">配信ジョブを読み込み中…</p>
+          </div>
         ) : visibleJobs.length === 0 ? (
           <div className="p-8 text-center space-y-2">
             <p className="text-sm text-slate-400">該当する配信ジョブはありません。</p>

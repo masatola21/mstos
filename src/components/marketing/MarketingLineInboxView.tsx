@@ -131,6 +131,7 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isChatExpanded]);
   useEffect(()=>{if(initialLineUserId)setSelectedLineUserId(initialLineUserId)},[initialLineUserId]);
+  const [loadingData,setLoadingData]=useState<boolean>(() => !Boolean(initialCache));
   const [busy,setBusy]=useState(false);
   const [linkingFormUser,setLinkingFormUser]=useState(false);
   const [error,setError]=useState('');
@@ -229,6 +230,8 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
   const load=async()=>{
     if(!db)return;
     setError('');
+    if (!hasLoadedRef.current) setLoadingData(true);
+    try {
     const currentUser = await getSessionUserFast(db);
     if(!currentUser){setError('ログインしてください。');return}
     setOwnerId(currentUser.id);
@@ -323,6 +326,9 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
       tags: nextTags,
       integration: nextIntegration,
     });
+    } finally {
+      setLoadingData(false);
+    }
   };
 
   // 差分取得の起点（最新の受信日時）を求めるため、最新の一覧を ref でも保持
@@ -1052,18 +1058,24 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
       : null;
 
   if (chatOnly) {
-    const isLineEffectivelyLinked = Boolean(integration || serverLineConfigured || serverLineBotUserId);
-    const effectiveBotId = integration?.bot_user_id || serverLineBotUserId;
     const friendStats = computeLineFriendStats(Object.values(friends));
-    const effectiveFriendsCount = hasLoadedRef.current ? friendStats.total : serverLineFriendsCount;
+    const effectiveFriendsCount = Math.max(friendStats.total, serverLineFriendsCount, conversations.length);
+    const isLineEffectivelyLinked = Boolean(
+      integration ||
+      serverLineConfigured ||
+      serverLineBotUserId ||
+      messages.length > 0 ||
+      effectiveFriendsCount > 0
+    );
+    const effectiveBotId = integration?.bot_user_id || serverLineBotUserId;
     return (
       <div className="space-y-4">
         {/* すっきりとした単一のツールバー */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 sm:px-4 rounded-xl border border-slate-200 bg-white shadow-xs">
           <div className="flex flex-wrap items-center gap-2.5 text-xs">
             <div className="flex items-center gap-1.5 font-semibold text-slate-800">
-              <span className={`inline-block w-2 h-2 rounded-full ${isLineEffectivelyLinked ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-              <span>{isLineEffectivelyLinked ? 'LINE公式連携中' : 'LINE公式未連携'}</span>
+              <span className={`inline-block w-2 h-2 rounded-full ${loadingData && !isLineEffectivelyLinked ? 'bg-slate-400 animate-pulse' : isLineEffectivelyLinked ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+              <span>{loadingData && !isLineEffectivelyLinked ? '連携状態を確認中…' : isLineEffectivelyLinked ? 'LINE公式連携済' : 'LINE公式未連携'}</span>
               {effectiveBotId ? (
                 <span className="text-slate-400 font-mono text-[11px] hidden md:inline">({effectiveBotId})</span>
               ) : isLineEffectivelyLinked ? (
@@ -1305,7 +1317,14 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
             </div>
 
             <div className="mt-2.5 max-h-[540px] space-y-1.5 overflow-auto">
-              {visibleConversations.length === 0 ? (
+              {loadingData && visibleConversations.length === 0 ? (
+                <div className="py-6 space-y-2 animate-pulse">
+                  {[1, 2, 3].map((i) => (
+                    <div key={i} className="h-14 rounded-xl bg-slate-100 border border-slate-200/70" />
+                  ))}
+                  <p className="text-xs text-slate-400 text-center pt-1">会話履歴を読み込み中…</p>
+                </div>
+              ) : visibleConversations.length === 0 ? (
                 <p className="text-xs text-slate-400 py-6 text-center">
                   {conversationFilter === 'awaiting'
                     ? '現在「要返信」の相手はいません。すべて対応済みです！'
@@ -1594,8 +1613,14 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
         {error && <p role="alert" className="mt-3 rounded-lg bg-rose-50 border border-rose-200 p-3 text-sm text-rose-800">{error}</p>}
         {notice && <p role="status" className="mt-3 rounded-lg bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800">{notice}</p>}
         <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
-          <span className="text-sm font-medium text-slate-700">{integration ? 'LINE連携済み' : 'LINEアカウント未関連付け'}</span>
-          {integration && <span className="text-xs text-slate-500">Bot ID: {integration.bot_user_id}</span>}
+          <span className="text-sm font-medium text-slate-700">
+            {(integration || serverLineConfigured || serverLineBotUserId || messages.length > 0)
+              ? 'LINE公式連携済'
+              : 'LINEアカウント未関連付け'}
+          </span>
+          {(integration?.bot_user_id || serverLineBotUserId) && (
+            <span className="text-xs text-slate-500">Bot ID: {integration?.bot_user_id || serverLineBotUserId}</span>
+          )}
           <button disabled={busy} onClick={() => void connect()} className="rounded border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 shadow-xs cursor-pointer">
             {integration ? '接続を更新' : 'LINEアカウントを接続'}
           </button>

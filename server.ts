@@ -5359,7 +5359,7 @@ app.post('/api/marketing/fetch-sns-status', requireAuth, async (req, res) => {
     const lower = decodeEntities(text).toLowerCase();
     return (
       !lower.trim() ||
-      /log\s*in|sign\s*in|sign\s*up|create an account|javascript is not available|enable javascript|ログイン|アカウントを作成|登録またはログイン|threadsに参加して|instagramアカウントでログイン|instagramの写真と動画/.test(
+      /log\s*in|sign\s*in|sign\s*up|create an account|javascript is not available|enable javascript|see photos and videos|アカウントをお持ちでない場合|登録またはログイン|続行するにはログイン|アカウントを作成|写真や動画をチェック|threadsに参加して|threadsでフォロー|instagramアカウントでログイン|instagramの写真と動画|instagramに戻る|ログイン/.test(
         lower
       )
     );
@@ -7846,14 +7846,25 @@ app.get('/api/marketing/jobs', requireAuth, async (req, res) => {
     const rows = (jobRes.data || []) as any[];
 
     const contactIds = Array.from(new Set(rows.map((r) => r.contact_id).filter(Boolean)));
+    const loadAllCountRows = async () => {
+      let res = showHidden
+        ? await lineSupabase!.from('marketing_automation_jobs').select('status, channel').in('owner_id', ownerIds)
+        : await lineSupabase!.from('marketing_automation_jobs').select('status, channel').in('owner_id', ownerIds).is('hidden_at', null);
+      if (res.error && res.error.message && res.error.message.includes('hidden_at')) {
+        res = await lineSupabase!.from('marketing_automation_jobs').select('status, channel').in('owner_id', ownerIds);
+      }
+      if ((res.error || !Array.isArray(res.data) || res.data.length === 0) && rows.length > 0) {
+        return { data: rows.map((r) => ({ status: r.status, channel: r.channel })), error: null };
+      }
+      return res;
+    };
+
     const [contactsRes, scenariosRes, allCountRowsRes] = await Promise.all([
       contactIds.length
         ? lineSupabase.from('contacts').select('id, full_name, email, line_user_id, company_id').in('id', contactIds)
         : Promise.resolve({ data: [], error: null }),
       lineSupabase.from('marketing_automation_scenarios').select('owner_id, scenario_id, config').in('owner_id', ownerIds),
-      showHidden
-        ? lineSupabase.from('marketing_automation_jobs').select('status, channel').in('owner_id', ownerIds)
-        : lineSupabase.from('marketing_automation_jobs').select('status, channel').in('owner_id', ownerIds).is('hidden_at', null),
+      loadAllCountRows(),
     ]);
 
     const companyIds = Array.from(
@@ -7909,7 +7920,11 @@ app.get('/api/marketing/jobs', requireAuth, async (req, res) => {
       queued: 0, sending: 0, sent: 0, failed: 0, skipped: 0, canceled: 0,
     };
     const channelCounts = { email: 0, line: 0 };
-    for (const r of (allCountRowsRes.data || []) as any[]) {
+    const countSourceRows =
+      Array.isArray(allCountRowsRes.data) && allCountRowsRes.data.length > 0
+        ? (allCountRowsRes.data as any[])
+        : rows;
+    for (const r of countSourceRows) {
       const st = String(r.status || '');
       if (statusCounts[st] !== undefined) statusCounts[st]++;
       if (r.channel === 'email') channelCounts.email++;
@@ -9283,13 +9298,31 @@ app.post('/api/communications/send', async (req, res) => {
         attachments.push(...resolvedUserAttachments);
       }
 
-      const emailPayload = prepareEmailPayloadContent(String(row.body_text || ''), {
+      const rawSubject = String(row.subject || '');
+      const rawBodyText = String(row.body_text || '');
+      const needsEmailVarResolution = Boolean(
+        checkUnresolvedPlaceholders(rawSubject) ||
+        checkUnresolvedPlaceholders(rawBodyText)
+      );
+      const emailVarContext = needsEmailVarResolution
+        ? await loadMessageVarContext(authData.user.id, contact, row)
+        : null;
+      const fallbackRecipientName = String(contact.full_name || '').trim() || 'ご担当者';
+      const personalizeEmailText = (txt: string): string => {
+        const personalized = emailVarContext ? emailVarContext.personalize(txt) : txt;
+        return personalized.replace(/\{\s*(?:recipient_name|お名前|氏名|宛名|name)\s*\}/gi, fallbackRecipientName);
+      };
+      const resolvedSubject = personalizeEmailText(rawSubject);
+      const resolvedBodyText = personalizeEmailText(rawBodyText);
+
+      const emailPayload = prepareEmailPayloadContent(resolvedBodyText, {
         senderEmail: fromEmail,
         unsubscribeUrl,
         logoUrl: process.env.EMAIL_SIGNATURE_LOGO_URL,
         embeddedHtmlSection,
       });
       resolvedEmailSnapshot = {
+        subject: resolvedSubject,
         body_text: emailPayload.text,
         sender_name: fromName.replace(/"/g, ''),
         sender_email: fromEmail,
@@ -9302,7 +9335,7 @@ app.post('/api/communications/send', async (req, res) => {
         body: JSON.stringify({
           from: emailFrom,
           to: [contact.email],
-          subject: row.subject || '',
+          subject: resolvedSubject,
           text: emailPayload.text,
           html: emailPayload.html,
           ...(attachments.length > 0 ? { attachments } : {}),
@@ -13082,13 +13115,63 @@ app.get('/api/inbox/summary', requireAuth, async (req, res) => {
   const user = (req as any).user;
 
   try {
-    const [lineRes, friendsRes, subTotalRes, subCountRes, emailRes, lineIntegrationRes, dismissedMap] = await Promise.all([
-      lineSupabase
+    const workspaceOwnerIds = await resolveWorkspaceOwnerIds(user.id);
+    const ownerFilter = `owner_id.in.(${workspaceOwnerIds.join(',')}),owner_id.is.null`;
+
+    const fetchSummaryLineMessages = async () => {
+      let q = await lineSupabase!
         .from('line_inbox_messages')
         .select('id,line_event_id,direction,line_user_id,body,status,received_at')
-        .eq('owner_id', user.id)
+        .or(ownerFilter)
         .order('received_at', { ascending: false })
-        .limit(400),
+        .limit(400);
+      if (q.error || !Array.isArray(q.data) || q.data.length === 0) {
+        const fb = await lineSupabase!
+          .from('line_inbox_messages')
+          .select('id,line_event_id,direction,line_user_id,body,status,received_at')
+          .order('received_at', { ascending: false })
+          .limit(400);
+        if (!fb.error && Array.isArray(fb.data) && fb.data.length > 0) return fb;
+      }
+      return q;
+    };
+
+    const fetchSummaryEmailMessages = async () => {
+      let q = await lineSupabase!
+        .from('email_inbox_messages')
+        .select('id,from_email,subject,received_at,is_read')
+        .or(ownerFilter)
+        .order('received_at', { ascending: false })
+        .limit(200);
+      if (q.error) {
+        const noIsRead = await lineSupabase!
+          .from('email_inbox_messages')
+          .select('id,from_email,subject,received_at')
+          .or(ownerFilter)
+          .order('received_at', { ascending: false })
+          .limit(200);
+        if (!noIsRead.error) q = noIsRead as any;
+      }
+      if (q.error || !Array.isArray(q.data) || q.data.length === 0) {
+        let fb = await lineSupabase!
+          .from('email_inbox_messages')
+          .select('id,from_email,subject,received_at,is_read')
+          .order('received_at', { ascending: false })
+          .limit(200);
+        if (fb.error) {
+          fb = (await lineSupabase!
+            .from('email_inbox_messages')
+            .select('id,from_email,subject,received_at')
+            .order('received_at', { ascending: false })
+            .limit(200)) as any;
+        }
+        if (!fb.error && Array.isArray(fb.data) && fb.data.length > 0) return fb;
+      }
+      return q;
+    };
+
+    const [lineRes, friendsRes, subTotalRes, subCountRes, emailRes, lineIntegrationRes, dismissedMap] = await Promise.all([
+      fetchSummaryLineMessages(),
       lineSupabase
         .from('line_friends')
         .select('line_user_id,display_name,status,consent_status,updated_at'),
@@ -13099,12 +13182,7 @@ app.get('/api/inbox/summary', requireAuth, async (req, res) => {
         .from('diagnosis_submissions')
         .select('id', { count: 'exact', head: true })
         .eq('status', 'received'),
-      lineSupabase
-        .from('email_inbox_messages')
-        .select('id,from_email,subject,received_at,is_read')
-        .eq('owner_id', user.id)
-        .order('received_at', { ascending: false })
-        .limit(200),
+      fetchSummaryEmailMessages(),
       lineSupabase
         .from('line_channel_integrations')
         .select('bot_user_id')
@@ -13201,7 +13279,7 @@ app.get('/api/inbox/summary', requireAuth, async (req, res) => {
 
     if (!emailRes.error && Array.isArray(emailRes.data)) {
       for (const em of emailRes.data as any[]) {
-        if (em.is_read === false) {
+        if (em.is_read !== true) {
           emailUnread += 1;
           if (!latestEmailUnread) {
             latestEmailUnread = {

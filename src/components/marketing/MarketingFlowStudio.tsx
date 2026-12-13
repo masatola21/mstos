@@ -2038,7 +2038,7 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
                 <span className="truncate">資料・面談・提案後</span>
               </div>
               <div className="text-[11px] text-slate-500 mt-0.5 truncate">
-                自動追客6ステップ
+                自動追客{materialFollowupScenarios.length + postMeetingScenarios.length}ステップ
               </div>
             </div>
             <span className={`text-[11px] font-bold px-2 py-0.5 rounded shrink-0 ml-2 ${activeTrack === 'inbound_material' && viewMode === 'flow' ? 'bg-teal-100 text-teal-800' : 'bg-slate-100 text-slate-600'}`}>
@@ -5175,60 +5175,87 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
       {viewMode === 'flow' && activeTrack === 'sales_outreach' && (
         <div className="space-y-5 animate-fade-in">
           {/* コンパクトなヘッダー ＆ ルール確認トグル */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">
-                  営業メールテンプレート（単発提案 ＆ 5段階追客）
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  3日おき自動配信（09:00〜18:00）・返信や予約が入ると残りの自動送信は即時停止します。
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowOutreachSpec((v) => !v)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap"
-                >
-                  <span>配信仕様・業種別サンプル</span>
-                  {showOutreachSpec ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                </button>
-                {onApplyOutreachStarterSet && (
-                  <button
-                    type="button"
-                    onClick={onApplyOutreachStarterSet}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap"
-                  >
-                    <Zap className="w-3.5 h-3.5" />
-                    <span>5段階を標準文面に更新</span>
-                  </button>
-                )}
-              </div>
-            </div>
+          {(() => {
+            const resolvedSteps = [1, 2, 3, 4, 5].map((stepNum) => {
+              const matched = outreachScenarios.find(
+                (s) =>
+                  s.id !== ONE_SHOT_SCENARIO_ID &&
+                  s.id !== MONITOR_ONE_SHOT_SCENARIO_ID &&
+                  !s.name.includes('一発直球') &&
+                  !s.name.includes('モニター提案') &&
+                  s.name.includes(String(stepNum))
+              );
+              const waitMinutes =
+                typeof matched?.waitMinutes === 'number'
+                  ? matched.waitMinutes
+                  : (stepNum - 1) * 3 * 1440;
+              return { stepNum, waitMinutes, label: waitMinutes <= 0 ? '0日目' : formatScenarioWaitMinutes(waitMinutes) };
+            });
+            const isStandardThreeDay = resolvedSteps.every(
+              (st) => st.waitMinutes === (st.stepNum - 1) * 3 * 1440
+            );
+            const scheduleArrowText = resolvedSteps.map((st) => st.label).join(' → ');
+            const isDaily = resolvedSteps.slice(1).every((st, i) => st.waitMinutes - resolvedSteps[i].waitMinutes === 1440);
 
-            {showOutreachSpec && (
-              <div className="pt-3 border-t border-slate-200 space-y-3">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
-                    <div className="font-bold text-slate-900">開始タイミング</div>
-                    <div className="text-slate-600">
-                      見込み企業リストから送信した時（2〜5通目は第1通送信後のみ起動）
-                    </div>
+            return (
+              <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      営業メールテンプレート（単発提案 ＆ 5段階追客）
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {isStandardThreeDay
+                        ? '3日おき自動配信（09:00〜18:00）・返信や予約が入ると残りの自動送信は即時停止します。'
+                        : isDaily
+                        ? `1日刻み自動配信（${scheduleArrowText}・09:00〜18:00）・返信や予約が入ると残りの自動送信は即時停止します。`
+                        : `現在の自動配信間隔: ${scheduleArrowText}（09:00〜18:00）・返信や予約で即時停止します。`}
+                    </p>
                   </div>
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
-                    <div className="font-bold text-slate-900">配信スケジュール</div>
-                    <div className="text-slate-600">
-                      0日目 → 3日後 → 6日後 → 9日後 → 12日後（10:00頃・09:00〜18:00）
-                    </div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
-                    <div className="font-bold text-slate-900">自動停止条件</div>
-                    <div className="text-slate-600">
-                      返信・診断回答・面談予約・配信停止・不達を検知した瞬間に停止
-                    </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowOutreachSpec((v) => !v)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap"
+                    >
+                      <span>配信仕様・業種別サンプル</span>
+                      {showOutreachSpec ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                    </button>
+                    {onApplyOutreachStarterSet && (
+                      <button
+                        type="button"
+                        onClick={onApplyOutreachStarterSet}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap"
+                      >
+                        <Zap className="w-3.5 h-3.5" />
+                        <span>5段階を標準文面・3日おきに同期</span>
+                      </button>
+                    )}
                   </div>
                 </div>
+
+                {showOutreachSpec && (
+                  <div className="pt-3 border-t border-slate-200 space-y-3">
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                        <div className="font-bold text-slate-900">開始タイミング</div>
+                        <div className="text-slate-600">
+                          見込み企業リストから送信した時（2〜5通目は第1通送信後のみ起動）
+                        </div>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                        <div className="font-bold text-slate-900">配信スケジュール</div>
+                        <div className="text-slate-600">
+                          {scheduleArrowText}（10:00頃・09:00〜18:00）
+                        </div>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                        <div className="font-bold text-slate-900">自動停止条件</div>
+                        <div className="text-slate-600">
+                          返信・診断回答・面談予約・配信停止・不達を検知した瞬間に停止
+                        </div>
+                      </div>
+                    </div>
 
                 <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -5268,6 +5295,8 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
               </div>
             )}
           </div>
+            );
+          })()}
 
           {/* 単発: 一発直球提案（社外右腕）テンプレート編集スロット */}
           {(() => {
@@ -5395,7 +5424,6 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
           <div className="space-y-3">
             {[1, 2, 3, 4, 5].map((stepNum) => {
               const draft = getSalesEmailTemplate(stepNum, 'サンプル株式会社', '山田 太郎', selectedIndustry, 'https://corp.mstcorp.info/diagnosis');
-              const waitDays = stepNum === 1 ? '0日目（初回）' : `${(stepNum - 1) * 3}日後`;
               const matchedScenario = outreachScenarios.find(
                 (s) =>
                   s.id !== ONE_SHOT_SCENARIO_ID &&
@@ -5404,6 +5432,11 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
                   !s.name.includes('モニター提案') &&
                   s.name.includes(String(stepNum))
               );
+              const actualWaitMinutes =
+                typeof matchedScenario?.waitMinutes === 'number'
+                  ? matchedScenario.waitMinutes
+                  : (stepNum - 1) * 3 * 1440;
+              const waitDays = actualWaitMinutes <= 0 ? '0日目（初回）' : formatScenarioWaitMinutes(actualWaitMinutes);
               const displaySubject = matchedScenario?.emailSubject || draft.subject;
               const displayBody = matchedScenario?.emailBody || draft.body;
 

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { getSupabase, getAuthHeaders, getSessionUserFast } from '../../lib/supabaseClient';
-import { Plus, Save, Trash2, Sparkles, RefreshCw, Globe, ExternalLink, Send, CheckCircle2, AlertCircle, Wrench, FileText, ArrowRight, Code2, Zap, Layers, Pencil, TrendingUp, BarChart2, Edit3, ChevronRight, Upload, Key, FileSpreadsheet, HelpCircle, X, Film, BookOpen, Image as ImageIcon } from 'lucide-react';
+import { Plus, Save, Trash2, Sparkles, RefreshCw, Globe, ExternalLink, Send, CheckCircle2, AlertCircle, Wrench, FileText, ArrowRight, Code2, Zap, Layers, Pencil, TrendingUp, BarChart2, Edit3, ChevronRight, Upload, Key, FileSpreadsheet, HelpCircle, X, Film, BookOpen, Image as ImageIcon, Eye, EyeOff } from 'lucide-react';
 import { MEDIA_TEMPLATE_ARTICLES } from '../../data/mediaTemplateArticles';
 import { HpProductListingManager } from './HpProductListingManager';
 import {
@@ -51,6 +51,7 @@ import {
   normalizeSnsUrl,
   persistSnsAccountsRegistry,
   resolveLatestPostDisplay,
+  safeDecodeDisplayUrl,
   type SnsAccountProfile,
 } from '../../utils/snsAccountsRegistry';
 import { loadMasterProductsForMarketing } from '../../utils/marketingProductsLoader';
@@ -131,6 +132,75 @@ export function getArticleKeywordText(payload?: Record<string, any> | null): str
     return payload.keywords.trim();
   }
   return '';
+}
+
+const SLUG_CATEGORY_PREFIX: Record<string, string> = {
+  'IT・DX・AI活用': 'dx-ai',
+  '業務改善・業務効率化': 'workflow',
+  '経営改善・利益改善': 'management',
+  'マーケティング・集客': 'marketing',
+  '新規事業・事業づくり': 'new-business',
+};
+
+export function isTimestampLikeSlug(raw?: string | null): boolean {
+  const s = String(raw || '').trim();
+  if (!s) return true;
+  return /^(?:article-)?\d{10,}(?:-[a-z0-9]+)?$/i.test(s) || /^\d{8,}$/.test(s);
+}
+
+export function buildReadableArticleSlug(input: {
+  title?: string;
+  slug?: string;
+  existingId?: string;
+  keyword?: string;
+  keywords?: string[] | string;
+  category?: string;
+}): string {
+  const rawSlug = String(input.slug || '').trim();
+  let candidate = rawSlug;
+  if (/^https?:\/\//i.test(candidate)) {
+    try {
+      const parsed = new URL(candidate);
+      const segs = parsed.pathname.split('/').filter(Boolean);
+      candidate = segs[segs.length - 1] || '';
+    } catch {
+      candidate = candidate.replace(/^https?:\/\/[^/]+/i, '');
+    }
+  }
+  candidate = candidate
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '');
+
+  if (candidate && !isTimestampLikeSlug(candidate)) {
+    return candidate;
+  }
+
+  const matchedPreset = SMALL_COMPANY_SEO_PRESETS.find(
+    (p) =>
+      String(input.title || '').includes(p.keyword) ||
+      String(input.keyword || '').includes(p.keyword) ||
+      splitKeywordList(input.keywords).includes(p.keyword)
+  );
+  const asciiTokens = String(input.title || '')
+    .toLowerCase()
+    .match(/[a-z0-9]{2,}/g);
+  const catPrefix = SLUG_CATEGORY_PREFIX[String(input.category || '').trim()] || 'column';
+  const titleSeed = String(input.title || input.existingId || 'article');
+  let hash = 0;
+  for (let i = 0; i < titleSeed.length; i += 1) {
+    hash = ((hash << 5) - hash + titleSeed.charCodeAt(i)) | 0;
+  }
+  const shortCode = Math.abs(hash).toString(36).slice(0, 4).padStart(4, '0');
+
+  if (matchedPreset) {
+    return `${matchedPreset.suggestedSlug}-${shortCode}`;
+  }
+  if (asciiTokens && asciiTokens.length > 0) {
+    return `${catPrefix}-${asciiTokens.slice(0, 3).join('-')}-${shortCode}`.slice(0, 64);
+  }
+  return `${catPrefix}-guide-${shortCode}`;
 }
 
 export function isSampleSeoRecord(r: Pick<Row, 'title' | 'payload'>): boolean {
@@ -305,6 +375,7 @@ export const OwnMediaWorkspace: React.FC<{
   // Vercel Deploy Hook テスト状態
   const [testingDeployHook, setTestingDeployHook] = useState(false);
   const [deployHookNotice, setDeployHookNotice] = useState<string | null>(null);
+  const [showDeployHook, setShowDeployHook] = useState(false);
 
   const kickDeployHook = async (mediaId?: string | null): Promise<{ triggered: boolean; error?: string }> => {
     const targetMedia = media.find((m) => m.id === mediaId) || media[0] || DEFAULT_OFFICIAL_MEDIA;
@@ -596,7 +667,12 @@ export const OwnMediaWorkspace: React.FC<{
 
   const articles = useMemo(() => rows.filter((r) => r.record_type === 'article'), [rows]);
   const publishedArticles = useMemo(
-    () => articles.filter((a) => ['公開', 'published', '公開済み'].includes(a.status || a.payload?.publishStatus || '')),
+    () =>
+      articles.filter(
+        (a) =>
+          isPublishedArticleStatus(a.status, a.payload?.publishStatus) ||
+          Boolean(a.payload?.publishedUrl)
+      ),
     [articles],
   );
   const allProducts = useMemo(
@@ -612,7 +688,9 @@ export const OwnMediaWorkspace: React.FC<{
   );
   const publishedProducts = useMemo(
     () =>
-      allProducts.filter((r) => ['公開', 'published', '公開済み'].includes(r.status || r.payload?.publishStatus || '')),
+      allProducts.filter((r) =>
+        isPublishedArticleStatus(r.status, r.payload?.publishStatus)
+      ),
     [allProducts],
   );
   const hasDeployHook = useMemo(
@@ -947,10 +1025,22 @@ export const OwnMediaWorkspace: React.FC<{
             sourceMemo: rawPayload.sourceMemo,
           })
         : null;
+    const resolvedSlug =
+      tab === 'articles'
+        ? buildReadableArticleSlug({
+            title: title.trim(),
+            slug: rawPayload.slug,
+            existingId: editing?.id,
+            keyword: articleKeywordSync?.keyword || rawPayload.keyword,
+            keywords: articleKeywordSync?.keywords || rawPayload.keywords,
+            category: rawPayload.category,
+          })
+        : rawPayload.slug;
     const payloadToSave: Record<string, any> = {
       ...rawPayload,
       ...(tab === 'articles'
         ? {
+            slug: resolvedSlug,
             body: cleanBody,
             content: cleanBody,
             metaDescription: cleanMetaDesc,
@@ -1602,25 +1692,14 @@ export const OwnMediaWorkspace: React.FC<{
     setCmsResult(null);
 
     try {
-      let cleanSlug = (articlePayload.slug || '').trim();
-      if (/^https?:\/\//i.test(cleanSlug)) {
-        try {
-          const parsedUrl = new URL(cleanSlug);
-          const segments = parsedUrl.pathname.split('/').filter(Boolean);
-          cleanSlug = segments[segments.length - 1] || '';
-        } catch {
-          cleanSlug = cleanSlug.replace(/^https?:\/\/[^/]+/i, '');
-        }
-      }
-      if (!cleanSlug) {
-        cleanSlug = (articleId || `article-${Date.now().toString(36)}`).replace(/^article-/, '');
-      }
-      cleanSlug = cleanSlug
-        .toLowerCase()
-        .replace(/[^a-z0-9_-]/g, '-')
-        .replace(/-+/g, '-')
-        .replace(/^-+|-+$/g, '');
-      if (!cleanSlug) cleanSlug = `insight-${Date.now().toString(36)}`;
+      const cleanSlug = buildReadableArticleSlug({
+        title: articleTitle,
+        slug: articlePayload.slug,
+        existingId: articleId,
+        keyword: articlePayload.keyword,
+        keywords: articlePayload.keywords,
+        category: articlePayload.category,
+      });
 
       const targetMediaId = (articlePayload as Record<string, any>).mediaId || payload.mediaId || media[0]?.id || DEFAULT_OFFICIAL_MEDIA.id;
       const activeMedia = media.find((m) => m.id === targetMediaId) || media[0] || DEFAULT_OFFICIAL_MEDIA;
@@ -1821,8 +1900,14 @@ export const OwnMediaWorkspace: React.FC<{
       )}
 
       {loading ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500 shadow-xs">
-          メディアデータを読み込み中…
+        <div className="space-y-3" aria-busy="true" aria-label="メディアデータを読み込み中">
+          {[0, 1, 2].map((skeletonIdx) => (
+            <div key={skeletonIdx} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-2.5 animate-pulse">
+              <div className="h-4 w-56 rounded bg-slate-200" />
+              <div className="h-3 w-80 max-w-full rounded bg-slate-100" />
+              <div className="h-3 w-48 rounded bg-slate-100" />
+            </div>
+          ))}
         </div>
       ) : (
         <>
@@ -2929,7 +3014,7 @@ export const OwnMediaWorkspace: React.FC<{
                           {computedUrl && (
                             <div className="mt-3 flex items-center gap-2 rounded-lg bg-purple-50/60 border border-purple-200 p-2.5 text-xs text-purple-900">
                               <Globe className="h-4 w-4 shrink-0 text-purple-600" />
-                              <span className="truncate">公開URL: {computedUrl}</span>
+                              <span className="truncate">公開URL: {safeDecodeDisplayUrl(computedUrl)}</span>
                               <a
                                 href={computedUrl}
                                 target="_blank"
@@ -3106,9 +3191,10 @@ export const OwnMediaWorkspace: React.FC<{
                   )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs">
-                    <div className="sm:col-span-10">
+                    <div className="sm:col-span-10 relative">
                       <input
-                        type="url"
+                        type={showDeployHook ? 'url' : 'password'}
+                        autoComplete="off"
                         value={media[0]?.payload?.vercelDeployHook || ''}
                         onChange={(e) => {
                           const val = e.target.value;
@@ -3122,8 +3208,17 @@ export const OwnMediaWorkspace: React.FC<{
                           );
                         }}
                         placeholder="例: https://api.vercel.com/v1/integrations/deploy/prj_.../..."
-                        className="w-full rounded-xl border border-slate-300 bg-white p-2 text-xs text-slate-900 font-mono focus:border-purple-500 focus:outline-none"
+                        className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-2.5 pr-9 text-xs text-slate-900 font-mono focus:border-purple-500 focus:outline-none"
                       />
+                      <button
+                        type="button"
+                        onClick={() => setShowDeployHook((v) => !v)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                        title={showDeployHook ? 'Deploy Hook URLを隠す' : 'Deploy Hook URLを表示'}
+                        aria-label={showDeployHook ? 'Deploy Hook URLを隠す' : 'Deploy Hook URLを表示'}
+                      >
+                        {showDeployHook ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                      </button>
                     </div>
                     <div className="sm:col-span-2">
                       <button
@@ -3208,10 +3303,21 @@ export const OwnMediaWorkspace: React.FC<{
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700">
-                        Vercel Deploy Hook URL（任意）
-                      </label>
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="block text-xs font-semibold text-slate-700">
+                          Vercel Deploy Hook URL（任意・マスク保護）
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setShowDeployHook((v) => !v)}
+                          className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
+                        >
+                          {showDeployHook ? '隠す' : '一時表示'}
+                        </button>
+                      </div>
                       <input
+                        type={showDeployHook ? 'url' : 'password'}
+                        autoComplete="off"
                         value={payload.vercelDeployHook || ''}
                         onChange={(e) => setPayload((p) => ({ ...p, vercelDeployHook: e.target.value }))}
                         placeholder="https://api.vercel.com/v1/integrations/deploy/..."
@@ -3382,11 +3488,20 @@ export const OwnMediaWorkspace: React.FC<{
                     <p className="text-[11px] text-amber-900 leading-relaxed">
                       現在はGoogle API未接続のため自動同期されておらず、手動記録やテストデータ（非実データ）が混在している場合があります。各行のバッジで「実データ（過去GSC・CSV）」と「非実データ（手動入力・サンプル）」を区別して表示しています。
                     </p>
-                    {seoBreakdown.gsc > 0 && (
-                      <p className="text-[11px] text-amber-950 bg-amber-100/70 border border-amber-300/80 rounded-lg px-2.5 py-1.5 leading-relaxed">
-                        <strong>補足：</strong>一覧に「過去GSC同期データ（現在API未接続）」と表示されている {seoBreakdown.gsc} 件は、過去の接続時または別の端末で同期・保存された実績データです。この端末ではサービスアカウント鍵が未登録のため自動同期は停止中です。
-                      </p>
-                    )}
+                    {seoBreakdown.gsc > 0 && (() => {
+                      const latestGscRecordDate = dedupedSeo.unique
+                        .filter((r) => r.payload?.source === 'gsc_api')
+                        .map((r) => (r.updated_at ? r.updated_at.slice(0, 10) : ''))
+                        .filter(Boolean)
+                        .sort((a, b) => b.localeCompare(a))[0];
+                      return (
+                        <p className="text-[11px] text-amber-950 bg-amber-100/70 border border-amber-300/80 rounded-lg px-2.5 py-1.5 leading-relaxed">
+                          <strong>補足：</strong>一覧に「過去GSC同期データ（現在API未接続）」と表示されている {seoBreakdown.gsc} 件は、過去の接続時に保存された実績データ
+                          {latestGscRecordDate ? `（最終同期日: ${latestGscRecordDate}）` : ''}
+                          です。現在はこの端末でAPI未接続のため自動更新は停止しており、最新値は上の「CSVで実データを取り込む」または「Google APIを接続する」で更新できます。
+                        </p>
+                      );
+                    })()}
                     <ol className="list-decimal list-inside space-y-0.5 text-[11px] text-amber-900/90 bg-white/80 rounded-lg border border-amber-200/80 p-2.5">
                       <li>
                         <a href="https://console.cloud.google.com/" target="_blank" rel="noreferrer" className="underline font-semibold text-purple-800">Google Cloud Console</a> で「Google Search Console API」「Google Analytics Data API」を有効化
@@ -3407,7 +3522,7 @@ export const OwnMediaWorkspace: React.FC<{
                         HP更新・SEO反映状況
                       </span>
                       <span className="text-[11px] text-slate-600">
-                        公開記事: <strong className="text-slate-900">{publishedArticles.length}件</strong> / 公開商品・ツール: <strong className="text-slate-900">{publishedProducts.length}件</strong>
+                        公開記事: <strong className="text-slate-900">{publishedArticles.length}件</strong>（全{articles.length}記事） / 公開商品・ツール: <strong className="text-slate-900">{publishedProducts.length}件</strong>（全{allProducts.length}件）
                       </span>
                       <span className="text-[11px] text-emerald-700 font-semibold">
                         ● 記事・商品ツールの変更は「公開コンテンツSEO」へ即時反映
@@ -3453,7 +3568,7 @@ export const OwnMediaWorkspace: React.FC<{
                   <FileText className="h-3.5 w-3.5" />
                   公開コンテンツSEO（記事・商品）
                   <span className="rounded-full bg-emerald-100 text-emerald-700 px-1.5 py-0.5 text-[10px] font-bold">
-                    {articles.length + (allProducts.length > 0 ? 1 : 0)}
+                    記事{articles.length}・商品{allProducts.length}
                   </span>
                 </button>
                 <button
@@ -3719,8 +3834,8 @@ export const OwnMediaWorkspace: React.FC<{
                                   </h4>
                                   {cleanPath && (
                                     <div className="flex items-center gap-1.5 mt-1 text-[11px] text-slate-400">
-                                      <span className="font-mono text-slate-500 truncate max-w-[280px] sm:max-w-[420px]" title={cleanPath}>
-                                        {cleanPath}
+                                      <span className="font-mono text-slate-500 truncate max-w-[280px] sm:max-w-[420px]" title={safeDecodeDisplayUrl(cleanPath)}>
+                                        {safeDecodeDisplayUrl(cleanPath)}
                                       </span>
                                       {fullUrl && (
                                         <a
@@ -3981,7 +4096,7 @@ export const OwnMediaWorkspace: React.FC<{
                                   </div>
                                   <h4 className="font-bold text-slate-900 text-sm leading-snug">{article.title}</h4>
                                   <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-400">
-                                    <span className="font-mono text-slate-500 truncate max-w-[320px]">/media/{slug}/</span>
+                                    <span className="font-mono text-slate-500 truncate max-w-[320px]">/media/{safeDecodeDisplayUrl(slug)}/</span>
                                     {isPub && (
                                       <a
                                         href={articleUrl}

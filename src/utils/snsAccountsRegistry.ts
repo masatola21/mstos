@@ -2,7 +2,7 @@ import { getSupabase, getSessionUserFast } from '../lib/supabaseClient';
 import type { MarketingAsset } from '../services/marketingAssetService';
 import type { VideoToArticleDraftPayload } from './videoSocialLink';
 import { decodeHtmlEntities } from './htmlEntityDecoder';
-import { isAutoBioSavedAsLatestPost } from './snsFeedExtractor';
+import { isAutoBioSavedAsLatestPost, isGenericSnsLoginText } from './snsFeedExtractor';
 
 export type SnsPlatformId =
   | 'threads'
@@ -235,6 +235,24 @@ export function createEmptySnsAccount(platform: SnsPlatformId = 'other'): SnsAcc
   };
 }
 
+export function safeDecodeDisplayUrl(rawUrl: string): string {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return '';
+  try {
+    return decodeURIComponent(trimmed);
+  } catch {
+    return trimmed;
+  }
+}
+
+export function countAccountDirectStocks(account: SnsAccountProfile): number {
+  const recentCount = Array.isArray(account.recentPosts) ? account.recentPosts.length : 0;
+  if (recentCount > 0) return recentCount;
+  if (account.latestPostTitle?.trim() || account.latestPostExcerpt?.trim()) return 1;
+  if (account.recentInsightsMemo.trim()) return 1;
+  return 0;
+}
+
 function sanitizeAccount(raw: any): SnsAccountProfile | null {
   if (!raw || typeof raw !== 'object') return null;
   const platform: SnsPlatformId =
@@ -245,11 +263,22 @@ function sanitizeAccount(raw: any): SnsAccountProfile | null {
       : 'preparing';
 
   const dropMistakenBioPost = isAutoBioSavedAsLatestPost(raw);
+  const rawFetchedTitle = raw.fetchedTitle ? decodeHtmlEntities(String(raw.fetchedTitle)) : undefined;
+  const rawFetchedSummary = raw.fetchedSummary ? decodeHtmlEntities(String(raw.fetchedSummary)) : undefined;
+  const cleanFetchedTitle = rawFetchedTitle && !isGenericSnsLoginText(rawFetchedTitle) ? rawFetchedTitle : undefined;
+  const cleanFetchedSummary = rawFetchedSummary && !isGenericSnsLoginText(rawFetchedSummary) ? rawFetchedSummary : undefined;
 
   const recentPosts: SnsRecentPostItem[] | undefined =
     !dropMistakenBioPost && Array.isArray(raw.recentPosts)
       ? raw.recentPosts
-          .filter((p: any) => p && typeof p === 'object' && (p.title || p.excerpt || p.url))
+          .filter(
+            (p: any) =>
+              p &&
+              typeof p === 'object' &&
+              (p.title || p.excerpt || p.url) &&
+              !isGenericSnsLoginText(p.title) &&
+              !isGenericSnsLoginText(p.excerpt)
+          )
           .slice(0, 5)
           .map((p: any) => ({
             title: decodeHtmlEntities(String(p.title || '')).trim(),
@@ -283,8 +312,8 @@ function sanitizeAccount(raw: any): SnsAccountProfile | null {
     recentPosts: recentPosts && recentPosts.length > 0 ? recentPosts : undefined,
     themeDirection: String(raw.themeDirection || ''),
     recentInsightsMemo: String(raw.recentInsightsMemo || ''),
-    fetchedTitle: raw.fetchedTitle ? decodeHtmlEntities(String(raw.fetchedTitle)) : undefined,
-    fetchedSummary: raw.fetchedSummary ? decodeHtmlEntities(String(raw.fetchedSummary)) : undefined,
+    fetchedTitle: cleanFetchedTitle,
+    fetchedSummary: cleanFetchedSummary,
     fetchedAt: raw.fetchedAt ? String(raw.fetchedAt) : undefined,
     linkedOfficialLinkId: raw.linkedOfficialLinkId ? String(raw.linkedOfficialLinkId) : undefined,
     updatedAt: String(raw.updatedAt || ''),

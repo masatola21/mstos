@@ -19,12 +19,14 @@ import {
 import { getAuthHeaders } from '../../lib/supabaseClient';
 import type { MarketingAsset } from '../../services/marketingAssetService';
 import {
+  countAccountDirectStocks,
   countSavedAssetsByPlatform,
   createEmptySnsAccount,
   isSafeExternalHttpUrl,
   isSnsAccountConfigured,
   normalizeSnsUrl,
   resolveLatestPostDisplay,
+  safeDecodeDisplayUrl,
   SNS_PLATFORM_LABELS,
   SNS_STATUS_LABELS,
   type SnsAccountProfile,
@@ -212,10 +214,11 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
     [accounts]
   );
 
-  const totalSavedStocks = useMemo(
-    () => Object.values(assetCounts).reduce((sum, entry) => sum + entry.count, 0),
-    [assetCounts]
-  );
+  const totalSavedStocks = useMemo(() => {
+    const assetsTotal = Object.values(assetCounts).reduce((sum, entry) => sum + entry.count, 0);
+    const directStocksTotal = accounts.reduce((sum, acc) => sum + countAccountDirectStocks(acc), 0);
+    return assetsTotal + directStocksTotal;
+  }, [assetCounts, accounts]);
 
   const inspectingAccount = useMemo(
     () => (inspectingAccountId ? accounts.find((a) => a.id === inspectingAccountId) || null : null),
@@ -640,7 +643,9 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
               <span aria-hidden="true">·</span>
               <span>運用中 {activeCount}件</span>
               <span aria-hidden="true">·</span>
-              <span>OS保存 {totalSavedStocks}件</span>
+              <span title="資料保管庫のSNS素材と各アカウントに保存された最新投稿・メモの合計件数">
+                OS保存 {totalSavedStocks}件
+              </span>
             </div>
           </div>
           <p className="mt-0.5 text-xs text-slate-500">
@@ -670,7 +675,7 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              すべて ({accounts.length})
+              全媒体・未設定含む ({accounts.length})
             </button>
           </div>
 
@@ -854,7 +859,7 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
                             </>
                           )}
                           <span aria-hidden="true">·</span>
-                          <span>OS保存 {stock?.count || 0}件</span>
+                          <span>OS保存 {(stock?.count || 0) + countAccountDirectStocks(acc)}件</span>
                           {(fallbackLatest?.publishedAt || acc.lastPostedAt) && (
                             <>
                               <span aria-hidden="true">·</span>
@@ -872,7 +877,7 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
                             className="font-mono text-purple-700 hover:underline truncate max-w-md text-left cursor-pointer"
                             title="クリックして一番最近の投稿を確認・材料にする"
                           >
-                            {acc.url}
+                            {safeDecodeDisplayUrl(acc.url)}
                           </button>
                         ) : (
                           <span className="text-slate-400">URL未登録（「URLを登録」からURLだけで登録できます）</span>
@@ -998,7 +1003,7 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
                     {SNS_STATUS_LABELS[inspectingAccount.status]}
                   </span>
                 </div>
-                <p className="mt-1 text-xs font-mono text-slate-500 truncate">{inspectingAccount.url}</p>
+                <p className="mt-1 text-xs font-mono text-slate-500 truncate">{safeDecodeDisplayUrl(inspectingAccount.url)}</p>
               </div>
               <button
                 type="button"

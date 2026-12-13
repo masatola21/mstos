@@ -7,6 +7,7 @@ import {
   matchesEntityFilter,
 } from '../utils/entityFilter';
 import { fetchAllDiagnosisSubmissions } from '../utils/diagnosisCountHelpers';
+import { DEFAULT_OWNER_COMPANY_PROFILE, loadOwnerCompanyProfile } from './ai-president/UserProfileEditor';
 
 export interface PublicMaterial {
   id: string;
@@ -231,6 +232,13 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
   const [description, setDescription] = useState('');
   const [questions, setQuestions] = useState<FormQuestion[]>([newQuestion()]);
   const [privacyNotice, setPrivacyNotice] = useState(DEFAULT_PRIVACY_NOTICE);
+  const [ownerDefaults, setOwnerDefaults] = useState<{ bookingUrl: string; materialUrl: string }>(() => {
+    const profile = loadOwnerCompanyProfile();
+    return {
+      bookingUrl: profile.bookingUrl || DEFAULT_OWNER_COMPANY_PROFILE.bookingUrl || '',
+      materialUrl: 'https://corp.mstcorp.info/materials',
+    };
+  });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -275,13 +283,14 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
     return true;
   });
 
-  const selectForm = (form: DiagnosisForm) => {
+  const selectForm = (form: DiagnosisForm, fallbackDefaults?: { bookingUrl: string; materialUrl: string }) => {
     const definition = readDefinition(form.definition);
+    const resolvedDefaults = fallbackDefaults || ownerDefaults;
     setSelectedId(form.id);
     setName(form.name);
     setCategory(definition.category || '');
-    setBookingUrl(definition.booking_url || '');
-    setMaterialUrl(definition.material_url || '');
+    setBookingUrl(definition.booking_url || resolvedDefaults.bookingUrl || '');
+    setMaterialUrl(definition.material_url || resolvedDefaults.materialUrl || '');
     setFormType(form.form_type || 'diagnosis');
     setDescription(definition.description || '');
     setQuestions(definition.questions);
@@ -289,9 +298,12 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
   };
 
   const applyOfficialBottleneckPreset = async (autoSave = false) => {
+    const resolvedBookingUrl = bookingUrl.trim() || ownerDefaults.bookingUrl || '';
+    const resolvedMaterialUrl = materialUrl.trim() || ownerDefaults.materialUrl || '';
     setName('経営ボトルネック診断フォーム');
     setCategory('経営の仕組み化 × 利益改善');
-    setBookingUrl('');
+    setBookingUrl(resolvedBookingUrl);
+    setMaterialUrl(resolvedMaterialUrl);
     setFormType('diagnosis');
     setDescription('貴社の現状の経営課題（業務の手作業・売上利益・改善停滞原因・経営者の時間）のボトルネックを特定し、仕組み化と利益改善に向けた最適なロードマップを作成するための診断フォームです。');
     setQuestions(MST_OFFICIAL_BOTTLENECK_QUESTIONS);
@@ -309,7 +321,8 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
           definition: {
             category: '経営の仕組み化 × 利益改善',
             description: '貴社の現状の経営課題（業務の手作業・売上利益・改善停滞原因・経営者の時間）のボトルネックを特定し、仕組み化と利益改善に向けた最適なロードマップを作成するための診断フォームです。',
-            booking_url: bookingUrl.trim(),
+            booking_url: resolvedBookingUrl,
+            material_url: resolvedMaterialUrl,
             questions: MST_OFFICIAL_BOTTLENECK_QUESTIONS,
           },
           privacy_notice: DEFAULT_PRIVACY_NOTICE,
@@ -348,25 +361,18 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
     if (!supabase) { setError('Supabaseに接続してください。'); return; }
     setLoading(true); setError('');
     try {
-      const [formResult, answerResult, materialResult] = await Promise.all([
+      const [formResult, answerResult, materialResult, salesSettingRes] = await Promise.all([
         supabase.from('diagnosis_forms').select('*').neq('status', 'archived').neq('public_slug', 'care-package-inquiry').not('name', 'ilike', '%経営課題%').order('created_at', { ascending: false }),
         fetchAllDiagnosisSubmissions<Submission>(supabase, '*'),
         supabase.from('public_materials').select('*').order('sort_order', { ascending: true }),
+        supabase.from('sales_workspace_settings').select('booking_page_url').limit(1).maybeSingle(),
       ]);
       if (formResult.error) throw formResult.error;
       if (answerResult.error) throw answerResult.error;
-      const loadedForms = (formResult.data || []) as DiagnosisForm[];
-      setForms(loadedForms);
-      if (selectedId) {
-        const stillSelected = loadedForms.find((f) => f.id === selectedId);
-        if (stillSelected) selectForm(stillSelected);
-        else resetForm();
-      } else if (loadedForms.length > 0) {
-        selectForm(loadedForms[0]);
-      }
-      setAnswers((answerResult.data || []) as Submission[]);
+
+      let loadedMats: PublicMaterial[] = [];
       if (!materialResult.error && materialResult.data) {
-        const loadedMats = (materialResult.data as PublicMaterial[]).map((m) => {
+        loadedMats = (materialResult.data as PublicMaterial[]).map((m) => {
           if (/収益シミュレーション|シミュレーション/.test(m.label) || /収益シミュレーション/.test(m.description || '')) {
             const cleanLabel = (m.label || '')
               .replace(/[・\s]*収益シミュレーション[資料]*/g, '')
@@ -385,6 +391,31 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
         });
         setMaterials(loadedMats);
       }
+
+      const localOwner = loadOwnerCompanyProfile();
+      const activeMat = loadedMats.find((m) => m.is_active && (m.public_url || m.external_url)) || loadedMats.find((m) => m.public_url || m.external_url);
+      const nextOwnerDefaults = {
+        bookingUrl:
+          String(salesSettingRes?.data?.booking_page_url || '').trim() ||
+          String(localOwner.bookingUrl || '').trim() ||
+          DEFAULT_OWNER_COMPANY_PROFILE.bookingUrl ||
+          '',
+        materialUrl:
+          String(activeMat?.public_url || activeMat?.external_url || '').trim() ||
+          'https://corp.mstcorp.info/materials',
+      };
+      setOwnerDefaults(nextOwnerDefaults);
+
+      const loadedForms = (formResult.data || []) as DiagnosisForm[];
+      setForms(loadedForms);
+      if (selectedId) {
+        const stillSelected = loadedForms.find((f) => f.id === selectedId);
+        if (stillSelected) selectForm(stillSelected, nextOwnerDefaults);
+        else resetForm();
+      } else if (loadedForms.length > 0) {
+        selectForm(loadedForms[0], nextOwnerDefaults);
+      }
+      setAnswers((answerResult.data || []) as Submission[]);
     } catch (e: any) {
       setError(e?.message || 'フォーム・回答・資料データを読み込めませんでした。');
     } finally {
@@ -951,14 +982,38 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
               </label>
             </div>
 
-            <label className={labelClass}>個別面談の予約カレンダーURL（任意・Spir / TimeRex / Calendly など）
-              <input value={bookingUrl} onChange={event => setBookingUrl(event.target.value)} className={inputClass} placeholder="例：https://app.spirbot.com/... または https://timerex.net/..." />
-              <span className="text-xs text-slate-500">設定すると、診断回答完了後の速報サンクスページに「面談日時を選ぶ（予約する）」ボタンとして表示されます。自動フォローの {'{booking_url}'} にも差し込まれます。</span>
+            <label className={labelClass}>
+              <span className="flex flex-wrap items-center justify-between gap-2">
+                <span>個別面談の予約カレンダーURL（任意・Spir / TimeRex / Calendly など）</span>
+                {ownerDefaults.bookingUrl && !bookingUrl.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => setBookingUrl(ownerDefaults.bookingUrl)}
+                    className="text-[11px] font-semibold text-purple-700 hover:underline cursor-pointer"
+                  >
+                    オーナー企業情報から反映
+                  </button>
+                )}
+              </span>
+              <input value={bookingUrl} onChange={event => setBookingUrl(event.target.value)} className={inputClass} placeholder={ownerDefaults.bookingUrl || '例：https://timerex.net/...'} />
+              <span className="text-xs text-slate-500">設定すると、診断回答完了後の速報サンクスページに「面談日時を選ぶ（予約する）」ボタンとして表示されます。未設定時はオーナー企業情報の予約URLが自動適用されます。</span>
             </label>
 
-            <label className={labelClass}>配布資料・サービス概要資料のURL（任意・PDF / Google Drive / 閲覧URL など）
-              <input value={materialUrl} onChange={event => setMaterialUrl(event.target.value)} className={inputClass} placeholder="例：https://example.com/materials/guide.pdf" />
-              <span className="text-xs text-slate-500">自動フォローの {'{material_url}'} プレースホルダーに差し込まれます。未設定の場合、{'{material_url}'} を含む自動フォローメッセージは安全のため送信が停止（failed）されます。</span>
+            <label className={labelClass}>
+              <span className="flex flex-wrap items-center justify-between gap-2">
+                <span>配布資料・サービス概要資料のURL（任意・PDF / Google Drive / 閲覧URL など）</span>
+                {ownerDefaults.materialUrl && !materialUrl.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => setMaterialUrl(ownerDefaults.materialUrl)}
+                    className="text-[11px] font-semibold text-purple-700 hover:underline cursor-pointer"
+                  >
+                    公開配布資料URLから反映
+                  </button>
+                )}
+              </span>
+              <input value={materialUrl} onChange={event => setMaterialUrl(event.target.value)} className={inputClass} placeholder={ownerDefaults.materialUrl || '例：https://corp.mstcorp.info/materials'} />
+              <span className="text-xs text-slate-500">自動フォローの {'{material_url}'} プレースホルダーに差し込まれます。未入力時は公式公開配布資料URLが補完されます。</span>
             </label>
 
             <label className={labelClass}>フォーム名 <span className="text-rose-400">*</span>

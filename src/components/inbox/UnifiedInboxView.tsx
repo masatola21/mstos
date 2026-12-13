@@ -237,6 +237,7 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
 
       let emailTotal: number = emailRes.count || 0;
       let emailUnread = 0;
+      let lineUnreadCount = (lineUnreadRes.count as number | null) || 0;
       let lineAwaitingReply = 0;
       let formsTotal = (subTotalRes.count as number | null) || 0;
       let formsReceived = (subReceivedRes.count as number | null) || 0;
@@ -246,10 +247,17 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
           fetch('/api/inbox/email/messages?countOnly=1', { headers: authHeaders }),
           fetch('/api/inbox/summary', { headers: authHeaders }).catch(() => null),
         ]);
+        let summaryEmailUnread: number | null = null;
         if (summaryRes && summaryRes.ok) {
           const summaryData = await summaryRes.json().catch(() => ({}));
           if (typeof summaryData.lineAwaitingReply === 'number') {
             lineAwaitingReply = summaryData.lineAwaitingReply;
+          }
+          if (typeof summaryData.lineUnread === 'number' && summaryData.lineUnread > lineUnreadCount) {
+            lineUnreadCount = summaryData.lineUnread;
+          }
+          if (typeof summaryData.emailUnread === 'number') {
+            summaryEmailUnread = summaryData.emailUnread;
           }
           if (typeof summaryData.formsTotal === 'number' && summaryData.formsTotal > formsTotal) {
             formsTotal = summaryData.formsTotal;
@@ -263,8 +271,10 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
           if (!emailTotal && typeof emailData.count === 'number') {
             emailTotal = emailData.count;
           }
-          if (typeof emailData.unreadCount === 'number') {
+          if (typeof emailData.unreadCount === 'number' && (emailData.unreadCount > 0 || summaryEmailUnread === null || summaryEmailUnread === 0)) {
             emailUnread = emailData.unreadCount;
+          } else if (summaryEmailUnread !== null) {
+            emailUnread = summaryEmailUnread;
           } else if (emailTotal > 0) {
             const listRes = await fetch('/api/inbox/email/messages?light=1&messagesOnly=1', { headers: authHeaders });
             if (listRes.ok) {
@@ -274,12 +284,14 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
               }
             }
           }
+        } else if (summaryEmailUnread !== null) {
+          emailUnread = summaryEmailUnread;
         }
       } catch {}
 
       const next = {
         lineTotal: (lineTotalRes.count as number | null) || 0,
-        lineUnread: (lineUnreadRes.count as number | null) || 0,
+        lineUnread: lineUnreadCount,
         lineAwaitingReply,
         emailTotal,
         emailUnread,
@@ -1058,10 +1070,13 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
         >
           <MessageSquare className={`w-4 h-4 ${activeChannel === 'line' ? 'text-white' : 'text-emerald-600'}`} />
           <span>LINE公式チャット</span>
-          <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${
-            activeChannel === 'line' ? 'bg-purple-700 text-purple-100' : 'bg-slate-100 text-slate-700'
-          }`}>
-            {counts.lineTotal}通
+          <span
+            className={`px-2 py-0.5 rounded-full text-xs font-bold ${
+              activeChannel === 'line' ? 'bg-purple-700 text-purple-100' : 'bg-slate-100 text-slate-700'
+            }`}
+            title="LINEトークの送受信メッセージ累計通数"
+          >
+            履歴 {counts.lineTotal}通
           </span>
           <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
             counts.lineUnread > 0

@@ -11,8 +11,25 @@ import {
   Copy, 
   Check, 
   Info,
-  Server
+  Server,
+  Eye,
+  EyeOff
 } from 'lucide-react';
+
+function maskSupabaseProjectUrl(rawUrl: string): string {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    const hostParts = parsed.hostname.split('.');
+    if (hostParts.length > 0 && hostParts[0].length > 4) {
+      hostParts[0] = `${hostParts[0].slice(0, 4)}••••••`;
+    }
+    return `${parsed.protocol}//${hostParts.join('.')}`;
+  } catch {
+    return `${trimmed.slice(0, 12)}••••••`;
+  }
+}
 
 interface ConfigGuideModalProps {
   isOpen: boolean;
@@ -26,6 +43,9 @@ export const ConfigGuideModal: React.FC<ConfigGuideModalProps> = ({ isOpen, onCl
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedEnv, setCopiedEnv] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [showStatusUrl, setShowStatusUrl] = useState(false);
+  const [showInputUrl, setShowInputUrl] = useState(false);
+  const [showInputKey, setShowInputKey] = useState(false);
 
   if (!isOpen) return null;
 
@@ -130,9 +150,22 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
               ) : null}
             </div>
             {config.url && (
-              <p className="text-xs text-slate-500 font-mono">
-                Project URL: <span className="text-slate-800 font-semibold">{config.url}</span>
-              </p>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 font-mono">
+                <span>
+                  Project URL:{' '}
+                  <span className="text-slate-800 font-semibold">
+                    {showStatusUrl ? config.url : maskSupabaseProjectUrl(config.url)}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowStatusUrl((prev) => !prev)}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-sans text-slate-600 hover:bg-slate-100 cursor-pointer"
+                >
+                  {showStatusUrl ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                  <span>{showStatusUrl ? '隠す' : '表示'}</span>
+                </button>
+              </div>
             )}
           </div>
 
@@ -183,14 +216,24 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
                   <Globe className="w-3.5 h-3.5 text-slate-500" />
                   Supabase Project URL (NEXT_PUBLIC_SUPABASE_URL)
                 </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="https://xxxxxxxxxxxx.supabase.co"
-                  value={url}
-                  onChange={(e) => setUrl(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 focus:border-purple-500 focus:ring-1 focus:ring-purple-500 text-slate-900 text-xs font-mono outline-none shadow-2xs"
-                />
+                <div className="relative">
+                  <input
+                    type={showInputUrl ? 'text' : 'password'}
+                    required
+                    placeholder="https://xxxxxxxxxxxx.supabase.co"
+                    value={url}
+                    onChange={(e) => setUrl(e.target.value)}
+                    className="w-full pl-3 pr-16 py-2 rounded-xl bg-white border border-slate-200 focus:border-purple-500 focus:ring-1 focus:ring-purple-500 text-slate-900 text-xs font-mono outline-none shadow-2xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowInputUrl((prev) => !prev)}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] text-slate-500 hover:text-slate-800 hover:bg-slate-100 cursor-pointer"
+                  >
+                    {showInputUrl ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    <span>{showInputUrl ? '隠す' : '表示'}</span>
+                  </button>
+                </div>
                 <p className="text-[11px] text-slate-500 mt-1">
                   ※ ブラウザのアドレスバーのURL（supabase.com/dashboard/...）ではなく、Supabaseの <strong>Project Settings &gt; API</strong> にある <strong>Project URL</strong>（<code>https://[ID].supabase.co</code>）です。
                 </p>
@@ -201,14 +244,24 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
                   <KeyRound className="w-3.5 h-3.5 text-slate-500" />
                   Publishable / Anon Key (NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY)
                 </label>
-                <input
-                  type="password"
-                  required
-                  placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-                  value={key}
-                  onChange={(e) => setKey(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 focus:border-purple-500 focus:ring-1 focus:ring-purple-500 text-slate-900 text-xs font-mono outline-none shadow-2xs"
-                />
+                <div className="relative">
+                  <input
+                    type={showInputKey ? 'text' : 'password'}
+                    required
+                    placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                    value={key}
+                    onChange={(e) => setKey(e.target.value)}
+                    className="w-full pl-3 pr-16 py-2 rounded-xl bg-white border border-slate-200 focus:border-purple-500 focus:ring-1 focus:ring-purple-500 text-slate-900 text-xs font-mono outline-none shadow-2xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowInputKey((prev) => !prev)}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] text-slate-500 hover:text-slate-800 hover:bg-slate-100 cursor-pointer"
+                  >
+                    {showInputKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    <span>{showInputKey ? '隠す' : '表示'}</span>
+                  </button>
+                </div>
                 <p className="text-[11px] text-slate-500 mt-1">
                   ※ service_role キーを入力するとセキュリティ保護のため拒否されます。
                 </p>

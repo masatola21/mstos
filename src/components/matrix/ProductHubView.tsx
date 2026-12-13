@@ -788,7 +788,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
                         目標売上 KPI
                       </span>
                       <span className="text-sm font-semibold text-slate-900">
-                        ¥{(selectedProduct.kpis?.targetRevenue || 0).toLocaleString()}
+                        ¥{(selectedProductKpi?.targetRevenue ?? selectedProduct.kpis?.targetRevenue ?? 0).toLocaleString()}
                       </span>
                     </div>
                   </div>

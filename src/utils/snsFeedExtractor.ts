@@ -48,6 +48,14 @@ export function isIndividualPostUrl(rawUrl: string): boolean {
   }
 }
 
+export function isGenericSnsLoginText(text: unknown): boolean {
+  const s = decodeHtmlEntities(String(text || '')).trim();
+  if (!s) return false;
+  return /(?:see photos and videos from|see more on instagram|log in to instagram|sign up to see photos|create an account or log in|アカウントをお持ちでない場合|続行するにはログイン|写真や動画をチェック|写真や動画を見るにはログイン|instagramに戻る|threadsでフォロー|登録する\s*[^\w]|login\s*[•・]\s*instagram|instagramアカウントを作成)/i.test(
+    s
+  );
+}
+
 /**
  * 過去の誤判定で「アカウントの自己紹介文（og:description）」が latestPost に保存されたものを検出する
  */
@@ -64,6 +72,13 @@ export function isAutoBioSavedAsLatestPost(raw: {
   const latestExcerpt = String(raw.latestPostExcerpt || '').trim();
   if (!latestTitle && !latestExcerpt) return false;
 
+  const decodedLatestTitle = decodeHtmlEntities(latestTitle);
+  const decodedLatestExcerpt = decodeHtmlEntities(latestExcerpt);
+
+  if (isGenericSnsLoginText(decodedLatestTitle) || isGenericSnsLoginText(decodedLatestExcerpt)) {
+    return true;
+  }
+
   const latestDate = String(raw.latestPostDate || '').trim();
   const targetUrl = String(raw.latestPostUrl || raw.url || '').trim();
 
@@ -74,8 +89,6 @@ export function isAutoBioSavedAsLatestPost(raw: {
 
   const fetchedTitle = decodeHtmlEntities(String(raw.fetchedTitle || '')).trim();
   const fetchedSummary = decodeHtmlEntities(String(raw.fetchedSummary || '')).trim();
-  const decodedLatestTitle = decodeHtmlEntities(latestTitle);
-  const decodedLatestExcerpt = decodeHtmlEntities(latestExcerpt);
 
   if (
     fetchedSummary &&

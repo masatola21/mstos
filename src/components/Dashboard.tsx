@@ -809,18 +809,32 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
     // 6. 営業関連タスク（重複整理済み・本日締切または最優先営業タスク）
     deduplicateWorkspaceTasks(tasks).forEach((t) => {
-      const isDueToday = t.dueDate && String(t.dueDate).slice(0, 10) <= todayStr;
+      const dueStr = t.dueDate ? String(t.dueDate).slice(0, 10) : '';
+      const isDueTodayOrOverdue = Boolean(dueStr && dueStr <= todayStr);
+      const isOverdue = Boolean(dueStr && dueStr < todayStr);
+      const overdueDays = isOverdue
+        ? Math.max(
+            1,
+            Math.round(
+              (Date.parse(`${todayStr}T00:00:00Z`) - Date.parse(`${dueStr}T00:00:00Z`)) / 86400000
+            )
+          )
+        : 0;
       const isSalesRelated = t.workArea === 'sales_customer' || t.sourceCategory === 'sales_customer' || t.priority === 'high';
       const isTaskDone = t.status === 'completed' || completedItemIds.has(`task_${t.id}`);
-      if (isDueToday || isSalesRelated) {
+      if (isDueTodayOrOverdue || isSalesRelated) {
         const relLabel = t.relatedRecord?.label ? `関連: ${t.relatedRecord.label} | ` : '';
         items.push({
           id: `task_${t.id}`,
           type: 'sales_task',
-          title: `営業タスク: ${t.title}`,
-          subtitle: `${relLabel}担当: ${t.assignee?.name || '営業担当'} | 期限: ${t.dueDate || '本日'}`,
-          urgency: t.priority === 'high' ? 'critical' : 'high',
-          timeLabel: t.dueDate ? `期限: ${t.dueDate.slice(5)}` : '本日中',
+          title: isOverdue ? `期限超過タスク: ${t.title}` : `営業タスク: ${t.title}`,
+          subtitle: `${relLabel}担当: ${t.assignee?.name || '営業担当'} | 期限: ${dueStr || '本日'}`,
+          urgency: isOverdue || t.priority === 'high' ? 'critical' : 'high',
+          timeLabel: isOverdue
+            ? `期日超過 ${overdueDays}日 (${dueStr.slice(5)})`
+            : dueStr
+            ? `期限: ${dueStr.slice(5)}`
+            : '本日中',
           completed: isTaskDone,
           actionButtonLabel: 'タスク管理',
           onAction: () => onNavigateTab('ai_tasks'),
@@ -1212,12 +1226,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs font-semibold">
             {[
               { key: 'all', label: `すべて (${totalActionsCount})` },
-              { key: 'meeting', label: `📅 本日の面談 (${priorityActionItems.filter((i) => i.type === 'meeting').length})` },
-              { key: 'lead', label: `⚡ 反響即応 (${priorityActionItems.filter((i) => i.type === 'urgent_lead').length})` },
-              { key: 'deal', label: `💼 提案フォロー (${priorityActionItems.filter((i) => i.type === 'deal_followup').length})` },
-              { key: 'acquisition', label: `📢 集客・開拓 (${priorityActionItems.filter((i) => i.type.startsWith('acquisition_')).length})` },
-              { key: 'invoice', label: `🧾 請求期日 (${priorityActionItems.filter((i) => i.type === 'invoice_due').length})` },
-              { key: 'task', label: `✅ 営業タスク (${priorityActionItems.filter((i) => i.type === 'sales_task').length})` },
+              { key: 'meeting', label: `📅 本日の面談 (${priorityActionItems.filter((i) => i.type === 'meeting' && !i.completed).length})` },
+              { key: 'lead', label: `⚡ 反響即応 (${priorityActionItems.filter((i) => i.type === 'urgent_lead' && !i.completed).length})` },
+              { key: 'deal', label: `💼 提案フォロー (${priorityActionItems.filter((i) => i.type === 'deal_followup' && !i.completed).length})` },
+              { key: 'acquisition', label: `📢 集客・開拓 (${priorityActionItems.filter((i) => i.type.startsWith('acquisition_') && !i.completed).length})` },
+              { key: 'invoice', label: `🧾 請求期日 (${priorityActionItems.filter((i) => i.type === 'invoice_due' && !i.completed).length})` },
+              { key: 'task', label: `✅ 営業タスク (${priorityActionItems.filter((i) => i.type === 'sales_task' && !i.completed).length})` },
               { key: 'completed', label: `🎉 完了済み (${completedActionsCount})` },
             ].map((tab) => (
               <button
