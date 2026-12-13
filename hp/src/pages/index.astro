@@ -1,10 +1,23 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import { getLiveArticles } from '../data/articles';
+import { parseVideoEmbed } from '../lib/videoEmbed';
 
 const liveArticles = await getLiveArticles();
-const top3Articles = liveArticles.slice(0, 3);
-const liveVideoArticles = liveArticles.filter((a) => Boolean(a.videoUrl)).slice(0, 3);
+const enrichedArticles = liveArticles.map((art) => {
+  const videoMeta = parseVideoEmbed(art.videoUrl);
+  return {
+    ...art,
+    videoMeta,
+    cardImage: videoMeta?.thumbnailUrl || art.heroImage || '/images/hero-consulting.jpg',
+    fallbackImage: art.heroImage || '/images/hero-consulting.jpg',
+    hasVideo: Boolean(videoMeta),
+  };
+});
+const top3MediaCards = [
+  ...enrichedArticles.filter((a) => Boolean(a.videoMeta?.thumbnailUrl)),
+  ...enrichedArticles.filter((a) => !a.videoMeta?.thumbnailUrl),
+].slice(0, 3);
 
 // サービス一覧（/services/）と件数・名称を完全一致させた6支援メニュー
 const unifiedServices = [
@@ -65,8 +78,8 @@ const unifiedServices = [
     forWho: '直営「アシスタ大垣」の型を使い、生活支援事業を丸ごと立ち上げたい方向け',
     desc: '事業設計・集客基盤・業務システム・全10回の伴走支援をセットで導入し、ゼロからの開業リスクを抑えます。',
     href: '/services/care-package/',
-    image: '/images/hero-consulting.jpg',
-    imageAlt: '介護保険外サービス開業パッケージ支援',
+    image: '/images/service-care-package.jpg',
+    imageAlt: '介護保険外サービス開業パッケージの同行営業・名刺交換支援',
   },
 ];
 
@@ -135,46 +148,6 @@ const processSteps = [
     desc: '月次伴走で運用を定着させ、社長が現場にいなくても利益が残って回る組織体質をつくります。',
   },
 ];
-
-// YouTubeタブ用フォールバック項目（実在動画記事が3件未満の場合、公式チャンネルの解説テーマを補完）
-const fallbackLabVideos = [
-  {
-    title: '全部入りシステムで失敗する理由と「1つずつ仕組み化する」順番',
-    category: '勝手に回る会社ラボ',
-    date: 'YouTubeチャンネル公開中',
-    href: 'https://www.youtube.com/@kattenimawaru_lab',
-    image: '/images/system-blueprint.jpg',
-    external: true,
-  },
-  {
-    title: '社長が現場を抜けるために最初に手放すべき3つの事務作業',
-    category: '勝手に回る会社ラボ',
-    date: 'YouTubeチャンネル公開中',
-    href: 'https://www.youtube.com/@kattenimawaru_lab',
-    image: '/images/service-it-dx.jpg',
-    external: true,
-  },
-  {
-    title: '8割を仕組み・AIに任せ、最後の2割を人が仕上げる実務設計',
-    category: '勝手に回る会社ラボ',
-    date: 'YouTubeチャンネル公開中',
-    href: 'https://www.youtube.com/@kattenimawaru_lab',
-    image: '/images/service-system.jpg',
-    external: true,
-  },
-];
-
-const youtubeCards = [
-  ...liveVideoArticles.map((art) => ({
-    title: art.title,
-    category: art.category,
-    date: art.publishedAt || '動画解説',
-    href: `/media/${art.slug}/`,
-    image: art.heroImage || '/images/system-blueprint.jpg',
-    external: false,
-  })),
-  ...fallbackLabVideos,
-].slice(0, 3);
 ---
 
 <Layout
@@ -224,12 +197,13 @@ const youtubeCards = [
         <div class="lg:col-span-5 flex flex-col justify-between bg-slate-900/80 border border-brand-800 rounded-2xl p-4 sm:p-5">
           <div class="rounded-xl overflow-hidden border border-slate-800 bg-slate-950 lg:flex-1">
             <img
-              src="/images/system-blueprint.jpg"
-              alt="業務フロー設計図・仕組み化の実装イメージ"
+              src="/images/hero-automated-os.jpg"
+              alt="業務フローやダッシュボードが連動して自動で動く仕組み化のイメージ"
               width="1200"
-              height="800"
+              height="900"
               fetchpriority="high"
               decoding="async"
+              referrerPolicy="no-referrer"
               class="w-full h-56 sm:h-64 lg:h-full object-cover object-center block"
             />
           </div>
@@ -388,7 +362,8 @@ const youtubeCards = [
                   alt={s.imageAlt}
                   loading="lazy"
                   decoding="async"
-                  class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  referrerPolicy="no-referrer"
+                  class="w-full h-full object-cover object-[center_25%] group-hover:scale-105 transition-transform duration-300"
                 />
               </div>
               <div class="p-6 space-y-2.5">
@@ -460,130 +435,89 @@ const youtubeCards = [
     </div>
   </section>
 
-  <!-- 5. 記事・YouTube（各3件まで、タブ切替） -->
+  <!-- 5. 記事・動画（記事カード＋動画サムネイルを1枚に統合） -->
   <section class="py-16 sm:py-24 bg-sand-50 border-b border-sand-200">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
       <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div class="space-y-1.5">
           <p class="text-xs font-bold text-brand-700">実務ノウハウ発信</p>
           <h2 class="text-2xl sm:text-3xl font-bold font-serif text-slate-900">
-            お役立ち記事・YouTube
+            記事・動画
           </h2>
         </div>
 
-        <div
-          id="home-content-tabs"
-          role="tablist"
-          aria-label="記事とYouTubeの切り替え"
-          class="inline-flex items-center gap-1 bg-sand-200/80 p-1 rounded-xl border border-sand-300 self-start sm:self-auto"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected="true"
-            data-home-tab="articles"
-            class="px-4 py-2 rounded-lg text-xs font-bold bg-brand-900 text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+        <div class="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs sm:text-sm font-bold">
+          <a
+            href="https://www.youtube.com/@kattenimawaru_lab"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="text-brand-800 hover:text-brand-950 underline underline-offset-4 whitespace-nowrap"
           >
-            お役立ち記事（3件）
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected="false"
-            data-home-tab="youtube"
-            class="px-4 py-2 rounded-lg text-xs font-semibold text-slate-700 hover:text-slate-950 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            YouTube「勝手に回る会社ラボ」 →
+          </a>
+          <a
+            href="/media/"
+            class="text-brand-800 hover:text-brand-950 underline underline-offset-4 whitespace-nowrap"
           >
-            YouTube（3件）
-          </button>
-        </div>
-      </div>
-
-      <!-- 記事パネル -->
-      <div id="home-panel-articles" class="space-y-6">
-        <div
-          id="live-home-articles-grid"
-          data-initial-signature={JSON.stringify(top3Articles.map((a) => [a.slug, a.title, a.category, a.heroImage, a.publishedAt]))}
-          class="grid grid-cols-1 md:grid-cols-3 gap-6"
-        >
-          {top3Articles.map((art) => (
-            <a
-              href={`/media/${art.slug}/`}
-              class="bg-white rounded-2xl border border-sand-300 overflow-hidden hover:border-brand-500 transition-colors group flex flex-col justify-between"
-            >
-              <div class="h-44 overflow-hidden border-b border-sand-200 bg-sand-100">
-                <img
-                  src={art.heroImage || '/images/hero-consulting.jpg'}
-                  alt={art.title}
-                  class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                  loading="lazy"
-                  decoding="async"
-                  onerror="this.onerror=null; this.src='/images/hero-consulting.jpg';"
-                />
-              </div>
-              <div class="p-5 flex-1 flex flex-col justify-between space-y-3">
-                <div class="space-y-2">
-                  <div class="flex items-center gap-2 text-xs text-slate-500">
-                    <span class="font-semibold text-brand-800">{art.category}</span>
-                    <span aria-hidden="true">·</span>
-                    <time class="tabular-nums">{art.publishedAt || art.date}</time>
-                  </div>
-                  <h3 class="text-sm sm:text-base font-bold font-serif text-slate-900 group-hover:text-brand-800 transition-colors line-clamp-2 leading-snug">
-                    {art.title}
-                  </h3>
-                </div>
-              </div>
-            </a>
-          ))}
-        </div>
-        <div class="text-right">
-          <a href="/media/" class="text-xs sm:text-sm font-bold text-brand-800 hover:underline underline-offset-4">
             すべての記事を見る →
           </a>
         </div>
       </div>
 
-      <!-- YouTubeパネル -->
-      <div id="home-panel-youtube" class="hidden space-y-6">
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {youtubeCards.map((vid) => (
-            <a
-              href={vid.href}
-              target={vid.external ? '_blank' : undefined}
-              rel={vid.external ? 'noopener noreferrer' : undefined}
-              class="bg-white rounded-2xl border border-sand-300 overflow-hidden hover:border-brand-500 transition-colors group flex flex-col justify-between"
-            >
-              <div class="h-44 overflow-hidden border-b border-sand-200 bg-slate-900 relative">
-                <img
-                  src={vid.image}
-                  alt={vid.title}
-                  class="w-full h-full object-cover opacity-90 group-hover:scale-105 transition-transform duration-300"
-                  loading="lazy"
-                  decoding="async"
-                />
-              </div>
-              <div class="p-5 flex-1 flex flex-col justify-between space-y-2">
-                <div class="flex items-center gap-2 text-xs text-slate-500">
-                  <span class="font-semibold text-brand-800">{vid.category}</span>
+      <div
+        id="live-home-articles-grid"
+        data-initial-signature={JSON.stringify(top3MediaCards.map((a) => [a.slug, a.title, a.category, a.cardImage, a.publishedAt, a.hasVideo]))}
+        class="grid grid-cols-1 md:grid-cols-3 gap-6"
+      >
+        {top3MediaCards.map((art) => (
+          <a
+            href={`/media/${art.slug}/`}
+            class="bg-white rounded-2xl border border-sand-300 overflow-hidden hover:border-brand-500 transition-colors group flex flex-col justify-between"
+          >
+            <div class="h-48 overflow-hidden border-b border-sand-200 bg-slate-900 relative">
+              <img
+                src={art.cardImage}
+                alt={art.title}
+                class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 block"
+                loading="lazy"
+                decoding="async"
+                referrerPolicy="no-referrer"
+                data-fallback={art.fallbackImage}
+                onerror="this.onerror=null; this.src=this.dataset.fallback || '/images/hero-consulting.jpg';"
+              />
+              {art.hasVideo && (
+                <>
+                  <div class="absolute inset-0 bg-gradient-to-t from-slate-950/60 via-transparent to-transparent pointer-events-none"></div>
+                  <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    <span class="w-12 h-12 rounded-full bg-slate-950/80 border border-white/40 text-white flex items-center justify-center shadow-md group-hover:bg-red-600 group-hover:border-red-500 transition-colors">
+                      <svg class="w-5 h-5 ml-0.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M8 5v14l11-7z" />
+                      </svg>
+                    </span>
+                  </div>
+                </>
+              )}
+            </div>
+            <div class="p-5 flex-1 flex flex-col justify-between space-y-3">
+              <div class="space-y-2">
+                <div class="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                  <span class="font-semibold text-brand-800">{art.category}</span>
                   <span aria-hidden="true">·</span>
-                  <span>{vid.date}</span>
+                  <time class="tabular-nums">{art.publishedAt || art.date}</time>
+                  {art.hasVideo && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span class="font-semibold text-red-700">記事＋動画</span>
+                    </>
+                  )}
                 </div>
                 <h3 class="text-sm sm:text-base font-bold font-serif text-slate-900 group-hover:text-brand-800 transition-colors line-clamp-2 leading-snug">
-                  {vid.title}
+                  {art.title}
                 </h3>
               </div>
-            </a>
-          ))}
-        </div>
-        <div class="text-right">
-          <a
-            href="https://www.youtube.com/@kattenimawaru_lab"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="text-xs sm:text-sm font-bold text-brand-800 hover:underline underline-offset-4"
-          >
-            YouTube「勝手に回る会社ラボ」を見る →
+            </div>
           </a>
-        </div>
+        ))}
       </div>
     </div>
   </section>
@@ -628,36 +562,7 @@ const youtubeCards = [
 
 <script>
   import { getLiveArticles, type Article } from '../data/articles';
-
-  function setupHomeTabs() {
-    const tabWrap = document.getElementById('home-content-tabs');
-    const articlesPanel = document.getElementById('home-panel-articles');
-    const youtubePanel = document.getElementById('home-panel-youtube');
-    if (!tabWrap || !articlesPanel || !youtubePanel) return;
-
-    const buttons = tabWrap.querySelectorAll<HTMLButtonElement>('[data-home-tab]');
-    const activate = (key: string) => {
-      const isYoutube = key === 'youtube';
-      articlesPanel.classList.toggle('hidden', isYoutube);
-      youtubePanel.classList.toggle('hidden', !isYoutube);
-
-      buttons.forEach((btn) => {
-        const active = btn.getAttribute('data-home-tab') === key;
-        btn.setAttribute('aria-selected', active ? 'true' : 'false');
-        btn.classList.toggle('bg-brand-900', active);
-        btn.classList.toggle('text-white', active);
-        btn.classList.toggle('font-bold', active);
-        btn.classList.toggle('text-slate-700', !active);
-        btn.classList.toggle('font-semibold', !active);
-      });
-    };
-
-    buttons.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        activate(btn.getAttribute('data-home-tab') || 'articles');
-      });
-    });
-  }
+  import { parseVideoEmbed } from '../lib/videoEmbed';
 
   function safeUrl(raw: string | undefined, fallback: string): string {
     const t = (raw || '').trim();
@@ -672,22 +577,48 @@ const youtubeCards = [
   }
 
   function buildHomeArticleCard(art: Article): HTMLElement {
+    const videoMeta = parseVideoEmbed(art.videoUrl);
+    const hasVideo = Boolean(videoMeta);
+    const fallbackImg = safeUrl(art.heroImage, '/images/hero-consulting.jpg');
+    const cardImg = videoMeta?.thumbnailUrl ? safeUrl(videoMeta.thumbnailUrl, fallbackImg) : fallbackImg;
+
     const link = document.createElement('a');
     link.href = `/media/${encodeURIComponent(art.slug)}/`;
     link.className = 'bg-white rounded-2xl border border-sand-300 overflow-hidden hover:border-brand-500 transition-colors group flex flex-col justify-between';
 
     const thumb = document.createElement('div');
-    thumb.className = 'h-44 overflow-hidden border-b border-sand-200 bg-sand-100';
+    thumb.className = 'h-48 overflow-hidden border-b border-sand-200 bg-slate-900 relative';
     const img = document.createElement('img');
-    img.src = safeUrl(art.heroImage, '/images/hero-consulting.jpg');
+    img.src = cardImg;
     img.alt = art.title;
-    img.className = 'w-full h-full object-cover group-hover:scale-105 transition-transform duration-300';
+    img.className = 'w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 block';
     img.loading = 'lazy';
     img.decoding = 'async';
+    img.referrerPolicy = 'no-referrer';
     img.addEventListener('error', () => {
-      img.src = '/images/hero-consulting.jpg';
+      img.src = fallbackImg;
     }, { once: true });
     thumb.appendChild(img);
+
+    if (hasVideo) {
+      const scrim = document.createElement('div');
+      scrim.className = 'absolute inset-0 bg-gradient-to-t from-slate-950/60 via-transparent to-transparent pointer-events-none';
+      const playWrap = document.createElement('div');
+      playWrap.className = 'absolute inset-0 flex items-center justify-center pointer-events-none';
+      const playCircle = document.createElement('span');
+      playCircle.className = 'w-12 h-12 rounded-full bg-slate-950/80 border border-white/40 text-white flex items-center justify-center shadow-md group-hover:bg-red-600 group-hover:border-red-500 transition-colors';
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('class', 'w-5 h-5 ml-0.5');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('fill', 'currentColor');
+      svg.setAttribute('aria-hidden', 'true');
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', 'M8 5v14l11-7z');
+      svg.appendChild(path);
+      playCircle.appendChild(svg);
+      playWrap.appendChild(playCircle);
+      thumb.append(scrim, playWrap);
+    }
 
     const body = document.createElement('div');
     body.className = 'p-5 flex-1 flex flex-col justify-between space-y-3';
@@ -695,7 +626,7 @@ const youtubeCards = [
     inner.className = 'space-y-2';
 
     const meta = document.createElement('div');
-    meta.className = 'flex items-center gap-2 text-xs text-slate-500';
+    meta.className = 'flex flex-wrap items-center gap-2 text-xs text-slate-500';
     const cat = document.createElement('span');
     cat.className = 'font-semibold text-brand-800';
     cat.textContent = art.category;
@@ -706,6 +637,16 @@ const youtubeCards = [
     timeEl.className = 'tabular-nums';
     timeEl.textContent = art.publishedAt || art.date || '';
     meta.append(cat, sep, timeEl);
+
+    if (hasVideo) {
+      const sep2 = document.createElement('span');
+      sep2.setAttribute('aria-hidden', 'true');
+      sep2.textContent = '·';
+      const vidLabel = document.createElement('span');
+      vidLabel.className = 'font-semibold text-red-700';
+      vidLabel.textContent = '記事＋動画';
+      meta.append(sep2, vidLabel);
+    }
 
     const h3 = document.createElement('h3');
     h3.className = 'text-sm sm:text-base font-bold font-serif text-slate-900 group-hover:text-brand-800 transition-colors line-clamp-2 leading-snug';
@@ -721,8 +662,16 @@ const youtubeCards = [
     const grid = document.getElementById('live-home-articles-grid');
     if (!grid) return;
     try {
-      const top3 = (await getLiveArticles()).slice(0, 3);
-      const nextSignature = JSON.stringify(top3.map((a) => [a.slug, a.title, a.category, a.heroImage, a.publishedAt]));
+      const all = await getLiveArticles();
+      const withVideoThumb = all.filter((a) => Boolean(parseVideoEmbed(a.videoUrl)?.thumbnailUrl));
+      const withoutVideoThumb = all.filter((a) => !parseVideoEmbed(a.videoUrl)?.thumbnailUrl);
+      const top3 = [...withVideoThumb, ...withoutVideoThumb].slice(0, 3);
+      const nextSignature = JSON.stringify(
+        top3.map((a) => {
+          const vm = parseVideoEmbed(a.videoUrl);
+          return [a.slug, a.title, a.category, vm?.thumbnailUrl || a.heroImage || '/images/hero-consulting.jpg', a.publishedAt, Boolean(vm)];
+        })
+      );
       if (grid.getAttribute('data-initial-signature') === nextSignature) return;
       grid.replaceChildren(...top3.map(buildHomeArticleCard));
       grid.setAttribute('data-initial-signature', nextSignature);
@@ -731,10 +680,6 @@ const youtubeCards = [
     }
   }
 
-  setupHomeTabs();
   syncHomeArticles();
-  document.addEventListener('astro:page-load', () => {
-    setupHomeTabs();
-    syncHomeArticles();
-  });
+  document.addEventListener('astro:page-load', syncHomeArticles);
 </script>

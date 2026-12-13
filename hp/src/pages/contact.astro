@@ -4,8 +4,8 @@ import ContactForm from '../components/ContactForm';
 ---
 
 <Layout
-  title="お問い合わせ・無料相談｜岐阜県大垣市の有限会社MST（全国対応）"
-  description="岐阜県大垣市を拠点に全国オンライン対応する有限会社MSTのお問い合わせ・無料相談窓口。大垣市・西濃・岐阜エリアでのご来社・訪問相談、Zoomオンライン相談ともに初回無料で承ります。"
+  title="お問い合わせ・面談予約・LINE相談｜岐阜県大垣市の有限会社MST"
+  description="有限会社MSTへのご相談窓口。オンライン・対面の個別面談予約、公式LINEでの気軽なご相談、お問い合わせフォームの3つからご状況に合わせてお選びいただけます。"
   preconnectOs={true}
   breadcrumbs={[
     { name: 'ホーム', url: '/' },
@@ -13,97 +13,160 @@ import ContactForm from '../components/ContactForm';
   ]}
 >
   <!-- ページヘッダー -->
-  <section class="bg-gradient-to-b from-brand-950 via-brand-900 to-slate-900 text-white py-14 sm:py-20 border-b border-brand-800">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-4">
-      <span class="text-xs font-bold text-brand-300 tracking-widest uppercase bg-brand-800 px-3.5 py-1.5 rounded-full border border-brand-700">
-        CONTACT US
-      </span>
-      <h1 class="text-3xl sm:text-5xl font-bold font-serif text-white">
+  <section class="bg-brand-950 text-white py-14 sm:py-20 border-b border-brand-900">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-4">
+      <p class="text-xs font-semibold tracking-wider text-brand-300">
+        CONSULTATION & CONTACT
+      </p>
+      <h1 class="text-3xl sm:text-5xl font-bold font-serif text-white text-balance">
         お問い合わせ・ご相談
       </h1>
-      <p class="text-sm sm:text-base text-slate-300 max-w-2xl mx-auto leading-relaxed font-light">
-        経営課題の整理、業務の属人化解消、システム自動化、新規事業の立ち上げなど、<br class="hidden sm:inline" />
-        どのような段階のご相談でも丁寧に対応いたします。
+      <p class="text-sm sm:text-base text-slate-200 max-w-2xl mx-auto leading-relaxed font-light">
+        ご状況に合わせて「面談予約」「LINE相談」「お問い合わせフォーム」の3つからお選びください。<br class="hidden sm:inline" />
+        大垣市・西濃・岐阜エリアでの対面相談、全国オンライン相談ともに初回無料です。
       </p>
     </div>
   </section>
 
-  <!-- お問い合わせセクション -->
-  <section class="py-12 sm:py-20 bg-sand-100">
+  <!-- 3つの相談方法セレクター -->
+  <section class="py-12 sm:py-16 bg-white border-b border-sand-200">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+      <div class="space-y-1.5">
+        <p class="text-xs font-bold text-brand-700">選べる3つのご相談窓口</p>
+        <h2 class="text-xl sm:text-3xl font-bold font-serif text-slate-900">
+          ご希望の連絡方法をお選びください
+        </h2>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <!-- 1. 面談予約 -->
+        <div class="rounded-2xl border border-sand-300 bg-sand-50 p-6 flex flex-col justify-between space-y-6">
+          <div class="space-y-2.5">
+            <div class="text-xs font-mono tabular-nums font-bold text-brand-700">01 · CALENDAR</div>
+            <h3 class="text-lg font-bold font-serif text-slate-900">
+              無料個別面談を予約する
+            </h3>
+            <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              空き日程から30分のオンライン（Zoom）または対面相談をその場で予約できます。
+            </p>
+          </div>
+          <a
+            href="https://timerex.net/s/mstcorp/c3dd3eea"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex items-center justify-center gap-2 w-full py-3 px-4 rounded-xl bg-brand-900 hover:bg-brand-800 text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
+          >
+            <span>日時を選んで予約する（TimeRex）</span>
+            <span aria-hidden="true">→</span>
+          </a>
+        </div>
+
+        <!-- 2. LINE相談 -->
+        <div class="rounded-2xl border border-sand-300 bg-sand-50 p-6 flex flex-col justify-between space-y-6">
+          <div class="space-y-2.5">
+            <div class="text-xs font-mono tabular-nums font-bold text-emerald-700">02 · OFFICIAL LINE</div>
+            <h3 class="text-lg font-bold font-serif text-slate-900">
+              公式LINEで気軽に相談する
+            </h3>
+            <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              「まずはチャットで簡単に質問したい」「すき間時間にやり取りしたい」方向けの窓口です。
+            </p>
+          </div>
+          <a
+            href="https://lin.ee/qWsuD6f"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex items-center justify-center gap-2 w-full py-3 px-4 rounded-xl bg-[#06C755] hover:opacity-95 text-white text-xs sm:text-sm font-bold transition-opacity whitespace-nowrap"
+          >
+            <span>LINEで無料相談する</span>
+            <span aria-hidden="true">→</span>
+          </a>
+        </div>
+
+        <!-- 3. お問い合わせフォーム -->
+        <div class="rounded-2xl border border-sand-300 bg-sand-50 p-6 flex flex-col justify-between space-y-6">
+          <div class="space-y-2.5">
+            <div class="text-xs font-mono tabular-nums font-bold text-slate-700">03 · WEB FORM</div>
+            <h3 class="text-lg font-bold font-serif text-slate-900">
+              フォームで問い合わせる
+            </h3>
+            <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              自社の課題を文章で送りたい方や、お見積り・ご提案依頼は下のフォームからどうぞ。
+            </p>
+          </div>
+          <a
+            href="#contact-form"
+            class="inline-flex items-center justify-center gap-2 w-full py-3 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
+          >
+            <span>入力フォームへ進む</span>
+            <span aria-hidden="true">↓</span>
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- お問い合わせフォーム ＋ 補足情報 -->
+  <section id="contact-form" class="py-12 sm:py-20 bg-sand-100 scroll-mt-24">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
-        
-        <!-- お電話・LINE案内カード -->
+        <!-- メール・FAX・相談の流れ -->
         <div class="lg:col-span-5 space-y-6">
-          <div class="bg-white p-6 sm:p-8 rounded-2xl border border-sand-300 shadow-sm space-y-6">
-            <div>
-              <span class="text-xs font-bold text-brand-700 bg-brand-50 px-3 py-1 rounded-full border border-brand-200">
-                お急ぎの方へ
-              </span>
-              <h3 class="text-xl font-bold font-serif text-slate-900 mt-3">
-                公式LINEやメールでもご相談いただけます
+          <div class="bg-white p-6 sm:p-8 rounded-2xl border border-sand-300 space-y-5">
+            <div class="space-y-1">
+              <p class="text-xs font-bold text-brand-700">直接のご連絡先</p>
+              <h3 class="text-lg font-bold font-serif text-slate-900">
+                メール・FAX・拠点所在地
               </h3>
-              <p class="text-xs text-gray-600 mt-2 leading-relaxed">
-                「フォームに入力する時間がない」「チャット感覚でまずは質問したい」という方は、公式LINEをご活用ください。
-              </p>
             </div>
 
-            <!-- LINEバナー -->
-            <a
-              href="https://lin.ee/qWsuD6f"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="block p-4 rounded-xl bg-[#06C755] text-white hover:opacity-95 transition shadow"
-            >
-              <div class="flex items-center gap-3">
-                <svg class="w-8 h-8 fill-current shrink-0" viewBox="0 0 24 24">
-                  <path d="M12 2C6.477 2 2 5.918 2 10.751c0 3.332 2.131 6.223 5.309 7.643-.233.784-.848 2.855-.972 3.29-.153.535.195.526.411.383.17-.113 2.709-1.841 3.806-2.587.47.07 1.05.108 1.646.108 5.523 0 10-3.918 10-8.751C22 5.918 17.523 2 12 2z"/>
-                </svg>
-                <div>
-                  <div class="text-xs font-semibold opacity-90">MST 公式LINEアカウント</div>
-                  <div class="text-sm font-bold">LINEで無料相談する →</div>
-                </div>
-              </div>
-            </a>
-
-            <!-- メール・FAX案内 -->
-            <div class="border-t border-sand-200 pt-4 space-y-2">
+            <div class="space-y-3 text-sm border-t border-sand-200 pt-4">
               <div>
-                <span class="text-xs text-gray-500 font-bold block">メールでのお問い合わせ</span>
-                <a href="mailto:contact@mstcorp.info" class="text-base font-bold text-brand-700 underline hover:text-brand-900">
+                <span class="text-xs text-slate-500 font-semibold block">メールでのお問い合わせ</span>
+                <a href="mailto:contact@mstcorp.info" class="text-base font-bold text-brand-800 underline underline-offset-4 hover:text-brand-950">
                   contact@mstcorp.info
                 </a>
               </div>
               <div>
-                <span class="text-xs text-gray-500 font-bold block">FAXでのお問い合わせ</span>
-                <div class="text-base font-bold text-slate-900">
+                <span class="text-xs text-slate-500 font-semibold block">FAXでのお問い合わせ</span>
+                <div class="text-base font-bold font-mono tabular-nums text-slate-900">
                   0584-91-4897
+                </div>
+              </div>
+              <div>
+                <span class="text-xs text-slate-500 font-semibold block">対面相談拠点（来社・訪問）</span>
+                <div class="text-xs sm:text-sm text-slate-700 leading-relaxed">
+                  〒503-0981 岐阜県大垣市桧町127番地
+                  <div class="mt-1">
+                    <a href="/ogaki/" class="text-xs font-semibold text-brand-800 underline underline-offset-4 hover:text-brand-950">
+                      岐阜県大垣市・西濃エリアの対面支援詳細を見る →
+                    </a>
+                  </div>
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- ご相談の流れ -->
-          <div class="bg-brand-950 text-white p-6 sm:p-8 rounded-2xl shadow-sm space-y-4">
-            <h4 class="text-base font-bold font-serif text-brand-300">
+          <div class="bg-brand-950 text-white p-6 sm:p-8 rounded-2xl space-y-4">
+            <h4 class="text-base font-bold font-serif text-amber-300">
               初回ご相談の流れ
             </h4>
-            <ol class="space-y-3 text-xs text-slate-300">
-              <li class="flex items-start gap-2">
-                <span class="font-bold text-brand-400">1.</span>
-                <span>フォームまたはLINEからお問い合わせ</span>
+            <ol class="space-y-3 text-xs text-slate-200">
+              <li class="flex items-start gap-2.5">
+                <span class="font-mono tabular-nums font-bold text-amber-300">01.</span>
+                <span>面談予約・LINE・フォームのいずれかからご連絡</span>
               </li>
-              <li class="flex items-start gap-2">
-                <span class="font-bold text-brand-400">2.</span>
-                <span>原則1営業日以内に担当よりご連絡</span>
+              <li class="flex items-start gap-2.5">
+                <span class="font-mono tabular-nums font-bold text-amber-300">02.</span>
+                <span>原則1営業日以内に代表・担当より折り返しご案内</span>
               </li>
-              <li class="flex items-start gap-2">
-                <span class="font-bold text-brand-400">3.</span>
-                <span>大垣市・岐阜県内のご来社／訪問相談、または全国オンライン（Zoom等）にて課題ヒアリング（初回無料）</span>
+              <li class="flex items-start gap-2.5">
+                <span class="font-mono tabular-nums font-bold text-amber-300">03.</span>
+                <span>大垣市・西濃・岐阜エリアでの対面相談、または全国オンライン（Zoom）で課題整理（初回無料）</span>
               </li>
-              <li class="flex items-start gap-2">
-                <span class="font-bold text-brand-400">4.</span>
-                <span>課題整理と最適な改善プラン（顧問または構築）のご提案</span>
+              <li class="flex items-start gap-2.5">
+                <span class="font-mono tabular-nums font-bold text-amber-300">04.</span>
+                <span>最初に着手すべき1箇所と無理のない支援プランをご提案</span>
               </li>
             </ol>
           </div>
@@ -113,7 +176,6 @@ import ContactForm from '../components/ContactForm';
         <div class="lg:col-span-7">
           <ContactForm client:load />
         </div>
-
       </div>
     </div>
   </section>

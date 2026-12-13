@@ -12,18 +12,13 @@ const navLinks = [
   { name: 'メディア', href: '/media/' },
   { name: '資料請求', href: '/materials/' },
   { name: '会社概要', href: '/company/' },
-];
-
-const consultTextLinks = [
-  { name: '面談予約', href: 'https://timerex.net/s/mstcorp/c3dd3eea', external: true },
-  { name: 'LINE相談', href: 'https://lin.ee/qWsuD6f', external: true },
-  { name: 'お問い合わせ', href: '/contact/', external: false },
+  { name: 'お問い合わせ', href: '/contact/' },
 ];
 ---
 
 <header class="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-sand-200 transition-colors duration-200">
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-    <div class="flex items-center justify-between gap-6 h-16 sm:h-20">
+    <div class="flex items-center justify-between gap-8 h-16 sm:h-20">
       <!-- Zone 1: Brand -->
       <a href="/" class="flex items-center shrink-0 whitespace-nowrap" aria-label="有限会社MST ホーム">
         <img
@@ -36,14 +31,14 @@ const consultTextLinks = [
         />
       </a>
 
-      <!-- Zone 2: Clean single-line text navigation (consultation actions demoted to text links) -->
-      <nav aria-label="メインナビゲーション" class="hidden lg:flex items-center gap-4 xl:gap-5 min-w-0">
+      <!-- Zone 2: Clean single-line text navigation (6 items) -->
+      <nav aria-label="メインナビゲーション" class="hidden lg:flex items-center gap-6 xl:gap-7 min-w-0">
         {navLinks.map((link) => {
           const isActive = currentPath === link.href || (link.href !== '/' && currentPath.startsWith(link.href));
           return (
             <a
               href={link.href}
-              class={`text-xs xl:text-[13px] font-medium transition-colors py-1 whitespace-nowrap shrink-0 hover:underline underline-offset-4 ${
+              class={`text-xs xl:text-sm font-medium transition-colors py-1 whitespace-nowrap shrink-0 hover:underline underline-offset-4 ${
                 isActive
                   ? 'text-brand-800 font-bold underline decoration-2'
                   : 'text-slate-700 hover:text-brand-900'
@@ -53,29 +48,9 @@ const consultTextLinks = [
             </a>
           );
         })}
-
-        <span class="h-3.5 w-px bg-sand-300 shrink-0" aria-hidden="true"></span>
-
-        {consultTextLinks.map((link) => {
-          const isActive = !link.external && currentPath.startsWith(link.href);
-          return (
-            <a
-              href={link.href}
-              target={link.external ? '_blank' : undefined}
-              rel={link.external ? 'noopener noreferrer' : undefined}
-              class={`text-xs xl:text-[13px] font-medium transition-colors py-1 whitespace-nowrap shrink-0 hover:underline underline-offset-4 ${
-                isActive
-                  ? 'text-brand-800 font-bold underline decoration-2'
-                  : 'text-slate-600 hover:text-brand-900'
-              }`}
-            >
-              {link.name}
-            </a>
-          );
-        })}
       </nav>
 
-      <!-- Zone 3: Single primary CTA button (3分無料診断 only) -->
+      <!-- Zone 3: Single primary CTA button (3分無料診断) -->
       <div class="hidden lg:flex items-center shrink-0">
         {!hideHeaderCta && (
           <a
@@ -178,33 +153,10 @@ const consultTextLinks = [
       </nav>
     </div>
 
-    <!-- 補助リンク（テキストリンクに統一） -->
-    <div class="p-5 border-t border-sand-200 bg-sand-50 space-y-2.5 text-xs">
-      <div class="font-semibold text-slate-500">直接のご相談</div>
-      <div class="flex flex-col space-y-2">
-        <a
-          href="https://timerex.net/s/mstcorp/c3dd3eea"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="text-slate-800 hover:text-brand-800 font-medium py-1 hover:underline"
-        >
-          無料個別面談を予約（TimeRex） →
-        </a>
-        <a
-          href="https://lin.ee/qWsuD6f"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="text-slate-800 hover:text-brand-800 font-medium py-1 hover:underline"
-        >
-          LINE公式で相談する →
-        </a>
-        <a
-          href="/contact/"
-          class="text-slate-800 hover:text-brand-800 font-medium py-1 hover:underline"
-        >
-          お問い合わせフォーム →
-        </a>
-      </div>
+    <div class="p-5 border-t border-sand-200 bg-sand-50 text-xs text-slate-600">
+      <a href="/contact/" class="font-semibold text-brand-800 hover:underline">
+        面談予約・LINE相談・フォームはこちら →
+      </a>
     </div>
   </div>
 </div>
