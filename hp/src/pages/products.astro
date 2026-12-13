@@ -399,8 +399,8 @@ const productsByGroup = PRODUCT_GROUPS.map((group) => ({
                   </details>
                 </div>
 
-                <!-- カード内CTA（No.09は専用ページ＋相談・LINE相談、その他は3分無料診断） -->
-                {p.num === 9 ? (
+                <!-- カード内CTA（No.09のみ専用ページ＋相談・LINE相談） -->
+                {p.num === 9 && (
                   <div class="pt-3 border-t border-sand-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <span class="text-xs font-medium text-slate-600">新規事業パッケージ導入</span>
                     <div class="flex flex-wrap items-center gap-2.5">
@@ -419,16 +419,6 @@ const productsByGroup = PRODUCT_GROUPS.map((group) => ({
                         相談・LINE相談 →
                       </a>
                     </div>
-                  </div>
-                ) : (
-                  <div class="pt-3 border-t border-sand-200 flex items-center justify-between gap-3">
-                    <span class="text-xs font-medium text-slate-600">個別構築・伴走導入</span>
-                    <a
-                      href="/diagnosis/"
-                      class="inline-flex items-center justify-center px-4 py-2.5 rounded-lg bg-brand-900 hover:bg-brand-800 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0"
-                    >
-                      3分無料診断 →
-                    </a>
                   </div>
                 )}
               </article>
