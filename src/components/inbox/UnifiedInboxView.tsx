@@ -1050,11 +1050,6 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
         >
           <FileText className={`w-4 h-4 ${activeChannel === 'forms' ? 'text-white' : 'text-emerald-600'}`} />
           <span>フォーム・無料診断回答</span>
-          <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${
-            activeChannel === 'forms' ? 'bg-purple-700 text-purple-100' : 'bg-slate-100 text-slate-700'
-          }`}>
-            {counts.formsTotal}件
-          </span>
           {counts.formsReceived > 0 && (
             <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
               activeChannel === 'forms' ? 'bg-amber-300 text-amber-950' : 'bg-amber-100 text-amber-800 border border-amber-300 animate-pulse'
