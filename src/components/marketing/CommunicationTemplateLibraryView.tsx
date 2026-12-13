@@ -21,6 +21,7 @@ export const CATEGORY_LABELS: Record<string, string> = {
 
 const VALID_CATEGORIES = new Set(Object.keys(CATEGORY_LABELS));
 const isNamedLibraryTemplate = (item: EmailTemplate) => {
+  if (item.channel === 'email') return true;
   const trimmedName = (item.name || '').trim();
   const key = (item.template_key || '').trim();
   if (key.startsWith('tpl_')) return true;
@@ -123,6 +124,18 @@ const PRESET_SNIPPETS = [
   },
 ];
 
+export const DEFAULT_EMAIL_TEMPLATE_PRESETS = PRESET_SNIPPETS
+  .filter((preset) => preset.channel === 'email')
+  .map((preset, idx) => ({
+    id: `builtin-email-${idx + 1}`,
+    template_key: `tpl_preset_email_${idx + 1}`,
+    name: preset.name,
+    category: preset.category,
+    channel: 'email' as const,
+    subject: preset.subject || '',
+    body_text: preset.body || '',
+  }));
+
 export const CommunicationTemplateLibraryView: React.FC = () => {
   const db = getSupabase();
   const [emailTemplates, setEmailTemplates] = useState<EmailTemplate[]>([]);
@@ -168,7 +181,30 @@ export const CommunicationTemplateLibraryView: React.FC = () => {
     if (emailResult.error) {
       setError('メールテンプレートを読み込めません。');
     } else {
-      setEmailTemplates((emailResult.data || []) as EmailTemplate[]);
+      let emailRows = (emailResult.data || []) as EmailTemplate[];
+      const hasEmailRows = emailRows.some((row) => row.channel === 'email');
+      if (!hasEmailRows && currentUser?.id) {
+        const seedRows = DEFAULT_EMAIL_TEMPLATE_PRESETS.map((preset) => ({
+          owner_id: currentUser.id,
+          name: preset.name,
+          category: preset.category,
+          channel: 'email',
+          template_key: preset.template_key,
+          subject: preset.subject,
+          body_text: preset.body_text,
+          updated_at: new Date().toISOString(),
+        }));
+        const seeded = await db.from('communication_templates').insert(seedRows).select('*');
+        if (!seeded.error && Array.isArray(seeded.data) && seeded.data.length > 0) {
+          emailRows = [...(seeded.data as EmailTemplate[]), ...emailRows];
+        } else {
+          emailRows = [
+            ...DEFAULT_EMAIL_TEMPLATE_PRESETS,
+            ...emailRows,
+          ];
+        }
+      }
+      setEmailTemplates(emailRows);
     }
     if (lineResult.error) {
       setError((current) => current || 'LINEテンプレートを読み込めません。');

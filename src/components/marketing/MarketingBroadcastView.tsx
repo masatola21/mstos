@@ -11,6 +11,7 @@ import {
   buildEntityFilterOptions,
   matchesEntityFilter,
 } from '../../utils/entityFilter';
+import { DEFAULT_EMAIL_TEMPLATE_PRESETS } from './CommunicationTemplateLibraryView';
 
 
 
@@ -25,7 +26,27 @@ type Channel = 'email'|'line';
 type LineTemplate={id:string;name:string;reply_type:'text'|'image'|'flex'|'video';payload:Record<string,any>};
 function summarizeBroadcastHistory(rows:OutboxHistoryRow[]):Run[]{
   const grouped=new Map<string,{id:string;name:string;channel:string;created_at:string;total_count:number;sent_count:number;failed_count:number;pending_count:number}>();
-  rows.forEach(row=>{if(!row.source_id)return;const current=grouped.get(row.source_id)||{id:row.source_id,name:row.subject||row.body_text.slice(0,40)||'一斉配信',channel:row.channel,created_at:row.created_at,total_count:0,sent_count:0,failed_count:0,pending_count:0};current.total_count+=1;if(row.status==='sent')current.sent_count+=1;else if(row.status==='failed')current.failed_count+=1;else current.pending_count+=1;if(Date.parse(row.created_at)<Date.parse(current.created_at))current.created_at=row.created_at;grouped.set(row.source_id,current)});
+  rows.forEach(row=>{
+    if(!row.source_id)return;
+    const rawTitle=row.subject||row.body_text.slice(0,40)||'一斉配信';
+    const resolvedTitle=renderPlaceholders(rawTitle,{
+      recipient_name:'ご担当者',
+      company_name:'貴社',
+      form_title:'無料診断',
+      document_title:'ご提案資料',
+      booking_url:'',
+      link_url:'',
+      document_url:'',
+      material_url:'',
+    });
+    const current=grouped.get(row.source_id)||{id:row.source_id,name:resolvedTitle,channel:row.channel,created_at:row.created_at,total_count:0,sent_count:0,failed_count:0,pending_count:0};
+    current.total_count+=1;
+    if(row.status==='sent')current.sent_count+=1;
+    else if(row.status==='failed')current.failed_count+=1;
+    else current.pending_count+=1;
+    if(Date.parse(row.created_at)<Date.parse(current.created_at))current.created_at=row.created_at;
+    grouped.set(row.source_id,current);
+  });
   return [...grouped.values()].map(run=>({...run,status:run.pending_count?'sending':run.failed_count===0?'sent':run.sent_count===0?'failed':'partial'})).sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)).slice(0,30)
 }
 
@@ -97,7 +118,7 @@ export const MarketingBroadcastView: React.FC<{initialChannel?:Channel}> = ({ini
 
   const selectedLineTemplate=lineTemplates.find(item=>item.id===selectedLineTemplateId&&item.reply_type===lineContentType);
   const previewFallbackContact:Contact={id:'preview',full_name:null,email:null,line_user_id:null,company_id:null};
-  const fillForContact=(value:string,contact?:Contact|null)=>{const recipient=contact||previewFallbackContact;const company=recipient.company_id?companies[recipient.company_id]:undefined;const values:Record<string,string>={recipient_name:recipient.full_name||'ご担当者',company_name:String(company?.company_name||company?.name||'貴社'),form_title:'',document_title:'',document_url:'',document_content:'',link_url:''};return renderPlaceholders(value,values)};
+  const fillForContact=(value:string,contact?:Contact|null)=>{const recipient=contact||previewFallbackContact;const company=recipient.company_id?companies[recipient.company_id]:undefined;const safeFullName=(recipient.full_name||'').trim()||'ご担当者';const safeCompanyName=String(company?.company_name||company?.name||'').trim()||'貴社';const values:Record<string,string>={recipient_name:safeFullName,company_name:safeCompanyName,form_title:'',document_title:'',document_url:'',document_content:'',link_url:''};return renderPlaceholders(value,values)};
   const fillLinePayload=(value:any,contact?:Contact|null):any=>{const recipient=contact||previewFallbackContact;return Array.isArray(value)?value.map(item=>fillLinePayload(item,recipient)):value&&typeof value==='object'?Object.fromEntries(Object.entries(value).filter(([key])=>key!=='storagePaths').map(([key,item])=>[key,fillLinePayload(item,recipient)])):typeof value==='string'?fillForContact(value,recipient):value};
   useEffect(()=>{
     let active=true;
@@ -128,7 +149,8 @@ export const MarketingBroadcastView: React.FC<{initialChannel?:Channel}> = ({ini
       setDeals(((d.data||[]) as any[]).map(row=>({...row, status: row.status || row.proposal_status, proposal_status: row.proposal_status})));
       setCustomers(((cu.data||[]) as any[]).map(row=>({...row, status: row.status || row.contract_status, contract_status: row.contract_status})));
       setRuns(summarizeBroadcastHistory((h.data||[]) as OutboxHistoryRow[]));
-      setEmailTemplates((et.data||[]) as any[]);
+      const dbEmailTemplates = ((et.data||[]) as any[]).filter((item) => item.channel === 'email');
+      setEmailTemplates(dbEmailTemplates.length > 0 ? dbEmailTemplates : DEFAULT_EMAIL_TEMPLATE_PRESETS);
       setLineTemplates((lt.data||[]) as LineTemplate[]);
       setBatches((b?.data||[]) as any[]);
     }).catch(e=>active&&setError(e.message||'一斉配信の読み込みに失敗しました。'));
@@ -545,7 +567,7 @@ export const MarketingBroadcastView: React.FC<{initialChannel?:Channel}> = ({ini
         </div>
       </div>
 
-      {channel==='email'&&<label className="block text-xs font-bold text-slate-700">メール文例ストック（任意）<select value={selectedEmailTemplateId} onChange={e=>{const id=e.target.value;setSelectedEmailTemplateId(id);const item=emailTemplates.find(x=>x.id===id);if(item){setSubject(item.subject||'');setBody(item.body_text||'')}}} className="mt-1 block w-full rounded-xl border border-slate-200 bg-white p-2 text-xs text-slate-800 shadow-2xs"><option value="">文例を選択（未選択なら自由入力）</option>{emailTemplates.filter(item=>{if(item.channel!=='email')return false;const key=String(item.template_key||'').trim();const trimmedName=String(item.name||'').trim();return key.startsWith('tpl_')||Boolean(trimmedName&&trimmedName!==key);}).map(item=><option key={item.id} value={item.id}>{item.name?.trim() || item.template_key}</option>)}</select></label>}
+      {channel==='email'&&<label className="block text-xs font-bold text-slate-700">メール文例ストック（任意）<select value={selectedEmailTemplateId} onChange={e=>{const id=e.target.value;setSelectedEmailTemplateId(id);const item=emailTemplates.find(x=>x.id===id);if(item){setSubject(item.subject||'');setBody(item.body_text||'')}}} className="mt-1 block w-full rounded-xl border border-slate-200 bg-white p-2 text-xs text-slate-800 shadow-2xs"><option value="">文例を選択（未選択なら自由入力）</option>{emailTemplates.filter(item=>item.channel==='email').map(item=><option key={item.id} value={item.id}>{item.name?.trim() || item.subject?.trim() || item.template_key || 'メール文例'}</option>)}</select></label>}
       {channel==='email'&&<label className="block text-xs font-bold text-slate-700">メール件名<input value={subject} onChange={e=>setSubject(e.target.value)} maxLength={200} className="mt-1 block w-full rounded-xl border border-slate-200 bg-white p-2 text-xs text-slate-800 shadow-2xs" /><PlaceholderAssist text={subject} onInsert={(token)=>setSubject(current=>current+token)} /></label>}
       {channel==='line'&&<label className="block text-xs font-bold text-slate-700">LINEメッセージ形式<select value={lineContentType} onChange={e=>{setLineContentType(e.target.value as 'text'|'image'|'flex'|'video');setSelectedLineTemplateId('');setPreview(false)}} className="mt-1 block w-full rounded-xl border border-slate-200 bg-white p-2 text-xs text-slate-800 shadow-2xs"><option value="text">テキスト</option><option value="image">画像</option><option value="flex">Flex</option><option value="video">動画（MP4）</option></select></label>}
       {channel==='line'&&<label className="block text-xs font-bold text-slate-700">LINE文例・素材ストック<select value={selectedLineTemplateId} onChange={e=>{const id=e.target.value;setSelectedLineTemplateId(id);const item=lineTemplates.find(x=>x.id===id);if(!item)return;const payload=item.payload||{};setBody(item.reply_type==='text'?String(payload.text||''):'');setVideoUrl(String(payload.originalContentUrl||''));setVideoPreviewUrl(String(payload.previewImageUrl||''));setLineAltText(String(payload.altText||''));setLineFlexJson(payload.contents?JSON.stringify(payload.contents,null,2):'')}} className="mt-1 block w-full rounded-xl border border-slate-200 bg-white p-2 text-xs text-slate-800 shadow-2xs"><option value="">文例・素材を選択</option>{lineTemplates.filter(item=>item.reply_type===lineContentType).map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}

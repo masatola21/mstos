@@ -1,341 +1,170 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  VOICE_MAX_SESSION_MS,
-  VOICE_RESTART_DELAY_MS,
-  VOICE_SILENCE_TIMEOUT_MS,
-  evaluateVoiceSessionContinuation,
-  extractSpeechTranscript,
-  getVoiceAutoStopMessage,
-  getVoiceErrorMessage,
-  mergeVoiceTranscript,
-} from '../utils/voiceInputSession';
 
 interface UseVoiceInputOptions {
   value: string;
   onChange: (nextValue: string) => void;
   lang?: string;
-  silenceTimeoutMs?: number;
-  maxSessionMs?: number;
 }
 
-interface StopListeningOptions {
-  discardPending?: boolean;
+interface SpeechRecognitionAlternativeLike {
+  transcript?: string;
 }
 
-export function useVoiceInput({
-  value,
-  onChange,
-  lang = 'ja-JP',
-  silenceTimeoutMs = VOICE_SILENCE_TIMEOUT_MS,
-  maxSessionMs = VOICE_MAX_SESSION_MS,
-}: UseVoiceInputOptions) {
+interface SpeechRecognitionResultLike {
+  isFinal?: boolean;
+  length: number;
+  [index: number]: SpeechRecognitionAlternativeLike;
+}
+
+interface SpeechRecognitionEventLike {
+  resultIndex: number;
+  results: {
+    length: number;
+    [index: number]: SpeechRecognitionResultLike;
+  };
+}
+
+interface SpeechRecognitionErrorEventLike {
+  error?: string;
+}
+
+interface SpeechRecognitionLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+export function useVoiceInput({ value, onChange, lang = 'ja-JP' }: UseVoiceInputOptions) {
   const [isListening, setIsListening] = useState(false);
-  const [speechSupported, setSpeechSupported] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
-  const recognitionRef = useRef<any>(null);
-  const shouldListenRef = useRef(false);
-  const discardPendingRef = useRef(false);
-  const baseTextRef = useRef('');
-  const sessionTranscriptRef = useRef('');
-  const lastEmittedValueRef = useRef(value);
-  const currentValueRef = useRef(value);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const valueRef = useRef(value);
+  valueRef.current = value;
   const onChangeRef = useRef(onChange);
-  const sessionStartAtRef = useRef(0);
-  const lastActivityAtRef = useRef(0);
-  const restartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const elapsedTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  onChangeRef.current = onChange;
+  const manualStopRef = useRef(false);
+
+  const speechSupported =
+    typeof window !== 'undefined' &&
+    Boolean(
+      (window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown }).SpeechRecognition ||
+        (window as unknown as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition,
+    );
 
   useEffect(() => {
-    onChangeRef.current = onChange;
-  }, [onChange]);
+    if (!isListening) {
+      setElapsedSeconds(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setElapsedSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isListening]);
 
-  useEffect(() => {
-    currentValueRef.current = value;
-    if (shouldListenRef.current && value !== lastEmittedValueRef.current) {
-      // 音声入力中にユーザーが手動編集やクリアを行った場合、その内容を基準テキストとして引き継ぐ
-      baseTextRef.current = value;
-      sessionTranscriptRef.current = '';
-      lastEmittedValueRef.current = value;
+  const stopListening = useCallback((_options?: { discardPending?: boolean }) => {
+    manualStopRef.current = true;
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      // Ignore stop error if recognition already ended
     }
-  }, [value]);
-
-  const clearTimers = useCallback(() => {
-    if (restartTimerRef.current !== null) {
-      clearTimeout(restartTimerRef.current);
-      restartTimerRef.current = null;
-    }
-    if (elapsedTimerRef.current !== null) {
-      clearInterval(elapsedTimerRef.current);
-      elapsedTimerRef.current = null;
-    }
+    recognitionRef.current = null;
+    setIsListening(false);
   }, []);
 
-  const stopListening = useCallback(
-    (options?: StopListeningOptions) => {
-      const discardPending = Boolean(options?.discardPending);
-      shouldListenRef.current = false;
-      discardPendingRef.current = discardPending;
-      clearTimers();
-
-      if (discardPending) {
-        baseTextRef.current = '';
-        sessionTranscriptRef.current = '';
-      }
-
-      const recognition = recognitionRef.current;
-      if (recognition) {
-        try {
-          if (discardPending && typeof recognition.abort === 'function') {
-            recognition.abort();
-          } else {
-            recognition.stop();
-          }
-        } catch {
-          // ignore if already stopped
-        }
-      }
-      setIsListening(false);
-      setElapsedSeconds(0);
-    },
-    [clearTimers],
-  );
-
-  useEffect(() => {
-    const SpeechRecognition =
-      typeof window !== 'undefined'
-        ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
-        : null;
-
-    if (!SpeechRecognition) {
-      setSpeechSupported(false);
+  const startListening = useCallback(() => {
+    if (!speechSupported || typeof window === 'undefined') {
+      setVoiceError('お使いのブラウザは音声入力に対応していません。');
       return;
     }
 
-    setSpeechSupported(true);
-    const recognition = new SpeechRecognition();
+    const win = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecognitionLike;
+      webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+    };
+    const Ctor = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!Ctor) {
+      setVoiceError('音声認識エンジンを初期化できませんでした。');
+      return;
+    }
+
+    setVoiceError(null);
+    manualStopRef.current = false;
+
+    const recognition = new Ctor();
+    recognition.lang = lang;
     recognition.continuous = true;
     recognition.interimResults = true;
-    recognition.lang = lang;
 
-    const scheduleRestart = (attempt = 0) => {
-      if (!shouldListenRef.current) return;
-      if (restartTimerRef.current !== null) {
-        clearTimeout(restartTimerRef.current);
+    recognition.onresult = (event) => {
+      let finalized = '';
+      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+        const res = event.results[i];
+        if (res?.isFinal && res[0]?.transcript) {
+          finalized += res[0].transcript;
+        }
       }
-      restartTimerRef.current = setTimeout(() => {
-        restartTimerRef.current = null;
-        if (!shouldListenRef.current || !recognitionRef.current) return;
-
-        const check = evaluateVoiceSessionContinuation({
-          shouldListen: shouldListenRef.current,
-          now: Date.now(),
-          lastActivityAt: lastActivityAtRef.current,
-          sessionStartAt: sessionStartAtRef.current,
-          silenceTimeoutMs,
-          maxSessionMs,
-        });
-        if (!check.keepAlive) {
-          shouldListenRef.current = false;
-          clearTimers();
-          setIsListening(false);
-          setElapsedSeconds(0);
-          if (check.stopReason) {
-            setVoiceError(getVoiceAutoStopMessage(check.stopReason));
-          }
-          return;
-        }
-
-        try {
-          recognitionRef.current.start();
-        } catch {
-          if (attempt < 1 && shouldListenRef.current) {
-            scheduleRestart(attempt + 1);
-          } else {
-            shouldListenRef.current = false;
-            clearTimers();
-            setIsListening(false);
-            setElapsedSeconds(0);
-            setVoiceError('音声入力を継続できませんでした。もう一度マイクを押してお試しください。');
-          }
-        }
-      }, attempt === 0 ? VOICE_RESTART_DELAY_MS : 320);
+      if (finalized.trim()) {
+        const base = valueRef.current;
+        const spacer = base && !base.endsWith('\n') && !base.endsWith(' ') ? ' ' : '';
+        onChangeRef.current(`${base}${spacer}${finalized.trim()}`);
+      }
     };
 
-    recognition.onresult = (event: any) => {
-      if (discardPendingRef.current) return;
-
-      const transcript = extractSpeechTranscript(event?.results);
-      sessionTranscriptRef.current = transcript;
-      if (transcript.trim().length > 0) {
-        lastActivityAtRef.current = Date.now();
+    recognition.onerror = (event) => {
+      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        setVoiceError('マイクの使用が許可されていません。ブラウザの権限設定をご確認ください。');
+      } else if (event.error !== 'aborted' && event.error !== 'no-speech') {
+        setVoiceError(`音声入力エラー: ${event.error || '認識に失敗しました'}`);
       }
-
-      const nextValue = mergeVoiceTranscript(baseTextRef.current, transcript);
-      lastEmittedValueRef.current = nextValue;
-      onChangeRef.current(nextValue);
-      setVoiceError(null);
+      manualStopRef.current = true;
+      setIsListening(false);
     };
 
     recognition.onend = () => {
-      if (discardPendingRef.current) {
-        discardPendingRef.current = false;
-        sessionTranscriptRef.current = '';
-        return;
-      }
-
-      if (sessionTranscriptRef.current) {
-        baseTextRef.current = mergeVoiceTranscript(baseTextRef.current, sessionTranscriptRef.current);
-        sessionTranscriptRef.current = '';
-      }
-
-      const check = evaluateVoiceSessionContinuation({
-        shouldListen: shouldListenRef.current,
-        now: Date.now(),
-        lastActivityAt: lastActivityAtRef.current,
-        sessionStartAt: sessionStartAtRef.current,
-        silenceTimeoutMs,
-        maxSessionMs,
-      });
-
-      if (check.keepAlive) {
-        scheduleRestart(0);
-        return;
-      }
-
-      shouldListenRef.current = false;
-      clearTimers();
-      setIsListening(false);
-      setElapsedSeconds(0);
-      if (check.stopReason) {
-        setVoiceError(getVoiceAutoStopMessage(check.stopReason));
-      }
-    };
-
-    recognition.onerror = (event: any) => {
-      const code = String(event?.error || '');
-      if (code === 'aborted') return;
-
-      if (code === 'no-speech' && shouldListenRef.current) {
-        const check = evaluateVoiceSessionContinuation({
-          shouldListen: shouldListenRef.current,
-          now: Date.now(),
-          lastActivityAt: lastActivityAtRef.current,
-          sessionStartAt: sessionStartAtRef.current,
-          silenceTimeoutMs,
-          maxSessionMs,
-        });
-        if (check.keepAlive) {
-          // 沈黙中も上限時間まではエラー表示せず、onend 経由で自動継続する
-          return;
-        }
-        shouldListenRef.current = false;
-        clearTimers();
-        setIsListening(false);
-        setElapsedSeconds(0);
-        if (check.stopReason) {
-          setVoiceError(getVoiceAutoStopMessage(check.stopReason));
-        }
-        return;
-      }
-
-      shouldListenRef.current = false;
-      clearTimers();
-      setIsListening(false);
-      setElapsedSeconds(0);
-      const message = getVoiceErrorMessage(code);
-      if (message) {
-        setVoiceError(message);
-      }
-    };
-
-    recognitionRef.current = recognition;
-
-    return () => {
-      shouldListenRef.current = false;
-      discardPendingRef.current = true;
-      clearTimers();
-      try {
-        recognition.abort();
-      } catch {
-        // ignore cleanup error
-      }
       recognitionRef.current = null;
+      if (!manualStopRef.current) {
+        setIsListening(false);
+      }
     };
-  }, [clearTimers, lang, maxSessionMs, silenceTimeoutMs]);
-
-  const startListening = useCallback(() => {
-    setVoiceError(null);
-    if (!recognitionRef.current) {
-      setVoiceError('お使いのブラウザは音声入力に対応していません（Chrome・Edge・Safari等でご利用ください）。');
-      return;
-    }
-
-    discardPendingRef.current = false;
-    baseTextRef.current = currentValueRef.current;
-    sessionTranscriptRef.current = '';
-    lastEmittedValueRef.current = currentValueRef.current;
-
-    const now = Date.now();
-    sessionStartAtRef.current = now;
-    lastActivityAtRef.current = now;
-    shouldListenRef.current = true;
 
     try {
-      recognitionRef.current.start();
+      recognitionRef.current = recognition;
+      recognition.start();
       setIsListening(true);
-      setElapsedSeconds(0);
-
-      clearTimers();
-      elapsedTimerRef.current = setInterval(() => {
-        if (!shouldListenRef.current) return;
-        const currentNow = Date.now();
-        setElapsedSeconds(Math.floor((currentNow - sessionStartAtRef.current) / 1000));
-
-        const check = evaluateVoiceSessionContinuation({
-          shouldListen: shouldListenRef.current,
-          now: currentNow,
-          lastActivityAt: lastActivityAtRef.current,
-          sessionStartAt: sessionStartAtRef.current,
-          silenceTimeoutMs,
-          maxSessionMs,
-        });
-        if (!check.keepAlive) {
-          shouldListenRef.current = false;
-          clearTimers();
-          try {
-            recognitionRef.current?.stop();
-          } catch {
-            // ignore
-          }
-          setIsListening(false);
-          setElapsedSeconds(0);
-          if (check.stopReason) {
-            setVoiceError(getVoiceAutoStopMessage(check.stopReason));
-          }
-        }
-      }, 1000);
     } catch {
-      shouldListenRef.current = false;
-      clearTimers();
+      recognitionRef.current = null;
       setIsListening(false);
-      setElapsedSeconds(0);
-      setVoiceError('音声入力を開始できませんでした。少し待ってから再度お試しください。');
+      setVoiceError('音声入力を開始できませんでした。');
     }
-  }, [clearTimers, maxSessionMs, silenceTimeoutMs]);
+  }, [lang, speechSupported]);
 
   const toggleListening = useCallback(() => {
-    if (!recognitionRef.current) {
-      setVoiceError('お使いのブラウザは音声入力に対応していません（Chrome・Edge・Safari等でご利用ください）。');
-      return;
-    }
     if (isListening) {
       stopListening();
-      return;
+    } else {
+      startListening();
     }
-    startListening();
   }, [isListening, startListening, stopListening]);
+
+  useEffect(() => {
+    return () => {
+      manualStopRef.current = true;
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // Ignore cleanup errors
+      }
+    };
+  }, []);
 
   return {
     isListening,

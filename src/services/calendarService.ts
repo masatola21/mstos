@@ -630,63 +630,224 @@ export function buildAggregatedCalendarItems(payload: CalendarDataPayload): Cale
 /**
  * クライアント側で.icsファイルテキストをパース（ファイル直接ドロップ対応）
  */
-export function parseIcalStringClient(icsString: string): { calendarName: string; events: GoogleSyncedEvent[] } {
+export function parseIcalStringClient(
+  icsString: string,
+  referenceNowMs: number = Date.now(),
+): { calendarName: string; events: GoogleSyncedEvent[] } {
   const unfolded = icsString.replace(/\r\n[ \t]/g, '').replace(/\n[ \t]/g, '');
   const lines = unfolded.split(/\r?\n/);
 
-  let calendarName = '事業用Googleカレンダー';
-  const events: GoogleSyncedEvent[] = [];
-  let inEvent = false;
-  let current: Partial<GoogleSyncedEvent> = {};
+  const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  const unescapeText = (t: string) =>
+    t.replace(/\\n/gi, '\n').replace(/\\,/g, ',').replace(/\\;/g, ';').replace(/\\\\/g, '\\').trim();
 
-  const unescapeText = (t: string) => t.replace(/\\n/gi, '\n').replace(/\\,/g, ',').replace(/\\;/g, ';').replace(/\\\\/g, '\\').trim();
+  const fmtJst = (utcMs: number) => {
+    const jst = new Date(utcMs + JST_OFFSET_MS);
+    return {
+      date: `${jst.getUTCFullYear()}-${pad2(jst.getUTCMonth() + 1)}-${pad2(jst.getUTCDate())}`,
+      time: `${pad2(jst.getUTCHours())}:${pad2(jst.getUTCMinutes())}`,
+    };
+  };
+
+  const extractParam = (keyPart: string, paramName: string): string | undefined => {
+    const upper = `${paramName.toUpperCase()}=`;
+    for (const seg of keyPart.split(';').slice(1)) {
+      if (seg.toUpperCase().startsWith(upper)) {
+        return seg.slice(upper.length).replace(/^["']|["']$/g, '').trim();
+      }
+    }
+    return undefined;
+  };
+
+  const parseDt = (val: string, tzid?: string): { date: string; time?: string; isAllDay: boolean } => {
+    const clean = val.trim();
+    if (/^\d{8}$/.test(clean)) {
+      return { date: `${clean.slice(0, 4)}-${clean.slice(4, 6)}-${clean.slice(6, 8)}`, isAllDay: true };
+    }
+    if (/^\d{8}T\d{6}Z$/i.test(clean)) {
+      const utcMs = Date.UTC(+clean.slice(0, 4), +clean.slice(4, 6) - 1, +clean.slice(6, 8), +clean.slice(9, 11), +clean.slice(11, 13), +clean.slice(13, 15));
+      const jst = fmtJst(utcMs);
+      return { date: jst.date, time: jst.time, isAllDay: false };
+    }
+    if (/^\d{8}T\d{6}/.test(clean)) {
+      const y = +clean.slice(0, 4);
+      const m = +clean.slice(4, 6);
+      const d = +clean.slice(6, 8);
+      const hh = +clean.slice(9, 11);
+      const mm = +clean.slice(11, 13);
+      const ss = +clean.slice(13, 15) || 0;
+      if (tzid && tzid !== 'Asia/Tokyo' && tzid !== 'JST') {
+        try {
+          const naive = Date.UTC(y, m - 1, d, hh, mm, ss);
+          if (tzid === 'UTC' || tzid === 'Etc/UTC' || tzid === 'GMT') {
+            const jst = fmtJst(naive);
+            return { date: jst.date, time: jst.time, isAllDay: false };
+          }
+          const parts = new Intl.DateTimeFormat('en-US', {
+            timeZone: tzid,
+            year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+          }).formatToParts(new Date(naive));
+          const getN = (k: string) => Number(parts.find((p) => p.type === k)?.value || 0);
+          const wall = Date.UTC(getN('year'), getN('month') - 1, getN('day'), getN('hour') === 24 ? 0 : getN('hour'), getN('minute'), getN('second'));
+          const jst = fmtJst(naive - (wall - naive));
+          return { date: jst.date, time: jst.time, isAllDay: false };
+        } catch {
+          // fallback local
+        }
+      }
+      return {
+        date: `${clean.slice(0, 4)}-${clean.slice(4, 6)}-${clean.slice(6, 8)}`,
+        time: `${clean.slice(9, 11)}:${clean.slice(11, 13)}`,
+        isAllDay: false,
+      };
+    }
+    return { date: clean.slice(0, 10), isAllDay: true };
+  };
+
+  const addDays = (ymd: string, delta: number) => {
+    const [y, m, d] = ymd.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d + delta));
+    return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
+  };
+  const dowOf = (ymd: string) => {
+    const [y, m, d] = ymd.split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  };
+  const DAY_IDX: Record<string, number> = { SU: 0, MO: 1, TU: 2, WE: 3, TH: 4, FR: 5, SA: 6 };
+
+  const expandRrule = (startYmd: string, rruleStr: string, winStart: string, winEnd: string): string[] => {
+    const map: Record<string, string> = {};
+    for (const tok of rruleStr.split(';')) {
+      const idx = tok.indexOf('=');
+      if (idx > 0) map[tok.slice(0, idx).toUpperCase().trim()] = tok.slice(idx + 1).trim();
+    }
+    const freq = map.FREQ?.toUpperCase();
+    if (!freq) return [startYmd];
+    const interval = Math.max(1, parseInt(map.INTERVAL || '1', 10) || 1);
+    const countLimit = map.COUNT ? Math.max(1, parseInt(map.COUNT, 10) || 1) : 365;
+    let until = winEnd;
+    if (map.UNTIL) {
+      const u = parseDt(map.UNTIL).date;
+      if (u < until) until = u;
+    }
+    const byDays = map.BYDAY
+      ? map.BYDAY.split(',').map((s) => s.replace(/^[-+]?\d+/, '').trim().toUpperCase()).filter((s) => s in DAY_IDX)
+      : [];
+    const out: string[] = [];
+    let cnt = 0;
+
+    if (freq === 'DAILY') {
+      let cur = startYmd;
+      for (let i = 0; i < 1500 && cur <= until && cnt < countLimit; i++) {
+        cnt++;
+        if (cur >= winStart && cur <= winEnd) out.push(cur);
+        cur = addDays(cur, interval);
+      }
+      return out;
+    }
+    if (freq === 'WEEKLY') {
+      const dows = [...new Set(byDays.length > 0 ? byDays.map((d) => DAY_IDX[d]) : [dowOf(startYmd)])].sort((a, b) => a - b);
+      const sun = addDays(startYmd, -dowOf(startYmd));
+      for (let w = 0; w < 400 && cnt < countLimit; w++) {
+        const base = addDays(sun, w * 7 * interval);
+        if (base > until) break;
+        for (const dow of dows) {
+          const cand = addDays(base, dow);
+          if (cand < startYmd) continue;
+          if (cand > until || cnt >= countLimit) break;
+          cnt++;
+          if (cand >= winStart && cand <= winEnd) out.push(cand);
+        }
+      }
+      return out;
+    }
+    if (freq === 'MONTHLY') {
+      const [sy, sm, sd] = startYmd.split('-').map(Number);
+      const md = map.BYMONTHDAY ? parseInt(map.BYMONTHDAY, 10) : sd;
+      for (let i = 0; i < 240 && cnt < countLimit; i++) {
+        const tm = sm - 1 + i * interval;
+        const y = sy + Math.floor(tm / 12);
+        const m = (tm % 12) + 1;
+        const maxD = new Date(Date.UTC(y, m, 0)).getUTCDate();
+        if (md > maxD || md < 1) continue;
+        const cand = `${y}-${pad2(m)}-${pad2(md)}`;
+        if (cand < startYmd) continue;
+        if (cand > until) break;
+        cnt++;
+        if (cand >= winStart && cand <= winEnd) out.push(cand);
+      }
+      return out;
+    }
+    if (freq === 'YEARLY') {
+      const [sy, sm, sd] = startYmd.split('-').map(Number);
+      for (let i = 0; i < 60 && cnt < countLimit; i++) {
+        const y = sy + i * interval;
+        if (sd > new Date(Date.UTC(y, sm, 0)).getUTCDate()) continue;
+        const cand = `${y}-${pad2(sm)}-${pad2(sd)}`;
+        if (cand < startYmd) continue;
+        if (cand > until) break;
+        cnt++;
+        if (cand >= winStart && cand <= winEnd) out.push(cand);
+      }
+      return out;
+    }
+    return [startYmd];
+  };
+
+  let calendarName = '事業用Googleカレンダー';
+  type RawClientEvt = Partial<GoogleSyncedEvent> & {
+    status?: string;
+    rrule?: string;
+    exdates: string[];
+    recurrenceIdDate?: string;
+  };
+  const rawEvents: RawClientEvt[] = [];
+  let inEvent = false;
+  let depthOther = 0;
+  let current: RawClientEvt = { exdates: [] };
 
   for (const line of lines) {
     const trimmed = line.trim();
     if (!trimmed) continue;
 
-    if (trimmed.startsWith('X-WR-CALNAME:')) {
+    if (!inEvent && trimmed.startsWith('X-WR-CALNAME:')) {
       calendarName = unescapeText(trimmed.slice('X-WR-CALNAME:'.length)) || calendarName;
       continue;
     }
 
     if (trimmed === 'BEGIN:VEVENT') {
       inEvent = true;
-      current = {};
+      depthOther = 0;
+      current = { exdates: [] };
       continue;
     }
 
     if (trimmed === 'END:VEVENT') {
-      if (inEvent && current.date && current.title) {
-        events.push({
-          id: current.id || `google-file-${events.length + 1}-${Date.now()}`,
-          title: current.title,
-          date: current.date,
-          startTime: current.startTime,
-          endTime: current.endTime,
-          isAllDay: current.isAllDay ?? false,
-          location: current.location,
-          meetUrl: current.meetUrl,
-          notes: current.notes,
-          calendarName,
-          rawUid: current.rawUid,
-        });
-      }
+      if (inEvent) rawEvents.push(current);
       inEvent = false;
-      current = {};
+      depthOther = 0;
+      current = { exdates: [] };
       continue;
     }
 
     if (!inEvent) continue;
+    if (trimmed.startsWith('BEGIN:')) { depthOther++; continue; }
+    if (trimmed.startsWith('END:')) { depthOther = Math.max(0, depthOther - 1); continue; }
+    if (depthOther > 0) continue;
 
     const colonIdx = trimmed.indexOf(':');
     if (colonIdx === -1) continue;
-    const key = trimmed.slice(0, colonIdx).split(';')[0].toUpperCase();
+    const keyPart = trimmed.slice(0, colonIdx);
+    const key = keyPart.split(';')[0].toUpperCase();
+    const tzid = extractParam(keyPart, 'TZID');
     const val = trimmed.slice(colonIdx + 1);
 
     if (key === 'UID') {
       current.rawUid = val;
       current.id = `google-${val.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 60)}`;
+    } else if (key === 'STATUS') {
+      current.status = unescapeText(val).toUpperCase();
     } else if (key === 'SUMMARY') {
       current.title = unescapeText(val);
     } else if (key === 'DESCRIPTION') {
@@ -699,31 +860,83 @@ export function parseIcalStringClient(icsString: string): { calendarName: string
       current.location = loc;
       if (loc.includes('meet.google.com') || loc.includes('zoom.us')) current.meetUrl = loc;
     } else if (key === 'DTSTART') {
-      if (/^\d{8}$/.test(val)) {
-        current.date = `${val.slice(0, 4)}-${val.slice(4, 6)}-${val.slice(6, 8)}`;
-        current.isAllDay = true;
-      } else if (/^\d{8}T\d{6}Z$/.test(val)) {
-        const d = new Date(Date.UTC(+val.slice(0, 4), +val.slice(4, 6) - 1, +val.slice(6, 8), +val.slice(9, 11), +val.slice(11, 13)));
-        const jst = new Date(d.getTime() + 9 * 3600 * 1000);
-        current.date = `${jst.getUTCFullYear()}-${String(jst.getUTCMonth() + 1).padStart(2, '0')}-${String(jst.getUTCDate()).padStart(2, '0')}`;
-        current.startTime = `${String(jst.getUTCHours()).padStart(2, '0')}:${String(jst.getUTCMinutes()).padStart(2, '0')}`;
-        current.isAllDay = false;
-      } else if (/^\d{8}T\d{6}/.test(val)) {
-        current.date = `${val.slice(0, 4)}-${val.slice(4, 6)}-${val.slice(6, 8)}`;
-        current.startTime = `${val.slice(9, 11)}:${val.slice(11, 13)}`;
-        current.isAllDay = false;
-      }
+      const parsed = parseDt(val, tzid);
+      current.date = parsed.date;
+      current.startTime = parsed.time;
+      current.isAllDay = parsed.isAllDay;
     } else if (key === 'DTEND') {
-      if (/^\d{8}T\d{6}Z$/.test(val)) {
-        const d = new Date(Date.UTC(+val.slice(0, 4), +val.slice(4, 6) - 1, +val.slice(6, 8), +val.slice(9, 11), +val.slice(11, 13)));
-        const jst = new Date(d.getTime() + 9 * 3600 * 1000);
-        current.endTime = `${String(jst.getUTCHours()).padStart(2, '0')}:${String(jst.getUTCMinutes()).padStart(2, '0')}`;
-      } else if (/^\d{8}T\d{6}/.test(val)) {
-        current.endTime = `${val.slice(9, 11)}:${val.slice(11, 13)}`;
+      const parsed = parseDt(val, tzid);
+      current.endTime = parsed.time;
+    } else if (key === 'RRULE') {
+      current.rrule = val.trim();
+    } else if (key === 'RECURRENCE-ID') {
+      current.recurrenceIdDate = parseDt(val, tzid).date;
+    } else if (key === 'EXDATE') {
+      for (const piece of val.split(',')) {
+        if (piece.trim()) current.exdates.push(parseDt(piece.trim(), tzid).date);
       }
     }
   }
 
+  const overrides = new Map<string, Set<string>>();
+  for (const ev of rawEvents) {
+    if (ev.rawUid && ev.recurrenceIdDate) {
+      const s = overrides.get(ev.rawUid) || new Set<string>();
+      s.add(ev.recurrenceIdDate);
+      overrides.set(ev.rawUid, s);
+    }
+  }
+
+  const winStart = fmtJst(referenceNowMs - 60 * 86400_000).date;
+  const winEnd = fmtJst(referenceNowMs + 365 * 86400_000).date;
+  const events: GoogleSyncedEvent[] = [];
+
+  for (const ev of rawEvents) {
+    if (ev.status === 'CANCELLED') continue;
+    if (!ev.date || !ev.title) continue;
+    const baseId = ev.id || `google-file-${events.length + 1}-${referenceNowMs}`;
+    if (ev.rrule && !ev.recurrenceIdDate) {
+      const ex = new Set(ev.exdates);
+      const ov = ev.rawUid ? overrides.get(ev.rawUid) : undefined;
+      for (const occ of expandRrule(ev.date, ev.rrule, winStart, winEnd)) {
+        if (ex.has(occ) || ov?.has(occ)) continue;
+        events.push({
+          id: `${baseId}__${occ}`,
+          title: ev.title,
+          date: occ,
+          startTime: ev.startTime,
+          endTime: ev.endTime,
+          isAllDay: ev.isAllDay ?? false,
+          location: ev.location,
+          meetUrl: ev.meetUrl,
+          notes: ev.notes,
+          calendarName,
+          rawUid: ev.rawUid,
+        });
+      }
+    } else {
+      events.push({
+        id: ev.recurrenceIdDate ? `${baseId}__override_${ev.recurrenceIdDate}` : baseId,
+        title: ev.title,
+        date: ev.date,
+        startTime: ev.startTime,
+        endTime: ev.endTime,
+        isAllDay: ev.isAllDay ?? false,
+        location: ev.location,
+        meetUrl: ev.meetUrl,
+        notes: ev.notes,
+        calendarName,
+        rawUid: ev.rawUid,
+      });
+    }
+  }
+
+  events.sort((a, b) => {
+    if (a.date !== b.date) return a.date.localeCompare(b.date);
+    return (a.startTime || '99:99').localeCompare(b.startTime || '99:99');
+  });
+
   return { calendarName, events };
 }
+
 

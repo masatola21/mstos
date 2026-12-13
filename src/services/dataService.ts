@@ -1746,14 +1746,14 @@ export async function fetchAiReportsByDiagnosisId(
 // フォーム・無料診断回答件数およびステータス別集計（統合受信トレイの diagnosis_submissions と同期）
 export async function fetchDiagnosisCounts(): Promise<{
   total: number;
-  byStatus: Record<DiagnosisStatus, number>;
+  byStatus: Record<string, number>;
   error?: DataFetchError;
 }> {
   const supabase = getSupabase();
   if (!supabase) {
     return {
       total: 0,
-      byStatus: { received: 0, completed: 0, generating: 0, reported: 0 },
+      byStatus: { received: 0, reviewed: 0, invited: 0, completed: 0, archived: 0 },
       error: { type: 'NOT_CONFIGURED', message: 'Supabaseが初期化されていません。' }
     };
   }
@@ -1763,7 +1763,7 @@ export async function fetchDiagnosisCounts(): Promise<{
     if (error) {
       return {
         total: 0,
-        byStatus: { received: 0, completed: 0, generating: 0, reported: 0 },
+        byStatus: { received: 0, reviewed: 0, invited: 0, completed: 0, archived: 0 },
         error: parseSupabaseError(error)
       };
     }
@@ -1776,7 +1776,7 @@ export async function fetchDiagnosisCounts(): Promise<{
   } catch (err: any) {
     return {
       total: 0,
-      byStatus: { received: 0, completed: 0, generating: 0, reported: 0 },
+      byStatus: { received: 0, reviewed: 0, invited: 0, completed: 0, archived: 0 },
       error: parseSupabaseError(err)
     };
   }

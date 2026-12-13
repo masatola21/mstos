@@ -1523,8 +1523,13 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
 
   const handleUseAccountForSnsPost = (account: SnsAccountProfile, selectedPost?: SnsRecentPostItem) => {
     const ctx = buildSnsPostDraftContextFromAccount(account, selectedPost);
-    const targetPlatforms = ctx.targetPlatform
-      ? Array.from(new Set([ctx.targetPlatform, ...selectedPlatforms]))
+    type StudioPlatform = 'facebook' | 'instagram' | 'linkedin' | 'threads' | 'x' | 'youtube';
+    const SUPPORTED_PLATFORMS: StudioPlatform[] = ['facebook', 'instagram', 'linkedin', 'threads', 'x', 'youtube'];
+    const validTarget = SUPPORTED_PLATFORMS.includes(ctx.targetPlatform as StudioPlatform)
+      ? (ctx.targetPlatform as StudioPlatform)
+      : undefined;
+    const targetPlatforms: StudioPlatform[] = validTarget
+      ? Array.from(new Set<StudioPlatform>([validTarget, ...selectedPlatforms]))
       : selectedPlatforms;
 
     setStudioMode('content_creation');
@@ -1532,9 +1537,9 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
     setInputSourceType('freeform');
     setFreeformType('insight');
     setFreeformNotes(ctx.inputContext);
-    if (ctx.targetPlatform) {
+    if (validTarget) {
       setSelectedPlatforms(targetPlatforms);
-      setPreviewTab(ctx.targetPlatform);
+      setPreviewTab(validTarget);
     }
 
     void handleGeneratePostDrafts({

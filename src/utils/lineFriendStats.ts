@@ -1,93 +1,69 @@
 export interface LineFriendLike {
-  id?: string | null;
+  id?: string;
   line_user_id?: string | null;
-  contact_id?: string | null;
-  display_name?: string | null;
   status?: string | null;
   consent_status?: string | null;
   updated_at?: string | null;
-  followed_at?: string | null;
-  last_message_at?: string | null;
+  created_at?: string | null;
 }
 
-export interface LineFriendStats {
-  total: number;
-  active: number;
-  deliverable: number;
-  inactive: number;
-}
-
-function timestampOf(row: LineFriendLike): number {
-  const candidates = [row.updated_at, row.last_message_at, row.followed_at];
-  for (const raw of candidates) {
-    if (!raw) continue;
-    const ms = Date.parse(String(raw));
-    if (Number.isFinite(ms)) return ms;
-  }
-  return 0;
-}
-
-function richnessScore(row: LineFriendLike): number {
-  let score = 0;
-  if (row.contact_id) score += 20;
-  if (row.display_name && String(row.display_name).trim()) score += 10;
-  if (row.status === 'active') score += 5;
-  if (row.consent_status === 'opted_in') score += 5;
-  return score;
-}
-
-export function deduplicateLineFriends<T extends LineFriendLike>(rows: T[]): T[] {
+export function deduplicateLineFriends<T extends LineFriendLike>(friends: T[]): T[] {
   const map = new Map<string, T>();
-  for (const row of rows) {
-    if (!row) continue;
-    const lineUserId = String(row.line_user_id || '').trim();
-    if (!lineUserId) continue;
-
-    const existing = map.get(lineUserId);
+  for (const f of friends || []) {
+    if (!f) continue;
+    const key = String(f.line_user_id || f.id || '').trim();
+    if (!key) continue;
+    const existing = map.get(key);
     if (!existing) {
-      map.set(lineUserId, { ...row, line_user_id: lineUserId });
+      map.set(key, f);
       continue;
     }
-
-    const rowTime = timestampOf(row);
-    const existingTime = timestampOf(existing);
-    const takeIncoming =
-      rowTime > existingTime ||
-      (rowTime === existingTime && richnessScore(row) > richnessScore(existing));
-
-    const winner = takeIncoming ? row : existing;
-    const loser = takeIncoming ? existing : row;
-    map.set(lineUserId, {
-      ...loser,
-      ...winner,
-      line_user_id: lineUserId,
-      contact_id: winner.contact_id || loser.contact_id || null,
-      display_name: winner.display_name || loser.display_name || null,
-    });
+    const existingTs = Date.parse(String(existing.updated_at || existing.created_at || '')) || 0;
+    const nextTs = Date.parse(String(f.updated_at || f.created_at || '')) || 0;
+    if (nextTs >= existingTs) {
+      map.set(key, f);
+    }
   }
   return Array.from(map.values());
 }
 
-export function computeLineFriendStats(rows: LineFriendLike[]): LineFriendStats {
-  const deduped = deduplicateLineFriends(rows);
+export function computeLineFriendStats(friends: LineFriendLike[]): {
+  total: number;
+  active: number;
+  blocked: number;
+  deliverable: number;
+  optedOut: number;
+} {
+  const unique = deduplicateLineFriends(friends);
   let active = 0;
+  let blocked = 0;
   let deliverable = 0;
+  let optedOut = 0;
 
-  for (const friend of deduped) {
-    const status = String(friend.status || 'active').toLowerCase();
-    const isActive = status === 'active' || status === 'unknown';
-    if (isActive) {
+  for (const f of unique) {
+    const status = String(f.status || 'active').toLowerCase();
+    const consent = String(f.consent_status || 'consented').toLowerCase();
+    const isBlocked = status === 'blocked' || status === 'unfollowed' || status === 'inactive';
+    const isOptedOut = consent === 'opted_out' || consent === 'revoked';
+
+    if (isBlocked) {
+      blocked += 1;
+    } else {
       active += 1;
-      if (String(friend.consent_status || '').toLowerCase() === 'opted_in') {
-        deliverable += 1;
-      }
+    }
+    if (isOptedOut) {
+      optedOut += 1;
+    }
+    if (!isBlocked && !isOptedOut) {
+      deliverable += 1;
     }
   }
 
   return {
-    total: deduped.length,
+    total: unique.length,
     active,
+    blocked,
     deliverable,
-    inactive: Math.max(0, deduped.length - active),
+    optedOut,
   };
 }

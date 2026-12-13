@@ -1,264 +1,133 @@
-import type { TaskItem } from '../types.js';
+import type { TaskItem } from '../types';
 
-export function normalizeTaskTitle(title?: string | null): string {
-  return String(title || '')
-    .normalize('NFKC')
-    .replace(/[\s\u3000]+/g, ' ')
-    .trim()
-    .toLowerCase();
+function normalizeTaskTitle(title?: string | null): string {
+  return String(title || '').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
-export function isOpenSystemTaskStatus(status?: string | null): boolean {
-  const s = String(status || '').trim().toLowerCase();
-  return s !== 'done' && s !== 'completed';
-}
-
-const SYSTEM_PRIORITY_RANK: Record<string, number> = {
-  urgent: 4,
-  high: 3,
-  medium: 2,
-  low: 1,
-};
-
-function parseTimestamp(value?: string | number | null): number {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
-  if (!value) return 0;
-  const ms = Date.parse(String(value));
-  return Number.isFinite(ms) ? ms : 0;
-}
-
-export interface SystemTaskLike {
-  id: string;
-  title?: string | null;
-  description?: string | null;
-  status?: string | null;
-  priority?: string | null;
-  due_date?: string | null;
-  created_at?: string | null;
-}
-
-export function findDuplicateSystemTaskMatch<T extends SystemTaskLike>(
-  existingTasks: T[],
-  title: string,
-  opts?: { includeClosed?: boolean; extraMatchNeedle?: string | null },
-): T | undefined {
-  const normTarget = normalizeTaskTitle(title);
-  const needle = String(opts?.extraMatchNeedle || '').trim().toLowerCase();
-  return existingTasks.find((task) => {
-    if (!opts?.includeClosed && !isOpenSystemTaskStatus(task.status)) {
-      return false;
-    }
-    const normExisting = normalizeTaskTitle(task.title);
-    if (normTarget && normExisting === normTarget) {
-      return true;
-    }
-    if (needle) {
-      const titleLower = String(task.title || '').toLowerCase();
-      const descLower = String(task.description || '').toLowerCase();
-      if (titleLower.includes(needle) || descLower.includes(needle)) {
-        return true;
-      }
-    }
-    return false;
-  });
-}
-
-export function deduplicateSystemTasks<T extends SystemTaskLike>(tasks: T[]): {
-  tasks: T[];
-  siblingIdsByCanonicalId: Record<string, string[]>;
-} {
-  const groups = new Map<string, T[]>();
+export function deduplicateWorkspaceTasks(tasks: TaskItem[]): TaskItem[] {
+  if (!Array.isArray(tasks)) return [];
+  const byId = new Map<string, TaskItem>();
+  const seenOpenKeys = new Set<string>();
 
   for (const task of tasks) {
     if (!task || !task.id) continue;
-    const normTitle = normalizeTaskTitle(task.title);
-    const openKey = isOpenSystemTaskStatus(task.status) ? 'open' : 'closed';
-    const key = normTitle ? `${openKey}:${normTitle}` : `id:${task.id}`;
-    const list = groups.get(key);
-    if (list) list.push(task);
-    else groups.set(key, [task]);
-  }
-
-  const result: T[] = [];
-  const siblingIdsByCanonicalId: Record<string, string[]> = {};
-
-  for (const group of groups.values()) {
-    if (group.length === 1) {
-      result.push(group[0]);
-      continue;
+    const existingById = byId.get(task.id);
+    if (!existingById || (task.updatedAt || 0) >= (existingById.updatedAt || 0)) {
+      byId.set(task.id, task);
     }
-
-    const sorted = [...group].sort((a, b) => {
-      const rankDiff =
-        (SYSTEM_PRIORITY_RANK[String(b.priority || '').toLowerCase()] || 0) -
-        (SYSTEM_PRIORITY_RANK[String(a.priority || '').toLowerCase()] || 0);
-      if (rankDiff !== 0) return rankDiff;
-      return parseTimestamp(b.created_at) - parseTimestamp(a.created_at);
-    });
-
-    const canonical = sorted[0];
-    result.push(canonical);
-    siblingIdsByCanonicalId[canonical.id] = sorted.slice(1).map((item) => item.id);
   }
 
-  result.sort((a, b) => parseTimestamp(b.created_at) - parseTimestamp(a.created_at));
-
-  return { tasks: result, siblingIdsByCanonicalId };
-}
-
-export function getWorkspaceTaskArtifactKeys(
-  task: Pick<TaskItem, 'knowledgeItemId' | 'artifactUrl'>,
-): string[] {
-  const keys: string[] = [];
-  const knowledgeId = String(task.knowledgeItemId || '').trim();
-  if (knowledgeId) keys.push(`knowledge:${knowledgeId}`);
-  const artifactUrl = String(task.artifactUrl || '').trim();
-  if (artifactUrl) keys.push(`url:${artifactUrl}`);
-  return keys;
-}
-
-export function getWorkspaceTaskArtifactKey(
-  task: Pick<TaskItem, 'knowledgeItemId' | 'artifactUrl'>,
-): string {
-  return getWorkspaceTaskArtifactKeys(task)[0] || '';
-}
-
-export function buildWorkspaceTaskDedupKey(
-  task: Pick<TaskItem, 'title' | 'projectId' | 'relatedRecord'>,
-): string {
-  const normTitle = normalizeTaskTitle(task.title);
-  const proj = String(task.projectId || '').trim();
-  const rel = task.relatedRecord?.id
-    ? `${task.relatedRecord.type || ''}:${String(task.relatedRecord.id).trim()}`
-    : '';
-  return `${normTitle}||${proj}||${rel}`;
+  const result: TaskItem[] = [];
+  for (const task of byId.values()) {
+    if (task.status !== 'completed') {
+      const openKey = `${normalizeTaskTitle(task.title)}::${task.projectId || ''}::${task.relatedRecord?.id || ''}`;
+      if (seenOpenKeys.has(openKey)) continue;
+      seenOpenKeys.add(openKey);
+    }
+    result.push(task);
+  }
+  return result;
 }
 
 export function hasDuplicateOpenWorkspaceTask(
   tasks: TaskItem[],
-  candidate: Pick<TaskItem, 'title' | 'projectId' | 'relatedRecord' | 'knowledgeItemId' | 'artifactUrl'>,
-  ignoreTaskId?: string,
+  candidate: {
+    title?: string | null;
+    projectId?: string | null;
+    relatedRecordId?: string | null;
+    relatedRecord?: TaskItem['relatedRecord'] | null;
+    knowledgeItemId?: string | null;
+    artifactUrl?: string | null;
+  },
+  excludeTaskId?: string,
 ): boolean {
-  const normTitle = normalizeTaskTitle(candidate.title);
-  if (!normTitle) return false;
-  const targetKey = buildWorkspaceTaskDedupKey(candidate);
-  const targetArtifactKeys = getWorkspaceTaskArtifactKeys(candidate);
-  return tasks.some((t) => {
-    if (ignoreTaskId && t.id === ignoreTaskId) return false;
-    if (t.status === 'completed') return false;
-    if (buildWorkspaceTaskDedupKey(t) === targetKey) return true;
-    if (targetArtifactKeys.length > 0 && normalizeTaskTitle(t.title) === normTitle) {
-      const existingArtifactKeys = getWorkspaceTaskArtifactKeys(t);
-      return targetArtifactKeys.some((k) => existingArtifactKeys.includes(k));
-    }
-    return false;
+  const norm = normalizeTaskTitle(candidate.title);
+  if (!norm) return false;
+  const candRelId = candidate.relatedRecordId || candidate.relatedRecord?.id || null;
+  const candRelType = candidate.relatedRecord?.type || null;
+
+  return (tasks || []).some((t) => {
+    if (!t || t.status === 'completed') return false;
+    if (excludeTaskId && t.id === excludeTaskId) return false;
+    if (normalizeTaskTitle(t.title) !== norm) return false;
+    const tRelId = t.relatedRecord?.id || null;
+    if (candRelId && tRelId && candRelId !== tRelId) return false;
+    if (candRelType && t.relatedRecord?.type && candRelType !== t.relatedRecord.type) return false;
+    if (candidate.projectId && t.projectId && candidate.projectId !== t.projectId) return false;
+    return true;
   });
 }
 
-function scoreWorkspaceTaskRichness(task: TaskItem): number {
-  let score = 0;
-  if (task.attachments && task.attachments.length > 0) score += 40;
-  if (task.resultNotes && task.resultNotes.trim()) score += 30;
-  if (task.draftArtifact?.content?.trim()) score += 25;
-  if (task.knowledgeItemId) score += 20;
-  if (task.status === 'pending_approval') score += 20;
-  if (task.status === 'in_progress') score += 15;
-  if (task.sourceAutomationId) score += 10;
-  if (task.description && task.description.trim()) score += 5;
-  return score;
+export function findDuplicateSystemTaskMatch<
+  T extends {
+    id?: string;
+    title?: string | null;
+    description?: string | null;
+    status?: string | null;
+    related_record_id?: string | null;
+    related_company_id?: string | null;
+  },
+>(
+  existingTasks: T[],
+  title: string,
+  options?: {
+    includeClosed?: boolean;
+    extraMatchNeedle?: string | null;
+    relatedRecordId?: string | null;
+    relatedCompanyId?: string | null;
+  },
+): T | null {
+  const norm = normalizeTaskTitle(title);
+  const needle = String(options?.extraMatchNeedle || '').trim();
+  if (!Array.isArray(existingTasks)) return null;
+
+  for (const row of existingTasks) {
+    if (!row) continue;
+    const isClosed = row.status === 'completed' || row.status === 'done' || row.status === 'canceled';
+    if (!options?.includeClosed && isClosed) continue;
+
+    if (needle && String(row.description || '').includes(needle)) {
+      return row;
+    }
+    if (!norm || normalizeTaskTitle(row.title) !== norm) continue;
+    if (options?.relatedRecordId && row.related_record_id && row.related_record_id !== options.relatedRecordId) continue;
+    if (options?.relatedCompanyId && row.related_company_id && row.related_company_id !== options.relatedCompanyId) continue;
+    return row;
+  }
+  return null;
 }
 
-function pickPreferredWorkspaceTask(existing: TaskItem, incoming: TaskItem): TaskItem {
-  const existingOpen = existing.status !== 'completed';
-  const incomingOpen = incoming.status !== 'completed';
-
-  let primary = existing;
-  let secondary = incoming;
-
-  if (incomingOpen && !existingOpen) {
-    primary = incoming;
-    secondary = existing;
-  } else if (existingOpen === incomingOpen) {
-    const incomingScore = scoreWorkspaceTaskRichness(incoming);
-    const existingScore = scoreWorkspaceTaskRichness(existing);
-    const incomingUpdated = parseTimestamp(incoming.updatedAt || incoming.completedAt || incoming.createdAt);
-    const existingUpdated = parseTimestamp(existing.updatedAt || existing.completedAt || existing.createdAt);
-    if (incomingScore > existingScore || (incomingScore === existingScore && incomingUpdated > existingUpdated)) {
-      primary = incoming;
-      secondary = existing;
-    }
+export function deduplicateSystemTasks<
+  T extends {
+    id: string;
+    title?: string | null;
+    status?: string | null;
+    updated_at?: string | null;
+    created_at?: string | null;
+    related_record_id?: string | null;
+    related_company_id?: string | null;
+  },
+>(rows: T[]): { tasks: T[]; siblingIdsByCanonicalId: Record<string, string[]> } {
+  const groups = new Map<string, T[]>();
+  for (const row of rows || []) {
+    if (!row || !row.id) continue;
+    const key = `${row.status === 'completed' ? 'done' : 'open'}::${normalizeTaskTitle(row.title)}::${row.related_record_id || ''}::${row.related_company_id || ''}`;
+    const arr = groups.get(key) || [];
+    arr.push(row);
+    groups.set(key, arr);
   }
 
-  return {
-    ...secondary,
-    ...primary,
-    relatedRecord: primary.relatedRecord?.id ? primary.relatedRecord : (secondary.relatedRecord || primary.relatedRecord),
-    knowledgeItemId: primary.knowledgeItemId || secondary.knowledgeItemId,
-    artifactUrl: primary.artifactUrl?.trim() ? primary.artifactUrl : secondary.artifactUrl,
-    draftArtifact: primary.draftArtifact?.content ? primary.draftArtifact : secondary.draftArtifact,
-    attachments: primary.attachments?.length ? primary.attachments : secondary.attachments,
-    resultNotes: primary.resultNotes?.trim() ? primary.resultNotes : secondary.resultNotes,
-    description: primary.description?.trim() ? primary.description : secondary.description,
-    completionCriteria: primary.completionCriteria?.trim() ? primary.completionCriteria : secondary.completionCriteria,
-    sourceAutomationId: primary.sourceAutomationId || secondary.sourceAutomationId,
-    sourceAutomationRecordId: primary.sourceAutomationRecordId || secondary.sourceAutomationRecordId,
-  };
-}
-
-export function deduplicateWorkspaceTasks(tasks: TaskItem[]): TaskItem[] {
-  const seenIds = new Set<string>();
-  const canonicalList: TaskItem[] = [];
-  const indexByDedupKey = new Map<string, number>();
-  const indexByArtifactKey = new Map<string, number>();
-
-  for (const task of tasks) {
-    if (!task || !task.id || seenIds.has(task.id)) continue;
-    seenIds.add(task.id);
-
-    const normTitle = normalizeTaskTitle(task.title);
-    const dedupKey = normTitle ? buildWorkspaceTaskDedupKey(task) : `id:${task.id}`;
-    const artifactLookupKeys = normTitle
-      ? getWorkspaceTaskArtifactKeys(task).map((k) => `${normTitle}@@${k}`)
-      : [];
-
-    let matchedIdx = indexByDedupKey.get(dedupKey);
-    if (matchedIdx === undefined) {
-      for (const lookupKey of artifactLookupKeys) {
-        const hit = indexByArtifactKey.get(lookupKey);
-        if (hit !== undefined) {
-          matchedIdx = hit;
-          break;
-        }
-      }
-    }
-
-    if (matchedIdx !== undefined) {
-      const merged = pickPreferredWorkspaceTask(canonicalList[matchedIdx], task);
-      canonicalList[matchedIdx] = merged;
-      indexByDedupKey.set(dedupKey, matchedIdx);
-      const mergedNormTitle = normalizeTaskTitle(merged.title);
-      const mergedDedupKey = mergedNormTitle
-        ? buildWorkspaceTaskDedupKey(merged)
-        : `id:${merged.id}`;
-      indexByDedupKey.set(mergedDedupKey, matchedIdx);
-      for (const lookupKey of artifactLookupKeys) {
-        indexByArtifactKey.set(lookupKey, matchedIdx);
-      }
-      if (mergedNormTitle) {
-        for (const k of getWorkspaceTaskArtifactKeys(merged)) {
-          indexByArtifactKey.set(`${mergedNormTitle}@@${k}`, matchedIdx);
-        }
-      }
-      continue;
-    }
-
-    const nextIdx = canonicalList.length;
-    canonicalList.push(task);
-    indexByDedupKey.set(dedupKey, nextIdx);
-    for (const lookupKey of artifactLookupKeys) {
-      indexByArtifactKey.set(lookupKey, nextIdx);
+  const tasks: T[] = [];
+  const siblingIdsByCanonicalId: Record<string, string[]> = {};
+  for (const list of groups.values()) {
+    const sorted = [...list].sort((a, b) =>
+      String(b.updated_at || b.created_at || '').localeCompare(String(a.updated_at || a.created_at || '')),
+    );
+    const canonical = sorted[0];
+    tasks.push(canonical);
+    if (sorted.length > 1) {
+      siblingIdsByCanonicalId[canonical.id] = sorted.slice(1).map((x) => x.id);
     }
   }
-
-  return canonicalList;
+  return { tasks, siblingIdsByCanonicalId };
 }

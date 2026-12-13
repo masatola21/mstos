@@ -1,50 +1,10 @@
-export interface DocumentCompanyRef {
-  id: string;
-  company_name?: string | null;
-}
-
-export interface DocumentContactRef {
-  id: string;
-  full_name?: string | null;
-  company_id?: string | null;
-  email?: string | null;
-  line_user_id?: string | null;
-}
-
-export interface DocumentOutboxLog {
-  id: string;
-  document_id?: string | null;
-  channel?: 'email' | 'line' | string | null;
-  status?: string | null;
-  recipient_address?: string | null;
-  subject?: string | null;
-  sent_at?: string | null;
-  created_at?: string | null;
-  error_message?: string | null;
-}
-
-export interface DocumentRecordLike {
-  id: string;
-  title?: string | null;
-  document_type?: string | null;
-  status?: string | null;
-  body_html?: string | null;
-  company_id?: string | null;
-  contact_id?: string | null;
-  lead_id?: string | null;
-  deal_id?: string | null;
-  created_at?: string | null;
-  updated_at?: string | null;
-}
-
 export type EffectiveDocumentType =
   | 'proposal'
   | 'estimate'
   | 'contract'
   | 'invoice'
   | 'monthly_report'
-  | 'diagnosis_report'
-  | 'other';
+  | 'diagnosis_report';
 
 export type DocumentStatusFilter = 'all' | 'draft' | 'approved' | 'sent' | 'archived';
 
@@ -55,63 +15,108 @@ export const DOCUMENT_TYPE_LABELS: Record<EffectiveDocumentType, string> = {
   invoice: '請求書',
   monthly_report: '月次報告書',
   diagnosis_report: '診断レポート',
-  other: 'その他書類',
 };
 
-export function resolveEffectiveDocumentType(doc: Pick<DocumentRecordLike, 'document_type' | 'title'>): EffectiveDocumentType {
-  const rawType = String(doc.document_type || '').trim();
-  const titleText = String(doc.title || '');
-  if ((rawType === 'proposal' || rawType === 'other') && /見積/.test(titleText)) {
-    return 'estimate';
-  }
-  if (
-    (rawType === 'diagnosis_report' || rawType === 'report' || rawType === 'proposal' || rawType === 'other') &&
-    /(月次|月報)/.test(titleText)
-  ) {
-    return 'monthly_report';
-  }
-  if (rawType === 'report' || rawType === 'diagnosis_report') {
-    return 'diagnosis_report';
-  }
-  if (rawType === 'proposal' || rawType === 'estimate' || rawType === 'contract' || rawType === 'invoice' || rawType === 'monthly_report') {
-    return rawType;
-  }
-  return 'other';
+export interface DocumentCompanyRef {
+  id: string;
+  company_name?: string | null;
 }
 
-export function normalizeDocumentStatus(status?: string | null): 'draft' | 'approved' | 'sent' | 'archived' {
-  const s = String(status || '').trim();
-  if (s === 'sent') return 'sent';
-  if (s === 'approved' || s === 'queued') return 'approved';
-  if (s === 'archived') return 'archived';
+export interface DocumentContactRef {
+  id: string;
+  full_name?: string | null;
+  company_id?: string | null;
+  email?: string | null;
+}
+
+export interface DocumentOutboxLog {
+  id: string;
+  document_id?: string | null;
+  channel?: string | null;
+  status?: string | null;
+  recipient_address?: string | null;
+  error_message?: string | null;
+  sent_at?: string | null;
+  created_at?: string | null;
+}
+
+export interface DocumentRecordLike {
+  id: string;
+  title?: string | null;
+  document_type?: string | null;
+  template_id?: string | null;
+  status?: string | null;
+  company_id?: string | null;
+  contact_id?: string | null;
+  body_html?: string | null;
+  variables?: Record<string, unknown> | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export function resolveEffectiveDocumentType(doc?: Partial<DocumentRecordLike> | null): EffectiveDocumentType {
+  const rawType = String(doc?.document_type || '').trim().toLowerCase();
+  const tpl = String(doc?.template_id || '').trim().toLowerCase();
+  const title = String(doc?.title || '').trim();
+
+  if (rawType === 'diagnosis_report' || tpl.includes('diagnosis') || title.includes('診断レポート')) {
+    return 'diagnosis_report';
+  }
+  if (rawType === 'monthly_report' || tpl.includes('monthly') || title.includes('月次報告')) {
+    return 'monthly_report';
+  }
+  if (rawType === 'invoice' || tpl.includes('invoice') || title.includes('請求書')) {
+    return 'invoice';
+  }
+  if (rawType === 'contract' || tpl.includes('contract') || title.includes('契約書')) {
+    return 'contract';
+  }
+  if (rawType === 'estimate' || tpl.includes('estimate') || title.includes('見積書')) {
+    return 'estimate';
+  }
+  return 'proposal';
+}
+
+export function normalizeDocumentStatus(status?: string | null): Exclude<DocumentStatusFilter, 'all'> {
+  const normalized = String(status || '').trim().toLowerCase();
+  if (normalized === 'sent' || normalized === 'delivered') return 'sent';
+  if (normalized === 'approved' || normalized === 'confirmed' || normalized === 'ready') return 'approved';
+  if (normalized === 'archived' || normalized === 'archive' || normalized === 'closed') return 'archived';
   return 'draft';
 }
 
 export function getDocumentStatusLabel(status?: string | null): string {
+  const raw = String(status || '').trim().toLowerCase();
+  if (raw === 'awaiting_approval') return '承認待ち';
   switch (normalizeDocumentStatus(status)) {
-    case 'sent':
-      return '送信済み';
     case 'approved':
       return '確定（送付可能）';
+    case 'sent':
+      return '送信済み';
     case 'archived':
       return '保管';
+    case 'draft':
     default:
       return '作成中（下書き）';
   }
 }
 
 export function resolveDocumentContactName(
-  doc: Pick<DocumentRecordLike, 'contact_id' | 'company_id'>,
+  doc: Partial<DocumentRecordLike>,
   contacts: DocumentContactRef[],
 ): string {
   if (doc.contact_id) {
-    const exact = contacts.find((c) => c.id === doc.contact_id);
-    if (exact?.full_name) return exact.full_name;
+    const matched = contacts.find((c) => String(c.id) === String(doc.contact_id));
+    if (matched?.full_name) return String(matched.full_name);
   }
+  const vars = doc.variables && typeof doc.variables === 'object' ? doc.variables : null;
+  const varName = String(
+    (vars?.contact_name as string) || (vars?.client_contact_name as string) || (vars?.recipient_name as string) || '',
+  ).trim();
+  if (varName) return varName;
   if (doc.company_id) {
-    const companyContacts = contacts.filter((c) => c.company_id === doc.company_id && c.full_name);
-    if (companyContacts.length === 1) return String(companyContacts[0].full_name);
-    if (companyContacts.length > 1) return String(companyContacts[0].full_name);
+    const byComp = contacts.find((c) => String(c.company_id || '') === String(doc.company_id) && c.full_name);
+    if (byComp?.full_name) return String(byComp.full_name);
   }
   return '';
 }
@@ -120,46 +125,38 @@ export function filterDocuments<T extends DocumentRecordLike>(
   docs: T[],
   companies: DocumentCompanyRef[],
   contacts: DocumentContactRef[],
-  options: {
+  filters: {
     query?: string;
     statusFilter?: DocumentStatusFilter;
-    typeFilter?: 'all' | EffectiveDocumentType;
+    typeFilter?: EffectiveDocumentType | 'all';
   },
 ): T[] {
-  const normalizedQuery = String(options.query || '').trim().toLowerCase();
-  const statusFilter = options.statusFilter || 'all';
-  const typeFilter = options.typeFilter || 'all';
+  const q = String(filters.query || '').trim().toLowerCase();
+  const statusFilter = filters.statusFilter || 'all';
+  const typeFilter = filters.typeFilter || 'all';
 
   return docs.filter((doc) => {
     if (statusFilter !== 'all' && normalizeDocumentStatus(doc.status) !== statusFilter) {
       return false;
     }
-    const effectiveType = resolveEffectiveDocumentType(doc);
-    if (typeFilter !== 'all' && effectiveType !== typeFilter) {
+    if (typeFilter !== 'all' && resolveEffectiveDocumentType(doc) !== typeFilter) {
       return false;
     }
-    if (!normalizedQuery) return true;
+    if (!q) return true;
 
-    const companyName = doc.company_id
-      ? companies.find((c) => c.id === doc.company_id)?.company_name || ''
-      : '';
-    const companyContacts = doc.company_id
-      ? contacts.filter((c) => c.company_id === doc.company_id).map((c) => c.full_name || '').join(' ')
-      : '';
-    const directContactName = doc.contact_id
-      ? contacts.find((c) => c.id === doc.contact_id)?.full_name || ''
-      : '';
+    const comp = doc.company_id
+      ? companies.find((c) => String(c.id) === String(doc.company_id))
+      : undefined;
+    const contactName = resolveDocumentContactName(doc, contacts);
     const haystack = [
       doc.title || '',
-      companyName,
-      directContactName,
-      companyContacts,
-      DOCUMENT_TYPE_LABELS[effectiveType] || '',
+      comp?.company_name || '',
+      contactName,
+      DOCUMENT_TYPE_LABELS[resolveEffectiveDocumentType(doc)] || '',
     ]
       .join(' ')
       .toLowerCase();
-
-    return haystack.includes(normalizedQuery);
+    return haystack.includes(q);
   });
 }
 
@@ -169,6 +166,7 @@ export interface CustomerDocumentGroup<T extends DocumentRecordLike = DocumentRe
   companyName: string;
   contactNames: string[];
   documents: T[];
+  latestUpdatedAt: string;
   counts: {
     total: number;
     draft: number;
@@ -176,7 +174,6 @@ export interface CustomerDocumentGroup<T extends DocumentRecordLike = DocumentRe
     sent: number;
     archived: number;
   };
-  latestTimestamp: number;
 }
 
 export function groupDocumentsByCustomer<T extends DocumentRecordLike>(
@@ -187,95 +184,78 @@ export function groupDocumentsByCustomer<T extends DocumentRecordLike>(
   const map = new Map<string, CustomerDocumentGroup<T>>();
 
   for (const doc of docs) {
-    const companyId = doc.company_id || null;
-    const groupKey = companyId ? `company:${companyId}` : 'unassigned';
-    const companyName = companyId
-      ? companies.find((c) => c.id === companyId)?.company_name || `会社ID: ${companyId}`
-      : '会社未紐付け';
+    const comp = doc.company_id
+      ? companies.find((c) => String(c.id) === String(doc.company_id))
+      : undefined;
+    const companyName = String(comp?.company_name || '').trim() || '会社未紐付け';
+    const groupKey = doc.company_id ? `company:${doc.company_id}` : `unassigned:${companyName}`;
+    const contactName = resolveDocumentContactName(doc, contacts);
+    const updatedAt = String(doc.updated_at || doc.created_at || '');
+    const st = normalizeDocumentStatus(doc.status);
 
-    let group = map.get(groupKey);
-    if (!group) {
-      const linkedContacts = companyId
-        ? contacts.filter((c) => c.company_id === companyId && c.full_name).map((c) => String(c.full_name))
-        : [];
-      group = {
+    let existing = map.get(groupKey);
+    if (!existing) {
+      existing = {
         groupKey,
-        companyId,
+        companyId: doc.company_id || null,
         companyName,
-        contactNames: Array.from(new Set(linkedContacts)),
-        documents: [],
-        counts: { total: 0, draft: 0, approved: 0, sent: 0, archived: 0 },
-        latestTimestamp: 0,
+        contactNames: contactName ? [contactName] : [],
+        documents: [doc],
+        latestUpdatedAt: updatedAt,
+        counts: { total: 1, draft: 0, approved: 0, sent: 0, archived: 0 },
       };
-      map.set(groupKey, group);
-    }
-
-    if (doc.contact_id) {
-      const directContact = contacts.find((c) => c.id === doc.contact_id)?.full_name;
-      if (directContact && !group.contactNames.includes(directContact)) {
-        group.contactNames.push(directContact);
+      existing.counts[st] += 1;
+      map.set(groupKey, existing);
+    } else {
+      existing.documents.push(doc);
+      existing.counts.total += 1;
+      existing.counts[st] += 1;
+      if (contactName && !existing.contactNames.includes(contactName)) {
+        existing.contactNames.push(contactName);
       }
-    }
-
-    group.documents.push(doc);
-    group.counts.total += 1;
-    const normStatus = normalizeDocumentStatus(doc.status);
-    group.counts[normStatus] += 1;
-
-    const ts = Date.parse(doc.updated_at || doc.created_at || '') || 0;
-    if (ts > group.latestTimestamp) {
-      group.latestTimestamp = ts;
+      if (updatedAt > existing.latestUpdatedAt) {
+        existing.latestUpdatedAt = updatedAt;
+      }
     }
   }
 
-  return Array.from(map.values()).sort((a, b) => {
-    if (!a.companyId && b.companyId) return 1;
-    if (a.companyId && !b.companyId) return -1;
-    return b.latestTimestamp - a.latestTimestamp;
-  });
+  return Array.from(map.values()).sort((a, b) =>
+    b.latestUpdatedAt.localeCompare(a.latestUpdatedAt),
+  );
 }
 
 export interface DocumentOutboxSummary {
-  totalLogs: number;
   sentCount: number;
   failedCount: number;
   emailSentCount: number;
   lineSentCount: number;
-  lastSentAt: string | null;
   logs: DocumentOutboxLog[];
 }
 
-export function summarizeOutboxByDocument(logs: DocumentOutboxLog[]): Record<string, DocumentOutboxSummary> {
+export function summarizeOutboxByDocument(
+  logs: DocumentOutboxLog[],
+): Record<string, DocumentOutboxSummary> {
   const result: Record<string, DocumentOutboxSummary> = {};
   for (const log of logs) {
-    const docId = log.document_id;
+    const docId = String(log.document_id || '').trim();
     if (!docId) continue;
     if (!result[docId]) {
       result[docId] = {
-        totalLogs: 0,
         sentCount: 0,
         failedCount: 0,
         emailSentCount: 0,
         lineSentCount: 0,
-        lastSentAt: null,
         logs: [],
       };
     }
     const bucket = result[docId];
-    bucket.totalLogs += 1;
     bucket.logs.push(log);
-
-    const status = String(log.status || '').toLowerCase();
-    const channel = String(log.channel || '').toLowerCase();
-    if (status === 'sent') {
+    const st = String(log.status || '').toLowerCase();
+    if (st === 'sent') {
       bucket.sentCount += 1;
-      if (channel === 'email') bucket.emailSentCount += 1;
-      if (channel === 'line') bucket.lineSentCount += 1;
-      const ts = log.sent_at || log.created_at || null;
-      if (ts && (!bucket.lastSentAt || ts > bucket.lastSentAt)) {
-        bucket.lastSentAt = ts;
-      }
-    } else if (status === 'failed') {
+      if (log.channel === 'line') bucket.lineSentCount += 1;
+      else bucket.emailSentCount += 1;
+    } else if (st === 'failed') {
       bucket.failedCount += 1;
     }
   }

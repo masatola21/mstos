@@ -245,7 +245,7 @@ export function renderPlaceholders(text: string, values: Record<string, unknown>
   if (normalized['資料URL'] == null && normalized.material_url != null) normalized['資料URL'] = normalized.material_url;
   if (normalized['フォーム名'] == null && normalized.form_title != null) normalized['フォーム名'] = normalized.form_title;
 
-  return String(text ?? '').replace(/\{([^{}\r\n]+)\}/g, (match, rawKey: string) => {
+  return String(text ?? '').replace(/\{\{?([^{}\r\n]+)\}?\}/g, (match, rawKey: string) => {
     const key = rawKey.trim();
     if (Object.prototype.hasOwnProperty.call(normalized, key) && normalized[key] != null) {
       return String(normalized[key]);
@@ -263,7 +263,7 @@ export function renderPlaceholders(text: string, values: Record<string, unknown>
  */
 export function findUnknownPlaceholders(text: string): string[] {
   const unknown = new Set<string>();
-  for (const match of String(text ?? '').matchAll(/\{([^{}\r\n]+)\}/g)) {
+  for (const match of String(text ?? '').matchAll(/\{\{?([^{}\r\n]+)\}?\}/g)) {
     const key = match[1].trim();
     if (!ALL_KNOWN_KEYS.has(key)) {
       unknown.add(key);
@@ -277,7 +277,7 @@ export function findUnknownPlaceholders(text: string): string[] {
  */
 export function findUnresolvedPlaceholders(text: string): string[] {
   const matches = new Set<string>();
-  for (const match of String(text ?? '').matchAll(/\{([^{}\r\n]+)\}/g)) {
+  for (const match of String(text ?? '').matchAll(/\{\{?([^{}\r\n]+)\}?\}/g)) {
     matches.add(match[1].trim());
   }
   return [...matches];

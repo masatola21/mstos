@@ -57,109 +57,27 @@ export const DEFAULT_PRICING_RATES: ModelPricingRate[] = [
   },
 ];
 
-// --- Sample Initial Data ---
-const INITIAL_SAMPLE_PROJECTS: Project[] = [
-  {
-    id: 'sample-proj-1',
-    name: '【サンプル】新規Webサービスの初期MVPローンチ',
-    objective: 'AI社長と連携して課題をタスク分解し、3週間でプロトタイプを検証する',
-    status: 'in_progress',
-    priority: 'high',
-    dueDate: '2026-11-15',
-    createdAt: Date.now() - 86400000 * 3,
-    updatedAt: Date.now() - 86400000,
-    isSample: true,
-  },
-];
+// --- Sample Initial Data (廃止済み: 期限切れサンプル自動投入を防ぐため空配列) ---
+const INITIAL_SAMPLE_PROJECTS: Project[] = [];
+const INITIAL_SAMPLE_TASKS: TaskItem[] = [];
+const INITIAL_SAMPLE_APPROVALS: ApprovalItem[] = [];
+const INITIAL_SAMPLE_LOGS: ActivityLog[] = [];
 
-const INITIAL_SAMPLE_TASKS: TaskItem[] = [
-  {
-    id: 'sample-task-1',
-    projectId: 'sample-proj-1',
-    title: '【サンプル】ターゲット顧客の課題ヒアリングシート作成',
-    description: '想定ユーザーへのインタビュー項目と主要な検証仮説をまとめる',
-    priority: 'high',
-    assignee: { type: 'human', name: '人間 (あなた)' },
-    status: 'completed',
-    completionCriteria: '質問事項10点と検証仮説がドキュメント化されていること',
-    resultNotes: 'ヒアリング項目10点を完了。主要なペインポイントを特定済み。',
-    createdAt: Date.now() - 86400000 * 3,
-    updatedAt: Date.now() - 86400000 * 2,
-  },
-  {
-    id: 'sample-task-2',
-    projectId: 'sample-proj-1',
-    title: '【サンプル】コア機能の要件定義と画面遷移の策定',
-    description: 'MVPに含まれる必須機能3点を選定し、仕様書を起票する',
-    priority: 'high',
-    assignee: { type: 'ai_ceo', name: 'AI社長' },
-    status: 'in_progress',
-    completionCriteria: '画面遷移図とデータ項目の要件定義が完成していること',
-    createdAt: Date.now() - 86400000 * 2,
-    updatedAt: Date.now() - 86400000,
-  },
-  {
-    id: 'sample-task-3',
-    projectId: 'sample-proj-1',
-    title: '【サンプル】フロントエンド初期モックの実装準備',
-    description: 'UIコンポーネントの基本設計とスタイルガイドの整備',
-    priority: 'medium',
-    assignee: { type: 'dev_agent', name: '開発エージェント (割り当て中)' },
-    status: 'waiting',
-    completionCriteria: 'コンポーネントツリーの骨組みが動作確認できること',
-    createdAt: Date.now() - 86400000 * 2,
-    updatedAt: Date.now() - 86400000,
-  },
-  {
-    id: 'sample-task-4',
-    projectId: 'sample-proj-1',
-    title: '【サンプル】外部API連携仕様の承認確認',
-    description: '外部サービスとの通信仕様および利用コスト制限の承認確認',
-    priority: 'high',
-    assignee: { type: 'ai_ceo', name: 'AI社長' },
-    status: 'pending_approval',
-    completionCriteria: '人間の経営責任者による利用ポリシーの確認・承認',
-    createdAt: Date.now() - 86400000,
-    updatedAt: Date.now(),
-  },
-];
+const RETIRED_SAMPLE_PROJECT_IDS = new Set(['sample-proj-1']);
+const RETIRED_SAMPLE_TASK_IDS = new Set(['sample-task-1', 'sample-task-2', 'sample-task-3', 'sample-task-4']);
+const RETIRED_SAMPLE_APPROVAL_IDS = new Set(['sample-appr-1']);
+const RETIRED_SAMPLE_LOG_IDS = new Set(['sample-log-1', 'sample-log-2', 'sample-log-3']);
 
-const INITIAL_SAMPLE_APPROVALS: ApprovalItem[] = [
-  {
-    id: 'sample-appr-1',
-    taskId: 'sample-task-4',
-    taskTitle: '【サンプル】外部API連携仕様の承認確認',
-    actionTitle: '外部API通信仕様と利用ポリシーの確定承認',
-    reason: '本番環境での安全な運用のための人間による最終確認',
-    status: 'pending',
-    requestedBy: 'AI社長',
-    createdAt: Date.now() - 86400000,
-  },
-];
-
-const INITIAL_SAMPLE_LOGS: ActivityLog[] = [
-  {
-    id: 'sample-log-1',
-    timestamp: Date.now() - 86400000 * 3,
-    actionType: 'project_created',
-    summary: 'サンプルプロジェクト「新規Webサービスの初期MVPローンチ」が作成されました',
-    actor: 'AI社長',
-  },
-  {
-    id: 'sample-log-2',
-    timestamp: Date.now() - 86400000 * 2,
-    actionType: 'task_status_changed',
-    summary: 'タスク「ターゲット顧客の課題ヒアリングシート作成」が完了になりました',
-    actor: '人間',
-  },
-  {
-    id: 'sample-log-3',
-    timestamp: Date.now() - 86400000,
-    actionType: 'approval_requested',
-    summary: '「外部API連携仕様の承認確認」についての承認が申請されました',
-    actor: 'AI社長',
-  },
-];
+export function sanitizeProjects(projects: Project[]): Project[] {
+  if (!Array.isArray(projects)) return [];
+  return projects.filter(
+    (p) =>
+      p &&
+      !p.isSample &&
+      !RETIRED_SAMPLE_PROJECT_IDS.has(p.id) &&
+      !String(p.name || '').includes('【サンプル】新規Webサービスの初期MVPローンチ')
+  );
+}
 
 // --- Characters Storage ---
 
@@ -360,7 +278,7 @@ export function loadProjects(): Project[] {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        return parsed;
+        return sanitizeProjects(parsed);
       }
     }
   } catch (e) {
@@ -371,7 +289,7 @@ export function loadProjects(): Project[] {
 
 export function saveProjects(projects: Project[]): void {
   try {
-    localStorage.setItem(STORAGE_KEYS.PROJECTS, JSON.stringify(projects));
+    localStorage.setItem(STORAGE_KEYS.PROJECTS, JSON.stringify(sanitizeProjects(projects)));
   } catch (e) {
     console.error('Failed to save projects to localStorage', e);
   }
@@ -379,13 +297,91 @@ export function saveProjects(projects: Project[]): void {
 
 // --- Tasks Storage ---
 
+export function extractArtifactIdFromTask(task: Partial<TaskItem>): string | null {
+  if (task.sourceAutomationRecordId && String(task.sourceAutomationRecordId).trim()) {
+    return String(task.sourceAutomationRecordId).trim();
+  }
+  const desc = String(task.description || '');
+  const match = desc.match(/成果物ID[:：]\s*([A-Za-z0-9_-]+)/);
+  return match?.[1] || null;
+}
+
+const TASK_STATUS_WEIGHT: Record<TaskItem['status'], number> = {
+  completed: 5,
+  pending_approval: 4,
+  in_progress: 3,
+  blocked: 2,
+  waiting: 1,
+};
+
+export function deduplicateTasks(items: TaskItem[]): TaskItem[] {
+  const byId = new Map<string, TaskItem>();
+  for (const item of items) {
+    if (!item?.id) continue;
+    if (RETIRED_SAMPLE_TASK_IDS.has(item.id) || (item.projectId && RETIRED_SAMPLE_PROJECT_IDS.has(item.projectId))) {
+      continue;
+    }
+    const prev = byId.get(item.id);
+    if (!prev || (item.updatedAt || 0) >= (prev.updatedAt || 0)) {
+      byId.set(item.id, item);
+    }
+  }
+  const result: TaskItem[] = [];
+  const artifactIdxMap = new Map<string, number>();
+
+  for (const item of byId.values()) {
+    const artifactId = extractArtifactIdFromTask(item);
+    if (!artifactId) {
+      result.push(item);
+      continue;
+    }
+    const key = `${item.sourceAutomationId || ''}::${artifactId}`;
+    const existingIdx = artifactIdxMap.get(key);
+    if (existingIdx === undefined) {
+      artifactIdxMap.set(key, result.length);
+      result.push(item);
+    } else {
+      const existing = result[existingIdx];
+      const existingWeight = TASK_STATUS_WEIGHT[existing.status] || 0;
+      const incomingWeight = TASK_STATUS_WEIGHT[item.status] || 0;
+      if (
+        incomingWeight > existingWeight ||
+        (incomingWeight === existingWeight && (item.updatedAt || 0) > (existing.updatedAt || 0))
+      ) {
+        result[existingIdx] = item;
+      }
+    }
+  }
+  return result;
+}
+
+export function deduplicateActivityLogs(logs: ActivityLog[], windowMs = 60_000): ActivityLog[] {
+  const seenIds = new Set<string>();
+  const kept: ActivityLog[] = [];
+  for (const log of logs) {
+    if (!log?.id || seenIds.has(log.id) || RETIRED_SAMPLE_LOG_IDS.has(log.id)) continue;
+    seenIds.add(log.id);
+    const dupRecent = kept.some(
+      (k) =>
+        k.actionType === log.actionType &&
+        k.summary === log.summary &&
+        k.actor === log.actor &&
+        Math.abs((k.timestamp || 0) - (log.timestamp || 0)) <= windowMs
+    );
+    if (!dupRecent) {
+      kept.push(log);
+    }
+  }
+  return kept.slice(0, 100);
+}
+
 export function loadTasks(): TaskItem[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.TASKS);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        return parsed;
+        return deduplicateTasks(parsed);
       }
     }
   } catch (e) {
@@ -396,7 +392,7 @@ export function loadTasks(): TaskItem[] {
 
 export function saveTasks(tasks: TaskItem[]): void {
   try {
-    localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(tasks));
+    localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(deduplicateTasks(tasks)));
   } catch (e) {
     console.error('Failed to save tasks to localStorage', e);
   }
@@ -410,7 +406,7 @@ export function loadApprovals(): ApprovalItem[] {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        return parsed;
+        return parsed.filter((a: ApprovalItem) => a && !RETIRED_SAMPLE_APPROVAL_IDS.has(a.id));
       }
     }
   } catch (e) {
@@ -435,7 +431,7 @@ export function loadActivityLogs(): ActivityLog[] {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        return parsed;
+        return deduplicateActivityLogs(parsed);
       }
     }
   } catch (e) {
@@ -446,7 +442,7 @@ export function loadActivityLogs(): ActivityLog[] {
 
 export function saveActivityLogs(logs: ActivityLog[]): void {
   try {
-    const trimmed = logs.slice(0, 100);
+    const trimmed = deduplicateActivityLogs(logs);
     localStorage.setItem(STORAGE_KEYS.ACTIVITY_LOGS, JSON.stringify(trimmed));
   } catch (e) {
     console.error('Failed to save activity logs to localStorage', e);
@@ -459,16 +455,28 @@ export function recordActivityLog(
   actor: string = '人間',
   details?: string
 ): ActivityLog {
+  const now = Date.now();
+  const currentLogs = loadActivityLogs();
+  const recentDuplicate = currentLogs.find(
+    (log) =>
+      log.actionType === actionType &&
+      log.summary === summary &&
+      log.actor === actor &&
+      Math.abs(now - (log.timestamp || 0)) <= 60_000
+  );
+  if (recentDuplicate) {
+    return recentDuplicate;
+  }
+
   const newLog: ActivityLog = {
-    id: `log-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-    timestamp: Date.now(),
+    id: `log-${now}-${Math.random().toString(36).substring(2, 7)}`,
+    timestamp: now,
     actionType,
     summary,
     details,
     actor,
   };
-  const currentLogs = loadActivityLogs();
-  const updatedLogs = [newLog, ...currentLogs];
+  const updatedLogs = deduplicateActivityLogs([newLog, ...currentLogs]);
   saveActivityLogs(updatedLogs);
   return newLog;
 }

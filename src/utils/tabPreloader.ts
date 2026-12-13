@@ -1,113 +1,75 @@
-// Shared dynamic importers & chunk preloader for MST OS tabs.
-// Eliminates first-visit JS chunk download waterfalls on sidebar hover/focus and after idle.
-
-const preloadedChunkKeys = new Set<string>();
-
-function preloadOnce(key: string, loader: () => Promise<unknown>): void {
-  if (preloadedChunkKeys.has(key)) return;
-  preloadedChunkKeys.add(key);
-  void loader().catch(() => {
-    preloadedChunkKeys.delete(key);
-  });
-}
-
 export const tabLoaders = {
   Dashboard: () => import('../components/Dashboard'),
   TableManager: () => import('../components/TableManager'),
   DiagnosisManager: () => import('../components/DiagnosisManager'),
+  ChatView: () => import('../components/ai-president/ChatView'),
+  KnowledgeHubView: () => import('../components/ai-president/KnowledgeHubView'),
+  TasksView: () => import('../components/ai-president/TasksView'),
   SalesOperationsWorkspace: () => import('../components/SalesOperationsWorkspace'),
   CommunicationSendCenter: () => import('../components/CommunicationSendCenter'),
+  AutomationView: () => import('../components/matrix/AutomationView'),
   DocumentTemplateView: () => import('../components/matrix/DocumentTemplateView'),
   MarketingAutomationPrototypeView: () => import('../components/marketing/MarketingAutomationPrototypeView'),
   AIAcquisitionOperationsView: () => import('../components/marketing/AIAcquisitionOperationsView'),
   MarketingLeadListHub: () => import('../components/marketing/MarketingLeadListHub'),
   SalesPipelineHub: () => import('../components/sales/SalesPipelineHub'),
   ProductProjectHub: () => import('../components/matrix/ProductProjectHub'),
-  AutomationView: () => import('../components/matrix/AutomationView'),
-  MaterialsUnifiedHub: () => import('../components/materials/MaterialsUnifiedHub'),
+  MaterialsUnifiedHub: () => import('../components/marketing/MaterialsUnifiedHub'),
   IntegratedCalendarWorkspace: () => import('../components/calendar/IntegratedCalendarWorkspace'),
   UnifiedInboxView: () => import('../components/inbox/UnifiedInboxView'),
-  ChatView: () => import('../components/ai-president/ChatView'),
-  KnowledgeHubView: () => import('../components/ai-president/KnowledgeHubView'),
-  TasksView: () => import('../components/ai-president/TasksView'),
   MuseIntegrationView: () => import('../components/muse/MuseIntegrationView'),
-} as const;
-
-const TAB_TO_LOADER_KEYS: Record<string, Array<keyof typeof tabLoaders>> = {
-  mst_dashboard: ['Dashboard'],
-  inflow_dashboard: ['Dashboard'],
-  unified_calendar: ['IntegratedCalendarWorkspace'],
-  inbox_hub: ['UnifiedInboxView'],
-  ai_tasks: ['TasksView'],
-  ai_acquisition: ['AIAcquisitionOperationsView'],
-  contacts: ['MarketingLeadListHub'],
-  prospects: ['MarketingLeadListHub'],
-  marketing_automation: ['MarketingAutomationPrototypeView'],
-  mst_diagnoses: ['DiagnosisManager'],
-  leads: ['SalesPipelineHub'],
-  deals: ['SalesPipelineHub'],
-  customers: ['SalesPipelineHub'],
-  document_templates: ['SalesOperationsWorkspace', 'DocumentTemplateView'],
-  customer_operations: ['SalesOperationsWorkspace'],
-  custom_lists: ['SalesOperationsWorkspace'],
-  communication_send: ['CommunicationSendCenter'],
-  deal_invitations: ['CommunicationSendCenter'],
-  customer_meeting_invitations: ['CommunicationSendCenter'],
-  ai_chat: ['ChatView'],
-  ai_knowledge: ['KnowledgeHubView'],
-  companies: ['TableManager'],
-  products: ['TableManager'],
-  product_hub: ['ProductProjectHub'],
-  ai_projects: ['ProductProjectHub'],
-  automations: ['AutomationView'],
-  materials_hub: ['MaterialsUnifiedHub'],
-  muse_integration: ['MuseIntegrationView'],
 };
 
-export function preloadTabChunk(tabId: string): void {
-  const keys = TAB_TO_LOADER_KEYS[tabId];
-  if (!keys) return;
-  for (const key of keys) {
-    preloadOnce(key, tabLoaders[key]);
-  }
+const TAB_TO_LOADER: Record<string, () => Promise<unknown>> = {
+  mst_dashboard: tabLoaders.Dashboard,
+  inflow_dashboard: tabLoaders.Dashboard,
+  inbox_hub: tabLoaders.UnifiedInboxView,
+  unified_calendar: tabLoaders.IntegratedCalendarWorkspace,
+  mst_diagnoses: tabLoaders.DiagnosisManager,
+  companies: tabLoaders.TableManager,
+  products: tabLoaders.TableManager,
+  leads: tabLoaders.SalesPipelineHub,
+  deals: tabLoaders.SalesPipelineHub,
+  customers: tabLoaders.SalesPipelineHub,
+  product_hub: tabLoaders.ProductProjectHub,
+  materials_hub: tabLoaders.MaterialsUnifiedHub,
+  custom_lists: tabLoaders.SalesOperationsWorkspace,
+  customer_operations: tabLoaders.SalesOperationsWorkspace,
+  document_templates: tabLoaders.DocumentTemplateView,
+  deal_invitations: tabLoaders.CommunicationSendCenter,
+  customer_meeting_invitations: tabLoaders.CommunicationSendCenter,
+  communication_send: tabLoaders.CommunicationSendCenter,
+  contacts: tabLoaders.MarketingLeadListHub,
+  prospects: tabLoaders.MarketingLeadListHub,
+  ai_acquisition: tabLoaders.AIAcquisitionOperationsView,
+  marketing_automation: tabLoaders.MarketingAutomationPrototypeView,
+  ai_chat: tabLoaders.ChatView,
+  ai_knowledge: tabLoaders.KnowledgeHubView,
+  ai_tasks: tabLoaders.TasksView,
+  ai_projects: tabLoaders.TasksView,
+  automations: tabLoaders.AutomationView,
+  muse_integration: tabLoaders.MuseIntegrationView,
+};
+
+const preloadedTabs = new Set<string>();
+
+export function preloadTabChunk(tab: string): void {
+  const loader = TAB_TO_LOADER[tab];
+  if (!loader || preloadedTabs.has(tab)) return;
+  preloadedTabs.add(tab);
+  void loader().catch(() => {
+    preloadedTabs.delete(tab);
+  });
 }
 
-let corePreloadScheduled = false;
-
 export function scheduleCoreWorkspacePreload(): void {
-  if (corePreloadScheduled || typeof window === 'undefined') return;
-  corePreloadScheduled = true;
-
-  const priorityTabs = [
-    'mst_dashboard',
-    'inbox_hub',
-    'unified_calendar',
-    'leads',
-    'contacts',
-    'customer_operations',
-    'document_templates',
-    'ai_acquisition',
-    'communication_send',
-    'mst_diagnoses',
-    'ai_tasks',
-    'ai_chat',
-  ];
-
-  const runQueue = () => {
-    let idx = 0;
-    const step = () => {
-      if (idx >= priorityTabs.length) return;
-      preloadTabChunk(priorityTabs[idx++]);
-      if (idx < priorityTabs.length) {
-        window.setTimeout(step, 180);
-      }
-    };
-    step();
+  if (typeof window === 'undefined') return;
+  const run = () => {
+    ['inbox_hub', 'leads', 'deals', 'ai_tasks', 'unified_calendar'].forEach(preloadTabChunk);
   };
-
-  if (typeof (window as any).requestIdleCallback === 'function') {
-    (window as any).requestIdleCallback(() => runQueue(), { timeout: 2000 });
+  if ('requestIdleCallback' in window) {
+    (window as any).requestIdleCallback(run, { timeout: 2500 });
   } else {
-    window.setTimeout(runQueue, 1200);
+    setTimeout(run, 1200);
   }
 }

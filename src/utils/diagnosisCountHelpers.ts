@@ -1,79 +1,65 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { DiagnosisStatus } from '../types/database';
 
-export interface DiagnosisSubmissionSummary {
-  total: number;
-  byStatus: Record<DiagnosisStatus, number>;
-}
-
-export async function fetchAllDiagnosisSubmissions<T = any>(
+export async function fetchAllDiagnosisSubmissions<T = Record<string, any>>(
   supabase: SupabaseClient,
-  selectColumns = '*',
-  pageSize = 1000,
-  maxRows = 5000,
-): Promise<{ data: T[]; exactCount: number | null; error: any | null }> {
+  selectCols = '*',
+): Promise<{ data: T[]; exactCount: number | null; error: any }> {
+  const pageSize = 500;
   const allRows: T[] = [];
   let exactCount: number | null = null;
-  let offset = 0;
+  let from = 0;
 
-  while (offset < maxRows) {
-    const end = Math.min(offset + pageSize - 1, maxRows - 1);
-    const { data, count, error } = await supabase
+  while (true) {
+    const res = await supabase
       .from('diagnosis_submissions')
-      .select(selectColumns, offset === 0 ? { count: 'exact' } : undefined)
-      .order('submitted_at', { ascending: false })
-      .range(offset, end);
+      .select(selectCols, from === 0 ? { count: 'exact' } : undefined)
+      .order('created_at', { ascending: false })
+      .range(from, from + pageSize - 1);
 
-    if (error) {
-      return { data: allRows, exactCount, error };
+    if (res.error) {
+      return { data: allRows, exactCount, error: res.error };
     }
-
-    if (offset === 0 && typeof count === 'number') {
-      exactCount = count;
+    if (from === 0 && typeof res.count === 'number') {
+      exactCount = res.count;
     }
-
-    const batch = (data || []) as T[];
+    const batch = (res.data || []) as T[];
     allRows.push(...batch);
-
-    if (batch.length < pageSize) {
-      break;
-    }
-    offset += pageSize;
+    if (batch.length < pageSize) break;
+    from += pageSize;
+    if (from > 5000) break;
   }
 
-  return {
-    data: allRows,
-    exactCount: exactCount ?? allRows.length,
-    error: null,
-  };
+  return { data: allRows, exactCount, error: null };
 }
 
 export function summarizeDiagnosisSubmissions(
   rows: Array<{ status?: string | null }>,
-  exactTotalOverride?: number | null,
-): DiagnosisSubmissionSummary {
-  const byStatus: Record<DiagnosisStatus, number> = {
+  exactCount?: number | null,
+): {
+  total: number;
+  byStatus: {
+    received: number;
+    reviewed: number;
+    invited: number;
+    completed: number;
+    archived: number;
+  };
+} {
+  const byStatus = {
     received: 0,
+    reviewed: 0,
+    invited: 0,
     completed: 0,
-    generating: 0,
-    reported: 0,
+    archived: 0,
   };
-
-  for (const row of rows) {
-    const raw = String(row.status || '').toLowerCase();
-    if (raw === 'received') {
-      byStatus.received += 1;
-    } else if (raw === 'reviewing' || raw === 'generating') {
-      byStatus.generating += 1;
-    } else if (raw === 'completed') {
-      byStatus.completed += 1;
-    } else if (raw === 'rejected' || raw === 'reported') {
-      byStatus.reported += 1;
-    }
+  for (const r of rows || []) {
+    const st = String(r?.status || 'received').trim().toLowerCase();
+    if (st === 'reviewed') byStatus.reviewed += 1;
+    else if (st === 'invited') byStatus.invited += 1;
+    else if (st === 'completed') byStatus.completed += 1;
+    else if (st === 'archived') byStatus.archived += 1;
+    else byStatus.received += 1;
   }
-
-  return {
-    total: typeof exactTotalOverride === 'number' && exactTotalOverride >= rows.length ? exactTotalOverride : rows.length,
-    byStatus,
-  };
+  const total = typeof exactCount === 'number' && exactCount >= (rows?.length || 0) ? exactCount : (rows?.length || 0);
+  return { total, byStatus };
 }

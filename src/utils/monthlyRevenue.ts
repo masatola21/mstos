@@ -1,200 +1,170 @@
 import type { ManagedInvoice } from '../types/matrix';
 
-export interface InvoiceAmountBreakdown {
-  subtotal: number;
-  taxAmount: number;
-  totalWithTax: number;
-}
-
 export interface MonthlyRevenueBucket {
-  month: string; // YYYY-MM
-  label: string; // YYYY年M月
+  month: string;
+  label: string;
   paidSubtotal: number;
   paidTax: number;
   paidTotal: number;
   paidCount: number;
-  paidInvoices: ManagedInvoice[];
-  unpaidSubtotal: number;
+  issuedTotal: number;
   unpaidTotal: number;
   unpaidCount: number;
   overdueCount: number;
-  unpaidInvoices: ManagedInvoice[];
   momDiffTotal: number | null;
   momDiffPercent: number | null;
+  paidInvoices: ManagedInvoice[];
 }
 
-export function getInvoiceAmounts(inv: Pick<ManagedInvoice, 'amount' | 'taxAmount'>): InvoiceAmountBreakdown {
-  const subtotal = Math.max(0, Math.round(Number(inv.amount || 0)));
-  const taxAmount =
-    inv.taxAmount != null && Number.isFinite(Number(inv.taxAmount))
-      ? Math.max(0, Math.round(Number(inv.taxAmount)))
-      : Math.floor(subtotal * 0.1);
-  return {
-    subtotal,
-    taxAmount,
-    totalWithTax: subtotal + taxAmount,
-  };
+export function getInvoiceAmounts(inv: {
+  amount?: number | null;
+  taxAmount?: number | null;
+  totalAmount?: number | null;
+  subtotal_amount?: number | null;
+  tax_amount?: number | null;
+  total_amount?: number | null;
+}): { subtotal: number; taxAmount: number; totalWithTax: number } {
+  const subtotal = Number(inv.subtotal_amount ?? inv.amount ?? 0) || 0;
+  const rawTax = inv.tax_amount ?? inv.taxAmount;
+  const rawTotal = inv.total_amount ?? inv.totalAmount;
+  const taxAmount = rawTax != null ? Number(rawTax) || 0 : Math.round(subtotal * 0.1);
+  const totalWithTax = rawTotal != null ? Number(rawTotal) || 0 : subtotal + taxAmount;
+  return { subtotal, taxAmount, totalWithTax };
 }
 
 export function getPaidMonthKey(inv: Pick<ManagedInvoice, 'paidDate' | 'issueDate' | 'dueDate'>): string {
-  const raw = inv.paidDate || inv.issueDate || inv.dueDate || '';
-  return /^\d{4}-\d{2}/.test(raw) ? raw.slice(0, 7) : '';
+  const d = String(inv.paidDate || inv.issueDate || inv.dueDate || '').trim();
+  return /^\d{4}-\d{2}/.test(d) ? d.slice(0, 7) : '';
 }
 
 export function getUnpaidMonthKey(inv: Pick<ManagedInvoice, 'dueDate' | 'issueDate'>): string {
-  const raw = inv.dueDate || inv.issueDate || '';
-  return /^\d{4}-\d{2}/.test(raw) ? raw.slice(0, 7) : '';
+  const d = String(inv.dueDate || inv.issueDate || '').trim();
+  return /^\d{4}-\d{2}/.test(d) ? d.slice(0, 7) : '';
 }
 
 export function formatYearMonthLabel(ym: string): string {
-  const match = /^(\d{4})-(\d{2})$/.exec(ym);
-  if (!match) return ym;
-  return `${match[1]}年${Number(match[2])}月`;
-}
-
-export function buildMonthSequence(anchorMonth: string, count: number): string[] {
-  const match = /^(\d{4})-(\d{2})$/.exec(anchorMonth);
-  const now = new Date();
-  const baseYear = match ? Number(match[1]) : now.getFullYear();
-  const baseMonth = match ? Number(match[2]) : now.getMonth() + 1;
-
-  const months: string[] = [];
-  for (let i = count - 1; i >= 0; i--) {
-    const d = new Date(baseYear, baseMonth - 1 - i, 1);
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    months.push(`${y}-${m}`);
-  }
-  return months;
+  const m = /^(\d{4})-(\d{2})$/.exec(String(ym || '').trim());
+  if (!m) return ym;
+  return `${m[1]}年${Number(m[2])}月`;
 }
 
 export function buildMonthlyRevenueBuckets(
   invoices: ManagedInvoice[],
   anchorMonth: string,
-  monthCount = 6,
+  monthRange = 6,
 ): MonthlyRevenueBucket[] {
-  const months = buildMonthSequence(anchorMonth, monthCount);
-  // Compute one extra prior month so the oldest visible month also gets an accurate MoM comparison if data exists
-  const extendedMonths = buildMonthSequence(anchorMonth, monthCount + 1);
-  const map = new Map<string, MonthlyRevenueBucket>();
+  const baseMatch = /^(\d{4})-(\d{2})$/.exec(String(anchorMonth || '').trim());
+  const now = new Date();
+  const endYear = baseMatch ? Number(baseMatch[1]) : now.getFullYear();
+  const endMonthIdx = baseMatch ? Number(baseMatch[2]) - 1 : now.getMonth();
 
-  for (const ym of extendedMonths) {
-    map.set(ym, {
+  const count = Math.max(1, Math.min(24, Number(monthRange || 6)));
+  const buckets: MonthlyRevenueBucket[] = [];
+  const bucketMap = new Map<string, MonthlyRevenueBucket>();
+
+  // Include 1 preceding month to calculate accurate month-over-month diff on the oldest visible bucket
+  const prevRefDt = new Date(endYear, endMonthIdx - count, 1);
+  const prevRefYm = `${prevRefDt.getFullYear()}-${String(prevRefDt.getMonth() + 1).padStart(2, '0')}`;
+  let prevMonthPaidTotal = 0;
+
+  for (let offset = count - 1; offset >= 0; offset -= 1) {
+    const dt = new Date(endYear, endMonthIdx - offset, 1);
+    const ym = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+    const b: MonthlyRevenueBucket = {
       month: ym,
       label: formatYearMonthLabel(ym),
       paidSubtotal: 0,
       paidTax: 0,
       paidTotal: 0,
       paidCount: 0,
-      paidInvoices: [],
-      unpaidSubtotal: 0,
+      issuedTotal: 0,
       unpaidTotal: 0,
       unpaidCount: 0,
       overdueCount: 0,
-      unpaidInvoices: [],
       momDiffTotal: null,
       momDiffPercent: null,
-    });
+      paidInvoices: [],
+    };
+    buckets.push(b);
+    bucketMap.set(ym, b);
   }
 
-  for (const inv of invoices) {
-    const status = String(inv.status || '').toLowerCase();
+  for (const inv of invoices || []) {
+    if (!inv || inv.status === 'canceled') continue;
     const amounts = getInvoiceAmounts(inv);
-    if (status === 'paid') {
-      const ym = getPaidMonthKey(inv);
-      const bucket = map.get(ym);
-      if (bucket) {
-        bucket.paidSubtotal += amounts.subtotal;
-        bucket.paidTax += amounts.taxAmount;
-        bucket.paidTotal += amounts.totalWithTax;
-        bucket.paidCount += 1;
-        bucket.paidInvoices.push(inv);
+    if (inv.issueDate && /^\d{4}-\d{2}/.test(inv.issueDate)) {
+      const b = bucketMap.get(inv.issueDate.slice(0, 7));
+      if (b) b.issuedTotal += amounts.totalWithTax;
+    }
+    if (inv.status === 'paid') {
+      const paidYm = getPaidMonthKey(inv);
+      if (paidYm === prevRefYm) {
+        prevMonthPaidTotal += amounts.totalWithTax;
       }
-    } else if (status === 'issued' || status === 'overdue') {
-      const ym = getUnpaidMonthKey(inv);
-      const bucket = map.get(ym);
-      if (bucket) {
-        bucket.unpaidSubtotal += amounts.subtotal;
-        bucket.unpaidTotal += amounts.totalWithTax;
-        bucket.unpaidCount += 1;
-        if (status === 'overdue') bucket.overdueCount += 1;
-        bucket.unpaidInvoices.push(inv);
+      const b = bucketMap.get(paidYm);
+      if (b) {
+        b.paidSubtotal += amounts.subtotal;
+        b.paidTax += amounts.taxAmount;
+        b.paidTotal += amounts.totalWithTax;
+        b.paidCount += 1;
+        b.paidInvoices.push(inv);
+      }
+    } else if (inv.status === 'issued' || inv.status === 'overdue') {
+      const unpaidYm = getUnpaidMonthKey(inv);
+      const b = bucketMap.get(unpaidYm);
+      if (b) {
+        b.unpaidTotal += amounts.totalWithTax;
+        b.unpaidCount += 1;
+        if (inv.status === 'overdue') b.overdueCount += 1;
       }
     }
   }
 
-  const ordered = months.map((ym, idx) => {
-    const bucket = map.get(ym)!;
-    const prevMonth = extendedMonths[idx];
-    const prevBucket = prevMonth ? map.get(prevMonth) : undefined;
-    if (prevBucket && (prevBucket.paidTotal > 0 || bucket.paidTotal > 0)) {
-      bucket.momDiffTotal = bucket.paidTotal - prevBucket.paidTotal;
-      bucket.momDiffPercent =
-        prevBucket.paidTotal > 0
-          ? Math.round(((bucket.paidTotal - prevBucket.paidTotal) / prevBucket.paidTotal) * 100)
-          : null;
+  let runningPrevPaid = prevMonthPaidTotal;
+  for (let i = 0; i < buckets.length; i += 1) {
+    const b = buckets[i];
+    if (i === 0 && prevMonthPaidTotal === 0 && b.paidTotal === 0) {
+      b.momDiffTotal = null;
+      b.momDiffPercent = null;
+    } else {
+      b.momDiffTotal = b.paidTotal - runningPrevPaid;
+      b.momDiffPercent = runningPrevPaid > 0 ? Math.round(((b.paidTotal - runningPrevPaid) / runningPrevPaid) * 100) : null;
     }
-    bucket.paidInvoices.sort((a, b) => (b.paidDate || b.issueDate || '').localeCompare(a.paidDate || a.issueDate || ''));
-    bucket.unpaidInvoices.sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || ''));
-    return bucket;
+    runningPrevPaid = b.paidTotal;
+  }
+
+  return buckets;
+}
+
+export function filterPaidInvoicesByMonth(
+  invoices: ManagedInvoice[],
+  monthFilter: string,
+): ManagedInvoice[] {
+  return (invoices || []).filter((inv) => {
+    if (!inv || inv.status !== 'paid') return false;
+    if (!monthFilter || monthFilter === 'all') return true;
+    return getPaidMonthKey(inv) === monthFilter;
   });
-
-  return ordered;
-}
-
-export function filterPaidInvoicesByMonth(invoices: ManagedInvoice[], targetMonth: string): ManagedInvoice[] {
-  return invoices
-    .filter((inv) => {
-      if (String(inv.status || '').toLowerCase() !== 'paid') return false;
-      if (!targetMonth || targetMonth === 'all') return true;
-      return getPaidMonthKey(inv) === targetMonth;
-    })
-    .sort((a, b) => (b.paidDate || b.issueDate || '').localeCompare(a.paidDate || a.issueDate || ''));
-}
-
-function escapeCsvCell(value: string | number | null | undefined): string {
-  const str = String(value ?? '');
-  if (/[",\r\n]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
 }
 
 export function buildPaidInvoicesCsv(
   invoices: ManagedInvoice[],
-  companyNameResolver: (companyId?: string, fallbackName?: string) => string,
+  resolveCompanyName: (companyId?: string, fallback?: string) => string,
 ): string {
-  const header = [
-    '入金日',
-    '請求番号',
-    '顧客会社名',
-    '件名',
-    '税抜金額',
-    '消費税(10%)',
-    '税込合計',
-    '発行日',
-    '支払期日',
-    'ステータス',
-  ];
-
-  const rows = invoices.map((inv) => {
-    const amounts = getInvoiceAmounts(inv);
-    const companyName = companyNameResolver(inv.companyId, inv.recipientName);
+  const header = ['請求ID', '請求先企業', '件名', '請求日', '入金日', '税抜金額', '消費税', '税込金額'];
+  const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const rows = (invoices || []).map((inv) => {
+    const a = getInvoiceAmounts(inv);
     return [
-      inv.paidDate || '',
-      inv.invoiceNumber || '',
-      companyName || '未設定',
+      inv.id,
+      resolveCompanyName(inv.companyId, inv.recipientName),
       inv.title || '',
-      amounts.subtotal,
-      amounts.taxAmount,
-      amounts.totalWithTax,
       inv.issueDate || '',
-      inv.dueDate || '',
-      inv.status === 'paid' ? '入金済み' : inv.status,
-    ]
-      .map(escapeCsvCell)
-      .join(',');
+      inv.paidDate || '',
+      a.subtotal,
+      a.taxAmount,
+      a.totalWithTax,
+    ].map(esc).join(',');
   });
-
-  return '\uFEFF' + [header.map(escapeCsvCell).join(','), ...rows].join('\r\n');
+  return '\uFEFF' + [header.map(esc).join(','), ...rows].join('\n');
 }
