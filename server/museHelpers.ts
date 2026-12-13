@@ -12,6 +12,7 @@ import {
   inferRelatedServiceHrefFromText,
   normalizeRelatedServiceHref,
 } from '../src/utils/articleRelatedService.js';
+import { matchSmallCompanySeoKeywords } from '../src/utils/articleSeoPolicy.js';
 import {
   DOCUMENT_TYPE_LABELS,
   filterDocuments,
@@ -917,7 +918,16 @@ export function normalizeMuseArticleDraftInput(
 
   const keywordsFromArray = splitStringList(body.keywords);
   const keywordsFromSingular = splitStringList(body.keyword);
-  const mergedKeywords = splitStringList([...keywordsFromArray, ...keywordsFromSingular]);
+  const explicitKeywords = splitStringList([...keywordsFromArray, ...keywordsFromSingular]);
+  const mergedKeywords =
+    explicitKeywords.length > 0
+      ? explicitKeywords
+      : matchSmallCompanySeoKeywords({
+          title,
+          category,
+          outline,
+          body: content,
+        });
   const keyword = mergedKeywords.join(', ');
 
   const tags = splitStringList(body.tags);

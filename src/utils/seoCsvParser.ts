@@ -672,15 +672,20 @@ export interface ArticleSeoReadiness {
 
 export function evaluateArticleSeoReadiness(article: {
   title: string;
-  payload?: Record<string, string>;
+  payload?: Record<string, any>;
 }): ArticleSeoReadiness {
   const p = article.payload || {};
   const titleLength = (article.title || '').trim().length;
   const hasTitle = titleLength > 0;
-  const hasMetaDescription = Boolean((p.metaDescription || p.excerpt || '').trim());
-  const hasSlug = Boolean((p.slug || '').trim());
-  const hasEyecatch = Boolean((p.heroImage || p.thumbnailUrl || p.thumbnail || p.image || '').trim());
-  const hasKeyword = Boolean((p.keyword || '').trim());
+  const hasMetaDescription = Boolean(String(p.metaDescription || p.excerpt || '').trim());
+  const hasSlug = Boolean(String(p.slug || '').trim());
+  const hasEyecatch = Boolean(String(p.heroImage || p.thumbnailUrl || p.thumbnail || p.image || '').trim());
+  const hasKeyword = Boolean(
+    String(p.keyword || '').trim() ||
+      (Array.isArray(p.keywords)
+        ? p.keywords.some((k: any) => String(k || '').trim().length > 0)
+        : String(p.keywords || '').trim().length > 0),
+  );
 
   const issues: string[] = [];
   if (!hasTitle) issues.push('タイトル未設定');

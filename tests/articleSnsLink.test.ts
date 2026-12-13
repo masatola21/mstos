@@ -8,6 +8,15 @@ import {
   buildOwnMediaArticlePrompt,
   formatStrategyContextForArticle,
 } from '../src/utils/articleSnsLink.js';
+import {
+  LOCAL_SEO_REGIONS,
+  SMALL_COMPANY_SEO_KEYWORDS,
+  SMALL_COMPANY_SEO_PRESETS,
+  matchSmallCompanySeoKeywords,
+  syncArticleKeywordsPayload,
+} from '../src/utils/articleSeoPolicy.js';
+import { buildArticleDraftFromVideo } from '../src/utils/videoSocialLink.js';
+import { normalizeMuseArticleDraftInput } from '../server/museHelpers.js';
 import type { KnowledgeItem } from '../src/types/ai-president.js';
 import { loadMasterProductsForMarketing } from '../src/utils/marketingProductsLoader.js';
 import { extractJsonObjectFromAiText, readAiChatResponseText } from '../src/utils/aiChatResponse.js';
@@ -455,7 +464,7 @@ describe('OwnMedia Article Enrichment & Bidirectional SNS Sync Tests', () => {
 
   it('embeds the systematization -> self-running company -> succession/M&A goal across prompts, outreach copy, and HP pages', () => {
     const articlePrompt = buildOwnMediaArticlePrompt({
-      title: '中小企業の業務仕組み化と自走組織づくり',
+      title: '小さな会社の仕組み化と自走組織づくり',
       keyword: '仕組み化 大垣',
       category: '経営改善・利益改善',
       articleLength: 'standard',
@@ -464,7 +473,8 @@ describe('OwnMedia Article Enrichment & Bidirectional SNS Sync Tests', () => {
       assets: [],
       products: [],
     });
-    assert.ok(articlePrompt.promptText.includes('社長がいなくても勝手に回る会社'));
+    assert.ok(articlePrompt.promptText.includes('小さな会社の仕組み化'));
+    assert.ok(articlePrompt.promptText.includes('経営者が現場に張り付かなくても勝手に回る会社'));
     assert.ok(articlePrompt.promptText.includes('M&A'));
     assert.ok(articlePrompt.promptText.includes('後継者'));
 
@@ -491,5 +501,116 @@ describe('OwnMedia Article Enrichment & Bidirectional SNS Sync Tests', () => {
     );
     assert.ok(snsStudioSrc.includes('社長がいなくても勝手に回る会社'));
     assert.ok(outreachSrc.includes('社長がいなくても勝手に回る会社') && outreachSrc.includes('M&A'));
+  });
+
+  it('enforces blog SEO policy: 6 小さな会社の〜 keywords, 大垣/西濃/岐阜 local SEO, 小さな会社 terminology, and auto-populated draft keywords', () => {
+    assert.deepEqual([...SMALL_COMPANY_SEO_KEYWORDS], [
+      '小さな会社のDX',
+      '小さな会社の仕組み化',
+      '小さな会社のAI活用',
+      '小さな会社の業務改善',
+      '小さな会社の経営改善',
+      '小さな会社の利益改善',
+    ]);
+    assert.deepEqual([...LOCAL_SEO_REGIONS], ['大垣', '西濃', '岐阜']);
+    assert.equal(SMALL_COMPANY_SEO_PRESETS.length, 6);
+
+    for (const preset of LOCAL_SEO_PRESETS) {
+      assert.ok(!preset.suggestedTitle.includes('社長'), `Preset title must avoid 社長: ${preset.id}`);
+      assert.ok(preset.keywords.length > 0, `Preset must define matched 小さな会社の〜 keywords: ${preset.id}`);
+    }
+
+    const prompt = buildOwnMediaArticlePrompt({
+      title: '生成AIを使った見積作成の効率化',
+      keyword: '生成AI',
+      category: 'IT・DX・AI活用',
+      articleLength: 'deep',
+      knowledgeItems: [],
+      articles: [],
+      assets: [],
+      products: [],
+    });
+
+    assert.match(prompt.promptText, /【ブログ記事生成SEO方針（地域SEO・特定キーワード・表記統一）】/);
+    for (const kw of SMALL_COMPANY_SEO_KEYWORDS) {
+      assert.ok(prompt.promptText.includes(kw), `Prompt must list keyword: ${kw}`);
+    }
+    assert.match(prompt.promptText, /大垣.*西濃.*岐阜/);
+    assert.match(prompt.promptText, /「小さな会社」で統一/);
+    assert.match(prompt.promptText, /「社長」という表記は.*避ける/);
+    assert.match(prompt.promptText, /"keywords":\s*\[/);
+    assert.match(prompt.promptText, /推奨主軸キーワード:\s*「小さな会社のAI活用」/);
+
+    // Auto-matching across all 6 keyword buckets
+    assert.equal(
+      matchSmallCompanySeoKeywords({ title: 'クラウド移行とノーコード自動化の実践' })[0],
+      '小さな会社のDX',
+    );
+    assert.equal(
+      matchSmallCompanySeoKeywords({ title: '業務マニュアル整備で属人化を解消する' })[0],
+      '小さな会社の仕組み化',
+    );
+    assert.equal(
+      matchSmallCompanySeoKeywords({ title: 'ChatGPTとGeminiを使った問い合わせ一次回答' })[0],
+      '小さな会社のAI活用',
+    );
+    assert.equal(
+      matchSmallCompanySeoKeywords({ title: '手作業の二重入力をなくす工程見直し' })[0],
+      '小さな会社の業務改善',
+    );
+    assert.equal(
+      matchSmallCompanySeoKeywords({ title: '年商規模に合った経営計画と資金繰りの立て直し' })[0],
+      '小さな会社の経営改善',
+    );
+    assert.equal(
+      matchSmallCompanySeoKeywords({ title: '粗利率を改善する原価と値決めの見直し方' })[0],
+      '小さな会社の利益改善',
+    );
+
+    const synced = syncArticleKeywordsPayload({
+      title: '【大垣・西濃】手作業の二重入力を減らす小さな会社の業務改善とDX',
+      body: '岐阜の小さな会社でも実践できる業務自動化の手順です。',
+      category: '業務改善・業務効率化',
+    });
+    assert.ok(synced.keywords.includes('小さな会社の業務改善'));
+    assert.ok(synced.keywords.includes('小さな会社のDX'));
+    assert.ok(synced.keyword.includes('小さな会社の業務改善'));
+
+    // SNS -> Article draft auto-populates keywords
+    const snsDraft = buildArticleDraftFromSns({
+      platformLabel: 'Threads',
+      postText: '生成AIを活用して見積書作成を時短しましょう。',
+      hashtags: '#AI活用 #業務効率化',
+    });
+    assert.ok(Array.isArray(snsDraft.keywords) && snsDraft.keywords.includes('小さな会社のAI活用'));
+
+    // Video -> Article draft auto-populates keywords and avoids 社長
+    const videoDraft = buildArticleDraftFromVideo({
+      titleHook: '粗利を残すための値決めと原価見直し',
+      scriptBody: '小さな会社ほど固定費と粗利のバランスが重要です。',
+    });
+    assert.ok(Array.isArray(videoDraft.keywords) && videoDraft.keywords.includes('小さな会社の利益改善'));
+    assert.ok(!videoDraft.outline.includes('社長'));
+
+    // Muse article draft normalization auto-populates keywords when omitted
+    const museDraft = normalizeMuseArticleDraftInput({
+      title: '【大垣】小さな会社のDXでエクセル手作業を自動化する手順',
+      content: '西濃・岐阜の小規模事業者でもスプレッドシートとGASから始められます。',
+      category: 'IT・DX・AI活用',
+      publishAction: 'draft',
+    });
+    assert.equal(museDraft.ok, true);
+    if (museDraft.ok) {
+      assert.ok(museDraft.draft.keywords.includes('小さな会社のDX'));
+      assert.ok(museDraft.draft.keyword.includes('小さな会社のDX'));
+    }
+
+    // OwnMediaWorkspace wires SMALL_COMPANY_SEO_PRESETS & syncArticleKeywordsPayload
+    const ownMediaSource = readFileSync(
+      new URL('../src/components/marketing/OwnMediaWorkspace.tsx', import.meta.url),
+      'utf-8',
+    );
+    assert.ok(ownMediaSource.includes('SMALL_COMPANY_SEO_PRESETS'));
+    assert.ok(ownMediaSource.includes('syncArticleKeywordsPayload'));
   });
 });

@@ -30,6 +30,12 @@ import {
   type ArticleToSnsDraftPayload,
 } from '../../utils/articleSnsLink';
 import {
+  SMALL_COMPANY_SEO_PRESETS,
+  matchSmallCompanySeoKeywords,
+  splitKeywordList,
+  syncArticleKeywordsPayload,
+} from '../../utils/articleSeoPolicy';
+import {
   HP_RELATED_SERVICE_OPTIONS,
   resolveArticleRelatedServicePayload,
   resolveRelatedServiceForProduct,
@@ -65,7 +71,7 @@ type Row = {
   title: string;
   product_id: string | null;
   status: string | null;
-  payload: Record<string, string>;
+  payload: Record<string, any>;
   updated_at: string;
 };
 type Product = ResearchProduct;
@@ -215,7 +221,7 @@ export const OwnMediaWorkspace: React.FC<{
   const [editing, setEditing] = useState<Row | null>(null);
   const [title, setTitle] = useState('');
   const [productId, setProductId] = useState('');
-  const [payload, setPayload] = useState<Record<string, string>>({});
+  const [payload, setPayload] = useState<Record<string, any>>({});
   const [form, setForm] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -445,12 +451,22 @@ export const OwnMediaWorkspace: React.FC<{
       hpProducts: allProducts,
       category: '経営改善・利益改善',
     });
+    const initialKeywordSync = syncArticleKeywordsPayload({
+      title: initialArticleDraft.title || '',
+      keyword: initialArticleDraft.keyword || '',
+      keywords: initialArticleDraft.keywords,
+      category: '経営改善・利益改善',
+      outline: initialArticleDraft.outline || '',
+      body: initialArticleDraft.bodyDraft || '',
+      sourceMemo: initialArticleDraft.sourceMemo || '',
+    });
     setPayload({
       mediaId: media[0]?.id ?? DEFAULT_OFFICIAL_MEDIA.id,
       publishStatus: '下書き',
       category: '経営改善・利益改善',
       slug: '',
-      keyword: initialArticleDraft.keyword || '',
+      keyword: initialKeywordSync.keyword,
+      keywords: initialKeywordSync.keywords,
       outline: initialArticleDraft.outline || '',
       body: initialArticleDraft.bodyDraft || '',
       metaTitle: '',
@@ -662,6 +678,7 @@ export const OwnMediaWorkspace: React.FC<{
             metaTitle: '',
             metaDescription: '',
             keyword: '',
+            keywords: [],
             thumbnailUrl: '',
             videoUrl: '',
             sourceMemo: '',
@@ -715,6 +732,18 @@ export const OwnMediaWorkspace: React.FC<{
     const syncedBody = getArticleBodyText(r.payload);
     const syncedMetaDescription = getArticleMetaDescription(r.payload);
     const syncedKeyword = getArticleKeywordText(r.payload);
+    const existingKeywords = splitKeywordList(r.payload?.keywords);
+    const syncedKeywords =
+      existingKeywords.length > 0
+        ? existingKeywords
+        : matchSmallCompanySeoKeywords({
+            title: r.title,
+            keyword: syncedKeyword,
+            category: r.payload?.category,
+            outline: r.payload?.outline,
+            body: syncedBody,
+            sourceMemo: r.payload?.sourceMemo,
+          });
     const isPub = isPublishedArticleStatus(r.status, r.payload?.publishStatus);
     const resolvedMediaId = r.payload?.mediaId || (media[0]?.id ?? DEFAULT_OFFICIAL_MEDIA.id);
     setPayload({
@@ -727,6 +756,7 @@ export const OwnMediaWorkspace: React.FC<{
             metaDescription: syncedMetaDescription,
             excerpt: syncedMetaDescription,
             keyword: syncedKeyword,
+            keywords: syncedKeywords,
             publishStatus: isPub ? '公開' : (r.payload?.publishStatus || '下書き'),
           }
         : {}),
@@ -883,7 +913,7 @@ export const OwnMediaWorkspace: React.FC<{
     }
   };
 
-  const save = async (e?: React.FormEvent, customPayload?: Record<string, string>) => {
+  const save = async (e?: React.FormEvent, customPayload?: Record<string, any>) => {
     if (e) e.preventDefault();
     if (!title.trim()) {
       setError('名称を入力してください。');
@@ -891,7 +921,7 @@ export const OwnMediaWorkspace: React.FC<{
     }
 
     const rawPayload = customPayload || payload;
-    const cleanThumbnail = tab === 'articles' ? (rawPayload.thumbnailUrl || rawPayload.heroImage || '').trim() : '';
+    const cleanThumbnail = tab === 'articles' ? String(rawPayload.thumbnailUrl || rawPayload.heroImage || '').trim() : '';
     const cleanBody = tab === 'articles' ? getArticleBodyText(rawPayload) : '';
     const cleanMetaDesc = tab === 'articles' ? getArticleMetaDescription(rawPayload) : '';
     const resolvedRelated =
@@ -905,7 +935,19 @@ export const OwnMediaWorkspace: React.FC<{
             currentRelatedServiceHref: rawPayload.relatedServiceHref,
           })
         : null;
-    const payloadToSave: Record<string, string> = {
+    const articleKeywordSync =
+      tab === 'articles'
+        ? syncArticleKeywordsPayload({
+            title: title.trim(),
+            keyword: rawPayload.keyword,
+            keywords: rawPayload.keywords,
+            category: rawPayload.category,
+            outline: rawPayload.outline,
+            body: cleanBody,
+            sourceMemo: rawPayload.sourceMemo,
+          })
+        : null;
+    const payloadToSave: Record<string, any> = {
       ...rawPayload,
       ...(tab === 'articles'
         ? {
@@ -913,6 +955,8 @@ export const OwnMediaWorkspace: React.FC<{
             content: cleanBody,
             metaDescription: cleanMetaDesc,
             excerpt: cleanMetaDesc,
+            keyword: articleKeywordSync?.keyword || '',
+            keywords: articleKeywordSync?.keywords || [],
             articleLength,
             selectedKnowledgeId,
             selectedAssetId,
@@ -1463,6 +1507,7 @@ export const OwnMediaWorkspace: React.FC<{
       const aiText = await readAiChatResponseText(response);
       const parsed = extractJsonObjectFromAiText<{
         title?: string;
+        keywords?: string[] | string;
         outline?: string;
         body?: string;
         metaTitle?: string;
@@ -1471,20 +1516,36 @@ export const OwnMediaWorkspace: React.FC<{
         cta?: string;
       }>(aiText);
 
+      const resolvedGeneratedTitle = parsed.title && !title.trim() ? parsed.title : title;
       if (parsed.title && !title.trim()) {
         setTitle(parsed.title);
       }
 
-      setPayload((prev) => ({
-        ...prev,
-        outline: parsed.outline || prev.outline || '',
-        body: parsed.body || prev.body || '',
-        metaTitle: parsed.metaTitle || prev.metaTitle || '',
-        metaDescription: parsed.metaDescription || prev.metaDescription || '',
-        excerpt: parsed.excerpt || prev.excerpt || '',
-        cta: parsed.cta || prev.cta || '',
-        articleLength,
-      }));
+      setPayload((prev) => {
+        const nextOutline = parsed.outline || prev.outline || '';
+        const nextBody = parsed.body || prev.body || '';
+        const keywordSync = syncArticleKeywordsPayload({
+          title: resolvedGeneratedTitle,
+          keyword: prev.keyword,
+          keywords: parsed.keywords ?? prev.keywords,
+          category: prev.category,
+          outline: nextOutline,
+          body: nextBody,
+          sourceMemo: prev.sourceMemo,
+        });
+        return {
+          ...prev,
+          keyword: keywordSync.keyword,
+          keywords: keywordSync.keywords,
+          outline: nextOutline,
+          body: nextBody,
+          metaTitle: parsed.metaTitle || prev.metaTitle || '',
+          metaDescription: parsed.metaDescription || prev.metaDescription || '',
+          excerpt: parsed.excerpt || prev.excerpt || '',
+          cta: parsed.cta || prev.cta || '',
+          articleLength,
+        };
+      });
 
       setAiNotice(
         `✨ 社内ナレッジ・商品情報・SNSメモ等の材料を統合して${articleLength === 'deep' ? 'しっかり解説（長文）' : '標準'}記事を一括生成しました！`
@@ -1578,6 +1639,15 @@ export const OwnMediaWorkspace: React.FC<{
         currentRelatedServiceName: articlePayload.relatedServiceName,
         currentRelatedServiceHref: articlePayload.relatedServiceHref,
       });
+      const publishKeywordSync = syncArticleKeywordsPayload({
+        title: articleTitle,
+        keyword: articlePayload.keyword,
+        keywords: articlePayload.keywords,
+        category: articlePayload.category,
+        outline: articlePayload.outline,
+        body: syncedBody,
+        sourceMemo: articlePayload.sourceMemo,
+      });
       const updatedPayload = {
         ...articlePayload,
         mediaId: targetMediaId,
@@ -1585,6 +1655,8 @@ export const OwnMediaWorkspace: React.FC<{
         content: syncedBody,
         metaDescription: syncedMetaDesc,
         excerpt: syncedMetaDesc,
+        keyword: publishKeywordSync.keyword,
+        keywords: publishKeywordSync.keywords,
         slug: cleanSlug,
         thumbnailUrl: cleanThumbnail,
         heroImage: cleanThumbnail,
@@ -1862,7 +1934,7 @@ export const OwnMediaWorkspace: React.FC<{
                         required
                         value={title}
                         onChange={(e) => setTitle(e.target.value)}
-                        placeholder="例: 中小企業のためのAI導入ロードマップ完全ガイド"
+                        placeholder="例: 【大垣・西濃】小さな会社のAI活用で現場の負担を減らす実践ロードマップ"
                         className={cls}
                       />
                     </div>
@@ -1902,15 +1974,76 @@ export const OwnMediaWorkspace: React.FC<{
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700">
-                        狙うキーワード（任意）
-                      </label>
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="block text-xs font-semibold text-slate-700">
+                          狙うキーワード（keywords / 自動補完対応）
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const synced = syncArticleKeywordsPayload({
+                              title,
+                              keyword: payload.keyword,
+                              keywords: payload.keywords,
+                              category: payload.category,
+                              outline: payload.outline,
+                              body: payload.body,
+                              sourceMemo: payload.sourceMemo,
+                            });
+                            setPayload((p) => ({
+                              ...p,
+                              keyword: synced.keyword,
+                              keywords: synced.keywords,
+                            }));
+                          }}
+                          className="text-[11px] font-semibold text-purple-700 hover:underline cursor-pointer"
+                        >
+                          記事内容から自動抽出
+                        </button>
+                      </div>
                       <input
                         value={payload.keyword || ''}
-                        onChange={(e) => setPayload((p) => ({ ...p, keyword: e.target.value }))}
-                        placeholder="例: 業務効率化 大垣, DX 大垣, AI 大垣"
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          const matched = matchSmallCompanySeoKeywords({
+                            title,
+                            keyword: nextVal,
+                            category: payload.category,
+                            outline: payload.outline,
+                            body: payload.body,
+                            sourceMemo: payload.sourceMemo,
+                          });
+                          setPayload((p) => ({ ...p, keyword: nextVal, keywords: matched }));
+                        }}
+                        placeholder="例: 小さな会社のDX, 大垣, 西濃"
                         className={cls}
                       />
+                      {(() => {
+                        const previewKeywords =
+                          Array.isArray(payload.keywords) && payload.keywords.length > 0
+                            ? payload.keywords
+                            : matchSmallCompanySeoKeywords({
+                                title,
+                                keyword: payload.keyword,
+                                category: payload.category,
+                                outline: payload.outline,
+                                body: payload.body,
+                                sourceMemo: payload.sourceMemo,
+                              });
+                        return (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                            <span className="text-[10px] font-semibold text-slate-500">keywords自動判定:</span>
+                            {previewKeywords.map((kw: string) => (
+                              <span
+                                key={kw}
+                                className="rounded border border-purple-200 bg-purple-50 px-1.5 py-0.5 text-[10px] font-semibold text-purple-800"
+                              >
+                                {kw}
+                              </span>
+                            ))}
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     <div>
@@ -1957,17 +2090,59 @@ export const OwnMediaWorkspace: React.FC<{
                     </div>
                   </div>
 
-                  {/* 地域SEO（大垣）キーワード＆テーマ クイックセット */}
-                  <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/50 p-3 space-y-2">
+                  {/* 特定キーワード（小さな会社の〜）＆地域SEO（大垣・西濃・岐阜）クイックセット */}
+                  <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/50 p-3 space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[11px] font-bold text-indigo-950">
-                        📍 地域SEO（大垣・西濃）狙いキーワードをワンクリック反映
+                        🎯 特定SEOキーワード（小さな会社の〜）＆地域SEO（大垣・西濃・岐阜）クイックセット
                       </span>
                       <span className="text-[10px] text-indigo-700">
-                        押すと「狙うKW・カテゴリ・関連ページ」を自動セットします（タイトル空欄時はタイトル案も入力）
+                        押すと「keywords・カテゴリ・関連ページ」を自動セットします（タイトル空欄時は地域名＋キーワード入りのタイトル案も入力）
                       </span>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
+                      {SMALL_COMPANY_SEO_PRESETS.map((preset) => {
+                        const activeKeywords = Array.isArray(payload.keywords) ? payload.keywords : [];
+                        const isActive =
+                          activeKeywords.includes(preset.keyword) ||
+                          String(payload.keyword || '').includes(preset.keyword);
+                        return (
+                          <button
+                            key={preset.keyword}
+                            type="button"
+                            onClick={() => {
+                              if (!title.trim()) {
+                                setTitle(preset.suggestedTitle);
+                              }
+                              const nextKeyword = `${preset.keyword}, 大垣, 西濃, 岐阜`;
+                              setPayload((p) => ({
+                                ...p,
+                                keyword: nextKeyword,
+                                keywords: [preset.keyword],
+                                category: preset.category,
+                                slug: (p.slug || '').trim() || preset.suggestedSlug,
+                                relatedServiceName:
+                                  productId && (p.relatedServiceName || '').trim()
+                                    ? p.relatedServiceName
+                                    : preset.relatedServiceName,
+                                relatedServiceHref:
+                                  productId && (p.relatedServiceHref || '').trim()
+                                    ? p.relatedServiceHref
+                                    : preset.relatedServiceHref,
+                              }));
+                            }}
+                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition cursor-pointer ${
+                              isActive
+                                ? 'border-purple-600 bg-purple-600 text-white shadow-2xs'
+                                : 'border-purple-200 bg-white text-purple-900 hover:bg-purple-50'
+                            }`}
+                          >
+                            {preset.keyword}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 border-t border-indigo-200/70 pt-2">
                       {LOCAL_SEO_PRESETS.map((preset) => {
                         const isActive = (payload.keyword || '').includes(preset.label);
                         return (
@@ -1978,9 +2153,16 @@ export const OwnMediaWorkspace: React.FC<{
                               if (!title.trim()) {
                                 setTitle(preset.suggestedTitle);
                               }
+                              const presetSync = syncArticleKeywordsPayload({
+                                title: title.trim() || preset.suggestedTitle,
+                                keyword: preset.keyword,
+                                keywords: preset.keywords,
+                                category: preset.category,
+                              });
                               setPayload((p) => ({
                                 ...p,
-                                keyword: preset.keyword,
+                                keyword: presetSync.keyword,
+                                keywords: presetSync.keywords,
                                 category: preset.category,
                                 slug: (p.slug || '').trim() || preset.suggestedSlug,
                                 relatedServiceName:
@@ -3855,7 +4037,7 @@ export const OwnMediaWorkspace: React.FC<{
                                   {readiness.hasEyecatch ? 'OGP画像: 個別設定' : 'OGP画像: ジャンル自動'}
                                 </span>
                                 <span className={`rounded-md border px-2 py-0.5 ${readiness.hasKeyword ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-800 font-semibold'}`}>
-                                  {readiness.hasKeyword ? `KW: ${article.payload?.keyword}` : '狙うKW: 未設定'}
+                                  {readiness.hasKeyword ? `KW: ${getArticleKeywordText(article.payload)}` : '狙うKW: 未設定'}
                                 </span>
                               </div>
 

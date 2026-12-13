@@ -1,4 +1,5 @@
 import { parseVideoEmbed } from './mediaVideoEmbed';
+import { syncArticleKeywordsPayload } from './articleSeoPolicy.js';
 
 export type VideoFormatKey = 'short_video' | 'youtube_explainer' | 'sales_promo' | 'idea_list';
 
@@ -327,6 +328,7 @@ export interface VideoToArticleDraftPayload {
   outline: string;
   bodyDraft: string;
   keyword?: string;
+  keywords?: string[];
   metaDescription?: string;
   cta?: string;
   productId?: string;
@@ -353,7 +355,7 @@ export function buildArticleDraftFromVideo(params: {
 
   const outlineLines = [
     `## 動画テーマ：${cleanTitle}`,
-    '### 1. 多くの経営者がつまずきやすいポイント（課題の背景）',
+    '### 1. 多くの小さな会社がつまずきやすいポイント（課題の背景）',
     '### 2. 動画でお伝えしている解決アプローチと要点',
     '### 3. 明日から実践できるチェックリスト・まとめ',
   ];
@@ -366,12 +368,23 @@ export function buildArticleDraftFromVideo(params: {
     cleanCta || '詳しい改善の進め方は、無料経営診断や公式LINEからお気軽にご相談ください。',
   ].filter(Boolean);
 
+  const outlineText = outlineLines.join('\n');
+  const bodyDraftText = bodyParts.join('\n\n');
+  const explicitKeyword = (params.keyword || '').trim();
+  const keywordSync = syncArticleKeywordsPayload({
+    title: cleanTitle,
+    keyword: explicitKeyword || undefined,
+    outline: outlineText,
+    body: bodyDraftText,
+  });
+
   return {
     title: cleanTitle.slice(0, 80),
     videoUrl: cleanUrl,
-    outline: outlineLines.join('\n'),
-    bodyDraft: bodyParts.join('\n\n'),
-    keyword: (params.keyword || '').trim() || undefined,
+    outline: outlineText,
+    bodyDraft: bodyDraftText,
+    keyword: explicitKeyword || keywordSync.keyword || undefined,
+    keywords: keywordSync.keywords,
     metaDescription: cleanCaption ? cleanCaption.replace(/#\S+/g, '').trim().slice(0, 120) : undefined,
     cta: cleanCta || undefined,
     productId: params.productId || undefined,
