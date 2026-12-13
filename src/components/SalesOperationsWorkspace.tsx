@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { getSupabase } from '../lib/supabaseClient';
+import { getSupabase, getAuthHeaders } from '../lib/supabaseClient';
 import { getViewCache, setViewCache } from '../utils/viewDataCache';
 import { InlineDeleteButton } from './InlineDeleteButton';
 import { ManagedContract, ManagedInvoice } from '../types/matrix';
@@ -579,7 +579,21 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, initialOpsTab, 
           await executeDealWonAutomation(String(d.id));
         }
       }
-      setNotice('契約ステータスを「締結済み」に更新し、顧客台帳を「契約中」へ同期しました。');
+      try {
+        const headers = await getAuthHeaders();
+        await fetch('/api/crm/stage-transition', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...headers },
+          body: JSON.stringify({
+            tableKey: 'customer_contracts',
+            recordId: String(record.id),
+            newStatus: 'signed',
+          }),
+        });
+      } catch (transitionErr) {
+        console.warn('Contract signed downstream transition warning:', transitionErr);
+      }
+      setNotice('契約ステータスを「締結済み」に更新し、顧客台帳・請求下書き・顧問支援・契約後自動配信を連携しました。');
     }
     if(activeOpsTab==='invoices' && status==='paid') {
       const paidDate = updatePayload.paid_at || record.paid_at || localDateString();

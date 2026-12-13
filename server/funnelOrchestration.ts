@@ -16,6 +16,12 @@ import {
   type ManualReplyEvidence,
   type OutboxStopCandidate,
 } from '../src/utils/stepDeliveryStopPolicy.js';
+import {
+  buildDealStageDocumentDraftMeta,
+  isContractSignedStatus,
+  resolveAutoDocumentTypeForDealStage,
+  shouldAutoCreateLeadFromInboundEmail,
+} from '../src/utils/pipelineHandoff.js';
 
 export interface ContactLineEmailEligibility {
   hasLineDeliverable: boolean;
@@ -851,3 +857,585 @@ export async function stopQueuedAutoEducationJobsForManualRepliedContacts(
     return { checkedCount: 0, stoppedCount: 0 };
   }
 }
+
+function getTodayIsoJst(): string {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tokyo' }).format(new Date());
+}
+
+function getDefaultDueIsoDate(): string {
+  const now = new Date();
+  const nextMonthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 2, 0));
+  return nextMonthEnd.toISOString().slice(0, 10);
+}
+
+/**
+ * LINE受信テキストメッセージ時に、まだリードが未登録の連絡先・友だちについてリードを自動作成する（冪等）。
+ */
+export async function ensureLeadFromLineInboundMessage(
+  db: SupabaseClient,
+  params: {
+    lineUserId: string;
+    messageText?: string | null;
+    ownerId?: string | null;
+  },
+): Promise<{ created: boolean; leadId: string | null; contactId: string | null }> {
+  const lineUserId = String(params.lineUserId || '').trim();
+  const ownerId = String(params.ownerId || '').trim();
+  if (!lineUserId || !ownerId) {
+    return { created: false, leadId: null, contactId: null };
+  }
+
+  try {
+    let contactQuery = db
+      .from('contacts')
+      .select('id, company_id, full_name, owner_id')
+      .eq('line_user_id', lineUserId)
+      .order('created_at', { ascending: false })
+      .limit(1);
+    const { data: contactRows } = await contactQuery;
+    let contact = contactRows?.[0] || null;
+
+    if (!contact) {
+      const { data: friendRow } = await db
+        .from('line_friends')
+        .select('display_name, contact_id')
+        .eq('line_user_id', lineUserId)
+        .maybeSingle();
+
+      if (friendRow?.contact_id) {
+        const { data: linkedContact } = await db
+          .from('contacts')
+          .select('id, company_id, full_name, owner_id')
+          .eq('id', friendRow.contact_id)
+          .maybeSingle();
+        if (linkedContact) contact = linkedContact;
+      }
+
+      if (!contact) {
+        const displayName =
+          String(friendRow?.display_name || '').trim() || `LINE友だち (${lineUserId.slice(0, 8)})`;
+        const { data: createdContact } = await db
+          .from('contacts')
+          .insert({
+            owner_id: ownerId,
+            full_name: displayName,
+            line_user_id: lineUserId,
+            source: 'LINE友だち',
+          })
+          .select('id, company_id, full_name, owner_id')
+          .single();
+        if (createdContact) {
+          contact = createdContact;
+          await db
+            .from('line_friends')
+            .update({ contact_id: createdContact.id })
+            .eq('line_user_id', lineUserId)
+            .is('contact_id', null);
+        }
+      }
+    }
+
+    if (!contact?.id) {
+      return { created: false, leadId: null, contactId: null };
+    }
+
+    const { data: existingLead } = await db
+      .from('leads')
+      .select('id')
+      .eq('contact_id', contact.id)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (existingLead?.id) {
+      return { created: false, leadId: String(existingLead.id), contactId: String(contact.id) };
+    }
+
+    const snippet = String(params.messageText || '').trim().slice(0, 300);
+    const { data: createdLead, error: leadErr } = await db
+      .from('leads')
+      .insert({
+        owner_id: contact.owner_id || ownerId,
+        contact_id: contact.id,
+        company_id: contact.company_id || null,
+        status: '新規',
+        source: 'LINE反響',
+        service_type: 'LINEメッセージ',
+        priority_channel: 'line',
+        notes: snippet ? `LINE受信メッセージより自動登録: ${snippet}` : 'LINE受信メッセージより自動登録',
+      })
+      .select('id')
+      .single();
+
+    if (leadErr || !createdLead) {
+      return { created: false, leadId: null, contactId: String(contact.id) };
+    }
+
+    return { created: true, leadId: String(createdLead.id), contactId: String(contact.id) };
+  } catch (err) {
+    console.warn('[FunnelOrchestration] ensureLeadFromLineInboundMessage warning:', err);
+    return { created: false, leadId: null, contactId: null };
+  }
+}
+
+/**
+ * 通常の受信メール（TimeRex・noreply・自社送信を除外）から連絡先・リードを自動登録する（冪等）。
+ */
+export async function ensureLeadFromInboundEmail(
+  db: SupabaseClient,
+  params: {
+    fromRaw: string;
+    subject?: string | null;
+    textBody?: string | null;
+    ownerId?: string | null;
+    ownerEmail?: string | null;
+    inboxMessageId?: string | null;
+  },
+): Promise<{ created: boolean; leadId: string | null; contactId: string | null }> {
+  const ownerId = String(params.ownerId || '').trim();
+  if (!ownerId) return { created: false, leadId: null, contactId: null };
+
+  const decision = shouldAutoCreateLeadFromInboundEmail({
+    fromRaw: params.fromRaw,
+    subject: params.subject,
+    textBody: params.textBody,
+    ownerEmail: params.ownerEmail,
+  });
+  if (!decision.shouldCreate) {
+    return { created: false, leadId: null, contactId: null };
+  }
+
+  try {
+    const { data: matchedContacts } = await db
+      .from('contacts')
+      .select('id, company_id, full_name, owner_id')
+      .ilike('email', decision.email)
+      .order('created_at', { ascending: false })
+      .limit(1);
+
+    let contact = matchedContacts?.[0] || null;
+
+    if (!contact) {
+      const { data: createdContact } = await db
+        .from('contacts')
+        .insert({
+          owner_id: ownerId,
+          full_name: decision.displayName,
+          email: decision.email,
+          source: 'メール反響',
+        })
+        .select('id, company_id, full_name, owner_id')
+        .single();
+      if (createdContact) {
+        contact = createdContact;
+      }
+    }
+
+    if (!contact?.id) {
+      return { created: false, leadId: null, contactId: null };
+    }
+
+    if (params.inboxMessageId) {
+      await db
+        .from('email_inbox_messages')
+        .update({ contact_id: contact.id })
+        .eq('id', params.inboxMessageId)
+        .is('contact_id', null);
+    }
+
+    const { data: existingLead } = await db
+      .from('leads')
+      .select('id')
+      .eq('contact_id', contact.id)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (existingLead?.id) {
+      return { created: false, leadId: String(existingLead.id), contactId: String(contact.id) };
+    }
+
+    const subjectSnippet = String(params.subject || '').trim().slice(0, 120);
+    const bodySnippet = String(params.textBody || '').replace(/\s+/g, ' ').trim().slice(0, 240);
+    const { data: createdLead, error: leadErr } = await db
+      .from('leads')
+      .insert({
+        owner_id: contact.owner_id || ownerId,
+        contact_id: contact.id,
+        company_id: contact.company_id || null,
+        status: '新規',
+        source: 'メール反響',
+        service_type: subjectSnippet || 'メール問い合わせ',
+        priority_channel: 'email',
+        notes: [
+          '受信メールより自動登録',
+          subjectSnippet ? `件名: ${subjectSnippet}` : '',
+          bodySnippet ? `概要: ${bodySnippet}` : '',
+        ]
+          .filter(Boolean)
+          .join(' / '),
+      })
+      .select('id')
+      .single();
+
+    if (leadErr || !createdLead) {
+      return { created: false, leadId: null, contactId: String(contact.id) };
+    }
+
+    return { created: true, leadId: String(createdLead.id), contactId: String(contact.id) };
+  } catch (err) {
+    console.warn('[FunnelOrchestration] ensureLeadFromInboundEmail warning:', err);
+    return { created: false, leadId: null, contactId: null };
+  }
+}
+
+/**
+ * 商談が進行ステージへ進んだ際、対応する重要書類（提案書・見積書・契約書）の下書きを自動作成する（冪等）。
+ */
+export async function ensureDocumentDraftForDealProgression(
+  db: SupabaseClient,
+  params: {
+    dealId: string;
+    nextStatus: string;
+    ownerId?: string | null;
+  },
+): Promise<{ created: boolean; documentId: string | null; documentType: string | null }> {
+  const dealId = String(params.dealId || '').trim();
+  const docType = resolveAutoDocumentTypeForDealStage(params.nextStatus);
+  if (!dealId || !docType) {
+    return { created: false, documentId: null, documentType: docType };
+  }
+
+  try {
+    const { data: deal } = await db
+      .from('deals')
+      .select('id, owner_id, company_id, lead_id, proposal_plan_name, total_amount, proposal_status')
+      .eq('id', dealId)
+      .maybeSingle();
+    if (!deal) {
+      return { created: false, documentId: null, documentType: docType };
+    }
+
+    const resolvedOwnerId = String(deal.owner_id || params.ownerId || '').trim();
+    if (!resolvedOwnerId) {
+      return { created: false, documentId: null, documentType: docType };
+    }
+
+    const { data: existingDoc } = await db
+      .from('customer_documents')
+      .select('id')
+      .eq('deal_id', dealId)
+      .eq('document_type', docType)
+      .neq('status', 'archived')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (existingDoc?.id) {
+      return { created: false, documentId: String(existingDoc.id), documentType: docType };
+    }
+
+    let companyName = '';
+    if (deal.company_id) {
+      const { data: comp } = await db
+        .from('companies')
+        .select('company_name')
+        .eq('id', deal.company_id)
+        .maybeSingle();
+      companyName = String(comp?.company_name || '').trim();
+    }
+
+    let contactId: string | null = null;
+    let contactName = '';
+    if (deal.lead_id) {
+      const { data: leadRow } = await db
+        .from('leads')
+        .select('contact_id')
+        .eq('id', deal.lead_id)
+        .maybeSingle();
+      if (leadRow?.contact_id) contactId = String(leadRow.contact_id);
+    }
+    if (!contactId && deal.company_id) {
+      const { data: cRow } = await db
+        .from('contacts')
+        .select('id, full_name')
+        .eq('company_id', deal.company_id)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (cRow?.id) {
+        contactId = String(cRow.id);
+        contactName = String(cRow.full_name || '').trim();
+      }
+    } else if (contactId) {
+      const { data: cRow } = await db
+        .from('contacts')
+        .select('full_name')
+        .eq('id', contactId)
+        .maybeSingle();
+      contactName = String(cRow?.full_name || '').trim();
+    }
+
+    const meta = buildDealStageDocumentDraftMeta({
+      documentType: docType,
+      dealName: deal.proposal_plan_name || 'ご提案案件',
+      companyName,
+      contactName,
+      amount: deal.total_amount == null ? null : Number(deal.total_amount),
+      stageName: params.nextStatus,
+    });
+
+    const { data: createdDoc, error: insertErr } = await db
+      .from('customer_documents')
+      .insert({
+        owner_id: resolvedOwnerId,
+        document_type: docType,
+        title: meta.title,
+        status: 'draft',
+        body_html: meta.bodyHtml,
+        company_id: deal.company_id || null,
+        contact_id: contactId,
+        lead_id: deal.lead_id || null,
+        deal_id: dealId,
+      })
+      .select('id')
+      .single();
+
+    if (insertErr || !createdDoc) {
+      return { created: false, documentId: null, documentType: docType };
+    }
+
+    return { created: true, documentId: String(createdDoc.id), documentType: docType };
+  } catch (err) {
+    console.warn('[FunnelOrchestration] ensureDocumentDraftForDealProgression warning:', err);
+    return { created: false, documentId: null, documentType: docType };
+  }
+}
+
+/**
+ * 契約が締結（signed）された際、請求下書き・顧問支援レコード・顧客台帳の登録および配信用連絡先解決を冪等に行う。
+ */
+export async function ensureContractSignedDownstream(
+  db: SupabaseClient,
+  params: {
+    contractId: string;
+    status?: string | null;
+    ownerId?: string | null;
+  },
+): Promise<{
+  invoiceCreated: boolean;
+  invoiceId: string | null;
+  engagementCreated: boolean;
+  engagementId: string | null;
+  contactId: string | null;
+  ownerId: string | null;
+}> {
+  const contractId = String(params.contractId || '').trim();
+  if (!contractId) {
+    return {
+      invoiceCreated: false,
+      invoiceId: null,
+      engagementCreated: false,
+      engagementId: null,
+      contactId: null,
+      ownerId: null,
+    };
+  }
+
+  try {
+    const { data: contract } = await db
+      .from('customer_contracts')
+      .select('*')
+      .eq('id', contractId)
+      .maybeSingle();
+
+    if (!contract) {
+      return {
+        invoiceCreated: false,
+        invoiceId: null,
+        engagementCreated: false,
+        engagementId: null,
+        contactId: null,
+        ownerId: null,
+      };
+    }
+
+    const effectiveStatus = String(params.status || contract.status || '').trim();
+    if (!isContractSignedStatus(effectiveStatus)) {
+      return {
+        invoiceCreated: false,
+        invoiceId: null,
+        engagementCreated: false,
+        engagementId: null,
+        contactId: contract.contact_id ? String(contract.contact_id) : null,
+        ownerId: contract.owner_id ? String(contract.owner_id) : null,
+      };
+    }
+
+    const resolvedOwnerId = String(contract.owner_id || params.ownerId || '').trim();
+    if (!resolvedOwnerId) {
+      return {
+        invoiceCreated: false,
+        invoiceId: null,
+        engagementCreated: false,
+        engagementId: null,
+        contactId: null,
+        ownerId: null,
+      };
+    }
+
+    let resolvedContactId: string | null = contract.contact_id ? String(contract.contact_id) : null;
+    if (!resolvedContactId && contract.deal_id) {
+      const { data: dealRow } = await db
+        .from('deals')
+        .select('lead_id')
+        .eq('id', contract.deal_id)
+        .maybeSingle();
+      if (dealRow?.lead_id) {
+        const { data: leadRow } = await db
+          .from('leads')
+          .select('contact_id')
+          .eq('id', dealRow.lead_id)
+          .maybeSingle();
+        if (leadRow?.contact_id) resolvedContactId = String(leadRow.contact_id);
+      }
+    }
+    if (!resolvedContactId && contract.company_id) {
+      const { data: contactRow } = await db
+        .from('contacts')
+        .select('id')
+        .eq('company_id', contract.company_id)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (contactRow?.id) resolvedContactId = String(contactRow.id);
+    }
+
+    if (contract.company_id) {
+      const nowIso = new Date().toISOString();
+      const { data: existingCustomer } = await db
+        .from('customers')
+        .select('id, contract_status')
+        .eq('company_id', contract.company_id)
+        .maybeSingle();
+      if (!existingCustomer) {
+        await db.from('customers').insert({
+          company_id: contract.company_id,
+          contract_status: '契約中',
+          contract_start_date: contract.start_date || getTodayIsoJst(),
+          memo: `契約「${contract.title || '契約書'}」締結に伴い自動登録`,
+          last_updated_at: nowIso,
+        });
+      } else if (!existingCustomer.contract_status || existingCustomer.contract_status === '申込済み') {
+        await db
+          .from('customers')
+          .update({ contract_status: '契約中', last_updated_at: nowIso })
+          .eq('id', existingCustomer.id);
+      }
+    }
+
+    // 1. 請求下書きを冪等生成
+    let invoiceCreated = false;
+    let invoiceId: string | null = null;
+    const { data: existingInv } = await db
+      .from('customer_invoices')
+      .select('id')
+      .eq('contract_id', contractId)
+      .neq('status', 'canceled')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (existingInv?.id) {
+      invoiceId = String(existingInv.id);
+    } else {
+      const baseAmount = Math.max(0, Number(contract.amount || 0));
+      const taxAmount = Math.floor(baseAmount * 0.1);
+      const todayIso = getTodayIsoJst();
+      const invNum = `INV-${todayIso.replace(/-/g, '')}-${contractId.replace(/-/g, '').slice(0, 4).toUpperCase()}`;
+      const { data: createdInv } = await db
+        .from('customer_invoices')
+        .insert({
+          owner_id: resolvedOwnerId,
+          invoice_number: invNum,
+          title: `${contract.title || 'ご契約'} ご請求`,
+          recipient_name: contract.counterparty_name || null,
+          status: 'draft',
+          company_id: contract.company_id || null,
+          contact_id: resolvedContactId,
+          contract_id: contractId,
+          product_id: contract.product_id || null,
+          amount: baseAmount,
+          tax_amount: taxAmount,
+          issue_date: todayIso,
+          due_date: getDefaultDueIsoDate(),
+          notes: '契約締結に伴い請求下書きを自動生成',
+        })
+        .select('id')
+        .single();
+      if (createdInv?.id) {
+        invoiceId = String(createdInv.id);
+        invoiceCreated = true;
+      }
+    }
+
+    // 2. 顧問・導入支援レコードを冪等生成
+    let engagementCreated = false;
+    let engagementId: string | null = null;
+    const { data: existingEng } = await db
+      .from('customer_service_engagements')
+      .select('id')
+      .eq('contract_id', contractId)
+      .neq('status', 'canceled')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (existingEng?.id) {
+      engagementId = String(existingEng.id);
+    } else {
+      const serviceType =
+        contract.contract_type === 'implementation_support' ? 'implementation_support' : 'retainer';
+      const { data: createdEng } = await db
+        .from('customer_service_engagements')
+        .insert({
+          owner_id: resolvedOwnerId,
+          company_id: contract.company_id || null,
+          contact_id: resolvedContactId,
+          contract_id: contractId,
+          service_type: serviceType,
+          title: `${contract.title || '顧問・伴走支援'} 支援計画`,
+          status: 'active',
+          milestone_data: [],
+          support_details: { autoCreatedOnContractSigned: true },
+          notes: '契約締結に伴い支援プロジェクトを自動生成',
+        })
+        .select('id')
+        .single();
+      if (createdEng?.id) {
+        engagementId = String(createdEng.id);
+        engagementCreated = true;
+      }
+    }
+
+    return {
+      invoiceCreated,
+      invoiceId,
+      engagementCreated,
+      engagementId,
+      contactId: resolvedContactId,
+      ownerId: resolvedOwnerId,
+    };
+  } catch (err) {
+    console.warn('[FunnelOrchestration] ensureContractSignedDownstream warning:', err);
+    return {
+      invoiceCreated: false,
+      invoiceId: null,
+      engagementCreated: false,
+      engagementId: null,
+      contactId: null,
+      ownerId: null,
+    };
+  }
+}
+

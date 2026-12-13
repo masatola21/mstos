@@ -23,8 +23,8 @@ export const tabLoaders = {
   MarketingLeadListHub: () => import('../components/marketing/MarketingLeadListHub'),
   SalesPipelineHub: () => import('../components/sales/SalesPipelineHub'),
   ProductProjectHub: () => import('../components/matrix/ProductProjectHub'),
-  CategoryHubView: () => import('../components/matrix/CategoryHubView'),
-  AiPresetsAutomationsHub: () => import('../components/matrix/AiPresetsAutomationsHub'),
+  AutomationView: () => import('../components/matrix/AutomationView'),
+  MaterialsUnifiedHub: () => import('../components/materials/MaterialsUnifiedHub'),
   IntegratedCalendarWorkspace: () => import('../components/calendar/IntegratedCalendarWorkspace'),
   UnifiedInboxView: () => import('../components/inbox/UnifiedInboxView'),
   ChatView: () => import('../components/ai-president/ChatView'),
@@ -59,9 +59,8 @@ const TAB_TO_LOADER_KEYS: Record<string, Array<keyof typeof tabLoaders>> = {
   products: ['TableManager'],
   product_hub: ['ProductProjectHub'],
   ai_projects: ['ProductProjectHub'],
-  ai_presets: ['AiPresetsAutomationsHub'],
-  automations: ['AiPresetsAutomationsHub'],
-  category_hub: ['CategoryHubView'],
+  automations: ['AutomationView'],
+  materials_hub: ['MaterialsUnifiedHub'],
   muse_integration: ['MuseIntegrationView'],
 };
 

@@ -106,6 +106,10 @@ import {
   cancelSupersededQueuedJobs,
   checkConsultationHumanReplyEligibility,
   computeContactEducationDelayShiftDays,
+  ensureContractSignedDownstream,
+  ensureDocumentDraftForDealProgression,
+  ensureLeadFromInboundEmail,
+  ensureLeadFromLineInboundMessage,
   getContactBranchTags,
   hasContactAlreadyProgressedBeyondNurturing,
   hasManualReplyEmailInOutbox,
@@ -114,6 +118,7 @@ import {
   stopQueuedAutoEducationJobsForContact,
   stopQueuedAutoEducationJobsForManualRepliedContacts,
 } from './server/funnelOrchestration.js';
+import { isContractSignedStatus } from './src/utils/pipelineHandoff.js';
 import {
   formatManualResumeErrorMarker,
   isAutomaticOutboxSourceType,
@@ -2327,7 +2332,7 @@ async function processLineInboxAndAutoReply(event: any, contact: any, eventId: s
     }
   }
 
-  // 4. 受信/送信履歴保存とタグ付与を並列で記録
+  // 4. 受信/送信履歴保存とタグ付与・未登録リード自動生成を並列で記録
   const postReplyTasks: Promise<any>[] = [];
   if (ownerId) {
     postReplyTasks.push(
@@ -2344,6 +2349,13 @@ async function processLineInboxAndAutoReply(event: any, contact: any, eventId: s
           received_at: receivedAt,
         }, { onConflict: 'owner_id,line_event_id,direction', ignoreDuplicates: true })
       ).catch((err) => console.warn('[LineAutoReply] Inbound message record warning:', err))
+    );
+    postReplyTasks.push(
+      ensureLeadFromLineInboundMessage(lineSupabase, {
+        lineUserId: userId,
+        messageText,
+        ownerId,
+      }).catch((err) => console.warn('[LineAutoReply] Auto lead creation warning:', err))
     );
   }
   if (sentOk && ownerId && lineMessage) {
@@ -4991,6 +5003,20 @@ app.post('/api/email/webhook', express.raw({ type: 'application/json', limit: '2
       } catch (timerexErr: any) {
         console.warn('[ResendWebhook] TimeRex auto-sync warning:', timerexErr?.message || timerexErr);
       }
+    } else if (isNew && !isIncomingTimeRex) {
+      try {
+        const webhookOwnerId = await resolveSystemOwnerId(integration.owner_id);
+        await ensureLeadFromInboundEmail(lineSupabase, {
+          fromRaw: rawFromForTimeRex,
+          subject: rawSubjForTimeRex,
+          textBody: rawBodyForTimeRex,
+          ownerId: webhookOwnerId,
+          ownerEmail: integration.inbound_address,
+          inboxMessageId: savedMessageId,
+        });
+      } catch (emailLeadErr: any) {
+        console.warn('[ResendWebhook] Auto lead creation warning:', emailLeadErr?.message || emailLeadErr);
+      }
     }
   }
 
@@ -5047,6 +5073,10 @@ app.use(
           forceEvenWithoutOutboxQuery: true,
         },
       );
+    },
+    onContractSigned: async ({ ownerId, contactId }) => {
+      if (!lineSupabase || !contactId) return;
+      await enqueueScenariosForContact(contactId, 'contract_signed', ownerId || undefined);
     },
   }),
 );
@@ -11836,7 +11866,18 @@ app.post('/api/crm/stage-transition', requireAuth, async (req, res) => {
   }
 
   try {
+    const authUser = (req as any).user as { id?: string } | undefined;
     const contactIds = new Set<string>();
+    let createdDocumentDraft: { created: boolean; documentId: string | null; documentType: string | null } | null = null;
+    let contractDownstream: {
+      invoiceCreated: boolean;
+      invoiceId: string | null;
+      engagementCreated: boolean;
+      engagementId: string | null;
+      contactId: string | null;
+      ownerId: string | null;
+    } | null = null;
+
     if (tableKey === 'leads') {
       const { data: leadRow } = await lineSupabase
         .from('leads')
@@ -11857,6 +11898,25 @@ app.post('/api/crm/stage-transition', requireAuth, async (req, res) => {
       if (contactIds.size === 0 && dealRow?.company_id) {
         const { data: contacts } = await lineSupabase.from('contacts').select('id').eq('company_id', dealRow.company_id).limit(5);
         (contacts || []).forEach((c: any) => contactIds.add(String(c.id)));
+      }
+      createdDocumentDraft = await ensureDocumentDraftForDealProgression(lineSupabase, {
+        dealId: recordId,
+        nextStatus: newStatus,
+        ownerId: authUser?.id || null,
+      });
+    } else if (tableKey === 'customer_contracts' && isContractSignedStatus(newStatus)) {
+      contractDownstream = await ensureContractSignedDownstream(lineSupabase, {
+        contractId: recordId,
+        status: newStatus,
+        ownerId: authUser?.id || null,
+      });
+      if (contractDownstream.contactId) {
+        contactIds.add(contractDownstream.contactId);
+        await enqueueScenariosForContact(
+          contractDownstream.contactId,
+          'contract_signed',
+          contractDownstream.ownerId || authUser?.id || undefined,
+        );
       }
     }
 
@@ -11890,7 +11950,13 @@ app.post('/api/crm/stage-transition', requireAuth, async (req, res) => {
       }
     }
 
-    return res.json({ success: true, contactCount: contactIds.size, cancelledJobs });
+    return res.json({
+      success: true,
+      contactCount: contactIds.size,
+      cancelledJobs,
+      createdDocumentDraft,
+      contractDownstream,
+    });
   } catch (err: any) {
     console.warn('[CRM/StageTransition] Warning:', err?.message || err);
     return res.status(500).json({ error: err?.message || 'ステージ連携に失敗しました。' });

@@ -25,7 +25,6 @@ const ChatView = React.lazy(() => tabLoaders.ChatView().then((m) => ({ default: 
 const KnowledgeHubView = React.lazy(() => tabLoaders.KnowledgeHubView().then((m) => ({ default: m.KnowledgeHubView })));
 const ProjectsView = React.lazy(() => import('./components/ai-president/ProjectsView').then((m) => ({ default: m.ProjectsView })));
 const TasksView = React.lazy(() => tabLoaders.TasksView().then((m) => ({ default: m.TasksView })));
-const PresetsView = React.lazy(() => import('./components/ai-president/PresetsView').then((m) => ({ default: m.PresetsView })));
 const CharacterEditor = React.lazy(() => import('./components/ai-president/CharacterEditor').then((m) => ({ default: m.CharacterEditor })));
 const UserProfileEditor = React.lazy(() => import('./components/ai-president/UserProfileEditor').then((m) => ({ default: m.UserProfileEditor })));
 const PlanRegistrationModal = React.lazy(() => import('./components/ai-president/PlanRegistrationModal').then((m) => ({ default: m.PlanRegistrationModal })));
@@ -34,18 +33,17 @@ const PricingSettingsModal = React.lazy(() => import('./components/ai-president/
 
 // Matrix & Universal Product Views
 const ProductHubView = React.lazy(() => import('./components/matrix/ProductHubView').then((m) => ({ default: m.ProductHubView })));
-const CategoryHubView = React.lazy(() => tabLoaders.CategoryHubView().then((m) => ({ default: m.CategoryHubView })));
 const CustomListManager = React.lazy(() => import('./components/matrix/CustomListManager').then((m) => ({ default: m.CustomListManager })));
 const SalesOperationsWorkspace = React.lazy(() => tabLoaders.SalesOperationsWorkspace().then((m) => ({ default: m.SalesOperationsWorkspace })));
 const CommunicationSendCenter = React.lazy(() => tabLoaders.CommunicationSendCenter().then((m) => ({ default: m.CommunicationSendCenter })));
-const AutomationView = React.lazy(() => import('./components/matrix/AutomationView').then((m) => ({ default: m.AutomationView })));
+const AutomationView = React.lazy(() => tabLoaders.AutomationView().then((m) => ({ default: m.AutomationView })));
 const DocumentTemplateView = React.lazy(() => tabLoaders.DocumentTemplateView().then((m) => ({ default: m.DocumentTemplateView })));
 const MarketingAutomationPrototypeView = React.lazy(() => tabLoaders.MarketingAutomationPrototypeView().then((m) => ({ default: m.MarketingAutomationPrototypeView })));
 const AIAcquisitionOperationsView = React.lazy(() => tabLoaders.AIAcquisitionOperationsView().then((m) => ({ default: m.AIAcquisitionOperationsView })));
 const MarketingLeadListHub = React.lazy(() => tabLoaders.MarketingLeadListHub().then((m) => ({ default: m.MarketingLeadListHub })));
 const SalesPipelineHub = React.lazy(() => tabLoaders.SalesPipelineHub().then((m) => ({ default: m.SalesPipelineHub })));
 const ProductProjectHub = React.lazy(() => tabLoaders.ProductProjectHub().then((m) => ({ default: m.ProductProjectHub })));
-const AiPresetsAutomationsHub = React.lazy(() => tabLoaders.AiPresetsAutomationsHub().then((m) => ({ default: m.AiPresetsAutomationsHub })));
+const MaterialsUnifiedHub = React.lazy(() => tabLoaders.MaterialsUnifiedHub().then((m) => ({ default: m.MaterialsUnifiedHub })));
 const ContactsLineHub = React.lazy(() => import('./components/ContactsLineHub').then((m) => ({ default: m.ContactsLineHub })));
 const IntegratedCalendarWorkspace = React.lazy(() => tabLoaders.IntegratedCalendarWorkspace().then((m) => ({ default: m.IntegratedCalendarWorkspace })));
 const UnifiedInboxView = React.lazy(() => tabLoaders.UnifiedInboxView().then((m) => ({ default: m.UnifiedInboxView })));
@@ -293,6 +291,7 @@ function AppContent() {
       case 'deals': return '商談一覧';
       case 'customers': return '顧客台帳';
       case 'document_templates': return '重要書類・見積・契約';
+      case 'materials_hub': return '資料・成果物ハブ';
       case 'customer_operations': return '支援案件・契約・請求';
       case 'mst_diagnoses': return 'フォーム作成・配布資料';
       case 'contacts': return '連絡先・LINE友だち';
@@ -305,7 +304,7 @@ function AppContent() {
     }
   };
 
-  const [customerWorkspaceContext, setCustomerWorkspaceContext] = useState<{ companyId?: string; leadId?: string; dealId?: string; section?: 'forms' | 'diagnoses' | 'answers' | 'materials'; opsTab?: 'contracts' | 'invoices' | 'services'; supportSection?: 'overview' | 'meetings' | 'tasks' | 'delivery'; documentType?: 'invoice' | 'proposal' | 'estimate' | 'contract' | 'monthly_report'; documentId?: string; docView?: 'list' | 'editor'; sendKind?: 'document'|'form'|'diagnosis'|'deal'|'customer_meeting'|'announcement'; formId?: string; contactId?: string } | undefined>(initialRoute.customerWorkspaceContext as any);
+  const [customerWorkspaceContext, setCustomerWorkspaceContext] = useState<{ companyId?: string; leadId?: string; dealId?: string; section?: 'forms' | 'diagnoses' | 'answers' | 'materials'; materialsSection?: 'assets' | 'public_pdf' | 'knowledge' | 'templates' | 'snippets'; opsTab?: 'contracts' | 'invoices' | 'services'; supportSection?: 'overview' | 'meetings' | 'tasks' | 'delivery'; documentType?: 'invoice' | 'proposal' | 'estimate' | 'contract' | 'monthly_report'; documentId?: string; docView?: 'list' | 'editor'; sendKind?: 'document'|'form'|'diagnosis'|'deal'|'customer_meeting'|'announcement'; formId?: string; contactId?: string } | undefined>(initialRoute.customerWorkspaceContext as any);
   const [lineInboxContact, setLineInboxContact] = useState<{ contactId: string; lineUserId: string } | undefined>();
   const [inboxTargetChannel, setInboxTargetChannel] = useState<'line' | 'email' | 'forms' | undefined>(initialRoute.inboxTargetChannel);
   const [acquisitionTargetTab, setAcquisitionTargetTab] = useState<string | undefined>(initialRoute.acquisitionTargetTab);
@@ -3366,17 +3365,39 @@ function AppContent() {
           />
         )}
 
-        {currentTab === 'category_hub' && (
-          <CategoryHubView
+        {currentTab === 'materials_hub' && (
+          <MaterialsUnifiedHub
+            initialSection={customerWorkspaceContext?.materialsSection}
             products={products}
-            contracts={contracts}
-            invoices={invoices}
-            tools={tools}
-            tasks={tasks}
-            projects={projects}
-            approvals={approvals}
-            topGoal={topGoal}
-            onNavigateTab={(tab) => handleNavigateWorkspaceTab(tab)}
+            userId={user?.id}
+            knowledgeItems={knowledgeItems}
+            selectedKnowledgeItemId={selectedKnowledgeItemId}
+            onSaveKnowledge={handleSaveKnowledgeItem}
+            onDeleteKnowledge={handleDeleteKnowledgeItem}
+            onSyncOfficialKnowledge={handleSyncOfficialKnowledge}
+            onUploadKnowledgeAttachment={handleUploadKnowledgeAttachment}
+            onDownloadKnowledgeAttachment={handleDownloadKnowledgeAttachment}
+            onDeleteKnowledgeAttachment={handleRemoveKnowledgeAttachment}
+            onNavigateTab={(tab, options) => handleNavigateWorkspaceTab(tab, options)}
+            onEditDocument={(doc) => {
+              handleNavigateWorkspaceTab('document_templates', {
+                context: {
+                  companyId: doc.company_id || undefined,
+                  leadId: doc.lead_id || undefined,
+                  dealId: doc.deal_id || undefined,
+                  documentId: doc.id,
+                  docView: 'editor' as const,
+                },
+              });
+            }}
+            onCreateNewDocument={() => {
+              handleNavigateWorkspaceTab('document_templates', {
+                context: { docView: 'editor' as const },
+              });
+            }}
+            onOpenSendDocument={(companyId, documentId) => {
+              openSendDrawer({ kind: 'document', companyId, documentId });
+            }}
           />
         )}
 
@@ -3713,35 +3734,8 @@ function AppContent() {
           />
         )}
 
-        {(currentTab === 'ai_presets' || currentTab === 'automations') && (
-          <AiPresetsAutomationsHub
-            activeTab={currentTab === 'automations' ? 'automations' : 'ai_presets'}
-            onTabChange={(tab) => handleNavigateWorkspaceTab(tab)}
-            characters={characters}
-            activeCharacterId={activeCharacterId}
-            activeWorkModeId={activeWorkModeId}
-            onSelectCharacter={(id) => {
-              handleSelectChatCharacter(id);
-              handleNavigateWorkspaceTab('ai_chat');
-            }}
-            onSelectWorkMode={(id) => {
-              if (id === 'president') handleSelectChatCharacter('preset-ceo');
-              else handleSelectWorkMode(id);
-              handleNavigateWorkspaceTab('ai_chat');
-            }}
-            onCreateCharacter={handleCreateNewCharacter}
-            onEditCharacter={(id) => {
-              setEditingCharacterId(id);
-              openModalWithHistory('character_editor');
-            }}
-            roleOverrides={aiModelSettings.roleOverrides}
-            defaultModelSetting={aiModelSettings.defaultSetting}
-            onEditRole={(roleId) => {
-              setEditingRoleId(roleId);
-              if (roleId) openModalWithHistory('role_editor');
-            }}
-            onOpenModelSettings={() => openModalWithHistory('model_settings')}
-            onDeleteCharacter={handleDeleteCharacter}
+        {currentTab === 'automations' && (
+          <AutomationView
             automations={automations}
             activityLogs={activityLogs}
             onUpdateAutomation={handleUpdateAutomation}

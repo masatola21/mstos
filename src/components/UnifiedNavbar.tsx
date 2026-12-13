@@ -37,10 +37,10 @@ export type UnifiedNavTab =
   | 'custom_lists'
   | 'customer_operations'
   | 'document_templates'
+  | 'materials_hub'
   | TableKey
   // AIプロダクト設計
   | 'product_hub'
-  | 'category_hub'
   // 経営・AI社長
   | 'automations'
   // AI President
@@ -49,7 +49,6 @@ export type UnifiedNavTab =
   | 'ai_projects'
   | 'ai_tasks'
   | 'ai_approvals'
-  | 'ai_presets'
   | 'ai_knowledge'
   | 'muse_integration';
 
@@ -83,7 +82,6 @@ export const UnifiedNavbar: React.FC<UnifiedNavbarProps> = ({
     if (
       currentTab === 'ai_dashboard' ||
       currentTab === 'ai_chat' ||
-      currentTab === 'ai_presets' ||
       currentTab === 'ai_knowledge' ||
       currentTab === 'automations' ||
       currentTab === 'muse_integration'
@@ -93,7 +91,6 @@ export const UnifiedNavbar: React.FC<UnifiedNavbarProps> = ({
     if (currentTab === 'customer_operations') return 'mst';
     if (
       currentTab === 'product_hub' ||
-      currentTab === 'category_hub' ||
       currentTab === 'ai_projects' ||
       currentTab === 'ai_tasks' ||
       currentTab === 'ai_approvals'
@@ -243,7 +240,7 @@ export const UnifiedNavbar: React.FC<UnifiedNavbarProps> = ({
               { id: 'communications', label: '対話・受信', items: (['inbox_hub'] as UnifiedNavTab[]) },
               { id: 'acquisition', label: '集客・開拓', items: (['ai_acquisition', 'marketing_automation', 'prospects', 'contacts'] as UnifiedNavTab[]) },
               { id: 'pipeline', label: '反響・商談', items: (['leads', 'deals', 'mst_diagnoses'] as UnifiedNavTab[]) },
-              { id: 'contracts', label: '書類・契約', items: (['document_templates'] as UnifiedNavTab[]) },
+              { id: 'contracts', label: '書類・契約', items: (['document_templates', 'materials_hub'] as UnifiedNavTab[]) },
               { id: 'customers', label: '顧客・支援', items: (['customers', 'customer_operations', 'products', 'companies'] as UnifiedNavTab[]) },
               { id: 'management', label: '管理・配信設定', items: (['ai_knowledge', 'deal_invitations', 'customer_meeting_invitations', 'custom_lists'] as UnifiedNavTab[]) },
             ];
@@ -265,6 +262,7 @@ export const UnifiedNavbar: React.FC<UnifiedNavbarProps> = ({
               if (tab === 'deals') return '商談一覧';
               if (tab === 'mst_diagnoses') return 'フォーム作成・配布資料';
               if (tab === 'document_templates') return '重要書類・見積・契約';
+              if (tab === 'materials_hub') return '📁 資料・成果物ハブ';
               if (tab === 'customers') return '契約顧客台帳';
               if (tab === 'customer_operations') return '契約・請求・顧問支援';
               if (tab === 'products') return '商品台帳';
@@ -341,17 +339,6 @@ export const UnifiedNavbar: React.FC<UnifiedNavbarProps> = ({
                 📚 社内ナレッジ（AI参照）
               </button>
 
-              <button
-                onClick={() => onTabChange('ai_presets')}
-                className={`px-3 py-1.5 rounded-lg whitespace-nowrap transition-colors flex items-center gap-1.5 ${
-                  currentTab === 'ai_presets'
-                    ? 'bg-purple-600 text-white font-semibold shadow-sm'
-                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
-                }`}
-              >
-                <Bot className="w-3.5 h-3.5" />
-                <span>専門AI一覧</span>
-              </button>
               <button
                 onClick={() => onTabChange('automations')}
                 className={`px-3 py-1.5 rounded-lg whitespace-nowrap transition-colors flex items-center gap-1.5 ${currentTab === 'automations' ? 'bg-purple-600 text-white font-semibold shadow-sm' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'}`}

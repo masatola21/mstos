@@ -34,14 +34,13 @@ const VALID_WORKSPACE_TABS = new Set<string>([
   'deals',
   'customers',
   'product_hub',
-  'category_hub',
+  'materials_hub',
   'automations',
   'ai_dashboard',
   'ai_chat',
   'ai_projects',
   'ai_tasks',
   'ai_approvals',
-  'ai_presets',
   'ai_knowledge',
   'muse_integration',
 ]);
@@ -52,6 +51,8 @@ export function normalizeWorkspaceTab(rawTab: string | null | undefined): Unifie
   if (!trimmed) return null;
   if (trimmed === 'ai_dashboard') return 'mst_dashboard';
   if (trimmed === 'diagnoses') return 'mst_diagnoses';
+  if (trimmed === 'category_hub') return 'product_hub';
+  if (trimmed === 'ai_presets') return 'automations';
   if (VALID_WORKSPACE_TABS.has(trimmed)) {
     return trimmed as UnifiedNavTab;
   }

@@ -81,6 +81,7 @@ const NAV_DESTINATIONS: NavDestination[] = [
   { tab: 'product_hub', title: '新規商品企画・プロジェクト開発', subtitle: '商品企画・開発プロジェクト管理', keywords: 'product project 商品 企画 プロジェクト', badge: '企画' },
   { tab: 'ai_chat', title: 'AI社長室・対話', subtitle: '経営壁打ち・事業相談AI', keywords: 'ai chat 社長 相談', badge: 'AI' },
   { tab: 'ai_knowledge', title: '社内ナレッジ保管庫', subtitle: 'AI参照ナレッジ・業務マニュアル', keywords: 'knowledge ナレッジ 知識 マニュアル', badge: '知識' },
+  { tab: 'materials_hub', title: '資料・成果物ハブ（統合）', subtitle: '成果物保管庫・配布PDF・ナレッジ・書類テンプレート・文例ストック統合入口', keywords: 'materials 資料 成果物 保管庫 pdf ナレッジ テンプレート 文例', badge: '資料' },
   { tab: 'muse_integration', title: 'Muse 連携API・承認キュー', subtitle: '外部AI連携キー・承認待ち下書き実行', keywords: 'muse claude api 連携 キュー キー', badge: 'API' },
   { action: 'profile', title: 'オーナー企業情報・作成者プロファイル', subtitle: '自社基本情報・AI記憶プロファイル設定', keywords: 'profile company オーナー 企業情報 設定 プロファイル', badge: '設定' },
 ];

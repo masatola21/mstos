@@ -92,9 +92,9 @@ function formatByteSize(bytes?: number | null): string {
 }
 
 export const MarketingAssetLibrary: React.FC<{
-  records: MarketingRecord[];
+  records?: MarketingRecord[];
   products: Product[];
-  onOpenRecord: (record: any) => void;
+  onOpenRecord?: (record: any) => void;
   userId?: string;
 }> = ({ products, userId }) => {
   const [assets, setAssets] = useState<MarketingAsset[]>([]);
@@ -110,15 +110,17 @@ export const MarketingAssetLibrary: React.FC<{
   const [migrationProgress, setMigrationProgress] = useState<MigrationProgress | null>(null);
   const [migrationResult, setMigrationResult] = useState<MigrationResult | null>(null);
 
-  // 削除確認モーダル用
+  // 削除確認モーダル & テキスト閲覧モーダル用
   const [confirmDeleteAsset, setConfirmDeleteAsset] = useState<MarketingAsset | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [previewTextAsset, setPreviewTextAsset] = useState<MarketingAsset | null>(null);
 
   // 表示モード（グリッド vs リスト）
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
 
   // フィルター & 検索
   const [selectedTypeFilter, setSelectedTypeFilter] = useState<string>('all');
+  const [selectedSourceFilter, setSelectedSourceFilter] = useState<'all' | 'muse' | 'manual'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedProductFilter, setSelectedProductFilter] = useState<string>('all');
 
@@ -126,7 +128,7 @@ export const MarketingAssetLibrary: React.FC<{
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // かんたん即時登録（Quick Upload）用ステート
-  const [uploadMode, setUploadMode] = useState<'file' | 'url'>('file');
+  const [uploadMode, setUploadMode] = useState<'file' | 'url' | 'text'>('file');
   const [isDragOver, setIsDragOver] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -137,6 +139,7 @@ export const MarketingAssetLibrary: React.FC<{
   const [status, setStatus] = useState<AssetStatus>('published');
   const [file, setFile] = useState<File | null>(null);
   const [externalUrl, setExternalUrl] = useState('');
+  const [contentText, setContentText] = useState('');
   const [strategyRecordId, setStrategyRecordId] = useState('');
   const [toolRecordId, setToolRecordId] = useState('');
   const [productId, setProductId] = useState('');
@@ -145,6 +148,13 @@ export const MarketingAssetLibrary: React.FC<{
   const copyAssetLink = async (asset: MarketingAsset) => {
     setError('');
     try {
+      if (asset.item_type === 'text' && !asset.external_url && !asset.storage_path) {
+        await navigator.clipboard.writeText(asset.content_text || '');
+        setCopiedId(asset.id);
+        setNotice(`「${asset.title}」の本文テキストをクリップボードにコピーしました。`);
+        setTimeout(() => setCopiedId(null), 2500);
+        return;
+      }
       const result = await getAssetShareUrl(asset);
       if (!result.url) {
         setError(result.error || '共有リンクを取得できませんでした。');
@@ -159,7 +169,7 @@ export const MarketingAssetLibrary: React.FC<{
       }
       setTimeout(() => setCopiedId(null), 2500);
     } catch {
-      setError('URLのコピーに失敗しました。');
+      setError('コピーに失敗しました。');
     }
   };
 
@@ -232,6 +242,7 @@ export const MarketingAssetLibrary: React.FC<{
     setStatus('published');
     setFile(null);
     setExternalUrl('');
+    setContentText('');
     setStrategyRecordId('');
     setToolRecordId('');
     setProductId('');
@@ -253,6 +264,10 @@ export const MarketingAssetLibrary: React.FC<{
       setError('URLリンクを入力してください。');
       return;
     }
+    if (uploadMode === 'text' && !contentText.trim()) {
+      setError('保管するテキスト・Markdown本文を入力してください。');
+      return;
+    }
 
     setSaving(true);
     setError('');
@@ -264,8 +279,9 @@ export const MarketingAssetLibrary: React.FC<{
           title: title.trim(),
           asset_type: assetType,
           status,
-          file: file || undefined,
-          external_url: externalUrl.trim() || undefined,
+          file: uploadMode === 'file' ? file || undefined : undefined,
+          external_url: uploadMode === 'url' ? externalUrl.trim() || undefined : undefined,
+          content_text: uploadMode === 'text' ? contentText.trim() || undefined : undefined,
           strategy_record_id: strategyRecordId || undefined,
           tool_record_id: toolRecordId || undefined,
           product_id: productId || undefined,
@@ -314,6 +330,10 @@ export const MarketingAssetLibrary: React.FC<{
 
   const openAsset = async (asset: MarketingAsset) => {
     setError('');
+    if (asset.item_type === 'text' || (!asset.storage_path && !asset.external_url && asset.content_text)) {
+      setPreviewTextAsset(asset);
+      return;
+    }
     try {
       const url = await getAssetViewUrl(asset);
       if (url) {
@@ -324,12 +344,27 @@ export const MarketingAssetLibrary: React.FC<{
         document.body.appendChild(a);
         a.click();
         a.remove();
+      } else if (asset.content_text) {
+        setPreviewTextAsset(asset);
       } else {
         setError('ファイルまたはリンクのURLを取得できませんでした。');
       }
     } catch (err: any) {
       setError(err.message || 'ファイルを開けませんでした。');
     }
+  };
+
+  const downloadTextAsset = (asset: MarketingAsset) => {
+    const body = asset.content_text || '';
+    const blob = new Blob([body], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = asset.file_name || `${asset.title.replace(/[\\/:*?"<>|]/g, '_')}.md`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleMigrateToSupabase = async () => {
@@ -396,6 +431,12 @@ export const MarketingAssetLibrary: React.FC<{
           return false;
         }
       }
+      if (selectedSourceFilter === 'muse' && asset.source_type !== 'muse') {
+        return false;
+      }
+      if (selectedSourceFilter === 'manual' && asset.source_type === 'muse') {
+        return false;
+      }
       if (selectedProductFilter !== 'all' && asset.product_id !== selectedProductFilter) {
         return false;
       }
@@ -405,11 +446,12 @@ export const MarketingAssetLibrary: React.FC<{
         const matchFileName = asset.file_name ? asset.file_name.toLowerCase().includes(q) : false;
         const matchNotes = asset.notes ? asset.notes.toLowerCase().includes(q) : false;
         const matchUrl = asset.external_url ? asset.external_url.toLowerCase().includes(q) : false;
-        if (!matchTitle && !matchFileName && !matchNotes && !matchUrl) return false;
+        const matchText = asset.content_text ? asset.content_text.toLowerCase().includes(q) : false;
+        if (!matchTitle && !matchFileName && !matchNotes && !matchUrl && !matchText) return false;
       }
       return true;
     });
-  }, [assets, selectedTypeFilter, selectedProductFilter, searchQuery]);
+  }, [assets, selectedTypeFilter, selectedSourceFilter, selectedProductFilter, searchQuery]);
 
   return (
     <section className="space-y-3.5 text-slate-800">
@@ -554,27 +596,45 @@ export const MarketingAssetLibrary: React.FC<{
               onClick={() => {
                 setUploadMode('file');
                 setExternalUrl('');
+                setContentText('');
               }}
-              className={`flex-1 py-1.5 px-3 rounded-lg transition flex items-center justify-center gap-1.5 cursor-pointer ${
+              className={`flex-1 py-1.5 px-2.5 rounded-lg transition flex items-center justify-center gap-1 cursor-pointer ${
                 uploadMode === 'file' ? 'bg-white text-purple-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <Upload className="h-3.5 w-3.5" />
-              ファイルを保存
+              ファイル
             </button>
             <button
               type="button"
               onClick={() => {
                 setUploadMode('url');
                 setFile(null);
+                setContentText('');
                 if (fileInputRef.current) fileInputRef.current.value = '';
               }}
-              className={`flex-1 py-1.5 px-3 rounded-lg transition flex items-center justify-center gap-1.5 cursor-pointer ${
+              className={`flex-1 py-1.5 px-2.5 rounded-lg transition flex items-center justify-center gap-1 cursor-pointer ${
                 uploadMode === 'url' ? 'bg-white text-purple-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <Link2 className="h-3.5 w-3.5" />
-              URLリンク登録
+              URLリンク
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setUploadMode('text');
+                setFile(null);
+                setExternalUrl('');
+                setAssetType('draft');
+                if (fileInputRef.current) fileInputRef.current.value = '';
+              }}
+              className={`flex-1 py-1.5 px-2.5 rounded-lg transition flex items-center justify-center gap-1 cursor-pointer ${
+                uploadMode === 'text' ? 'bg-white text-purple-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <FileText className="h-3.5 w-3.5" />
+              テキスト
             </button>
           </div>
 
@@ -688,6 +748,22 @@ export const MarketingAssetLibrary: React.FC<{
             </div>
           )}
 
+          {/* テキストモード */}
+          {uploadMode === 'text' && (
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-slate-700">
+                成果物テキスト・Markdown本文 <span className="text-rose-600">*</span>
+              </label>
+              <textarea
+                rows={5}
+                value={contentText}
+                onChange={(e) => setContentText(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-purple-500 focus:outline-none"
+                placeholder="構成案・LPコピー・動画台本・レポート本文などを直接保存できます"
+              />
+            </div>
+          )}
+
           {/* 資料名・用途 */}
           <div className="space-y-1">
             <label className="flex items-center justify-between text-xs font-semibold text-slate-700">
@@ -706,7 +782,11 @@ export const MarketingAssetLibrary: React.FC<{
           {/* メイン保存ボタン */}
           <button
             type="submit"
-            disabled={saving || !isDbReady || (uploadMode === 'file' ? !file : !externalUrl.trim())}
+            disabled={
+              saving ||
+              !isDbReady ||
+              (uploadMode === 'file' ? !file : uploadMode === 'url' ? !externalUrl.trim() : !contentText.trim())
+            }
             className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-purple-600 hover:bg-purple-700 p-3 text-xs font-bold text-white shadow-xs transition cursor-pointer disabled:opacity-40"
           >
             <Upload className="h-4 w-4" />
@@ -834,18 +914,28 @@ export const MarketingAssetLibrary: React.FC<{
               ))}
             </div>
 
-            {/* 検索・商品フィルター */}
-            <div className="grid gap-2 sm:grid-cols-2">
+            {/* 検索・生成元・商品フィルター */}
+            <div className="grid gap-2 sm:grid-cols-3">
               <div className="relative">
                 <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="資料名・ファイル名・メモ・URLで検索"
+                  placeholder="資料名・ファイル名・本文・URLで検索"
                   className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-8 pr-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-purple-500 focus:outline-none"
                 />
               </div>
+
+              <select
+                value={selectedSourceFilter}
+                onChange={(e) => setSelectedSourceFilter(e.target.value as 'all' | 'muse' | 'manual')}
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-purple-500 focus:outline-none"
+              >
+                <option value="all">すべての作成元</option>
+                <option value="muse">Muse自動登録のみ</option>
+                <option value="manual">手動登録のみ</option>
+              </select>
 
               <select
                 value={selectedProductFilter}
@@ -926,6 +1016,12 @@ export const MarketingAssetLibrary: React.FC<{
                         )}
 
                         <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px]">
+                          {asset.source_type === 'muse' && (
+                            <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-semibold bg-purple-50 text-purple-700 border border-purple-200">
+                              <Sparkles className="h-2.5 w-2.5" />
+                              Muse登録
+                            </span>
+                          )}
                           {asset.is_local ? (
                             <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-semibold bg-amber-100 text-amber-800 border border-amber-200">
                               <HardDrive className="h-2.5 w-2.5" />
@@ -935,6 +1031,11 @@ export const MarketingAssetLibrary: React.FC<{
                             <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                               <Cloud className="h-2.5 w-2.5" />
                               クラウド保管
+                            </span>
+                          ) : asset.item_type === 'text' ? (
+                            <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                              <FileText className="h-2.5 w-2.5" />
+                              テキスト成果物
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-semibold bg-sky-50 text-sky-700 border border-sky-200">
@@ -958,10 +1059,10 @@ export const MarketingAssetLibrary: React.FC<{
                               ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                               : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border border-slate-200'
                           }`}
-                          title={isFile ? '7日間有効な署名付きURLをコピー' : '共有リンクをクリップボードにコピー'}
+                          title={asset.item_type === 'text' && !asset.external_url ? '本文テキストをコピー' : isFile ? '7日間有効な署名付きURLをコピー' : '共有リンクをクリップボードにコピー'}
                         >
                           {isCopied ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3 text-slate-500" />}
-                          <span>{isCopied ? 'コピー完了' : 'リンク取得'}</span>
+                          <span>{isCopied ? 'コピー完了' : asset.item_type === 'text' && !asset.external_url ? '本文コピー' : 'リンク取得'}</span>
                         </button>
 
                         <button
@@ -969,8 +1070,8 @@ export const MarketingAssetLibrary: React.FC<{
                           onClick={() => void openAsset(asset)}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-[11px] font-bold transition shadow-xs cursor-pointer ml-auto"
                         >
-                          {isFile ? <Download className="h-3 w-3" /> : <ExternalLink className="h-3 w-3" />}
-                          <span>開く / 閲覧</span>
+                          {isFile ? <Download className="h-3 w-3" /> : asset.item_type === 'text' && !asset.external_url ? <FileText className="h-3 w-3" /> : <ExternalLink className="h-3 w-3" />}
+                          <span>{asset.item_type === 'text' && !asset.external_url ? '本文を表示' : '開く / 閲覧'}</span>
                         </button>
                       </div>
                     </div>
@@ -991,6 +1092,12 @@ export const MarketingAssetLibrary: React.FC<{
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">
                             {ASSET_TYPES.find((t) => t.value === asset.asset_type)?.label}
                           </span>
+                          {asset.source_type === 'muse' && (
+                            <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold bg-purple-100 text-purple-800 border border-purple-200">
+                              <Sparkles className="h-2.5 w-2.5" />
+                              Muse
+                            </span>
+                          )}
                           <span className="font-bold text-xs text-slate-900 truncate">{asset.title}</span>
                           {asset.is_local ? (
                             <span className="rounded px-1.5 py-0.5 text-[10px] font-semibold bg-amber-100 text-amber-800 border border-amber-200">
@@ -999,6 +1106,10 @@ export const MarketingAssetLibrary: React.FC<{
                           ) : isFile ? (
                             <span className="rounded px-1.5 py-0.5 text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                               クラウド保管{sizeLabel ? `・${sizeLabel}` : ''}
+                            </span>
+                          ) : asset.item_type === 'text' ? (
+                            <span className="rounded px-1.5 py-0.5 text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                              テキスト成果物
                             </span>
                           ) : (
                             <span className="rounded px-1.5 py-0.5 text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200">
@@ -1018,7 +1129,7 @@ export const MarketingAssetLibrary: React.FC<{
                           className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-50 cursor-pointer shadow-2xs"
                         >
                           {isCopied ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-                          <span>{isCopied ? 'コピー済' : 'リンク'}</span>
+                          <span>{isCopied ? 'コピー済' : asset.item_type === 'text' && !asset.external_url ? 'コピー' : 'リンク'}</span>
                         </button>
                         <button
                           type="button"
@@ -1026,7 +1137,7 @@ export const MarketingAssetLibrary: React.FC<{
                           className="inline-flex items-center gap-1 rounded-lg bg-purple-600 hover:bg-purple-700 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer shadow-xs"
                         >
                           <ExternalLink className="h-3 w-3" />
-                          <span>開く</span>
+                          <span>{asset.item_type === 'text' && !asset.external_url ? '表示' : '開く'}</span>
                         </button>
                         <button
                           type="button"
@@ -1044,6 +1155,61 @@ export const MarketingAssetLibrary: React.FC<{
           </div>
         </div>
       </div>
+
+      {/* テキスト成果物プレビューモーダル */}
+      {previewTextAsset && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/45 backdrop-blur-xs">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-xl overflow-hidden">
+            <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200 bg-slate-50">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  {previewTextAsset.source_type === 'muse' && (
+                    <span className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-bold bg-purple-100 text-purple-800 border border-purple-200">
+                      <Sparkles className="h-3 w-3" />
+                      Muse生成成果物
+                    </span>
+                  )}
+                  <h3 className="text-sm font-bold text-slate-900 truncate">{previewTextAsset.title}</h3>
+                </div>
+                {previewTextAsset.notes && (
+                  <p className="text-[11px] text-slate-500 mt-0.5 truncate">{previewTextAsset.notes}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewTextAsset(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer"
+                title="閉じる"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="p-5 overflow-y-auto flex-1 bg-white">
+              <pre className="whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-slate-800 bg-slate-50 border border-slate-200 rounded-xl p-4">
+                {previewTextAsset.content_text || '（本文なし）'}
+              </pre>
+            </div>
+            <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-slate-200 bg-slate-50">
+              <button
+                type="button"
+                onClick={() => void copyAssetLink(previewTextAsset)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                <span>本文をコピー</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => downloadTextAsset(previewTextAsset)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-xs font-bold text-white cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Markdownダウンロード</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* インライン削除確認モーダル */}
       {confirmDeleteAsset && (

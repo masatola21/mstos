@@ -138,6 +138,7 @@ const ACTION_TYPE_LABEL: Record<string, string> = {
   inbox_triage: '受信トレイ振り分け',
   prospect_company_register: '見込み企業登録',
   personalized_sales_outreach: '個別化営業メール',
+  material_register: '成果物保管庫登録',
   queue_cleanup: '承認キュー整理',
   api_key: 'APIキー管理',
 };
@@ -1945,6 +1946,8 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                     ['P1 · read', 'GET /api/muse/operations?type=all|contract|invoice|retainer|meeting|customer', '契約・請求・顧問支援（議事・顧客メモ含む）の一覧・サマリ取得'],
                     ['P1 · read', 'GET /api/muse/tasks?status=all&priority=all&projectId=all&q=', 'タスク・プロジェクト一覧およびステータス別集計取得'],
                     ['P1 · read', 'GET /api/muse/sales/outreach-templates', 'OS標準・カスタム営業メール文面テンプレート（変数仕様・件名・本文）の取得'],
+                    ['P1 · read', 'GET /api/muse/materials?category=all&status=all&sourceType=all&q=', '成果物保管庫の資料・記事・PDFリンク・テキスト納品物一覧取得'],
+                    ['P2 · write', 'POST /api/muse/materials', 'Muse作成成果物を保管庫へ登録（externalKeyで冪等更新・article_publish/document_create実行時も自動登録）'],
                     ['P2 · write', 'POST /api/muse/drafts/reply', '受信トレイ返信（LINE/メール）の下書き作成'],
                     ['P2 · write', 'POST /api/muse/drafts/sales-outreach', '営業アプローチ下書き作成（送信先リスト解決・確認付）'],
                     ['P2 · write', 'POST /api/muse/drafts/personalized-outreach', 'OSセット文面ベースの個別化営業メール下書き作成（承認後にResend送信・履歴記録）'],

@@ -14,6 +14,7 @@ import {
   buildConsolidatedCrmPatch,
   planDuplicateCrmConsolidations,
 } from '../utils/crmPipelineFlow';
+import { resolveAutoDocumentTypeForDealStage } from '../utils/pipelineHandoff';
 
 export type ErrorType = 'PERMISSION_DENIED' | 'SCHEMA_MISMATCH' | 'CONNECTION_ERROR' | 'NOT_CONFIGURED' | 'UNKNOWN';
 
@@ -1449,9 +1450,10 @@ export async function updateRecord(
           });
         }
       }
-    } else if (tableKey === 'deals' && 'proposal_status' in cleanPayload) {
-      const nextStatus = String(cleanPayload.proposal_status || '').trim();
+    } else if (tableKey === 'deals' && ('proposal_status' in cleanPayload || 'status' in cleanPayload)) {
+      const nextStatus = String(cleanPayload.proposal_status ?? cleanPayload.status ?? '').trim();
       if (nextStatus && previousStatus !== nextStatus) {
+        const shouldAutoCreateDoc = resolveAutoDocumentTypeForDealStage(nextStatus) !== null;
         if (nextStatus === '面談完了') {
           void notifyStageEndpoint('/api/meetings/complete', {
             dealId: String(id),
@@ -1459,7 +1461,11 @@ export async function updateRecord(
             leadId: data?.lead_id || cleanPayload.lead_id || null,
             skipStatusUpdate: true,
           });
-        } else if (['失注', '見送り', '失注・対象外', 'キャンセル', '日程再調整', '日程確定', '成約', '受注', 'Won'].includes(nextStatus)) {
+        }
+        if (
+          shouldAutoCreateDoc ||
+          ['失注', '見送り', '失注・対象外', 'キャンセル', '日程再調整', '日程確定', '成約', '受注', 'Won'].includes(nextStatus)
+        ) {
           void notifyStageEndpoint('/api/crm/stage-transition', {
             tableKey: 'deals',
             recordId: String(id),

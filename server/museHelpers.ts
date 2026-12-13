@@ -3531,6 +3531,202 @@ export function normalizeMuseQueueCleanupStatuses(
   };
 }
 
+export const VALID_MUSE_MATERIAL_CATEGORIES = [
+  'draft',
+  'website',
+  'landing_page',
+  'image',
+  'video',
+  'document',
+  'other',
+] as const;
+export type MuseMaterialCategory = (typeof VALID_MUSE_MATERIAL_CATEGORIES)[number];
+
+export const VALID_MUSE_MATERIAL_STATUSES = [
+  'draft',
+  'review',
+  'approved',
+  'published',
+  'archived',
+] as const;
+export type MuseMaterialStatus = (typeof VALID_MUSE_MATERIAL_STATUSES)[number];
+
+export interface NormalizedMuseMaterialInput {
+  title: string;
+  category: MuseMaterialCategory;
+  itemType: 'link' | 'text';
+  externalUrl: string | null;
+  contentText: string | null;
+  fileName: string | null;
+  mimeType: string | null;
+  productId: string | null;
+  notes: string;
+  status: MuseMaterialStatus;
+  sourceType: 'muse' | 'manual' | 'system';
+  externalKey: string | null;
+  strategyRecordId: string | null;
+  toolRecordId: string | null;
+}
+
+export function normalizeMuseMaterialInput(
+  rawBody: Record<string, any> | null | undefined,
+): { ok: true; material: NormalizedMuseMaterialInput } | { ok: false; error: string } {
+  const body = rawBody && typeof rawBody === 'object' ? rawBody : {};
+  const title = String(body.title || '').trim();
+  if (!title) {
+    return { ok: false, error: '成果物・資料のタイトル（title）を指定してください。' };
+  }
+
+  const rawCategory = String(body.category || body.assetType || 'document').trim().toLowerCase();
+  const category: MuseMaterialCategory = (VALID_MUSE_MATERIAL_CATEGORIES as readonly string[]).includes(rawCategory)
+    ? (rawCategory as MuseMaterialCategory)
+    : 'document';
+
+  const rawStatus = String(body.status || 'published').trim().toLowerCase();
+  const status: MuseMaterialStatus = (VALID_MUSE_MATERIAL_STATUSES as readonly string[]).includes(rawStatus)
+    ? (rawStatus as MuseMaterialStatus)
+    : 'published';
+
+  const rawSourceType = String(body.sourceType || 'muse').trim().toLowerCase();
+  const sourceType: 'muse' | 'manual' | 'system' =
+    rawSourceType === 'manual' || rawSourceType === 'system' ? rawSourceType : 'muse';
+
+  const externalUrlRaw = String(body.externalUrl ?? body.external_url ?? body.url ?? '').trim();
+  const contentTextRaw = String(
+    body.contentText ?? body.content_text ?? body.content ?? body.body ?? '',
+  ).trim();
+
+  let itemType: 'link' | 'text';
+  const requestedItemType = String(body.itemType ?? body.item_type ?? '').trim().toLowerCase();
+  if (requestedItemType === 'link') {
+    itemType = 'link';
+  } else if (requestedItemType === 'text') {
+    itemType = 'text';
+  } else if (externalUrlRaw) {
+    itemType = 'link';
+  } else {
+    itemType = 'text';
+  }
+
+  let externalUrl: string | null = null;
+  let contentText: string | null = null;
+
+  if (itemType === 'link') {
+    if (!externalUrlRaw || !isSafeHttpOrHttpsUrl(externalUrlRaw)) {
+      return {
+        ok: false,
+        error: 'itemType="link" の場合は http:// または https:// で始まる有効な externalUrl を指定してください。',
+      };
+    }
+    externalUrl = externalUrlRaw;
+    contentText = contentTextRaw || null;
+  } else {
+    if (!contentTextRaw) {
+      return {
+        ok: false,
+        error: 'itemType="text" の場合は本文（contentText または content）または有効な externalUrl を指定してください。',
+      };
+    }
+    contentText = contentTextRaw;
+  }
+
+  const fileNameRaw = String(body.fileName ?? body.file_name ?? '').trim();
+  const mimeTypeRaw = String(body.mimeType ?? body.mime_type ?? '').trim();
+  const externalKeyRaw = String(body.externalKey ?? body.external_key ?? body.legacyLocalId ?? '').trim();
+  const productIdRaw = String(body.productId ?? body.product_id ?? '').trim();
+  const strategyRecordIdRaw = String(body.strategyRecordId ?? body.strategy_record_id ?? '').trim();
+  const toolRecordIdRaw = String(body.toolRecordId ?? body.tool_record_id ?? '').trim();
+  const notes = String(body.notes ?? body.summary ?? '').trim();
+
+  return {
+    ok: true,
+    material: {
+      title,
+      category,
+      itemType,
+      externalUrl,
+      contentText,
+      fileName: fileNameRaw || (itemType === 'text' ? `${title.slice(0, 60)}.md` : null),
+      mimeType: mimeTypeRaw || (itemType === 'text' ? 'text/markdown' : null),
+      productId: productIdRaw || null,
+      notes,
+      status,
+      sourceType,
+      externalKey: externalKeyRaw ? `muse:${externalKeyRaw.replace(/^muse:/, '')}` : null,
+      strategyRecordId: strategyRecordIdRaw || null,
+      toolRecordId: toolRecordIdRaw || null,
+    },
+  };
+}
+
+export function buildMaterialsListFromRaw(
+  rawRows: any[],
+  filters: {
+    category?: string;
+    sourceType?: string;
+    productId?: string;
+    q?: string;
+    limit?: number;
+  } = {},
+) {
+  const rows = Array.isArray(rawRows) ? rawRows : [];
+  const categoryFilter = String(filters.category || 'all').trim().toLowerCase();
+  const sourceFilter = String(filters.sourceType || 'all').trim().toLowerCase();
+  const productFilter = String(filters.productId || 'all').trim();
+  const q = String(filters.q || '').trim().toLowerCase();
+  const limit = Math.max(1, Math.min(Number(filters.limit || 50) || 50, 200));
+
+  const counts = {
+    total: rows.length,
+    muse: rows.filter((r) => String(r?.source_type || 'manual') === 'muse').length,
+    manual: rows.filter((r) => String(r?.source_type || 'manual') !== 'muse').length,
+  };
+
+  const filtered = rows
+    .filter((row) => {
+      if (categoryFilter && categoryFilter !== 'all' && String(row?.category || '') !== categoryFilter) {
+        return false;
+      }
+      if (sourceFilter && sourceFilter !== 'all' && String(row?.source_type || 'manual') !== sourceFilter) {
+        return false;
+      }
+      if (productFilter && productFilter !== 'all' && String(row?.product_id || '') !== productFilter) {
+        return false;
+      }
+      if (q) {
+        const hay = [row?.title, row?.notes, row?.file_name, row?.external_url, row?.content_text]
+          .map((v) => String(v || '').toLowerCase())
+          .join(' ');
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    })
+    .slice(0, limit)
+    .map((row) => ({
+      id: String(row.id),
+      title: String(row.title || '無題の資料'),
+      category: String(row.category || 'document'),
+      itemType: String(row.item_type || 'link'),
+      status: String(row.status || 'published'),
+      sourceType: String(row.source_type || 'manual'),
+      externalUrl: row.external_url ?? null,
+      contentText: row.content_text ?? null,
+      fileName: row.file_name ?? null,
+      mimeType: row.mime_type ?? null,
+      productId: row.product_id ?? null,
+      notes: String(row.notes || ''),
+      externalKey: row.legacy_local_id ?? null,
+      createdAt: row.created_at ?? null,
+      updatedAt: row.updated_at ?? null,
+    }));
+
+  return {
+    counts,
+    items: filtered,
+  };
+}
+
+
 
 
 

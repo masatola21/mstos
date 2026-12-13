@@ -102,8 +102,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         return { category: 'デイリー業務', page: '予定カレンダー（Google同期・全社日程）' };
       case 'product_hub':
         return { category: '管理・その他', page: '新規商品企画・プロジェクト開発' };
-      case 'category_hub':
-        return { category: '管理・その他', page: '事業マトリクス' };
+      case 'materials_hub':
+        return { category: '営業・顧客管理', page: '資料・成果物ハブ（統合管理）' };
       case 'ai_chat':
         return { category: 'AI経営室', page: 'AI社長室・対話' };
       case 'ai_tasks':
@@ -112,8 +112,6 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         return { category: 'AI経営室', page: 'プロジェクト管理' };
       case 'ai_knowledge':
         return { category: '管理・その他', page: '社内ナレッジ保管庫（AI参照情報）' };
-      case 'ai_presets':
-        return { category: '管理・その他', page: '専門AI・自動化ルール' };
       case 'automations':
         return { category: '管理・その他', page: 'AI自動化・承認ルール' };
       case 'muse_integration':

@@ -25,16 +25,17 @@ describe('Round 7: Menu Reorganization & Dashboard Acceptance Tests', () => {
 
     assert.equal(expectedDailyItems.length, 8, 'Daily business should contain 8 items');
 
-    // Expected management/collapsible items (5 items)
+    // Expected management/collapsible items
     const expectedManagementItems = [
+      'materials_hub',
       'communication_send',
       'ai_knowledge',
       'companies',
       'product_hub',
-      'ai_presets',
+      'automations',
     ];
 
-    assert.equal(expectedManagementItems.length, 5, 'Management section should contain 5 core items');
+    assert.equal(expectedManagementItems.length, 6, 'Management section should contain 6 core items');
     assert.ok(dailyBusinessGroupIds.length === 3);
     assert.ok(collapsibleManagementGroupIds.length === 1);
   });

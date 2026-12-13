@@ -8,6 +8,7 @@ import {
   buildDocumentDetailFromRaw,
   buildDocumentsListFromRaw,
   buildInboxItemsFromRaw,
+  buildMaterialsListFromRaw,
   buildOperationsDataFromRaw,
   buildOsOutreachTemplatesCatalog,
   buildSalesDataFromRaw,
@@ -27,6 +28,7 @@ import {
   normalizeMuseDocumentSendDraftInput,
   normalizeMuseInboxTriageDraftInput,
   normalizeMuseInvoiceDraftInput,
+  normalizeMuseMaterialInput,
   normalizeMusePersonalizedOutreachDraftInput,
   normalizeMuseProspectCompanyDraftInput,
   normalizeMuseQueueCleanupStatuses,
@@ -54,6 +56,11 @@ export interface MuseRouterDeps {
     recipientAddress: string;
     sourceType: string;
     sentAtIso: string;
+  }) => Promise<void> | void;
+  onContractSigned?: (params: {
+    ownerId?: string | null;
+    contactId?: string | null;
+    contractId: string;
   }) => Promise<void> | void;
 }
 
@@ -1889,6 +1896,184 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
     }
   });
 
+  // 資料・成果物保管庫一覧の読み取り（Muse成果物 / 手動資料の横断確認）
+  router.get('/api/muse/materials', async (req, res) => {
+    const auth = await resolveReadAuth(req, res);
+    if (!auth) return;
+
+    const q = String(req.query?.q || '').trim();
+    const category = String(req.query?.category || 'all').trim();
+    const sourceType = String(req.query?.sourceType ?? req.query?.source_type ?? 'all').trim();
+    const itemType = String(req.query?.itemType ?? req.query?.item_type ?? 'all').trim();
+    const productId = String(req.query?.productId ?? req.query?.product_id ?? 'all').trim();
+    const limit = Math.max(1, Math.min(Number(req.query?.limit || 50) || 50, 200));
+
+    try {
+      if (auth.mode === 'muse_key') {
+        const { data, error } = await auth.anonClient.rpc('muse_api_get_materials', {
+          p_key_hash: auth.keyHash,
+          p_query: q,
+          p_category: category,
+          p_item_type: itemType,
+          p_source_type: sourceType,
+          p_id: null,
+          p_limit: 200,
+        });
+        if (error) return handleMuseError(res, error, '成果物保管庫の取得に失敗しました。');
+        return res.json(
+          buildMaterialsListFromRaw((data as any)?.items || [], {
+            category,
+            sourceType,
+            productId,
+            q,
+            limit,
+          }),
+        );
+      }
+
+      const { data: rows, error } = await auth.userClient
+        .from('materials')
+        .select('*')
+        .order('updated_at', { ascending: false })
+        .limit(200);
+      if (error) return handleMuseError(res, error, '成果物保管庫の取得に失敗しました。');
+
+      return res.json(
+        buildMaterialsListFromRaw(rows || [], {
+          category,
+          sourceType,
+          productId,
+          q,
+          limit,
+        }),
+      );
+    } catch (err) {
+      return handleMuseError(res, err, '成果物保管庫の取得に失敗しました。');
+    }
+  });
+
+  // Muse が作成した成果物・資料を保管庫（public.materials）へ直接登録（冪等対応）
+  router.post('/api/muse/materials', async (req, res) => {
+    const auth = await resolveWriteAuth(req, res, { requireMuseKey: false });
+    if (!auth) return;
+
+    const normalized = normalizeMuseMaterialInput(req.body);
+    if (!normalized.ok) {
+      return res.status(400).json({ error: normalized.error });
+    }
+    const m = normalized.material;
+
+    try {
+      if (auth.mode === 'muse_key') {
+        const { data, error } = await auth.anonClient.rpc('muse_api_register_material', {
+          p_key_hash: auth.keyHash,
+          p_title: m.title,
+          p_category: m.category,
+          p_item_type: m.itemType,
+          p_external_url: m.externalUrl,
+          p_content_text: m.contentText,
+          p_status: m.status,
+          p_product_id: m.productId,
+          p_notes: m.notes,
+          p_external_key: m.externalKey,
+          p_strategy_record_id: m.strategyRecordId,
+          p_tool_record_id: m.toolRecordId,
+          p_actor: null,
+        });
+        if (error) return handleMuseError(res, error, '成果物の保管庫登録に失敗しました。');
+        return res.status(201).json({
+          item: buildMaterialsListFromRaw([data], { limit: 1 }).items[0] || data,
+          message: '成果物を保管庫に登録しました。',
+        });
+      }
+
+      const legacyId = m.externalKey
+        ? `muse:ext:${auth.user.id.slice(0, 8)}:${m.externalKey.replace(/^muse:/, '')}`
+        : null;
+      const nowIso = new Date().toISOString();
+
+      let savedRow: any = null;
+      if (legacyId) {
+        const { data: updated, error: updErr } = await auth.userClient
+          .from('materials')
+          .update({
+            title: m.title,
+            category: m.category,
+            notes: m.notes,
+            item_type: m.itemType,
+            external_url: m.itemType === 'link' ? m.externalUrl : null,
+            content_text: m.contentText,
+            file_name: m.fileName,
+            mime_type: m.mimeType,
+            status: m.status,
+            source_type: m.sourceType,
+            product_id: m.productId,
+            strategy_record_id: m.strategyRecordId,
+            tool_record_id: m.toolRecordId,
+            updated_at: nowIso,
+          })
+          .eq('legacy_local_id', legacyId)
+          .select('*')
+          .maybeSingle();
+        if (updErr) return handleMuseError(res, updErr, '成果物の保管庫更新に失敗しました。');
+        savedRow = updated;
+      }
+
+      if (!savedRow) {
+        const { data: inserted, error: insErr } = await auth.userClient
+          .from('materials')
+          .insert({
+            user_id: auth.user.id,
+            title: m.title,
+            category: m.category,
+            notes: m.notes,
+            item_type: m.itemType,
+            external_url: m.itemType === 'link' ? m.externalUrl : null,
+            content_text: m.contentText,
+            file_name: m.fileName,
+            mime_type: m.mimeType,
+            status: m.status,
+            source_type: m.sourceType,
+            product_id: m.productId,
+            strategy_record_id: m.strategyRecordId,
+            tool_record_id: m.toolRecordId,
+            legacy_local_id: legacyId,
+            updated_at: nowIso,
+          })
+          .select('*')
+          .single();
+        if (insErr) return handleMuseError(res, insErr, '成果物の保管庫登録に失敗しました。');
+        savedRow = inserted;
+      }
+
+      await auth.userClient
+        .from('muse_execution_logs')
+        .insert({
+          owner_id: auth.user.id,
+          queue_item_id: null,
+          actor: auth.user.email || auth.user.id,
+          actor_type: 'user',
+          action_type: 'material_register',
+          operation: 'registered',
+          target_summary: m.title,
+          details: {
+            materialId: savedRow.id,
+            itemType: savedRow.item_type,
+            category: savedRow.category,
+            sourceType: savedRow.source_type,
+          },
+        })
+        .then(() => undefined, () => undefined);
+
+      return res.status(201).json({
+        item: buildMaterialsListFromRaw([savedRow], { limit: 1 }).items[0] || savedRow,
+        message: '成果物を保管庫に登録しました。',
+      });
+    } catch (err) {
+      return handleMuseError(res, err, '成果物の保管庫登録に失敗しました。');
+    }
+  });
+
   // 重要書類一覧（種別・ステータス・会社名で絞り込み）
   router.get('/api/muse/documents', async (req, res) => {
     const auth = await resolveReadAuth(req, res);
@@ -3388,6 +3573,28 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
     });
 
     if (completeErr) throw completeErr;
+
+    const completedItem = (finalItem && typeof finalItem === 'object' ? finalItem : null) as Record<string, any> | null;
+    if (
+      !externalError &&
+      completedItem?.action_type === 'contract_draft' &&
+      String(completedItem?.execution_result?.status || '') === 'signed'
+    ) {
+      const contractId = String(completedItem?.execution_result?.contractId || '').trim();
+      const resolvedContactId = String(completedItem?.execution_result?.contactId || '').trim() || null;
+      if (contractId) {
+        try {
+          await deps.onContractSigned?.({
+            ownerId: completedItem?.owner_id || userCtx?.ownerId || null,
+            contactId: resolvedContactId,
+            contractId,
+          });
+        } catch (hookErr) {
+          console.warn('[Muse] Post-contract-signed automation warning:', hookErr);
+        }
+      }
+    }
+
     return { queueItem: finalItem, externalError };
   }
 

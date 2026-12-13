@@ -137,13 +137,13 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
       icon: Settings,
       defaultOpen: false, // 既定で閉じる（showAllMenus時は開く）
       items: [
-                { id: 'ai_knowledge', label: '社内ナレッジ保管庫（AI参照情報）' },
+        { id: 'materials_hub', label: '📁 資料・成果物ハブ（統合）' },
+        { id: 'ai_knowledge', label: '社内ナレッジ保管庫（AI参照情報）' },
         { id: 'companies', label: '会社・商品台帳' },
         { id: 'product_hub', label: '新規商品企画・プロジェクト開発' },
-        { id: 'ai_presets', label: '専門AI・自動化ルール' },
+        { id: 'automations', label: 'AI自動化ルール' },
         ...(showAllMenus ? [
           { id: 'custom_lists', label: '配信対象セグメント' },
-          { id: 'category_hub', label: '事業マトリクス（旧表示）' },
         ] : []),
       ],
     },
@@ -171,7 +171,6 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
     if (tabId === 'contacts' && currentTab === 'prospects') return true;
     if ((tabId === 'leads' || tabId === 'deals') && (currentTab === 'leads' || currentTab === 'deals' || currentTab === 'customers')) return true;
     if (tabId === 'product_hub' && currentTab === 'ai_projects') return true;
-    if (tabId === 'ai_presets' && currentTab === 'automations') return true;
     if (tabId === 'mst_dashboard' && (currentTab === 'mst_dashboard' || currentTab === 'inflow_dashboard')) return true;
     if (tabId === 'communication_send' && (currentTab === 'deal_invitations' || currentTab === 'customer_meeting_invitations')) return true;
     return false;

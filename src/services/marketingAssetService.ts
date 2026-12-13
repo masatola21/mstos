@@ -3,7 +3,7 @@ import { getSupabase, getSessionUserFast } from '../lib/supabaseClient';
 
 export type AssetType = 'draft' | 'website' | 'landing_page' | 'image' | 'video' | 'document' | 'other';
 export type AssetStatus = 'draft' | 'review' | 'approved' | 'published' | 'archived';
-export type MaterialItemType = 'file' | 'link';
+export type MaterialItemType = 'file' | 'link' | 'text';
 
 export type MarketingAsset = {
   id: string;
@@ -12,9 +12,11 @@ export type MarketingAsset = {
   file_name?: string | null;
   asset_type: AssetType;
   item_type?: MaterialItemType;
-  source: 'upload' | 'url';
+  source: 'upload' | 'url' | 'text';
+  source_type?: 'manual' | 'muse' | 'auto' | 'import' | 'system' | string;
   storage_path: string | null;
   external_url: string | null;
+  content_text?: string | null;
   mime_type: string | null;
   file_size_bytes: number | null;
   strategy_record_id: string | null;
@@ -277,7 +279,12 @@ function normalizeAssetStatus(raw: unknown): AssetStatus {
 }
 
 export function mapMaterialRowToAsset(row: any): MarketingAsset {
-  const itemType: MaterialItemType = row?.item_type === 'file' || Boolean(row?.storage_path) ? 'file' : 'link';
+  const itemType: MaterialItemType =
+    row?.item_type === 'file' || Boolean(row?.storage_path)
+      ? 'file'
+      : row?.item_type === 'text' || (!row?.external_url && Boolean(row?.content_text))
+        ? 'text'
+        : 'link';
   return {
     id: String(row.id),
     user_id: row.user_id ?? null,
@@ -285,9 +292,11 @@ export function mapMaterialRowToAsset(row: any): MarketingAsset {
     file_name: row.file_name ?? null,
     asset_type: normalizeAssetType(row.category ?? row.asset_type),
     item_type: itemType,
-    source: itemType === 'file' ? 'upload' : 'url',
+    source: itemType === 'file' ? 'upload' : itemType === 'text' ? 'text' : 'url',
+    source_type: String(row?.source_type || 'manual'),
     storage_path: row.storage_path ?? null,
     external_url: row.external_url ?? null,
+    content_text: row.content_text ?? null,
     mime_type: row.mime_type ?? null,
     file_size_bytes: typeof row.file_size === 'number' ? row.file_size : typeof row.file_size_bytes === 'number' ? row.file_size_bytes : null,
     strategy_record_id: row.strategy_record_id ?? null,
@@ -503,6 +512,7 @@ export async function createMarketingAsset(
     asset_type: AssetType;
     status?: AssetStatus;
     external_url?: string;
+    content_text?: string;
     file?: File | null;
     strategy_record_id?: string | null;
     tool_record_id?: string | null;
@@ -522,6 +532,7 @@ export async function createMarketingAsset(
     asset_type,
     status = 'published',
     external_url,
+    content_text,
     file,
     strategy_record_id,
     tool_record_id,
@@ -542,8 +553,11 @@ export async function createMarketingAsset(
     };
   }
 
+  const trimmedText = String(content_text || '').trim();
+  const isTextAsset = !file && !String(external_url || '').trim() && Boolean(trimmedText);
+
   let validatedUrl: string | null = null;
-  if (!file) {
+  if (!file && !isTextAsset) {
     const check = validateExternalUrl(external_url || '');
     if (!check.ok) {
       return { asset: null, savedToDb: false, message: check.message };
@@ -593,18 +607,20 @@ export async function createMarketingAsset(
       }
     }
 
-    const row = {
+    const row: Record<string, any> = {
       user_id: effectiveUserId,
       title: trimmedTitle,
-      file_name: file ? file.name : null,
+      file_name: file ? file.name : isTextAsset ? `${trimmedTitle.slice(0, 60)}.md` : null,
       storage_path: uploadedStoragePath,
-      file_size: file ? file.size : null,
-      mime_type: file ? file.type || 'application/octet-stream' : null,
+      file_size: file ? file.size : isTextAsset ? new TextEncoder().encode(trimmedText).length : null,
+      mime_type: file ? file.type || 'application/octet-stream' : isTextAsset ? 'text/markdown' : null,
       category: asset_type,
       product_id: product_id || null,
       notes: notes?.trim() || '',
-      item_type: file ? ('file' as const) : ('link' as const),
-      external_url: file ? null : validatedUrl,
+      item_type: file ? ('file' as const) : isTextAsset ? ('text' as const) : ('link' as const),
+      external_url: file || isTextAsset ? null : validatedUrl,
+      content_text: isTextAsset ? trimmedText : null,
+      source_type: 'manual',
       status,
       strategy_record_id: strategy_record_id || null,
       tool_record_id: tool_record_id || null,
@@ -631,7 +647,9 @@ export async function createMarketingAsset(
       savedToDb: true,
       message: file
         ? 'ファイルを非公開クラウド保管庫（Supabase）に保存しました。'
-        : '外部共有リンクをクラウド保管庫（Supabase）に保存しました。',
+        : isTextAsset
+          ? 'テキスト成果物をクラウド保管庫（Supabase）に保存しました。'
+          : '外部共有リンクをクラウド保管庫（Supabase）に保存しました。',
     };
   } catch (err: any) {
     if (uploadedStoragePath) {
