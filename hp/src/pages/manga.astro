@@ -6,56 +6,56 @@ const episodes = [
     id: 'ep1',
     num: '第1話',
     title: '25歳、Web事業を立ち上げた',
-    image: '/images/manga/ep1.png',
+    image: '/images/manga/ep1.webp',
     alt: '自己紹介① 25歳、Web事業を立ち上げた｜25歳で独立、集客と導線作り・販売に明け暮れ、初めてのお客様・初売上に至るまで',
   },
   {
     id: 'ep2',
     num: '第2話',
     title: '事業を広げて、運営しまくった',
-    image: '/images/manga/ep2.png',
+    image: '/images/manga/ep2.webp',
     alt: '自己紹介② 事業を広げて、運営しまくった｜スクールの運営、自動車流通事業、M&Aで事業承継、複数事業を同時に運営',
   },
   {
     id: 'ep3',
     num: '第3話',
     title: '経営の裏側も、全部自分で',
-    image: '/images/manga/ep3.png',
+    image: '/images/manga/ep3.webp',
     alt: '自己紹介③ 経営の裏側も、全部自分で｜経理、銀行との融資交渉、補助金申請、節税・申告まで対応',
   },
   {
     id: 'ep4',
     num: '第4話',
     title: 'FC本部が倒産。最大のピンチ',
-    image: '/images/manga/ep4.png',
+    image: '/images/manga/ep4.webp',
     alt: '自己紹介④ FC本部が倒産。最大のピンチ｜FC加盟出店後に本部が倒産し、本部の業務を自分で仕組み化して継続',
   },
   {
     id: 'ep5',
     num: '第5話',
     title: '店舗と介護の現場',
-    image: '/images/manga/ep5.png',
+    image: '/images/manga/ep5.webp',
     alt: '自己紹介⑤ 店舗と介護の現場｜エステサロンや介護保険外サービスの運営で現場と運営の痛みを知り、スタッフと回す',
   },
   {
     id: 'ep6',
     num: '第6話',
     title: '1つずつ、仕組み化した',
-    image: '/images/manga/ep6.png',
+    image: '/images/manga/ep6.webp',
     alt: '自己紹介⑥ 1つずつ、仕組み化した｜ツール連携と業務の自動流れ化で、朝は数字と進捗を管理できる体制へ',
   },
   {
     id: 'ep7',
     num: '第7話',
     title: '状況に合わせて、仕組みを作る',
-    image: '/images/manga/ep7.png',
+    image: '/images/manga/ep7.webp',
     alt: '自己紹介⑦ 状況に合わせて、仕組みを作る｜HP・LP開発、Workspace開発、Webアプリ開発、AI駆動の経営OS開発',
   },
   {
     id: 'ep8',
     num: '第8話',
     title: '今やっていること',
-    image: '/images/manga/ep8.png',
+    image: '/images/manga/ep8.webp',
     alt: '自己紹介⑧ 今やっていること｜忙しすぎる社長を助けたい。経営・現場・ITの経験で負担を減らし、無料診断から1つずつ始める',
   },
 ];
@@ -107,10 +107,10 @@ const episodes = [
         <div class="md:col-span-5">
           <div class="max-w-[260px] mx-auto rounded-2xl overflow-hidden border border-brand-800 shadow-lg bg-white">
             <img
-              src="/images/manga/cover.png"
+              src="/images/manga/cover.webp"
               alt="有限会社MST 全8話 自己紹介 経営の仕組み化 × 利益改善 大橋真人"
-              width="1080"
-              height="1920"
+              width="864"
+              height="1536"
               fetchpriority="high"
               decoding="async"
               referrerPolicy="no-referrer"
@@ -145,8 +145,8 @@ const episodes = [
           <img
             src={ep.image}
             alt={ep.alt}
-            width="1080"
-            height="1920"
+            width="864"
+            height="1536"
             loading={ep.id === 'ep1' ? 'eager' : 'lazy'}
             decoding="async"
             referrerPolicy="no-referrer"

@@ -236,7 +236,7 @@ const articles = await getLiveArticles();
     const grid = document.getElementById('live-media-grid');
     if (!grid) return;
     try {
-      const live = await getLiveArticles();
+      const live = await getLiveArticles({ includeBody: false });
       const initialRaw = grid.getAttribute('data-initial-signature') || '[]';
       const nextSignature = JSON.stringify(live.map((a) => [a.slug, a.title, a.category, a.heroImage, a.publishedAt]));
       if (initialRaw === nextSignature) return;

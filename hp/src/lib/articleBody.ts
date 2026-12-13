@@ -217,3 +217,60 @@ export function parseArticleBlocks(content: string | string[]): ArticleBlock[] {
 
   return blocks;
 }
+
+const jaWordSegmenter =
+  typeof Intl !== 'undefined' && 'Segmenter' in Intl
+    ? new Intl.Segmenter('ja', { granularity: 'word' })
+    : null;
+
+/**
+ * 日本語見出しの途中に文字単位の折り返し（「後／継者がいない」など）が入らないよう、
+ * 単語・括弧句・助詞のまとまり単位で配列化する。
+ */
+export function splitJapanesePhrases(raw: string): string[] {
+  const input = String(raw || '');
+  if (!input) return [];
+  if (!jaWordSegmenter) return [input];
+
+  const words = Array.from(jaWordSegmenter.segment(input), (s) => s.segment);
+  const chunks: string[] = [];
+  let buf = '';
+  let quoteDepth = 0;
+
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (w === '「' || w === '『' || w === '（') quoteDepth += 1;
+    buf += w;
+    if (w === '」' || w === '』' || w === '）') quoteDepth = Math.max(0, quoteDepth - 1);
+
+    const next = words[i + 1] || '';
+    if (!next) continue;
+
+    // 連続するダッシュ（——）や句読点・閉じ括弧の前では切らない
+    if (w === '—' && next === '—') continue;
+    const isPunct = /^[、。，．！？：—｜]$/.test(w);
+    const nextIsClosingOrPunct = /^[、。，．！？：」』）—｜\s]$/.test(next);
+    if (nextIsClosingOrPunct) continue;
+
+    const nextIsParticleOrSuffix = /^(が|を|に|へ|と|で|や|の|は|も|から|まで|より|など|って|率|化|者|性|的|力|感|度|費|法|書|数|量|別|用|面|内|外|上|下|中|後|前)$/.test(next);
+
+    if (quoteDepth > 0) {
+      if ((w === '、' || w === '：') && buf.length >= 6) {
+        chunks.push(buf);
+        buf = '';
+      }
+      continue;
+    }
+
+    if (isPunct) {
+      chunks.push(buf);
+      buf = '';
+    } else if (!nextIsParticleOrSuffix && buf.length >= 5 && !/^[ぁ-んー]+$/.test(next)) {
+      chunks.push(buf);
+      buf = '';
+    }
+  }
+
+  if (buf) chunks.push(buf);
+  return chunks;
+}

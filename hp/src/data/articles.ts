@@ -123,19 +123,47 @@ const DEFAULT_THEME = { bgGradient: 'from-brand-900 to-slate-900', accentColor: 
 // 直書き記事（空配列。Supabase直接連携）
 export const ARTICLES: Article[] = [];
 
+const LIGHTWEIGHT_ARTICLE_SELECT = [
+  'id',
+  'title',
+  'status',
+  'created_at',
+  'updated_at',
+  'slug:payload->>slug',
+  'category:payload->>category',
+  'publishedDate:payload->>publishedDate',
+  'metaTitle:payload->>metaTitle',
+  'metaDescription:payload->>metaDescription',
+  'excerpt:payload->>excerpt',
+  'summary:payload->>summary',
+  'heroImage:payload->>heroImage',
+  'thumbnailUrl:payload->>thumbnailUrl',
+  'thumbnail:payload->>thumbnail',
+  'image:payload->>image',
+  'videoUrl:payload->>videoUrl',
+  'keyword:payload->>keyword',
+  'icon:payload->>icon',
+  'publishStatus:payload->>publishStatus',
+  'relatedServiceName:payload->>relatedServiceName',
+  'relatedServiceHref:payload->>relatedServiceHref',
+].join(',');
+
 /**
  * Supabase（mstosのAI集客運用）から公開中の最新記事を取得する
  * !supabase、取得エラー、catch ではフォールバックせず例外を投げてビルドを失敗させる（空のHPを公開しないため）
  * 0件は正常として [] を返す
  */
-export async function getLiveArticles(): Promise<Article[]> {
+export async function getLiveArticles(options?: { includeBody?: boolean }): Promise<Article[]> {
   if (!supabase) {
     throw new Error('Supabase client is not initialized. Please ensure PUBLIC_SUPABASE_URL and PUBLIC_SUPABASE_ANON_KEY are configured.');
   }
 
+  const includeBody = options?.includeBody !== false;
+  const selectColumns = includeBody ? '*' : LIGHTWEIGHT_ARTICLE_SELECT;
+
   const { data, error } = await supabase
     .from('mst_ai_acquisition_records')
-    .select('*')
+    .select(selectColumns)
     .eq('record_type', 'article')
     .order('updated_at', { ascending: false });
 
@@ -150,25 +178,29 @@ export async function getLiveArticles(): Promise<Article[]> {
   // Supabaseから取得した記事を Article 型に変換
   const mapped: Array<Article & { _hasExplicitImage: boolean }> = data
     .filter((row: any) => {
-      const payload = row.payload || {};
+      const payload = row.payload || row;
       const status = row.status || payload.publishStatus || '';
       return ['公開', 'published', '公開済み'].includes(status);
     })
     .map((row: any) => {
-      const p = row.payload || {};
+      const p = row.payload || row;
       const slug = p.slug || row.id || `article-${row.created_at?.slice(0, 10)}`;
       const category = p.category || '経営改善・利益改善';
       const categorySlug =
         Object.values(CATEGORY_MAP).find((c) => c.name === category)?.slug || 'management';
 
       // 本文を行単位の配列に変換（初期テンプレート要約版のみの場合は完全版本文で補完）
-      const dbBody = String(p.body || p.content || '').trim();
-      const legacyFullBody = LEGACY_TEMPLATE_FULL_BODY_MAP[slug];
-      const rawBody = legacyFullBody && dbBody.length < 600 ? legacyFullBody : dbBody;
-      const contentLines = rawBody
-        .split(/\n\n+|\r\n\r\n+/)
-        .map((s: string) => s.trim())
-        .filter(Boolean);
+      let contentLines: string[] = [];
+      let rawBody = '';
+      if (includeBody) {
+        const dbBody = String(p.body || p.content || '').trim();
+        const legacyFullBody = LEGACY_TEMPLATE_FULL_BODY_MAP[slug];
+        rawBody = legacyFullBody && dbBody.length < 600 ? legacyFullBody : dbBody;
+        contentLines = rawBody
+          .split(/\n\n+|\r\n\r\n+/)
+          .map((s: string) => s.trim())
+          .filter(Boolean);
+      }
 
       const publishedAt = p.publishedDate || row.created_at?.slice(0, 10)?.replace(/-/g, '.') || '2026.10.29';
       const summary = p.metaDescription || p.excerpt || p.summary || '';
@@ -202,7 +234,7 @@ export async function getLiveArticles(): Promise<Article[]> {
         _hasExplicitImage: Boolean(resolvedExplicitOrSlugImage),
         videoUrl: typeof p.videoUrl === 'string' && p.videoUrl.trim() ? p.videoUrl.trim() : undefined,
         keyword: keywordText,
-        content: contentLines.length > 0 ? contentLines : [rawBody],
+        content: includeBody ? (contentLines.length > 0 ? contentLines : [rawBody]) : [],
         thumbnailTheme: {
           bgGradient: (CATEGORY_THEME[categorySlug] || DEFAULT_THEME).bgGradient,
           icon: p.icon || 'file-text',
@@ -257,6 +289,29 @@ export async function getLiveArticles(): Promise<Article[]> {
   });
 
   return remoteArticles;
+}
+
+export async function getLiveRelatedServiceBySlug(
+  slug: string
+): Promise<{ name: string; href: string } | null> {
+  if (!supabase) return null;
+  const clean = (slug || '').trim().replace(/^\/+|\/+$/g, '');
+  if (!clean || !/^[a-zA-Z0-9_-]+$/.test(clean)) return null;
+
+  const { data, error } = await supabase
+    .from('mst_ai_acquisition_records')
+    .select('id,relatedServiceName:payload->>relatedServiceName,relatedServiceHref:payload->>relatedServiceHref')
+    .eq('record_type', 'article')
+    .or(`id.eq.${clean},payload->>slug.eq.${clean}`)
+    .limit(1);
+
+  if (error || !data || data.length === 0) return null;
+  const row: any = data[0];
+  if (!row.relatedServiceName) return null;
+  return {
+    name: String(row.relatedServiceName),
+    href: normalizeInternalHref(String(row.relatedServiceHref || '/services/')),
+  };
 }
 
 export async function getLiveArticleBySlug(slug: string): Promise<Article | null> {

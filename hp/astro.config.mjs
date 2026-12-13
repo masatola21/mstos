@@ -10,8 +10,8 @@ export default defineConfig({
     inlineStylesheets: 'always',
   },
   prefetch: {
-    prefetchAll: true,
-    defaultStrategy: 'hover',
+    prefetchAll: false,
+    defaultStrategy: 'tap',
   },
   integrations: [
     tailwind({

@@ -2,7 +2,7 @@
 import Layout from '../../layouts/Layout.astro';
 import { getLiveArticles, type Article } from '../../data/articles';
 import { parseVideoEmbed } from '../../lib/videoEmbed';
-import { parseArticleBlocks, type InlineSegment } from '../../lib/articleBody';
+import { parseArticleBlocks, splitJapanesePhrases, type InlineSegment } from '../../lib/articleBody';
 
 export async function getStaticPaths() {
   const articles = await getLiveArticles();
@@ -103,7 +103,9 @@ const articleJsonLd = {
           <time datetime={datePublished} class="text-slate-400">{article.publishedAt}</time>
         </div>
         <h1 class="text-2xl sm:text-4xl font-bold font-serif text-white leading-snug">
-          {article.title}
+          {splitJapanesePhrases(article.title).map((chunk) => (
+            <span class="inline-block">{chunk}</span>
+          ))}
         </h1>
       </div>
     </section>
@@ -118,7 +120,9 @@ const articleJsonLd = {
               src={article.heroImage}
               alt={article.title}
               class="w-full h-full object-cover"
-              loading="lazy"
+              loading="eager"
+              fetchpriority="high"
+              decoding="async"
               onerror="this.onerror=null; this.src='/images/hero-consulting.jpg';"
             />
           </div>
@@ -199,18 +203,42 @@ const articleJsonLd = {
               return <hr class="my-8 border-t border-sand-300" />;
             }
 
+            const renderHeadingSegments = (segments: InlineSegment[]) =>
+              segments.map((seg) =>
+                seg.kind === 'bold' ? (
+                  <strong class="font-bold text-slate-900">
+                    {splitJapanesePhrases(seg.text).map((chunk) => (
+                      <span class="inline-block">{chunk}</span>
+                    ))}
+                  </strong>
+                ) : seg.kind === 'link' ? (
+                  <a
+                    href={seg.href}
+                    target={seg.href.startsWith('/') ? undefined : '_blank'}
+                    rel={seg.href.startsWith('/') ? undefined : 'noopener noreferrer'}
+                    class={`text-brand-700 underline hover:text-brand-900 font-medium ${seg.isAutoLink ? 'break-all' : 'break-words'}`}
+                  >
+                    {seg.label}
+                  </a>
+                ) : (
+                  splitJapanesePhrases(seg.text).map((chunk) => (
+                    <span class="inline-block">{chunk}</span>
+                  ))
+                )
+              );
+
             if (block.kind === 'h2') {
               return (
-                <h2 class="text-xl sm:text-2xl font-bold font-serif text-slate-900 pt-6 pb-2 border-b border-sand-200">
-                  {renderSegments(block.segments)}
+                <h2 class="text-xl sm:text-2xl font-bold font-serif text-slate-900 pt-6 pb-2 border-b border-sand-200 leading-snug">
+                  {renderHeadingSegments(block.segments)}
                 </h2>
               );
             }
 
             if (block.kind === 'h3') {
               return (
-                <h3 class="text-base sm:text-lg font-bold text-slate-900 pt-3">
-                  {renderSegments(block.segments)}
+                <h3 class="text-base sm:text-lg font-bold text-slate-900 pt-3 leading-snug">
+                  {renderHeadingSegments(block.segments)}
                 </h3>
               );
             }
@@ -298,7 +326,9 @@ const articleJsonLd = {
               <div class="space-y-2">
                 <span class="text-xs font-bold text-brand-700 bg-brand-50 px-2 py-0.5 rounded">3分無料</span>
                 <h4 class="text-sm font-bold text-slate-900">経営ボトルネック診断</h4>
-                <p class="text-xs text-gray-500">自社の属人化・利益構造の課題を全5問で判定。</p>
+                <p class="text-xs text-gray-500 leading-relaxed">
+                  <span class="inline-block">自社の属人化・利益構造の</span><span class="inline-block">課題を全5問で判定。</span>
+                </p>
               </div>
               <div class="pt-4">
                 <a
@@ -316,7 +346,9 @@ const articleJsonLd = {
               <div class="space-y-2">
                 <span class="text-xs font-bold text-green-700 bg-green-50 px-2 py-0.5 rounded">PDF資料</span>
                 <h4 class="text-sm font-bold text-slate-900">経営改善実務ガイド</h4>
-                <p class="text-xs text-gray-500">仕組み化プロセスを凝縮した全13スライド資料。フォームからご請求いただけます。</p>
+                <p class="text-xs text-gray-500 leading-relaxed">
+                  <span class="inline-block">仕組み化プロセスを凝縮した</span><span class="inline-block">全13スライド資料。</span><span class="inline-block">フォームからご請求いただけます。</span>
+                </p>
               </div>
               <div class="pt-4">
                 <a
@@ -334,7 +366,9 @@ const articleJsonLd = {
               <div class="space-y-2">
                 <span class="text-xs font-bold text-[#06C755] bg-green-50 px-2 py-0.5 rounded">チャット相談</span>
                 <h4 class="text-sm font-bold text-slate-900">公式LINEで無料相談</h4>
-                <p class="text-xs text-gray-500">代表・大橋と1対1トークで気軽にご相談。</p>
+                <p class="text-xs text-gray-500 leading-relaxed">
+                  <span class="inline-block">代表・大橋と1対1トークで</span><span class="inline-block">気軽にご相談。</span>
+                </p>
               </div>
               <div class="pt-4">
                 <a
@@ -366,7 +400,7 @@ const articleJsonLd = {
   </Layout>
 
   <script>
-    import { getLiveArticleBySlug } from '../../data/articles';
+    import { getLiveRelatedServiceBySlug } from '../../data/articles';
 
     async function syncLiveRelatedService() {
       const card = document.getElementById('live-related-service-card');
@@ -375,10 +409,10 @@ const articleJsonLd = {
       const slug = card?.getAttribute('data-article-slug')?.trim();
       if (!card || !nameEl || !linkEl || !slug) return;
       try {
-        const live = await getLiveArticleBySlug(slug);
-        if (!live?.relatedService) return;
-        nameEl.textContent = live.relatedService.name;
-        const href = live.relatedService.href || '/services/';
+        const liveRelated = await getLiveRelatedServiceBySlug(slug);
+        if (!liveRelated) return;
+        nameEl.textContent = liveRelated.name;
+        const href = liveRelated.href || '/services/';
         if (href.startsWith('/') || href.startsWith('https://') || href.startsWith('http://')) {
           linkEl.setAttribute('href', href);
         }

@@ -487,11 +487,6 @@ export default function MaterialForm() {
         </div>
       </div>
 
-      {/* 個人情報取り扱い */}
-      <div className="text-xs text-gray-500 leading-relaxed bg-sand-50/70 p-3.5 rounded-xl border border-sand-200">
-        ご入力いただいた情報は、資料送付および関連するご案内のためにのみ利用いたします。詳細は当社の<a href="/privacy/" target="_blank" rel="noopener noreferrer" className="text-brand-700 underline font-semibold hover:text-brand-900">プライバシーポリシー</a>をご確認ください。
-      </div>
-
       <div className="pt-1">
         <button
           type="submit"
@@ -510,9 +505,9 @@ export default function MaterialForm() {
           )}
         </button>
         <p className="text-xs text-gray-500 text-center mt-2.5 leading-relaxed">
-          強引な営業は一切行いません。送信後の画面ですぐにPDF資料をご確認いただけます。
+          <span className="inline-block">強引な営業は一切行いません。</span><span className="inline-block">送信後の画面ですぐにPDF資料をご確認いただけます。</span>
           <br />
-          送信内容は<a href="/privacy/" target="_blank" rel="noopener noreferrer" className="text-brand-700 underline font-semibold hover:text-brand-900">プライバシーポリシー</a>に基づき適切に管理いたします。
+          <span className="inline-block">ご入力内容は資料送付・ご案内にのみ利用し、</span><span className="inline-block"><a href="/privacy/" target="_blank" rel="noopener noreferrer" className="text-brand-700 underline font-semibold hover:text-brand-900">当社のプライバシーポリシー</a>に基づき</span><span className="inline-block">適切に管理いたします。</span>
         </p>
       </div>
     </form>

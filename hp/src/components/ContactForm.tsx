@@ -342,11 +342,6 @@ export default function ContactForm() {
         </select>
       </div>
 
-      {/* 個人情報取り扱い */}
-      <div className="text-xs text-gray-500 leading-relaxed bg-sand-50/70 p-3.5 rounded-xl border border-sand-200">
-        ご入力いただいた情報は、お問い合わせ対応および面談日程のご案内のためにのみ利用いたします。詳細は当社の<a href="/privacy/" target="_blank" rel="noopener noreferrer" className="text-brand-700 underline font-semibold hover:text-brand-900">プライバシーポリシー</a>をご確認ください。
-      </div>
-
       {/* 送信ボタン */}
       <div>
         <button
@@ -369,7 +364,7 @@ export default function ContactForm() {
           )}
         </button>
         <p className="text-xs text-gray-500 text-center mt-2.5 leading-relaxed">
-          送信内容は<a href="/privacy/" target="_blank" rel="noopener noreferrer" className="text-brand-700 underline font-semibold hover:text-brand-900">プライバシーポリシー</a>に基づき適切に管理いたします。
+          <span className="inline-block">ご入力内容は問い合わせ対応・面談案内にのみ利用し、</span><span className="inline-block"><a href="/privacy/" target="_blank" rel="noopener noreferrer" className="text-brand-700 underline font-semibold hover:text-brand-900">当社のプライバシーポリシー</a>に基づき</span><span className="inline-block">適切に管理いたします。</span>
         </p>
       </div>
     </form>

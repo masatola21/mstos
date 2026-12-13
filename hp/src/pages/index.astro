@@ -671,7 +671,7 @@ const processSteps = [
     const grid = document.getElementById('live-home-articles-grid');
     if (!grid) return;
     try {
-      const all = await getLiveArticles();
+      const all = await getLiveArticles({ includeBody: false });
       const withVideoThumb = all.filter((a) => Boolean(parseVideoEmbed(a.videoUrl)?.thumbnailUrl));
       const withoutVideoThumb = all.filter((a) => !parseVideoEmbed(a.videoUrl)?.thumbnailUrl);
       const top3 = [...withVideoThumb, ...withoutVideoThumb].slice(0, 3);
