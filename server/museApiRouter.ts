@@ -8,8 +8,11 @@ import {
   buildDocumentDetailFromRaw,
   buildDocumentsListFromRaw,
   buildInboxItemsFromRaw,
+  buildOperationsDataFromRaw,
+  buildOsOutreachTemplatesCatalog,
   buildSalesDataFromRaw,
   buildSummaryFromRaw,
+  buildTasksDataFromRaw,
   escapeDocumentHtml,
   extractMuseApiKeyFromHeaders,
   extractUserJwtFromHeaders,
@@ -18,17 +21,29 @@ import {
   hashMuseApiKey,
   inferScopeFromMuseKeyPrefix,
   normalizeMuseArticleDraftInput,
+  normalizeMuseContractDraftInput,
   normalizeMuseDealUpdateDraftInput,
   normalizeMuseDocumentDraftInput,
   normalizeMuseDocumentSendDraftInput,
+  normalizeMuseInboxTriageDraftInput,
+  normalizeMuseInvoiceDraftInput,
+  normalizeMusePersonalizedOutreachDraftInput,
+  normalizeMuseProspectCompanyDraftInput,
+  normalizeMuseQueueCleanupStatuses,
+  normalizeMuseRetainerDraftInput,
   normalizeMuseSupabaseUrl,
+  normalizeMuseTaskDraftInput,
+  renderPersonalizedOutreachFromOsTemplate,
   sanitizeDocumentBodyHtml,
+  isMuseQueueStatusDeletable,
   type MuseKeyScope,
   type RawMuseDocumentDetailPayload,
   type RawMuseDocumentsPayload,
   type RawMuseInboxPayload,
+  type RawMuseOperationsPayload,
   type RawMuseSalesPayload,
   type RawMuseSummaryPayload,
+  type RawMuseTasksPayload,
 } from './museHelpers.js';
 
 export interface MuseRouterDeps {
@@ -376,24 +391,35 @@ async function fetchUserInboxRaw(
       .order('received_at', { ascending: false })
       .limit(400),
     userClient.from('line_friends').select('line_user_id,display_name,contact_id,status,consent_status'),
-    (async () => {
-      const res = await userClient
-        .from('email_inbox_messages')
-        .select('id,from_email,to_emails,subject,text_body,html_body,received_at,is_read')
-        .eq('owner_id', ownerId)
-        .eq('is_read', false)
-        .order('received_at', { ascending: true })
-        .limit(limit);
-      if (res.error && isMissingColumnError(res.error)) return [];
-      if (res.error) throw res.error;
-      return res.data || [];
-    })(),
+    runSchemaResilientList(
+      () =>
+        userClient
+          .from('email_inbox_messages')
+          .select(
+            'id,from_email,to_emails,subject,text_body,html_body,received_at,is_read,triage_category,triage_status,triage_note',
+          )
+          .eq('owner_id', ownerId)
+          .eq('is_read', false)
+          .order('received_at', { ascending: true })
+          .limit(limit),
+      async () => {
+        const fb = await userClient
+          .from('email_inbox_messages')
+          .select('id,from_email,to_emails,subject,text_body,html_body,received_at,is_read')
+          .eq('owner_id', ownerId)
+          .eq('is_read', false)
+          .order('received_at', { ascending: true })
+          .limit(limit);
+        if (fb.error && isMissingColumnError(fb.error)) return { data: [], error: null };
+        return fb;
+      },
+    ),
     runSchemaResilientList(
       () =>
         userClient
           .from('diagnosis_submissions')
           .select(
-            'id,form_id,contact_id,company_id,lead_id,respondent_name,respondent_email,respondent_company_name,answers,submitted_at,status,diagnosis_forms(name,form_type)',
+            'id,form_id,contact_id,company_id,lead_id,respondent_name,respondent_email,respondent_company_name,answers,submitted_at,status,reviewer_memo,diagnosis_forms(name,form_type)',
           )
           .eq('status', 'received')
           .order('submitted_at', { ascending: true })
@@ -587,6 +613,110 @@ async function fetchUserDocumentDetailRaw(
     contact: (contactRes as any)?.data || null,
     deal: (dealRes as any)?.data || null,
     outbox_history: outboxRes.data || [],
+  };
+}
+
+async function fetchUserOperationsRaw(
+  userClient: SupabaseClient,
+  ownerId: string,
+  limit: number,
+): Promise<RawMuseOperationsPayload> {
+  const [contractsRes, invoicesRes, engagementsRes, meetingsRes, customersRes, companiesData, contactsData] =
+    await Promise.all([
+      userClient
+        .from('customer_contracts')
+        .select('*')
+        .eq('owner_id', ownerId)
+        .order('updated_at', { ascending: false })
+        .limit(limit),
+      userClient
+        .from('customer_invoices')
+        .select('*')
+        .eq('owner_id', ownerId)
+        .order('updated_at', { ascending: false })
+        .limit(limit),
+      userClient
+        .from('customer_service_engagements')
+        .select('*')
+        .eq('owner_id', ownerId)
+        .order('updated_at', { ascending: false })
+        .limit(limit),
+      userClient
+        .from('customer_service_meetings')
+        .select('*')
+        .eq('owner_id', ownerId)
+        .order('occurred_at', { ascending: false })
+        .limit(limit),
+      userClient
+        .from('customers')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(limit),
+      runSchemaResilientList(
+        () => userClient.from('companies').select('id,company_name').limit(1000),
+        () => userClient.from('companies').select('id,company_name'),
+      ),
+      runSchemaResilientList(
+        () => userClient.from('contacts').select('id,company_id,full_name,email').limit(2000),
+        () => userClient.from('contacts').select('id,company_id,full_name,email'),
+      ),
+    ]);
+
+  return {
+    contracts: contractsRes.data || [],
+    invoices: invoicesRes.data || [],
+    engagements: engagementsRes.data || [],
+    meetings: meetingsRes.data || [],
+    customers: customersRes.data || [],
+    companies: companiesData,
+    contacts: contactsData,
+  };
+}
+
+async function fetchUserTasksRaw(
+  userClient: SupabaseClient,
+  ownerId: string,
+  limit: number,
+): Promise<RawMuseTasksPayload> {
+  const [tasksRes, projectsRes] = await Promise.all([
+    userClient
+      .from('mst_ai_tasks')
+      .select('id,project_id,title,status,priority,due_date,related_record,created_at,updated_at,payload')
+      .eq('user_id', ownerId)
+      .order('updated_at', { ascending: false })
+      .limit(limit),
+    userClient
+      .from('mst_ai_projects')
+      .select('id,name,status,priority,due_date,payload')
+      .eq('user_id', ownerId)
+      .order('updated_at', { ascending: false })
+      .limit(200),
+  ]);
+
+  if (tasksRes.error) throw tasksRes.error;
+  return {
+    tasks: tasksRes.data || [],
+    projects: projectsRes.data || [],
+  };
+}
+
+async function fetchUserOutreachTemplatesRaw(userClient: SupabaseClient, ownerId: string) {
+  const [scenariosRes, formsRes] = await Promise.all([
+    userClient
+      .from('marketing_automation_scenarios')
+      .select('scenario_id,config,updated_at')
+      .eq('owner_id', ownerId),
+    userClient
+      .from('diagnosis_forms')
+      .select('id,name,public_slug,form_type')
+      .eq('status', 'published')
+      .order('created_at', { ascending: false })
+      .limit(20),
+  ]);
+
+  return {
+    scenarios: scenariosRes.data || [],
+    forms: formsRes.data || [],
   };
 }
 
@@ -1530,6 +1660,89 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
     }
   });
 
+  // 1-4. 契約・請求・顧問支援の一覧取得（下書き含む）
+  router.get('/api/muse/operations', async (req, res) => {
+    const auth = await resolveReadAuth(req, res);
+    if (!auth) return;
+
+    const type = String(req.query?.type || 'all').trim().toLowerCase();
+    const status = String(req.query?.status || 'all').trim().toLowerCase();
+    const companyId = String(req.query?.companyId || '').trim();
+    const limit = Math.max(1, Math.min(Number(req.query?.limit || 100) || 100, 300));
+
+    try {
+      let raw: RawMuseOperationsPayload;
+      if (auth.mode === 'muse_key') {
+        const { data, error } = await auth.anonClient.rpc('muse_api_get_operations', {
+          p_key_hash: auth.keyHash,
+          p_limit: 300,
+        });
+        if (error) return handleMuseError(res, error, '契約・請求・顧問支援データの取得に失敗しました。');
+        raw = (data || {}) as RawMuseOperationsPayload;
+      } else {
+        raw = await fetchUserOperationsRaw(auth.userClient, auth.user.id, 300);
+      }
+
+      const ops = buildOperationsDataFromRaw(raw, { type, status, companyId, limit });
+      return res.json(ops);
+    } catch (err) {
+      return handleMuseError(res, err, '契約・請求・顧問支援データの取得に失敗しました。');
+    }
+  });
+
+  // 1-5. タスク・プロジェクト一覧取得
+  router.get('/api/muse/tasks', async (req, res) => {
+    const auth = await resolveReadAuth(req, res);
+    if (!auth) return;
+
+    const status = String(req.query?.status || 'all').trim();
+    const priority = String(req.query?.priority || 'all').trim();
+    const projectId = String(req.query?.projectId || 'all').trim();
+    const q = String(req.query?.q || '').trim();
+    const limit = Math.max(1, Math.min(Number(req.query?.limit || 100) || 100, 300));
+
+    try {
+      let raw: RawMuseTasksPayload;
+      if (auth.mode === 'muse_key') {
+        const { data, error } = await auth.anonClient.rpc('muse_api_get_tasks', {
+          p_key_hash: auth.keyHash,
+          p_limit: 300,
+        });
+        if (error) return handleMuseError(res, error, 'タスク一覧の取得に失敗しました。');
+        raw = (data || {}) as RawMuseTasksPayload;
+      } else {
+        raw = await fetchUserTasksRaw(auth.userClient, auth.user.id, 300);
+      }
+
+      return res.json(buildTasksDataFromRaw(raw, { status, priority, projectId, q, limit }));
+    } catch (err) {
+      return handleMuseError(res, err, 'タスク一覧の取得に失敗しました。');
+    }
+  });
+
+  // 1-6. OSセット営業メールテンプレート一覧取得（カスタマイズ反映済）
+  router.get('/api/muse/sales/outreach-templates', async (req, res) => {
+    const auth = await resolveReadAuth(req, res);
+    if (!auth) return;
+
+    try {
+      let raw: { scenarios?: any[]; forms?: any[] };
+      if (auth.mode === 'muse_key') {
+        const { data, error } = await auth.anonClient.rpc('muse_api_get_outreach_templates', {
+          p_key_hash: auth.keyHash,
+        });
+        if (error) return handleMuseError(res, error, '営業メールテンプレートの取得に失敗しました。');
+        raw = (data || {}) as { scenarios?: any[]; forms?: any[] };
+      } else {
+        raw = await fetchUserOutreachTemplatesRaw(auth.userClient, auth.user.id);
+      }
+
+      return res.json(buildOsOutreachTemplatesCatalog(raw));
+    } catch (err) {
+      return handleMuseError(res, err, '営業メールテンプレートの取得に失敗しました。');
+    }
+  });
+
   router.get('/api/muse/rules', async (req, res) => {
     const auth = await resolveReadAuth(req, res);
     if (!auth) return;
@@ -1926,33 +2139,35 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
   // ===========================================================================
   // 2. フェーズ2：下書き・変更案の作成（write専用キー必須・承認なしでは絶対実行不可）
   // ===========================================================================
-  async function createDraftQueueItem(
-    req: Request,
+  type MuseDraftActionType =
+    | 'inbox_reply'
+    | 'sales_outreach'
+    | 'automation_rule_change'
+    | 'article_publish'
+    | 'knowledge_create'
+    | 'knowledge_update'
+    | 'document_create'
+    | 'document_send'
+    | 'deal_update'
+    | 'contract_draft'
+    | 'invoice_draft'
+    | 'retainer_draft'
+    | 'task_upsert'
+    | 'inbox_triage'
+    | 'prospect_company_register'
+    | 'personalized_sales_outreach';
+
+  async function submitDraftQueueRpc(
+    auth: Extract<WriteAuthContext, { mode: 'muse_key' }>,
     res: Response,
     params: {
-      actionType:
-        | 'inbox_reply'
-        | 'sales_outreach'
-        | 'automation_rule_change'
-        | 'article_publish'
-        | 'knowledge_create'
-        | 'knowledge_update'
-        | 'document_create'
-        | 'document_send'
-        | 'deal_update';
+      actionType: MuseDraftActionType;
       title: string;
       summary: string;
       targetRef: Record<string, any>;
       draftPayload: Record<string, any>;
     },
   ) {
-    const auth = await resolveWriteAuth(req, res, { requireMuseKey: true });
-    if (!auth) return;
-
-    if (auth.mode !== 'muse_key') {
-      return res.status(401).json({ error: '書き込み用APIキーが必要です。' });
-    }
-
     try {
       const { data, error } = await auth.anonClient.rpc('muse_api_create_draft', {
         p_key_hash: auth.keyHash,
@@ -1970,6 +2185,27 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
     } catch (err) {
       return handleMuseError(res, err, '下書きの登録に失敗しました。');
     }
+  }
+
+  async function createDraftQueueItem(
+    req: Request,
+    res: Response,
+    params: {
+      actionType: MuseDraftActionType;
+      title: string;
+      summary: string;
+      targetRef: Record<string, any>;
+      draftPayload: Record<string, any>;
+    },
+  ) {
+    const auth = await resolveWriteAuth(req, res, { requireMuseKey: true });
+    if (!auth) return;
+
+    if (auth.mode !== 'muse_key') {
+      return res.status(401).json({ error: '書き込み用APIキーが必要です。' });
+    }
+
+    return submitDraftQueueRpc(auth, res, params);
   }
 
   // 2-1. 受信トレイ返信（LINE・メール）の下書き作成
@@ -2291,6 +2527,350 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
         hasNote: draft.hasNote,
       },
     });
+  });
+
+  // 2-9. 契約の下書き作成・更新・確定承認提案
+  router.post('/api/muse/drafts/contract', async (req, res) => {
+    const normalized = normalizeMuseContractDraftInput(req.body);
+    if (!normalized.ok) {
+      return res.status(400).json({ error: normalized.error });
+    }
+    const draft = normalized.draft;
+
+    return createDraftQueueItem(req, res, {
+      actionType: 'contract_draft',
+      title: draft.queueTitle,
+      summary: draft.summary,
+      targetRef: {
+        contractId: draft.contractId,
+        companyId: draft.companyId,
+        contactId: draft.contactId,
+        dealId: draft.dealId,
+        status: draft.status,
+        requiresConfirmation: draft.requiresConfirmation,
+      },
+      draftPayload: {
+        contractId: draft.contractId,
+        operation: draft.operation,
+        requiresConfirmation: draft.requiresConfirmation,
+        title: draft.title,
+        companyId: draft.companyId,
+        contactId: draft.contactId,
+        dealId: draft.dealId,
+        productId: draft.productId,
+        documentId: draft.documentId,
+        counterpartyName: draft.counterpartyName,
+        contractType: draft.contractType,
+        status: draft.status,
+        amount: draft.amount,
+        startDate: draft.startDate,
+        endDate: draft.endDate,
+        notes: draft.notes,
+      },
+    });
+  });
+
+  // 2-10. 請求の下書き作成・更新・確定承認提案
+  router.post('/api/muse/drafts/invoice', async (req, res) => {
+    const normalized = normalizeMuseInvoiceDraftInput(req.body);
+    if (!normalized.ok) {
+      return res.status(400).json({ error: normalized.error });
+    }
+    const draft = normalized.draft;
+
+    return createDraftQueueItem(req, res, {
+      actionType: 'invoice_draft',
+      title: draft.queueTitle,
+      summary: draft.summary,
+      targetRef: {
+        invoiceId: draft.invoiceId,
+        invoiceNumber: draft.invoiceNumber,
+        companyId: draft.companyId,
+        contractId: draft.contractId,
+        status: draft.status,
+        requiresConfirmation: draft.requiresConfirmation,
+      },
+      draftPayload: {
+        invoiceId: draft.invoiceId,
+        operation: draft.operation,
+        requiresConfirmation: draft.requiresConfirmation,
+        invoiceNumber: draft.invoiceNumber,
+        title: draft.title,
+        companyId: draft.companyId,
+        contactId: draft.contactId,
+        contractId: draft.contractId,
+        productId: draft.productId,
+        documentId: draft.documentId,
+        recipientName: draft.recipientName,
+        status: draft.status,
+        amount: draft.amount,
+        taxAmount: draft.taxAmount,
+        issueDate: draft.issueDate,
+        dueDate: draft.dueDate,
+        paidAt: draft.paidAt,
+        notes: draft.notes,
+      },
+    });
+  });
+
+  // 2-11. 顧問支援（リテイナー・伴走支援）の下書き作成・更新・確定承認提案
+  router.post('/api/muse/drafts/retainer', async (req, res) => {
+    const normalized = normalizeMuseRetainerDraftInput(req.body);
+    if (!normalized.ok) {
+      return res.status(400).json({ error: normalized.error });
+    }
+    const draft = normalized.draft;
+
+    return createDraftQueueItem(req, res, {
+      actionType: 'retainer_draft',
+      title: draft.queueTitle,
+      summary: draft.summary,
+      targetRef: {
+        engagementId: draft.engagementId,
+        companyId: draft.companyId,
+        contractId: draft.contractId,
+        serviceType: draft.serviceType,
+        status: draft.status,
+        requiresConfirmation: draft.requiresConfirmation,
+      },
+      draftPayload: {
+        engagementId: draft.engagementId,
+        operation: draft.operation,
+        requiresConfirmation: draft.requiresConfirmation,
+        companyId: draft.companyId,
+        contactId: draft.contactId,
+        contractId: draft.contractId,
+        serviceType: draft.serviceType,
+        title: draft.title,
+        status: draft.status,
+        nextMeetingAt: draft.nextMeetingAt,
+        supportDetails: draft.supportDetails,
+        milestones: draft.milestones,
+        meeting: draft.meeting,
+        notes: draft.notes,
+      },
+    });
+  });
+
+  // 2-12. タスク管理の作成・更新下書き
+  router.post('/api/muse/drafts/task', async (req, res) => {
+    const normalized = normalizeMuseTaskDraftInput(req.body);
+    if (!normalized.ok) {
+      return res.status(400).json({ error: normalized.error });
+    }
+    const draft = normalized.draft;
+
+    return createDraftQueueItem(req, res, {
+      actionType: 'task_upsert',
+      title: draft.queueTitle,
+      summary: draft.summary,
+      targetRef: {
+        taskId: draft.taskId,
+        projectId: draft.projectId,
+        operation: draft.operation,
+        status: draft.status,
+      },
+      draftPayload: {
+        taskId: draft.taskId,
+        operation: draft.operation,
+        title: draft.title,
+        status: draft.status,
+        priority: draft.priority,
+        dueDate: draft.dueDate,
+        hasDueDate: draft.hasDueDate,
+        projectId: draft.projectId,
+        description: draft.description,
+        assigneeType: draft.assigneeType,
+        workArea: draft.workArea,
+        sourceCategory: draft.sourceCategory,
+        taskKind: draft.taskKind,
+        relatedRecord: draft.relatedRecord,
+        completionCriteria: draft.completionCriteria,
+        resultNotes: draft.resultNotes,
+      },
+    });
+  });
+
+  // 2-13. 受信トレイ振り分け（分類・既読化・対応済み/非表示・メモ付与）の下書き作成
+  router.post('/api/muse/drafts/inbox-triage', async (req, res) => {
+    const normalized = normalizeMuseInboxTriageDraftInput(req.body);
+    if (!normalized.ok) {
+      return res.status(400).json({ error: normalized.error });
+    }
+    const draft = normalized.draft;
+
+    return createDraftQueueItem(req, res, {
+      actionType: 'inbox_triage',
+      title: draft.queueTitle,
+      summary: draft.summary,
+      targetRef: {
+        channel: draft.channel,
+        itemId: draft.itemId,
+        action: draft.action,
+        status: draft.status,
+      },
+      draftPayload: {
+        channel: draft.channel,
+        itemId: draft.itemId,
+        action: draft.action,
+        triageCategory: draft.triageCategory,
+        status: draft.status,
+        markRead: draft.markRead,
+        dismiss: draft.dismiss,
+        memo: draft.memo,
+        contactId: draft.contactId,
+        companyId: draft.companyId,
+      },
+    });
+  });
+
+  // 2-14. 見込み企業・担当者・開拓リスト登録の下書き作成
+  router.post('/api/muse/drafts/prospect-company', async (req, res) => {
+    const normalized = normalizeMuseProspectCompanyDraftInput(req.body);
+    if (!normalized.ok) {
+      return res.status(400).json({ error: normalized.error });
+    }
+    const draft = normalized.draft;
+
+    return createDraftQueueItem(req, res, {
+      actionType: 'prospect_company_register',
+      title: draft.queueTitle,
+      summary: draft.summary,
+      targetRef: {
+        companyId: draft.companyId,
+        companyName: draft.companyName,
+        industry: draft.industry,
+        registerProspect: draft.registerProspect,
+      },
+      draftPayload: {
+        companyId: draft.companyId,
+        companyName: draft.companyName,
+        industry: draft.industry,
+        website: draft.website,
+        phone: draft.phone,
+        email: draft.email,
+        postalCode: draft.postalCode,
+        address: draft.address,
+        companyStatus: draft.companyStatus,
+        contactName: draft.contactName,
+        contactEmail: draft.contactEmail,
+        contactPhone: draft.contactPhone,
+        contactRoleTitle: draft.contactRoleTitle,
+        registerProspect: draft.registerProspect,
+        source: draft.source,
+        approachMethod: draft.approachMethod,
+        prospectStatus: draft.prospectStatus,
+        aiScore: draft.aiScore,
+        aiReason: draft.aiReason,
+        targetFlag: draft.targetFlag,
+        memo: draft.memo,
+      },
+    });
+  });
+
+  // 2-15. OSセット文面ベースの個別化営業メール下書き作成
+  router.post('/api/muse/drafts/personalized-outreach', async (req, res) => {
+    const auth = await resolveWriteAuth(req, res, { requireMuseKey: true });
+    if (!auth) return;
+    if (auth.mode !== 'muse_key') {
+      return res.status(401).json({ error: '書き込み用APIキーが必要です。' });
+    }
+
+    const normalized = normalizeMusePersonalizedOutreachDraftInput(req.body);
+    if (!normalized.ok) {
+      return res.status(400).json({ error: normalized.error });
+    }
+    const input = normalized.input;
+
+    try {
+      const { data: ctxData, error: ctxErr } = await auth.anonClient.rpc('muse_api_resolve_outreach_context', {
+        p_key_hash: auth.keyHash,
+        p_prospect_id: input.prospectId,
+        p_company_id: input.companyId,
+        p_contact_id: input.contactId,
+      });
+      if (ctxErr) {
+        return handleMuseError(res, ctxErr, '送信対象の解決に失敗しました。');
+      }
+
+      const ctx = (ctxData || {}) as Record<string, any>;
+      const scenarios: Array<{ scenario_id?: string; config?: Record<string, any> }> = Array.isArray(ctx.scenarios)
+        ? ctx.scenarios
+        : [];
+      const customOneShot = scenarios.find((s) => s.scenario_id === 'prospect-one-shot')?.config || null;
+      const customMonitor = scenarios.find((s) => s.scenario_id === 'prospect-monitor-one-shot')?.config || null;
+
+      const rendered = renderPersonalizedOutreachFromOsTemplate({
+        input,
+        resolvedContext: {
+          prospectId: ctx.prospect?.id || null,
+          companyId: ctx.company?.id || null,
+          companyName: ctx.company?.company_name || null,
+          industry: ctx.company?.industry || null,
+          contactId: ctx.contact?.id || null,
+          contactName: ctx.contact?.full_name || ctx.prospect?.contact_person || null,
+          email: ctx.contact?.email || ctx.prospect?.email || ctx.company?.email || null,
+          emailConsentStatus:
+            ctx.prospect?.opted_out || ctx.contact?.email_consent_status === 'opted_out'
+              ? 'opted_out'
+              : ctx.contact?.email_consent_status || 'unknown',
+          customOneShotConfig: customOneShot,
+          customMonitorConfig: customMonitor,
+          defaultDiagnosticUrl: ctx.default_diagnostic_url || 'https://corp.mstcorp.info/diagnosis',
+        },
+      });
+
+      if (!rendered.recipientEmail || !EMAIL_RE.test(rendered.recipientEmail)) {
+        return res.status(400).json({
+          error: '送信先メールアドレスが特定できません。recipientEmail またはメール登録済みの prospectId / contactId を指定してください。',
+        });
+      }
+      if (rendered.emailConsentStatus === 'opted_out') {
+        return res.status(400).json({
+          error: '指定された宛先は配信停止（opted_out）状態のため送信下書きを作成できません。',
+        });
+      }
+      if (/\{\{[^}]+\}\}/.test(`${rendered.subject}\n${rendered.body}`)) {
+        return res.status(400).json({
+          error: '未置換のテンプレート変数（{{...}}）が残っています。必要な項目を指定してください。',
+        });
+      }
+
+      return submitDraftQueueRpc(auth, res, {
+        actionType: 'personalized_sales_outreach',
+        title: rendered.title,
+        summary: rendered.summary,
+        targetRef: {
+          templateKey: rendered.templateKey,
+          prospectId: rendered.prospectId,
+          companyId: rendered.companyId,
+          contactId: rendered.contactId,
+          recipientEmail: rendered.recipientEmail,
+        },
+        draftPayload: {
+          channel: 'email',
+          templateKey: rendered.templateKey,
+          baseTemplateName: rendered.baseTemplateName,
+          baseTemplateSubject: rendered.baseTemplateSubject,
+          prospectId: rendered.prospectId,
+          companyId: rendered.companyId,
+          contactId: rendered.contactId,
+          companyName: rendered.companyName,
+          contactName: rendered.contactName,
+          industry: rendered.industry,
+          recipientEmail: rendered.recipientEmail,
+          emailConsentStatus: rendered.emailConsentStatus,
+          openingHook: rendered.openingHook,
+          customParagraph: rendered.customParagraph,
+          diagnosticUrl: rendered.diagnosticUrl,
+          subject: rendered.subject,
+          body: rendered.body,
+          sendTiming: rendered.sendTiming,
+        },
+      });
+    } catch (err) {
+      return handleMuseError(res, err, '個別化営業メール下書きの作成に失敗しました。');
+    }
   });
 
   // ===========================================================================
@@ -2717,6 +3297,81 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
           pdfAttached: attachments.length > 0,
           deliveryFormat,
         };
+      } else if (queueItem?.action_type === 'personalized_sales_outreach') {
+        if (killSwitchPaused) {
+          throw new Error(
+            `自動配信・送信の緊急停止（キルスイッチ）が有効のため個別化営業メール送信を中止しました: ${killSwitchReason}`,
+          );
+        }
+        const resolvedTarget = resolvedRecipients[0] || {};
+        const toEmail = String(
+          resolvedTarget.email || payload.recipientEmail || payload.recipientAddress || '',
+        ).trim();
+        const consentStatus = String(
+          resolvedTarget.emailConsentStatus || payload.emailConsentStatus || 'unknown',
+        ).trim();
+        if (!EMAIL_RE.test(toEmail)) {
+          throw new Error(`送信先メールアドレスが未設定または不正です (${toEmail || '空'})`);
+        }
+        if (consentStatus === 'opted_out') {
+          throw new Error(`宛先 (${toEmail}) は配信停止済みのため送信を中止しました。`);
+        }
+
+        const subject = String(payload.subject || '').trim();
+        const bodyText = String(payload.body || '').trim();
+        if (!subject || !bodyText) {
+          throw new Error('送信メールの件名または本文が空のため送信できません。');
+        }
+
+        const resolvedContactId =
+          resolvedTarget.contactId && UUID_RE.test(String(resolvedTarget.contactId))
+            ? String(resolvedTarget.contactId)
+            : payload.contactId && UUID_RE.test(String(payload.contactId))
+              ? String(payload.contactId)
+              : null;
+        const resolvedCompanyId = resolvedTarget.companyId || payload.companyId || null;
+        const resolvedProspectId = resolvedTarget.prospectId || payload.prospectId || null;
+
+        const { providerMessageId, sentBodyText, senderName, senderEmail, replyToEmail } =
+          await sendSingleResendEmail({
+            to: toEmail,
+            subject,
+            bodyText,
+            contactId: resolvedContactId,
+            isTransactional: false,
+            emailSettings,
+            createEmailUnsubscribeUrl: deps.createEmailUnsubscribeUrl,
+          });
+
+        await recordMuseSendArtifacts(
+          client,
+          {
+            p_key_hash: keyHashArg,
+            p_channel: 'email',
+            p_contact_id: resolvedContactId,
+            p_company_id: resolvedCompanyId && UUID_RE.test(String(resolvedCompanyId)) ? String(resolvedCompanyId) : null,
+            p_recipient_address: toEmail,
+            p_subject: subject,
+            p_body_text: sentBodyText,
+            p_source_type: 'muse_sales_outreach',
+            p_provider_message_id: providerMessageId,
+            p_prospect_id: resolvedProspectId ? String(resolvedProspectId) : null,
+            p_sender_name: senderName,
+            p_sender_email: senderEmail,
+            p_reply_to_email: replyToEmail,
+          },
+          userCtx,
+        );
+
+        externalResult = {
+          channel: 'email',
+          templateKey: payload.templateKey || null,
+          recipientAddress: toEmail,
+          prospectId: resolvedProspectId,
+          contactId: resolvedContactId,
+          companyId: resolvedCompanyId,
+          providerMessageId,
+        };
       }
     } catch (sendErr: any) {
       externalError = sendErr?.message || '送信処理でエラーが発生しました。';
@@ -2900,6 +3555,164 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
 
   router.post('/api/muse/execute/:id', handleExecuteQueueItem);
   router.post('/api/muse/queue/:id/execute', handleExecuteQueueItem);
+
+  // ===========================================================================
+  // 5. キュー項目の削除・一括整理（executed / failed / rejected のみ削除可、pending等は不可）
+  // ===========================================================================
+  const handleBulkCleanupQueue = async (req: Request, res: Response) => {
+    const auth = await resolveWriteAuth(req, res, { requireMuseKey: false });
+    if (!auth) return;
+
+    const rawStatuses = req.body?.statuses ?? req.query?.statuses;
+    const norm = normalizeMuseQueueCleanupStatuses(rawStatuses);
+    if (!norm.ok) {
+      return res.status(400).json({ error: norm.error });
+    }
+
+    try {
+      if (auth.mode === 'muse_key') {
+        const { data, error } = await auth.anonClient.rpc('muse_api_cleanup_queue', {
+          p_key_hash: auth.keyHash,
+          p_statuses: norm.statuses,
+        });
+        if (error) return handleMuseError(res, error, '承認キューの一括削除に失敗しました。');
+        return res.json(data);
+      }
+
+      const { data: deletedRows, error: delErr } = await auth.userClient
+        .from('muse_approval_queue')
+        .delete()
+        .eq('owner_id', auth.user.id)
+        .in('status', norm.statuses)
+        .select('id,action_type,title,status');
+
+      if (delErr) {
+        return res.status(500).json({ error: formatMuseDbError(delErr, '承認キューの一括削除に失敗しました。') });
+      }
+
+      const items = Array.isArray(deletedRows) ? deletedRows : [];
+      const deletedIds = items.map((row: any) => row.id);
+      const byStatus: Record<string, number> = {};
+      for (const s of norm.statuses) {
+        byStatus[s] = 0;
+      }
+      for (const row of items) {
+        const st = String((row as any).status || '');
+        if (st) byStatus[st] = (byStatus[st] || 0) + 1;
+      }
+
+      if (items.length > 0) {
+        await auth.userClient.from('muse_execution_logs').insert({
+          owner_id: auth.user.id,
+          queue_item_id: null,
+          actor: auth.user.email || auth.user.id,
+          actor_type: 'user',
+          action_type: 'queue_cleanup',
+          operation: 'queue_bulk_deleted',
+          target_summary: `承認キュー一括整理（${items.length}件削除）`,
+          details: {
+            deletedCount: items.length,
+            statuses: norm.statuses,
+            byStatus,
+            deletedIds,
+          },
+        });
+      }
+
+      return res.json({
+        deletedCount: items.length,
+        deletedIds,
+        statuses: norm.statuses,
+        byStatus,
+      });
+    } catch (err) {
+      return handleMuseError(res, err, '承認キューの一括削除に失敗しました。');
+    }
+  };
+
+  router.post('/api/muse/queue/cleanup', handleBulkCleanupQueue);
+  router.delete('/api/muse/queue', handleBulkCleanupQueue);
+
+  router.delete('/api/muse/queue/:id', async (req, res) => {
+    const auth = await resolveWriteAuth(req, res, { requireMuseKey: false });
+    if (!auth) return;
+
+    const queueId = String(req.params.id || '').trim();
+    if (!UUID_RE.test(queueId)) {
+      return res.status(400).json({ error: '削除対象のキューIDが不正です。' });
+    }
+
+    try {
+      if (auth.mode === 'muse_key') {
+        const { data, error } = await auth.anonClient.rpc('muse_api_delete_queue_item', {
+          p_key_hash: auth.keyHash,
+          p_queue_id: queueId,
+        });
+        if (error) return handleMuseError(res, error, 'キュー項目の削除に失敗しました。');
+        return res.json(data);
+      }
+
+      const { data: existing, error: fetchErr } = await auth.userClient
+        .from('muse_approval_queue')
+        .select('id,action_type,title,status')
+        .eq('id', queueId)
+        .eq('owner_id', auth.user.id)
+        .maybeSingle();
+
+      if (fetchErr) {
+        return res.status(500).json({ error: formatMuseDbError(fetchErr, 'キュー項目の取得に失敗しました。') });
+      }
+      if (!existing) {
+        return res.status(404).json({ error: '対象のキュー項目が見つかりません。' });
+      }
+
+      if (!isMuseQueueStatusDeletable(existing.status)) {
+        const msg =
+          existing.status === 'pending'
+            ? '承認待ちの項目は削除できません。先に承認または却下してください。'
+            : `この状態（${existing.status}）の項目は削除できません。実行済み・実行失敗・却下の項目のみ削除できます。`;
+        return res.status(409).json({ error: msg });
+      }
+
+      const { data: deleted, error: delErr } = await auth.userClient
+        .from('muse_approval_queue')
+        .delete()
+        .eq('id', queueId)
+        .eq('owner_id', auth.user.id)
+        .in('status', ['executed', 'failed', 'rejected'])
+        .select('id,action_type,title,status')
+        .maybeSingle();
+
+      if (delErr) {
+        return res.status(500).json({ error: formatMuseDbError(delErr, 'キュー項目の削除に失敗しました。') });
+      }
+      if (!deleted) {
+        return res.status(409).json({ error: '項目を削除できませんでした。最新の状態を再読み込みしてください。' });
+      }
+
+      await auth.userClient.from('muse_execution_logs').insert({
+        owner_id: auth.user.id,
+        queue_item_id: null,
+        actor: auth.user.email || auth.user.id,
+        actor_type: 'user',
+        action_type: existing.action_type,
+        operation: 'queue_deleted',
+        target_summary: existing.title,
+        details: {
+          queueItemId: existing.id,
+          status: existing.status,
+        },
+      });
+
+      return res.json({
+        deletedId: deleted.id,
+        status: deleted.status,
+        title: deleted.title,
+      });
+    } catch (err) {
+      return handleMuseError(res, err, 'キュー項目の削除に失敗しました。');
+    }
+  });
 
   return router;
 }

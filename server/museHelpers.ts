@@ -62,6 +62,17 @@ import {
   getOneMonthLaterDate,
 } from '../src/utils/billingUtils.js';
 import { todayJst } from '../src/utils/date.js';
+import {
+  INDUSTRY_MESSAGES,
+  MONITOR_ONE_SHOT_SCENARIO_ID,
+  MONITOR_ONE_SHOT_SCENARIO_NAME,
+  ONE_SHOT_SCENARIO_ID,
+  ONE_SHOT_SCENARIO_NAME,
+  getSalesEmailTemplate,
+  resolveMonitorOutreachDraft,
+  resolveOneShotOutreachDraft,
+  type CustomOneShotConfig,
+} from '../src/utils/salesOutreachTemplates.js';
 
 export type MuseKeyScope = 'read' | 'write';
 
@@ -228,6 +239,9 @@ export interface MuseInboxItem {
   elapsedMinutes: number;
   elapsedLabel: string;
   unreadCount?: number;
+  triageCategory?: string | null;
+  triageStatus?: string | null;
+  triageNote?: string | null;
 }
 
 export interface RawMuseInboxPayload {
@@ -340,6 +354,9 @@ export function buildInboxItemsFromRaw(
         body: bodyText,
         receivedAt,
         ...elapsed,
+        triageCategory: em.triage_category || null,
+        triageStatus: em.triage_status || null,
+        triageNote: em.triage_note || null,
       };
     });
 
@@ -362,6 +379,8 @@ export function buildInboxItemsFromRaw(
       body: answersText,
       receivedAt,
       ...elapsed,
+      triageStatus: sub.status || null,
+      triageNote: sub.reviewer_memo || null,
     };
   });
 
@@ -1940,6 +1959,1469 @@ export function normalizeMuseDealUpdateDraftInput(
   };
 }
 
+export type MuseContractStatus =
+  | 'draft'
+  | 'under_review'
+  | 'sent'
+  | 'signed'
+  | 'expired'
+  | 'canceled';
+export type MuseInvoiceStatus =
+  | 'draft'
+  | 'awaiting_approval'
+  | 'issued'
+  | 'paid'
+  | 'overdue'
+  | 'canceled';
+export type MuseRetainerStatus =
+  | 'planned'
+  | 'active'
+  | 'paused'
+  | 'completed'
+  | 'canceled';
+
+const CONTRACT_DRAFT_STATUSES = new Set<MuseContractStatus>(['draft', 'under_review']);
+const CONTRACT_CONFIRM_STATUSES = new Set<MuseContractStatus>(['sent', 'signed', 'expired', 'canceled']);
+const VALID_CONTRACT_STATUSES = new Set<MuseContractStatus>([
+  'draft',
+  'under_review',
+  'sent',
+  'signed',
+  'expired',
+  'canceled',
+]);
+
+const INVOICE_DRAFT_STATUSES = new Set<MuseInvoiceStatus>(['draft', 'awaiting_approval']);
+const INVOICE_CONFIRM_STATUSES = new Set<MuseInvoiceStatus>(['issued', 'paid', 'overdue', 'canceled']);
+const VALID_INVOICE_STATUSES = new Set<MuseInvoiceStatus>([
+  'draft',
+  'awaiting_approval',
+  'issued',
+  'paid',
+  'overdue',
+  'canceled',
+]);
+
+const RETAINER_DRAFT_STATUSES = new Set<MuseRetainerStatus>(['planned']);
+const RETAINER_CONFIRM_STATUSES = new Set<MuseRetainerStatus>([
+  'active',
+  'paused',
+  'completed',
+  'canceled',
+]);
+const VALID_RETAINER_STATUSES = new Set<MuseRetainerStatus>([
+  'planned',
+  'active',
+  'paused',
+  'completed',
+  'canceled',
+]);
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function normalizeOptionalIsoDate(raw: unknown, fieldName: string): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return { ok: true, value: null };
+  }
+  const s = String(raw).trim();
+  if (!ISO_DATE_RE.test(s)) {
+    return { ok: false, error: `${fieldName} は YYYY-MM-DD 形式で指定してください。` };
+  }
+  return { ok: true, value: s };
+}
+
+function normalizeOptionalIsoTimestamp(raw: unknown, fieldName: string): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return { ok: true, value: null };
+  }
+  const s = String(raw).trim();
+  const ms = Date.parse(s);
+  if (!Number.isFinite(ms)) {
+    return { ok: false, error: `${fieldName} の日時形式が不正です。` };
+  }
+  return { ok: true, value: new Date(ms).toISOString() };
+}
+
+function parseNonNegativeNumber(raw: unknown, fieldName: string): { ok: true; value: number | null } | { ok: false; error: string } {
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return { ok: true, value: null };
+  }
+  const cleaned = typeof raw === 'number' ? raw : Number(String(raw).replace(/[,円¥\s]/g, ''));
+  if (!Number.isFinite(cleaned) || cleaned < 0) {
+    return { ok: false, error: `${fieldName} は 0 以上の数値で指定してください。` };
+  }
+  return { ok: true, value: Math.round(cleaned * 100) / 100 };
+}
+
+export interface RawMuseOperationsPayload {
+  contracts?: any[];
+  invoices?: any[];
+  engagements?: any[];
+  meetings?: any[];
+  customers?: any[];
+  companies?: any[];
+  contacts?: any[];
+  deals?: any[];
+}
+
+export function buildOperationsDataFromRaw(
+  raw: RawMuseOperationsPayload,
+  filters: {
+    type?: string;
+    status?: string;
+    companyId?: string;
+    limit?: number;
+  } = {},
+) {
+  const companiesMap = new Map<string, any>();
+  for (const c of Array.isArray(raw.companies) ? raw.companies : []) {
+    if (c?.id) companiesMap.set(String(c.id), c);
+  }
+  const contactsMap = new Map<string, any>();
+  for (const ct of Array.isArray(raw.contacts) ? raw.contacts : []) {
+    if (ct?.id) contactsMap.set(String(ct.id), ct);
+  }
+
+  const companyFilter = String(filters.companyId || '').trim();
+  const statusFilter = String(filters.status || '').trim().toLowerCase();
+  const limit = Math.max(1, Math.min(Number(filters.limit || 100) || 100, 300));
+
+  const dedupedContracts = dedupeRecordsById(
+    (Array.isArray(raw.contracts) ? raw.contracts : []).map((c: any) => ({
+      ...c,
+      _canonicalId: String(c?.legacy_id || c?.id || ''),
+      id: String(c?.id || ''),
+    })),
+  );
+  const contracts = dedupedContracts
+    .filter((c: any) => {
+      if (companyFilter && String(c.company_id || '') !== companyFilter) return false;
+      if (statusFilter && statusFilter !== 'all' && String(c.status || '').toLowerCase() !== statusFilter) return false;
+      return true;
+    })
+    .slice(0, limit)
+    .map((c: any) => ({
+      id: String(c.id),
+      legacyId: c.legacy_id || null,
+      title: String(c.title || ''),
+      counterpartyName:
+        c.counterparty_name ||
+        (c.company_id ? companiesMap.get(String(c.company_id))?.company_name : null) ||
+        null,
+      contractType: String(c.contract_type || 'service_agreement'),
+      status: String(c.status || 'draft'),
+      companyId: c.company_id || null,
+      companyName: c.company_id ? companiesMap.get(String(c.company_id))?.company_name || null : null,
+      contactId: c.contact_id || null,
+      contactName: c.contact_id ? contactsMap.get(String(c.contact_id))?.full_name || null : null,
+      dealId: c.deal_id || null,
+      productId: c.product_id || null,
+      documentId: c.document_id || null,
+      amount: Number(c.amount || 0) || 0,
+      startDate: c.start_date || null,
+      endDate: c.end_date || null,
+      notes: c.notes || null,
+      createdAt: c.created_at || null,
+      updatedAt: c.updated_at || null,
+    }));
+
+  const dedupedInvoices = dedupeRecordsById(
+    (Array.isArray(raw.invoices) ? raw.invoices : []).map((inv: any) => ({
+      ...inv,
+      id: String(inv?.id || ''),
+    })),
+  );
+  const invoices = dedupedInvoices
+    .filter((inv: any) => {
+      if (companyFilter && String(inv.company_id || '') !== companyFilter) return false;
+      if (statusFilter && statusFilter !== 'all' && String(inv.status || '').toLowerCase() !== statusFilter) return false;
+      return true;
+    })
+    .slice(0, limit)
+    .map((inv: any) => {
+      const amounts = getInvoiceAmounts({
+        amount: Number(inv.amount || 0),
+        taxAmount: inv.tax_amount == null ? undefined : Number(inv.tax_amount),
+      });
+      return {
+        id: String(inv.id),
+        legacyId: inv.legacy_id || null,
+        invoiceNumber: String(inv.invoice_number || ''),
+        title: String(inv.title || ''),
+        recipientName:
+          inv.recipient_name ||
+          (inv.company_id ? companiesMap.get(String(inv.company_id))?.company_name : null) ||
+          null,
+        status: String(inv.status || 'draft'),
+        companyId: inv.company_id || null,
+        companyName: inv.company_id ? companiesMap.get(String(inv.company_id))?.company_name || null : null,
+        contactId: inv.contact_id || null,
+        contractId: inv.contract_id || null,
+        productId: inv.product_id || null,
+        documentId: inv.document_id || null,
+        amount: amounts.subtotal,
+        taxAmount: amounts.taxAmount,
+        totalWithTax: amounts.totalWithTax,
+        issueDate: inv.issue_date || null,
+        dueDate: inv.due_date || null,
+        paidAt: inv.paid_at || null,
+        notes: inv.notes || null,
+        createdAt: inv.created_at || null,
+        updatedAt: inv.updated_at || null,
+      };
+    });
+
+  const retainers = (Array.isArray(raw.engagements) ? raw.engagements : [])
+    .filter((e: any) => {
+      if (companyFilter && String(e.company_id || '') !== companyFilter) return false;
+      if (statusFilter && statusFilter !== 'all' && String(e.status || '').toLowerCase() !== statusFilter) return false;
+      return true;
+    })
+    .slice(0, limit)
+    .map((e: any) => ({
+      id: String(e.id),
+      companyId: e.company_id || null,
+      companyName: e.company_id ? companiesMap.get(String(e.company_id))?.company_name || null : null,
+      contactId: e.contact_id || null,
+      contactName: e.contact_id ? contactsMap.get(String(e.contact_id))?.full_name || null : null,
+      contractId: e.contract_id || null,
+      serviceType: String(e.service_type || 'retainer'),
+      title: String(e.title || ''),
+      status: String(e.status || 'planned'),
+      nextMeetingAt: e.next_meeting_at || null,
+      milestoneData: Array.isArray(e.milestone_data) ? e.milestone_data : [],
+      supportDetails: e.support_details && typeof e.support_details === 'object' ? e.support_details : {},
+      notes: e.notes || null,
+      createdAt: e.created_at || null,
+      updatedAt: e.updated_at || null,
+    }));
+
+  const meetings = (Array.isArray(raw.meetings) ? raw.meetings : [])
+    .filter((m: any) => !companyFilter || String(m.company_id || '') === companyFilter)
+    .slice(0, limit)
+    .map((m: any) => ({
+      id: String(m.id),
+      engagementId: String(m.engagement_id || ''),
+      companyId: m.company_id || null,
+      companyName: m.company_id ? companiesMap.get(String(m.company_id))?.company_name || null : null,
+      occurredAt: m.occurred_at || null,
+      purpose: String(m.purpose || ''),
+      topic: String(m.topic || ''),
+      discussion: String(m.discussion || ''),
+      decisions: String(m.decisions || ''),
+      unresolvedItems: String(m.unresolved_items || ''),
+      clientHomework: String(m.client_homework || ''),
+      mstHomework: String(m.mst_homework || ''),
+      nextTopic: String(m.next_topic || ''),
+      nextMeetingAt: m.next_meeting_at || null,
+    }));
+
+  const customers = (Array.isArray(raw.customers) ? raw.customers : [])
+    .filter((cu: any) => !companyFilter || String(cu.company_id || '') === companyFilter)
+    .slice(0, limit)
+    .map((cu: any) => ({
+      id: String(cu.id),
+      companyId: cu.company_id || null,
+      companyName: cu.company_id ? companiesMap.get(String(cu.company_id))?.company_name || null : null,
+      contractStatus: cu.contract_status || null,
+      contractStartDate: cu.contract_start_date || null,
+      memo: cu.memo || null,
+      lastUpdatedAt: cu.last_updated_at || null,
+    }));
+
+  return {
+    summary: {
+      contractsCount: contracts.length,
+      contractsDraftCount: contracts.filter((c) => CONTRACT_DRAFT_STATUSES.has(c.status as MuseContractStatus)).length,
+      contractsSignedCount: contracts.filter((c) => c.status === 'signed').length,
+      invoicesCount: invoices.length,
+      invoicesDraftCount: invoices.filter((i) => INVOICE_DRAFT_STATUSES.has(i.status as MuseInvoiceStatus)).length,
+      invoicesUnpaidCount: invoices.filter((i) => i.status === 'issued' || i.status === 'overdue').length,
+      retainersCount: retainers.length,
+      retainersActiveCount: retainers.filter((r) => r.status === 'active').length,
+      meetingsCount: meetings.length,
+      customersCount: customers.length,
+    },
+    contracts,
+    invoices,
+    retainers,
+    meetings,
+    customers,
+  };
+}
+
+// --- 1A. 契約下書き・確定承認 ---
+export interface NormalizedMuseContractDraft {
+  contractId: string | null;
+  operation: 'create' | 'update' | 'confirm';
+  requiresConfirmation: boolean;
+  title: string;
+  companyId: string | null;
+  contactId: string | null;
+  dealId: string | null;
+  productId: string | null;
+  documentId: string | null;
+  counterpartyName: string | null;
+  contractType: string;
+  status: MuseContractStatus;
+  amount: number | null;
+  startDate: string | null;
+  endDate: string | null;
+  notes: string | null;
+  queueTitle: string;
+  summary: string;
+}
+
+export function normalizeMuseContractDraftInput(
+  rawBody: Record<string, any> | null | undefined,
+): { ok: true; draft: NormalizedMuseContractDraft } | { ok: false; error: string } {
+  const body = rawBody && typeof rawBody === 'object' ? rawBody : {};
+  const contractId = body.contractId ? String(body.contractId).trim() : null;
+  if (contractId && !DOC_UUID_RE.test(contractId)) {
+    return { ok: false, error: 'contractId は有効なUUID形式で指定してください。' };
+  }
+
+  const companyId = body.companyId ? String(body.companyId).trim() : null;
+  const contactId = body.contactId ? String(body.contactId).trim() : null;
+  if (contactId && !DOC_UUID_RE.test(contactId)) {
+    return { ok: false, error: 'contactId は有効なUUID形式で指定してください。' };
+  }
+  const documentId = body.documentId ? String(body.documentId).trim() : null;
+  if (documentId && !DOC_UUID_RE.test(documentId)) {
+    return { ok: false, error: 'documentId は有効なUUID形式で指定してください。' };
+  }
+  const dealId = body.dealId ? String(body.dealId).trim() : null;
+  const productId = body.productId ? String(body.productId).trim() : null;
+  const counterpartyName = body.counterpartyName ? String(body.counterpartyName).trim() : null;
+  const contractType = String(body.contractType || 'service_agreement').trim() || 'service_agreement';
+
+  const rawConfirmFlag = body.confirm === true || String(body.operation || '').trim().toLowerCase() === 'confirm';
+  const rawStatus = String(body.status || (rawConfirmFlag ? 'signed' : 'draft')).trim().toLowerCase() as MuseContractStatus;
+  if (!VALID_CONTRACT_STATUSES.has(rawStatus)) {
+    return {
+      ok: false,
+      error: "status は 'draft' | 'under_review' | 'sent' | 'signed' | 'expired' | 'canceled' のいずれかを指定してください。",
+    };
+  }
+  if (!contractId && CONTRACT_CONFIRM_STATUSES.has(rawStatus) && body.confirm !== true) {
+    return {
+      ok: false,
+      error:
+        "契約は原則「下書き（draft / under_review）」で作成してください。確定ステータス（signed / sent 等）を提案する場合は既存 contractId を指定するか confirm: true を明示してください。",
+    };
+  }
+
+  const requiresConfirmation = CONTRACT_CONFIRM_STATUSES.has(rawStatus);
+  const operation: 'create' | 'update' | 'confirm' = requiresConfirmation
+    ? 'confirm'
+    : contractId
+      ? 'update'
+      : 'create';
+
+  const title = String(body.title || '').trim();
+  if (!contractId && !title) {
+    return { ok: false, error: '新規契約下書きを作成する場合は title を指定してください。' };
+  }
+
+  const amountRes = parseNonNegativeNumber(body.amount, 'amount');
+  if (!amountRes.ok) return amountRes;
+  const startDateRes = normalizeOptionalIsoDate(body.startDate, 'startDate');
+  if (!startDateRes.ok) return startDateRes;
+  const endDateRes = normalizeOptionalIsoDate(body.endDate, 'endDate');
+  if (!endDateRes.ok) return endDateRes;
+  const notes = body.notes === undefined || body.notes === null ? null : String(body.notes).trim() || null;
+
+  const displayLabel = title || counterpartyName || contractId || '契約';
+  const queueTitle = requiresConfirmation
+    ? `【契約確定承認】${displayLabel} → ${rawStatus}`
+    : contractId
+      ? `契約下書き更新案: ${displayLabel}`
+      : `契約下書き作成案: ${displayLabel}`;
+  const summary =
+    String(body.summary || '').trim() ||
+    (requiresConfirmation
+      ? `契約「${displayLabel}」をステータス「${rawStatus}」へ確定変更（OS承認必須）`
+      : `契約「${displayLabel}」を下書き（${rawStatus}）として登録・更新`);
+
+  return {
+    ok: true,
+    draft: {
+      contractId,
+      operation,
+      requiresConfirmation,
+      title: displayLabel,
+      companyId,
+      contactId,
+      dealId,
+      productId,
+      documentId,
+      counterpartyName,
+      contractType,
+      status: rawStatus,
+      amount: amountRes.value,
+      startDate: startDateRes.value,
+      endDate: endDateRes.value,
+      notes,
+      queueTitle,
+      summary,
+    },
+  };
+}
+
+// --- 1B. 請求下書き・確定承認 ---
+export interface NormalizedMuseInvoiceDraft {
+  invoiceId: string | null;
+  operation: 'create' | 'update' | 'confirm';
+  requiresConfirmation: boolean;
+  invoiceNumber: string | null;
+  title: string;
+  companyId: string | null;
+  contactId: string | null;
+  contractId: string | null;
+  productId: string | null;
+  documentId: string | null;
+  recipientName: string | null;
+  status: MuseInvoiceStatus;
+  amount: number | null;
+  taxAmount: number | null;
+  issueDate: string | null;
+  dueDate: string | null;
+  paidAt: string | null;
+  notes: string | null;
+  queueTitle: string;
+  summary: string;
+}
+
+export function normalizeMuseInvoiceDraftInput(
+  rawBody: Record<string, any> | null | undefined,
+): { ok: true; draft: NormalizedMuseInvoiceDraft } | { ok: false; error: string } {
+  const body = rawBody && typeof rawBody === 'object' ? rawBody : {};
+  const invoiceId = body.invoiceId ? String(body.invoiceId).trim() : null;
+  if (invoiceId && !DOC_UUID_RE.test(invoiceId)) {
+    return { ok: false, error: 'invoiceId は有効なUUID形式で指定してください。' };
+  }
+
+  const companyId = body.companyId ? String(body.companyId).trim() : null;
+  const contactId = body.contactId ? String(body.contactId).trim() : null;
+  if (contactId && !DOC_UUID_RE.test(contactId)) {
+    return { ok: false, error: 'contactId は有効なUUID形式で指定してください。' };
+  }
+  const contractId = body.contractId ? String(body.contractId).trim() : null;
+  if (contractId && !DOC_UUID_RE.test(contractId)) {
+    return { ok: false, error: 'contractId は有効なUUID形式で指定してください。' };
+  }
+  const documentId = body.documentId ? String(body.documentId).trim() : null;
+  if (documentId && !DOC_UUID_RE.test(documentId)) {
+    return { ok: false, error: 'documentId は有効なUUID形式で指定してください。' };
+  }
+  const productId = body.productId ? String(body.productId).trim() : null;
+  const recipientName = body.recipientName ? String(body.recipientName).trim() : null;
+  const invoiceNumber = body.invoiceNumber ? String(body.invoiceNumber).trim() : null;
+  if (invoiceNumber && (invoiceNumber.length > 80 || /[\r\n]/.test(invoiceNumber))) {
+    return { ok: false, error: 'invoiceNumber の形式が不正です。' };
+  }
+
+  const rawConfirmFlag = body.confirm === true || String(body.operation || '').trim().toLowerCase() === 'confirm';
+  const rawStatus = String(body.status || (rawConfirmFlag ? 'issued' : 'draft')).trim().toLowerCase() as MuseInvoiceStatus;
+  if (!VALID_INVOICE_STATUSES.has(rawStatus)) {
+    return {
+      ok: false,
+      error: "status は 'draft' | 'awaiting_approval' | 'issued' | 'paid' | 'overdue' | 'canceled' のいずれかを指定してください。",
+    };
+  }
+  if (!invoiceId && INVOICE_CONFIRM_STATUSES.has(rawStatus) && body.confirm !== true) {
+    return {
+      ok: false,
+      error:
+        "請求は原則「下書き（draft / awaiting_approval）」で作成してください。発行・入金確定（issued / paid 等）を提案する場合は既存 invoiceId を指定するか confirm: true を明示してください。",
+    };
+  }
+
+  const requiresConfirmation = INVOICE_CONFIRM_STATUSES.has(rawStatus);
+  const operation: 'create' | 'update' | 'confirm' = requiresConfirmation
+    ? 'confirm'
+    : invoiceId
+      ? 'update'
+      : 'create';
+
+  const title = String(body.title || '').trim();
+  if (!invoiceId && !title) {
+    return { ok: false, error: '新規請求下書きを作成する場合は title を指定してください。' };
+  }
+
+  const amountRes = parseNonNegativeNumber(body.amount, 'amount');
+  if (!amountRes.ok) return amountRes;
+  const taxRes = parseNonNegativeNumber(body.taxAmount, 'taxAmount');
+  if (!taxRes.ok) return taxRes;
+  const computedTax =
+    taxRes.value !== null ? taxRes.value : amountRes.value !== null ? Math.floor(amountRes.value * 0.1) : null;
+
+  const issueDateRes = normalizeOptionalIsoDate(body.issueDate, 'issueDate');
+  if (!issueDateRes.ok) return issueDateRes;
+  const dueDateRes = normalizeOptionalIsoDate(body.dueDate, 'dueDate');
+  if (!dueDateRes.ok) return dueDateRes;
+  const paidAtRes = normalizeOptionalIsoDate(body.paidAt, 'paidAt');
+  if (!paidAtRes.ok) return paidAtRes;
+  const notes = body.notes === undefined || body.notes === null ? null : String(body.notes).trim() || null;
+
+  const displayLabel = title || invoiceNumber || recipientName || invoiceId || '請求';
+  const queueTitle = requiresConfirmation
+    ? `【請求確定承認】${displayLabel} → ${rawStatus}`
+    : invoiceId
+      ? `請求下書き更新案: ${displayLabel}`
+      : `請求下書き作成案: ${displayLabel}`;
+  const summary =
+    String(body.summary || '').trim() ||
+    (requiresConfirmation
+      ? `請求「${displayLabel}」をステータス「${rawStatus}」へ確定変更（OS承認必須）`
+      : `請求「${displayLabel}」を下書き（${rawStatus}）として登録・更新`);
+
+  return {
+    ok: true,
+    draft: {
+      invoiceId,
+      operation,
+      requiresConfirmation,
+      invoiceNumber,
+      title: displayLabel,
+      companyId,
+      contactId,
+      contractId,
+      productId,
+      documentId,
+      recipientName,
+      status: rawStatus,
+      amount: amountRes.value,
+      taxAmount: computedTax,
+      issueDate: issueDateRes.value,
+      dueDate: dueDateRes.value,
+      paidAt: paidAtRes.value,
+      notes,
+      queueTitle,
+      summary,
+    },
+  };
+}
+
+// --- 1C. 顧問支援（リテイナー・伴走支援）下書き・確定承認 ---
+export interface NormalizedMuseRetainerMeetingInput {
+  occurredAt: string;
+  purpose: string;
+  topic: string;
+  discussion: string;
+  decisions: string;
+  unresolvedItems: string;
+  clientHomework: string;
+  mstHomework: string;
+  nextTopic: string;
+  nextMeetingAt: string | null;
+}
+
+export interface NormalizedMuseRetainerDraft {
+  engagementId: string | null;
+  operation: 'create' | 'update' | 'confirm' | 'add_meeting';
+  requiresConfirmation: boolean;
+  companyId: string | null;
+  contactId: string | null;
+  contractId: string | null;
+  serviceType: 'retainer' | 'implementation_support';
+  title: string;
+  status: MuseRetainerStatus;
+  nextMeetingAt: string | null;
+  supportDetails: Record<string, any> | null;
+  milestones: any[] | null;
+  meeting: NormalizedMuseRetainerMeetingInput | null;
+  notes: string | null;
+  queueTitle: string;
+  summary: string;
+}
+
+export function normalizeMuseRetainerDraftInput(
+  rawBody: Record<string, any> | null | undefined,
+): { ok: true; draft: NormalizedMuseRetainerDraft } | { ok: false; error: string } {
+  const body = rawBody && typeof rawBody === 'object' ? rawBody : {};
+  const engagementId = body.engagementId ? String(body.engagementId).trim() : null;
+  if (engagementId && !DOC_UUID_RE.test(engagementId)) {
+    return { ok: false, error: 'engagementId は有効なUUID形式で指定してください。' };
+  }
+
+  const companyId = body.companyId ? String(body.companyId).trim() : null;
+  const contactId = body.contactId ? String(body.contactId).trim() : null;
+  if (contactId && !DOC_UUID_RE.test(contactId)) {
+    return { ok: false, error: 'contactId は有効なUUID形式で指定してください。' };
+  }
+  const contractId = body.contractId ? String(body.contractId).trim() : null;
+  if (contractId && !DOC_UUID_RE.test(contractId)) {
+    return { ok: false, error: 'contractId は有効なUUID形式で指定してください。' };
+  }
+
+  const rawServiceType = String(body.serviceType || 'retainer').trim();
+  const serviceType: 'retainer' | 'implementation_support' =
+    rawServiceType === 'implementation_support' ? 'implementation_support' : 'retainer';
+
+  const rawConfirmFlag = body.confirm === true || String(body.operation || '').trim().toLowerCase() === 'confirm';
+  const rawStatus = String(body.status || (rawConfirmFlag ? 'active' : 'planned')).trim().toLowerCase() as MuseRetainerStatus;
+  if (!VALID_RETAINER_STATUSES.has(rawStatus)) {
+    return {
+      ok: false,
+      error: "status は 'planned' | 'active' | 'paused' | 'completed' | 'canceled' のいずれかを指定してください。",
+    };
+  }
+  if (!engagementId && RETAINER_CONFIRM_STATUSES.has(rawStatus) && body.confirm !== true) {
+    return {
+      ok: false,
+      error:
+        "顧問支援・伴走支援は原則「計画中（planned）」で下書き作成してください。稼働開始・完了（active / completed 等）を提案する場合は既存 engagementId を指定するか confirm: true を明示してください。",
+    };
+  }
+
+  const requiresConfirmation = RETAINER_CONFIRM_STATUSES.has(rawStatus);
+  const nextMeetingRes = normalizeOptionalIsoTimestamp(body.nextMeetingAt, 'nextMeetingAt');
+  if (!nextMeetingRes.ok) return nextMeetingRes;
+
+  let meeting: NormalizedMuseRetainerMeetingInput | null = null;
+  if (body.meeting && typeof body.meeting === 'object' && !Array.isArray(body.meeting)) {
+    const m = body.meeting;
+    const topic = String(m.topic || '').trim();
+    if (!topic) {
+      return { ok: false, error: 'meeting を指定する場合は meeting.topic を入力してください。' };
+    }
+    const occurredRes = normalizeOptionalIsoTimestamp(m.occurredAt || new Date().toISOString(), 'meeting.occurredAt');
+    if (!occurredRes.ok || !occurredRes.value) {
+      return { ok: false, error: 'meeting.occurredAt の日時形式が不正です。' };
+    }
+    const mNextRes = normalizeOptionalIsoTimestamp(m.nextMeetingAt, 'meeting.nextMeetingAt');
+    if (!mNextRes.ok) return mNextRes;
+    meeting = {
+      occurredAt: occurredRes.value,
+      purpose: String(m.purpose || '').trim(),
+      topic,
+      discussion: String(m.discussion || '').trim(),
+      decisions: String(m.decisions || '').trim(),
+      unresolvedItems: String(m.unresolvedItems || '').trim(),
+      clientHomework: String(m.clientHomework || '').trim(),
+      mstHomework: String(m.mstHomework || '').trim(),
+      nextTopic: String(m.nextTopic || '').trim(),
+      nextMeetingAt: mNextRes.value,
+    };
+  }
+
+  const operation: 'create' | 'update' | 'confirm' | 'add_meeting' = requiresConfirmation
+    ? 'confirm'
+    : meeting && engagementId
+      ? 'add_meeting'
+      : engagementId
+        ? 'update'
+        : 'create';
+
+  const title = String(body.title || '').trim();
+  if (!engagementId && !title) {
+    return { ok: false, error: '新規の顧問支援下書きを作成する場合は title を指定してください。' };
+  }
+
+  const supportDetails =
+    body.supportDetails && typeof body.supportDetails === 'object' && !Array.isArray(body.supportDetails)
+      ? body.supportDetails
+      : null;
+  const milestones = Array.isArray(body.milestones) ? body.milestones : null;
+  const notes = body.notes === undefined || body.notes === null ? null : String(body.notes).trim() || null;
+
+  const displayLabel = title || engagementId || '顧問支援';
+  const queueTitle = requiresConfirmation
+    ? `【顧問支援確定承認】${displayLabel} → ${rawStatus}`
+    : meeting
+      ? `顧問支援・議事下書き案: ${displayLabel}`
+      : engagementId
+        ? `顧問支援下書き更新案: ${displayLabel}`
+        : `顧問支援下書き作成案: ${displayLabel}`;
+  const summary =
+    String(body.summary || '').trim() ||
+    (requiresConfirmation
+      ? `顧問支援「${displayLabel}」をステータス「${rawStatus}」へ確定変更（OS承認必須）`
+      : meeting
+        ? `顧問支援「${displayLabel}」の打ち合わせ記録案（${meeting.topic}）`
+        : `顧問支援「${displayLabel}」を下書き（${rawStatus}）として登録・更新`);
+
+  return {
+    ok: true,
+    draft: {
+      engagementId,
+      operation,
+      requiresConfirmation,
+      companyId,
+      contactId,
+      contractId,
+      serviceType,
+      title: displayLabel,
+      status: rawStatus,
+      nextMeetingAt: nextMeetingRes.value,
+      supportDetails,
+      milestones,
+      meeting,
+      notes,
+      queueTitle,
+      summary,
+    },
+  };
+}
+
+// --- 2. タスク管理（読み取り＋作成・更新下書き） ---
+export type MuseTaskStatus = 'waiting' | 'in_progress' | 'pending_approval' | 'completed' | 'blocked';
+export type MuseTaskPriority = 'high' | 'medium' | 'low';
+
+const VALID_TASK_STATUSES = new Set<MuseTaskStatus>([
+  'waiting',
+  'in_progress',
+  'pending_approval',
+  'completed',
+  'blocked',
+]);
+const VALID_TASK_PRIORITIES = new Set<MuseTaskPriority>(['high', 'medium', 'low']);
+
+export interface RawMuseTasksPayload {
+  tasks?: any[];
+  projects?: any[];
+}
+
+export function buildTasksDataFromRaw(
+  raw: RawMuseTasksPayload,
+  filters: {
+    status?: string;
+    priority?: string;
+    projectId?: string;
+    q?: string;
+    limit?: number;
+  } = {},
+) {
+  const projects = (Array.isArray(raw.projects) ? raw.projects : []).map((p: any) => ({
+    id: String(p.id),
+    name: String(p.name || ''),
+    status: String(p.status || 'planning'),
+    priority: String(p.priority || 'medium'),
+    dueDate: p.due_date || p.payload?.dueDate || null,
+    description: p.payload?.description || null,
+  }));
+  const projectMap = new Map(projects.map((p) => [p.id, p]));
+
+  const statusFilter = String(filters.status || '').trim();
+  const priorityFilter = String(filters.priority || '').trim();
+  const projectFilter = String(filters.projectId || '').trim();
+  const q = String(filters.q || '').trim().toLowerCase();
+  const limit = Math.max(1, Math.min(Number(filters.limit || 100) || 100, 300));
+
+  const allTasks = (Array.isArray(raw.tasks) ? raw.tasks : []).map((t: any) => {
+    const payload = t?.payload && typeof t.payload === 'object' ? t.payload : {};
+    const projectId = t.project_id || payload.projectId || null;
+    return {
+      id: String(t.id),
+      projectId,
+      projectName: projectId ? projectMap.get(String(projectId))?.name || null : null,
+      title: String(t.title || payload.title || ''),
+      description: String(payload.description || ''),
+      status: String(t.status || payload.status || 'waiting'),
+      priority: String(t.priority || payload.priority || 'medium'),
+      dueDate: t.due_date || payload.dueDate || null,
+      assigneeType: String(payload.assigneeType || 'user'),
+      workArea: payload.workArea || null,
+      sourceCategory: payload.sourceCategory || null,
+      taskKind: payload.taskKind || null,
+      relatedRecord: t.related_record || payload.relatedRecord || null,
+      completionCriteria: payload.completionCriteria || null,
+      resultNotes: payload.resultNotes || null,
+      createdAt: t.created_at || null,
+      updatedAt: t.updated_at || null,
+    };
+  });
+
+  const summaryCounts = {
+    total: allTasks.length,
+    waiting: allTasks.filter((t) => t.status === 'waiting').length,
+    in_progress: allTasks.filter((t) => t.status === 'in_progress').length,
+    pending_approval: allTasks.filter((t) => t.status === 'pending_approval').length,
+    completed: allTasks.filter((t) => t.status === 'completed').length,
+    blocked: allTasks.filter((t) => t.status === 'blocked').length,
+  };
+
+  const filtered = allTasks
+    .filter((t) => {
+      if (statusFilter && statusFilter !== 'all' && t.status !== statusFilter) return false;
+      if (priorityFilter && priorityFilter !== 'all' && t.priority !== priorityFilter) return false;
+      if (projectFilter && projectFilter !== 'all' && String(t.projectId || '') !== projectFilter) return false;
+      if (q && !`${t.title} ${t.description} ${t.projectName || ''}`.toLowerCase().includes(q)) return false;
+      return true;
+    })
+    .slice(0, limit);
+
+  return {
+    total: filtered.length,
+    summaryCounts,
+    tasks: filtered,
+    projects,
+  };
+}
+
+export interface NormalizedMuseTaskDraft {
+  taskId: string | null;
+  operation: 'create' | 'update';
+  title: string | null;
+  status: MuseTaskStatus | null;
+  priority: MuseTaskPriority | null;
+  dueDate: string | null;
+  hasDueDate: boolean;
+  projectId: string | null;
+  description: string | null;
+  assigneeType: 'ai' | 'user' | null;
+  workArea: string | null;
+  sourceCategory: string | null;
+  taskKind: string | null;
+  relatedRecord: Record<string, any> | null;
+  completionCriteria: string | null;
+  resultNotes: string | null;
+  queueTitle: string;
+  summary: string;
+}
+
+export function normalizeMuseTaskDraftInput(
+  rawBody: Record<string, any> | null | undefined,
+): { ok: true; draft: NormalizedMuseTaskDraft } | { ok: false; error: string } {
+  const body = rawBody && typeof rawBody === 'object' ? rawBody : {};
+  const taskId = body.taskId ? String(body.taskId).trim() : null;
+  if (taskId && (taskId.length > 120 || /[\r\n]/.test(taskId))) {
+    return { ok: false, error: 'taskId の形式が不正です。' };
+  }
+
+  const rawOp = String(body.operation || (taskId ? 'update' : 'create')).trim().toLowerCase();
+  const operation: 'create' | 'update' = rawOp === 'update' || taskId ? 'update' : 'create';
+
+  const title = body.title !== undefined && body.title !== null ? String(body.title).trim() : null;
+  if (operation === 'create' && !title) {
+    return { ok: false, error: '新規タスク作成時は title を指定してください。' };
+  }
+
+  let status: MuseTaskStatus | null = null;
+  if (body.status !== undefined && body.status !== null && String(body.status).trim() !== '') {
+    const s = String(body.status).trim() as MuseTaskStatus;
+    if (!VALID_TASK_STATUSES.has(s)) {
+      return {
+        ok: false,
+        error: "status は 'waiting' | 'in_progress' | 'pending_approval' | 'completed' | 'blocked' のいずれかを指定してください。",
+      };
+    }
+    status = s;
+  } else if (operation === 'create') {
+    status = 'waiting';
+  }
+
+  let priority: MuseTaskPriority | null = null;
+  if (body.priority !== undefined && body.priority !== null && String(body.priority).trim() !== '') {
+    const p = String(body.priority).trim() as MuseTaskPriority;
+    if (!VALID_TASK_PRIORITIES.has(p)) {
+      return { ok: false, error: "priority は 'high' | 'medium' | 'low' のいずれかを指定してください。" };
+    }
+    priority = p;
+  } else if (operation === 'create') {
+    priority = 'medium';
+  }
+
+  const hasDueDate = body.dueDate !== undefined;
+  const dueDateRes = normalizeOptionalIsoDate(body.dueDate, 'dueDate');
+  if (!dueDateRes.ok) return dueDateRes;
+
+  const projectId = body.projectId ? String(body.projectId).trim() : null;
+  const description =
+    body.description !== undefined && body.description !== null ? String(body.description).trim() : null;
+  const rawAssignee = body.assigneeType ? String(body.assigneeType).trim() : null;
+  const assigneeType: 'ai' | 'user' | null =
+    rawAssignee === 'ai' || rawAssignee === 'user' ? rawAssignee : operation === 'create' ? 'user' : null;
+
+  const workArea = body.workArea ? String(body.workArea).trim() : null;
+  const sourceCategory = body.sourceCategory ? String(body.sourceCategory).trim() : null;
+  const taskKind = body.taskKind ? String(body.taskKind).trim() : null;
+  const completionCriteria =
+    body.completionCriteria !== undefined && body.completionCriteria !== null
+      ? String(body.completionCriteria).trim()
+      : null;
+  const resultNotes =
+    body.resultNotes !== undefined && body.resultNotes !== null ? String(body.resultNotes).trim() : null;
+
+  const relatedRecord =
+    body.relatedRecord && typeof body.relatedRecord === 'object' && !Array.isArray(body.relatedRecord)
+      ? body.relatedRecord
+      : null;
+
+  const displayLabel = title || taskId || 'タスク';
+  const queueTitle =
+    operation === 'update' ? `タスク更新案: ${displayLabel}` : `タスク作成案: ${displayLabel}`;
+  const summary =
+    String(body.summary || '').trim() ||
+    (operation === 'update'
+      ? `タスク「${displayLabel}」の更新（${status ? `status=${status}` : '内容更新'}）`
+      : `新規タスク「${displayLabel}」の作成（優先度: ${priority}）`);
+
+  return {
+    ok: true,
+    draft: {
+      taskId,
+      operation,
+      title,
+      status,
+      priority,
+      dueDate: dueDateRes.value,
+      hasDueDate,
+      projectId,
+      description,
+      assigneeType,
+      workArea,
+      sourceCategory,
+      taskKind,
+      relatedRecord,
+      completionCriteria,
+      resultNotes,
+      queueTitle,
+      summary,
+    },
+  };
+}
+
+// --- 3. 受信トレイ振り分け ---
+export interface NormalizedMuseInboxTriageDraft {
+  channel: 'email' | 'line' | 'forms';
+  itemId: string;
+  action: 'classify' | 'mark_read' | 'dismiss' | 'update_status' | 'assign_memo';
+  triageCategory: string | null;
+  status: string | null;
+  markRead: boolean;
+  dismiss: boolean;
+  memo: string | null;
+  contactId: string | null;
+  companyId: string | null;
+  queueTitle: string;
+  summary: string;
+}
+
+const VALID_FORM_TRIAGE_STATUSES = new Set(['received', 'reviewing', 'converted', 'rejected']);
+const VALID_EMAIL_TRIAGE_STATUSES = new Set(['unread', 'triaged', 'action_needed', 'resolved', 'archived']);
+const VALID_LINE_TRIAGE_STATUSES = new Set(['read', 'dismissed', 'triaged']);
+
+export function normalizeMuseInboxTriageDraftInput(
+  rawBody: Record<string, any> | null | undefined,
+): { ok: true; draft: NormalizedMuseInboxTriageDraft } | { ok: false; error: string } {
+  const body = rawBody && typeof rawBody === 'object' ? rawBody : {};
+  const channel = String(body.channel || '').trim().toLowerCase() as 'email' | 'line' | 'forms';
+  if (channel !== 'email' && channel !== 'line' && channel !== 'forms') {
+    return { ok: false, error: "channel は 'email' | 'line' | 'forms' のいずれかを指定してください。" };
+  }
+
+  const itemId = String(
+    body.itemId ?? body.threadId ?? body.submissionId ?? body.messageId ?? body.lineUserId ?? '',
+  ).trim();
+  if (!itemId) {
+    return { ok: false, error: '振り分け対象の itemId（または threadId）を指定してください。' };
+  }
+  if (itemId.length > 160 || /[\r\n]/.test(itemId)) {
+    return { ok: false, error: 'itemId の形式が不正です。' };
+  }
+
+  const rawAction = String(body.action || 'classify').trim().toLowerCase();
+  const action: NormalizedMuseInboxTriageDraft['action'] =
+    rawAction === 'mark_read' || rawAction === 'dismiss' || rawAction === 'update_status' || rawAction === 'assign_memo'
+      ? rawAction
+      : 'classify';
+
+  const triageCategory = body.triageCategory
+    ? String(body.triageCategory).trim()
+    : body.category
+      ? String(body.category).trim()
+      : null;
+  if (triageCategory && triageCategory.length > 60) {
+    return { ok: false, error: 'triageCategory は60文字以内で指定してください。' };
+  }
+
+  let status = body.status ? String(body.status).trim().toLowerCase() : null;
+  if (status) {
+    if (channel === 'forms' && !VALID_FORM_TRIAGE_STATUSES.has(status)) {
+      return {
+        ok: false,
+        error: "forms の status は 'received' | 'reviewing' | 'converted' | 'rejected' のいずれかを指定してください。",
+      };
+    }
+    if (channel === 'email' && !VALID_EMAIL_TRIAGE_STATUSES.has(status)) {
+      return {
+        ok: false,
+        error: "email の status は 'unread' | 'triaged' | 'action_needed' | 'resolved' | 'archived' のいずれかを指定してください。",
+      };
+    }
+    if (channel === 'line' && !VALID_LINE_TRIAGE_STATUSES.has(status)) {
+      return { ok: false, error: "line の status は 'read' | 'dismissed' | 'triaged' のいずれかを指定してください。" };
+    }
+  } else if (channel === 'forms' && action === 'dismiss') {
+    status = 'reviewing';
+  } else if (channel === 'email' && (action === 'mark_read' || action === 'dismiss')) {
+    status = action === 'dismiss' ? 'resolved' : 'triaged';
+  }
+
+  const markRead =
+    body.markRead === true ||
+    action === 'mark_read' ||
+    action === 'dismiss' ||
+    status === 'resolved' ||
+    status === 'triaged' ||
+    status === 'read' ||
+    status === 'dismissed';
+  const dismiss = body.dismiss === true || action === 'dismiss' || status === 'dismissed';
+
+  const rawMemo = body.memo !== undefined ? body.memo : body.note;
+  const memo = rawMemo !== undefined && rawMemo !== null ? String(rawMemo).trim() || null : null;
+  if (memo && memo.length > 2000) {
+    return { ok: false, error: 'memo は2000文字以内で指定してください。' };
+  }
+
+  const contactId = body.contactId ? String(body.contactId).trim() : null;
+  if (contactId && !DOC_UUID_RE.test(contactId)) {
+    return { ok: false, error: 'contactId は有効なUUID形式で指定してください。' };
+  }
+  const companyId = body.companyId ? String(body.companyId).trim() : null;
+
+  const chLabel = channel === 'email' ? 'メール' : channel === 'line' ? 'LINE' : 'フォーム';
+  const queueTitle = `受信トレイ振り分け案 (${chLabel}): ${triageCategory || status || action}`;
+  const summary =
+    String(body.summary || '').trim() ||
+    `${chLabel}（${itemId}）を振り分け（${[
+      triageCategory ? `分類: ${triageCategory}` : null,
+      status ? `状態: ${status}` : null,
+      markRead ? '既読化' : null,
+      dismiss ? '対応済み/非表示' : null,
+    ]
+      .filter(Boolean)
+      .join(' / ') || action}）`;
+
+  return {
+    ok: true,
+    draft: {
+      channel,
+      itemId,
+      action,
+      triageCategory,
+      status,
+      markRead,
+      dismiss,
+      memo,
+      contactId,
+      companyId,
+      queueTitle,
+      summary,
+    },
+  };
+}
+
+// --- 4. 見込み企業登録（企業情報の登録） ---
+export interface NormalizedMuseProspectCompanyDraft {
+  companyId: string | null;
+  companyName: string | null;
+  industry: string | null;
+  website: string | null;
+  phone: string | null;
+  email: string | null;
+  postalCode: string | null;
+  address: string | null;
+  companyStatus: string | null;
+  contactName: string | null;
+  contactEmail: string | null;
+  contactPhone: string | null;
+  contactRoleTitle: string | null;
+  registerProspect: boolean;
+  source: string;
+  approachMethod: string;
+  prospectStatus: string;
+  aiScore: number | null;
+  aiReason: string | null;
+  targetFlag: boolean;
+  memo: string | null;
+  queueTitle: string;
+  summary: string;
+}
+
+export function normalizeMuseProspectCompanyDraftInput(
+  rawBody: Record<string, any> | null | undefined,
+): { ok: true; draft: NormalizedMuseProspectCompanyDraft } | { ok: false; error: string } {
+  const body = rawBody && typeof rawBody === 'object' ? rawBody : {};
+  const companyId = body.companyId ? String(body.companyId).trim() : null;
+  const companyName = body.companyName ? String(body.companyName).trim() : null;
+  if (!companyId && !companyName) {
+    return { ok: false, error: '見込み企業の登録には companyName（または既存 companyId）を指定してください。' };
+  }
+  if (companyName && companyName.length > 200) {
+    return { ok: false, error: 'companyName は200文字以内で指定してください。' };
+  }
+
+  const email = body.email ? String(body.email).trim() : null;
+  if (email && !DOC_EMAIL_RE.test(email)) {
+    return { ok: false, error: 'email のメールアドレス形式が不正です。' };
+  }
+  const contactEmail = body.contactEmail ? String(body.contactEmail).trim() : email;
+  if (contactEmail && !DOC_EMAIL_RE.test(contactEmail)) {
+    return { ok: false, error: 'contactEmail のメールアドレス形式が不正です。' };
+  }
+
+  let aiScore: number | null = null;
+  if (body.aiScore !== undefined && body.aiScore !== null && String(body.aiScore).trim() !== '') {
+    const parsedScore = Number(body.aiScore);
+    if (!Number.isFinite(parsedScore) || parsedScore < 0 || parsedScore > 100) {
+      return { ok: false, error: 'aiScore は 0〜100 の数値で指定してください。' };
+    }
+    aiScore = Math.round(parsedScore);
+  }
+
+  const registerProspect = body.registerProspect !== false;
+  const source = String(body.source || 'Muse登録').trim() || 'Muse登録';
+  const approachMethod = String(body.approachMethod || 'メール').trim() || 'メール';
+  const prospectStatus = String(body.prospectStatus || '新規').trim() || '新規';
+  const targetFlag = body.targetFlag !== false;
+  const displayName = companyName || companyId || '企業';
+
+  const queueTitle = `見込み企業登録案: ${displayName}`;
+  const summary =
+    String(body.summary || '').trim() ||
+    `${displayName}${body.industry ? `（${String(body.industry).trim()}）` : ''} の企業情報${registerProspect ? '・開拓リスト' : ''}登録案`;
+
+  return {
+    ok: true,
+    draft: {
+      companyId,
+      companyName,
+      industry: body.industry ? String(body.industry).trim() : null,
+      website: body.website ? String(body.website).trim() : null,
+      phone: body.phone ? String(body.phone).trim() : null,
+      email,
+      postalCode: body.postalCode ? String(body.postalCode).trim() : null,
+      address: body.address ? String(body.address).trim() : null,
+      companyStatus: body.status ? String(body.status).trim() : '見込み',
+      contactName: body.contactName ? String(body.contactName).trim() : null,
+      contactEmail,
+      contactPhone: body.contactPhone ? String(body.contactPhone).trim() : null,
+      contactRoleTitle: body.contactRoleTitle ? String(body.contactRoleTitle).trim() : null,
+      registerProspect,
+      source,
+      approachMethod,
+      prospectStatus,
+      aiScore,
+      aiReason: body.aiReason ? String(body.aiReason).trim() : null,
+      targetFlag,
+      memo: body.memo ? String(body.memo).trim() : null,
+      queueTitle,
+      summary,
+    },
+  };
+}
+
+// --- 5. 営業メール：OSセット文面ベースの個別化下書き ---
+export type MuseOutreachTemplateKey =
+  | 'one_shot'
+  | 'monitor'
+  | 'step_1'
+  | 'step_2'
+  | 'step_3'
+  | 'step_4'
+  | 'step_5';
+
+export function resolveMuseOutreachTemplateKey(raw: unknown): MuseOutreachTemplateKey | null {
+  const s = String(raw ?? 'one_shot').trim().toLowerCase();
+  if (!s || s === 'one_shot' || s === 'oneshot' || s === '0' || s === ONE_SHOT_SCENARIO_ID) {
+    return 'one_shot';
+  }
+  if (s === 'monitor' || s === '-1' || s === MONITOR_ONE_SHOT_SCENARIO_ID) {
+    return 'monitor';
+  }
+  const m = s.match(/^(?:step_?)?([1-5])$/);
+  if (m && m[1]) {
+    return `step_${m[1]}` as MuseOutreachTemplateKey;
+  }
+  return null;
+}
+
+export function buildOsOutreachTemplatesCatalog(raw?: {
+  scenarios?: Array<{ scenario_id?: string; config?: Record<string, any>; updated_at?: string }>;
+  forms?: Array<{ id?: string; name?: string; public_slug?: string; form_type?: string }>;
+}) {
+  const scenarioMap = new Map<string, { config?: Record<string, any>; updated_at?: string }>();
+  for (const s of Array.isArray(raw?.scenarios) ? raw!.scenarios : []) {
+    if (s?.scenario_id) scenarioMap.set(String(s.scenario_id), s);
+  }
+
+  const oneShotRow = scenarioMap.get(ONE_SHOT_SCENARIO_ID);
+  const monitorRow = scenarioMap.get(MONITOR_ONE_SHOT_SCENARIO_ID);
+  const oneShotPreview = resolveOneShotOutreachDraft(
+    (oneShotRow?.config || null) as CustomOneShotConfig | null,
+    '{{company_name}}',
+    '{{contact_name}}',
+    '{{industry}}',
+    'https://corp.mstcorp.info/diagnosis',
+  );
+  const monitorPreview = resolveMonitorOutreachDraft(
+    (monitorRow?.config || null) as CustomOneShotConfig | null,
+    '{{company_name}}',
+    '{{contact_name}}',
+    '{{industry}}',
+    'https://corp.mstcorp.info/diagnosis',
+  );
+
+  const templates = [
+    {
+      templateKey: 'one_shot' as const,
+      scenarioId: ONE_SHOT_SCENARIO_ID,
+      name: ONE_SHOT_SCENARIO_NAME,
+      customized: Boolean(oneShotRow?.config?.emailSubject || oneShotRow?.config?.emailBody),
+      subject: oneShotPreview.subject,
+      body: oneShotPreview.body,
+    },
+    {
+      templateKey: 'monitor' as const,
+      scenarioId: MONITOR_ONE_SHOT_SCENARIO_ID,
+      name: MONITOR_ONE_SHOT_SCENARIO_NAME,
+      customized: Boolean(monitorRow?.config?.emailSubject || monitorRow?.config?.emailBody),
+      subject: monitorPreview.subject,
+      body: monitorPreview.body,
+    },
+    ...[1, 2, 3, 4, 5].map((step) => {
+      const tpl = getSalesEmailTemplate(
+        step,
+        '{{company_name}}',
+        '{{contact_name}}',
+        undefined,
+        'https://corp.mstcorp.info/diagnosis',
+      );
+      return {
+        templateKey: `step_${step}` as MuseOutreachTemplateKey,
+        scenarioId: `prospect-step-${step}`,
+        name: tpl.name,
+        customized: false,
+        subject: tpl.subject,
+        body: tpl.body,
+      };
+    }),
+  ];
+
+  const publishedForms = (Array.isArray(raw?.forms) ? raw!.forms : []).map((f) => ({
+    id: String(f.id || ''),
+    name: String(f.name || ''),
+    publicSlug: String(f.public_slug || ''),
+    url: f.public_slug ? `https://corp.mstcorp.info/f/${f.public_slug}` : 'https://corp.mstcorp.info/diagnosis',
+  }));
+
+  return {
+    templates,
+    industries: Object.keys(INDUSTRY_MESSAGES),
+    publishedForms,
+    defaultDiagnosticUrl: publishedForms[0]?.url || 'https://corp.mstcorp.info/diagnosis',
+  };
+}
+
+export interface NormalizedMusePersonalizedOutreachInput {
+  templateKey: MuseOutreachTemplateKey;
+  prospectId: string | null;
+  companyId: string | null;
+  contactId: string | null;
+  recipientEmail: string | null;
+  companyName: string | null;
+  contactName: string | null;
+  industry: string | null;
+  openingHook: string | null;
+  customParagraph: string | null;
+  subjectOverride: string | null;
+  bodyOverride: string | null;
+  diagnosticUrl: string | null;
+  sendTiming: string;
+  customTitle: string | null;
+  customSummary: string | null;
+}
+
+export function normalizeMusePersonalizedOutreachDraftInput(
+  rawBody: Record<string, any> | null | undefined,
+): { ok: true; input: NormalizedMusePersonalizedOutreachInput } | { ok: false; error: string } {
+  const body = rawBody && typeof rawBody === 'object' ? rawBody : {};
+  const templateKey = resolveMuseOutreachTemplateKey(
+    body.templateKey ?? body.templateId ?? body.scenarioId ?? body.step ?? 'one_shot',
+  );
+  if (!templateKey) {
+    return {
+      ok: false,
+      error: "templateKey は 'one_shot' | 'monitor' | 'step_1'〜'step_5' のいずれかを指定してください。",
+    };
+  }
+
+  const prospectId = body.prospectId ? String(body.prospectId).trim() : null;
+  if (prospectId && !DOC_UUID_RE.test(prospectId)) {
+    return { ok: false, error: 'prospectId は有効なUUID形式で指定してください。' };
+  }
+  const contactId = body.contactId ? String(body.contactId).trim() : null;
+  if (contactId && !DOC_UUID_RE.test(contactId)) {
+    return { ok: false, error: 'contactId は有効なUUID形式で指定してください。' };
+  }
+  const companyId = body.companyId ? String(body.companyId).trim() : null;
+
+  const recipientEmail = body.recipientEmail
+    ? String(body.recipientEmail).trim()
+    : body.recipientAddress
+      ? String(body.recipientAddress).trim()
+      : null;
+  if (recipientEmail && !DOC_EMAIL_RE.test(recipientEmail)) {
+    return { ok: false, error: 'recipientEmail のメールアドレス形式が不正です。' };
+  }
+
+  if (!prospectId && !contactId && !companyId && !recipientEmail) {
+    return {
+      ok: false,
+      error: '宛先を特定するため prospectId / contactId / companyId / recipientEmail のいずれかを指定してください。',
+    };
+  }
+
+  const openingHookRaw = body.openingHook ?? body.personalizationNote ?? null;
+  const openingHook = openingHookRaw ? String(openingHookRaw).trim() : null;
+  if (openingHook && openingHook.length > 1500) {
+    return { ok: false, error: 'openingHook は1500文字以内で指定してください。' };
+  }
+  const customParagraph = body.customParagraph ? String(body.customParagraph).trim() : null;
+  if (customParagraph && customParagraph.length > 2000) {
+    return { ok: false, error: 'customParagraph は2000文字以内で指定してください。' };
+  }
+
+  return {
+    ok: true,
+    input: {
+      templateKey,
+      prospectId,
+      companyId,
+      contactId,
+      recipientEmail,
+      companyName: body.companyName ? String(body.companyName).trim() : null,
+      contactName: body.contactName ? String(body.contactName).trim() : null,
+      industry: body.industry ? String(body.industry).trim() : null,
+      openingHook,
+      customParagraph,
+      subjectOverride: body.subject ? String(body.subject).trim() : null,
+      bodyOverride: body.body ? String(body.body).trim() : null,
+      diagnosticUrl: body.diagnosticUrl ? String(body.diagnosticUrl).trim() : null,
+      sendTiming: String(body.sendTiming || 'immediate_after_approval').trim() || 'immediate_after_approval',
+      customTitle: body.title ? String(body.title).trim() : null,
+      customSummary: body.summary ? String(body.summary).trim() : null,
+    },
+  };
+}
+
+export function renderPersonalizedOutreachFromOsTemplate(params: {
+  input: NormalizedMusePersonalizedOutreachInput;
+  resolvedContext?: {
+    prospectId?: string | null;
+    companyId?: string | null;
+    companyName?: string | null;
+    industry?: string | null;
+    contactId?: string | null;
+    contactName?: string | null;
+    email?: string | null;
+    emailConsentStatus?: string | null;
+    customOneShotConfig?: CustomOneShotConfig | null;
+    customMonitorConfig?: CustomOneShotConfig | null;
+    defaultDiagnosticUrl?: string | null;
+  };
+}) {
+  const { input, resolvedContext } = params;
+  const companyName = input.companyName || resolvedContext?.companyName || '貴社';
+  const contactName = input.contactName || resolvedContext?.contactName || '';
+  const industry = input.industry || resolvedContext?.industry || undefined;
+  const diagnosticUrl =
+    input.diagnosticUrl || resolvedContext?.defaultDiagnosticUrl || 'https://corp.mstcorp.info/diagnosis';
+
+  const baseDraft =
+    input.templateKey === 'one_shot'
+      ? resolveOneShotOutreachDraft(
+          resolvedContext?.customOneShotConfig || null,
+          companyName,
+          contactName || undefined,
+          industry,
+          diagnosticUrl,
+        )
+      : input.templateKey === 'monitor'
+        ? resolveMonitorOutreachDraft(
+            resolvedContext?.customMonitorConfig || null,
+            companyName,
+            contactName || undefined,
+            industry,
+            diagnosticUrl,
+          )
+        : getSalesEmailTemplate(
+            Number(input.templateKey.replace('step_', '')) || 1,
+            companyName,
+            contactName || undefined,
+            industry,
+            diagnosticUrl,
+          );
+
+  const applyRemainingPlaceholders = (text: string) =>
+    text
+      .replace(/\{\{\s*diagnostic_url\s*\}\}/g, diagnosticUrl)
+      .replace(/\{\{\s*company_name\s*\}\}|\{(?:company_name|会社名|企業名|法人名)\}/g, companyName)
+      .replace(
+        /\{\{\s*(?:contact_name|recipient_name)\s*\}\}|\{(?:contact_name|recipient_name|name|お名前|氏名|宛名)\}/g,
+        contactName || `${companyName} ご担当者`,
+      )
+      .replace(/\{(?:link_url|案内URL|診断URL|リンクURL|booking_url|面談予約URL|予約URL)\}/g, diagnosticUrl)
+      .replace(/\{(?:industry|業種)\}/g, industry || '中小・小規模法人');
+
+  let subject = applyRemainingPlaceholders(input.subjectOverride || baseDraft.subject);
+  let body = applyRemainingPlaceholders(input.bodyOverride || baseDraft.body);
+
+  if (!input.bodyOverride && (input.openingHook || input.customParagraph)) {
+    const lines = body.split('\n');
+    const firstNonEmptyIdx = lines.findIndex((l) => l.trim() !== '');
+    if (input.openingHook) {
+      const insertPos = firstNonEmptyIdx >= 0 ? firstNonEmptyIdx + 1 : 0;
+      lines.splice(insertPos, 0, '', input.openingHook);
+    }
+    if (input.customParagraph) {
+      const diagIdx = lines.findIndex((l) => l.includes('▼'));
+      if (diagIdx > 0) {
+        lines.splice(diagIdx, 0, input.customParagraph, '');
+      } else {
+        lines.push('', input.customParagraph);
+      }
+    }
+    body = lines.join('\n');
+  }
+
+  const recipientEmail = input.recipientEmail || resolvedContext?.email || null;
+  const emailConsentStatus = resolvedContext?.emailConsentStatus || 'unknown';
+  const prospectId = input.prospectId || resolvedContext?.prospectId || null;
+  const companyId = input.companyId || resolvedContext?.companyId || null;
+  const contactId = input.contactId || resolvedContext?.contactId || null;
+
+  const title = input.customTitle || `個別化営業メール案 (${companyName} / ${input.templateKey})`;
+  const summary =
+    input.customSummary ||
+    `OS標準テンプレート「${baseDraft.name}」を基に ${companyName}（${recipientEmail || '宛先未解決'}）向けに個別化`;
+
+  return {
+    templateKey: input.templateKey,
+    baseTemplateName: baseDraft.name,
+    baseTemplateSubject: baseDraft.subject,
+    prospectId,
+    companyId,
+    contactId,
+    companyName,
+    contactName: contactName || null,
+    industry: industry || null,
+    recipientEmail,
+    emailConsentStatus,
+    openingHook: input.openingHook,
+    customParagraph: input.customParagraph,
+    diagnosticUrl,
+    subject,
+    body,
+    sendTiming: input.sendTiming,
+    title,
+    summary,
+  };
+}
+
 export function normalizeMuseSupabaseUrl(rawUrl: string): string {
   const trimmed = String(rawUrl || '').trim();
   if (!trimmed) return '';
@@ -1964,7 +3446,7 @@ export function formatMuseDbError(err: any, fallbackMessage: string): string {
     code === '42P01' ||
     /Could not find the table.*muse_|relation .*muse_.* does not exist/i.test(rawMsg)
   ) {
-    return 'Muse連携用テーブルが未作成です。Supabase SQL Editor で Muse連携マイグレーション（20261211000000_muse_integration_api.sql 〜 20261217000000_muse_deal_update_api.sql）を適用してください。';
+    return 'Muse連携用テーブルが未作成です。Supabase SQL Editor で Muse連携マイグレーション（20261211000000_muse_integration_api.sql 〜 20261218000000_muse_extended_operations_api.sql）を適用してください。';
   }
   if (
     code === 'PGRST203' ||
@@ -1974,6 +3456,61 @@ export function formatMuseDbError(err: any, fallbackMessage: string): string {
   }
   return rawMsg || fallbackMessage;
 }
+
+export const MUSE_DELETABLE_QUEUE_STATUSES = ['executed', 'failed', 'rejected'] as const;
+export type MuseDeletableQueueStatus = (typeof MUSE_DELETABLE_QUEUE_STATUSES)[number];
+
+export function isMuseQueueStatusDeletable(status: string): status is MuseDeletableQueueStatus {
+  const normalized = String(status || '').trim().toLowerCase();
+  return (
+    normalized === 'executed' ||
+    normalized === 'failed' ||
+    normalized === 'rejected'
+  );
+}
+
+export function normalizeMuseQueueCleanupStatuses(
+  rawStatuses: unknown,
+):
+  | { ok: true; statuses: MuseDeletableQueueStatus[] }
+  | { ok: false; error: string } {
+  if (rawStatuses === undefined || rawStatuses === null || rawStatuses === '') {
+    return { ok: true, statuses: [...MUSE_DELETABLE_QUEUE_STATUSES] };
+  }
+
+  let items: string[] = [];
+  if (Array.isArray(rawStatuses)) {
+    items = rawStatuses.map((v) => String(v || '').trim().toLowerCase()).filter(Boolean);
+  } else if (typeof rawStatuses === 'string') {
+    items = rawStatuses
+      .split(',')
+      .map((v) => v.trim().toLowerCase())
+      .filter(Boolean);
+  } else {
+    return {
+      ok: false,
+      error: 'statuses には配列またはカンマ区切り文字列（executed, failed, rejected）を指定してください。',
+    };
+  }
+
+  if (items.length === 0) {
+    return { ok: true, statuses: [...MUSE_DELETABLE_QUEUE_STATUSES] };
+  }
+
+  const invalid = items.filter((s) => !isMuseQueueStatusDeletable(s));
+  if (invalid.length > 0) {
+    return {
+      ok: false,
+      error: `承認待ち（pending）・承認済み（approved）・実行中（executing）などの項目は削除できません（指定不可: ${invalid.join(', ')}）。削除可能なのは executed / failed / rejected のみです。`,
+    };
+  }
+
+  return {
+    ok: true,
+    statuses: Array.from(new Set(items)) as MuseDeletableQueueStatus[],
+  };
+}
+
 
 
 
