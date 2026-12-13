@@ -251,44 +251,19 @@ const youtubeCards = [
         href="https://www.youtube.com/@kattenimawaru_lab"
         target="_blank"
         rel="noopener noreferrer"
-        class="group block rounded-2xl overflow-hidden bg-gradient-to-r from-brand-950 via-slate-900 to-brand-900 border border-brand-800 shadow-sm hover:border-amber-400/70 transition-colors"
+        aria-label="YouTube公式チャンネル「勝手に回る会社ラボ」を見る"
+        class="group block rounded-2xl overflow-hidden border border-brand-800 shadow-sm hover:opacity-95 transition-opacity bg-brand-950"
       >
-        <div class="grid grid-cols-1 md:grid-cols-12 items-center">
-          <div class="md:col-span-5 relative overflow-hidden bg-slate-950 aspect-video md:aspect-auto md:h-44 lg:h-48">
-            <img
-              src="/images/hp-banner-lab.jpg"
-              alt="YouTube公式チャンネル「勝手に回る会社ラボ」バナー"
-              width="1280"
-              height="720"
-              loading="eager"
-              decoding="async"
-              referrerPolicy="no-referrer"
-              class="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300 block"
-            />
-          </div>
-          <div class="md:col-span-7 p-5 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-white">
-            <div class="space-y-1.5">
-              <div class="inline-flex items-center gap-2 text-xs font-bold text-amber-300">
-                <svg class="w-4 h-4 text-red-500 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
-                </svg>
-                <span>YouTube公式チャンネル</span>
-              </div>
-              <h2 class="text-lg sm:text-2xl font-bold font-serif text-white leading-snug">
-                勝手に回る会社ラボ
-              </h2>
-              <p class="text-xs sm:text-sm text-slate-200 leading-relaxed font-light">
-                社長が現場を抜けて利益を残すための「仕組み化・DX・AI活用」の実務ノウハウを発信中。
-              </p>
-            </div>
-            <div class="shrink-0">
-              <span class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/10 group-hover:bg-amber-400 group-hover:text-slate-950 text-white text-xs font-bold border border-white/20 group-hover:border-amber-400 transition-colors whitespace-nowrap">
-                <span>動画を見る</span>
-                <span aria-hidden="true">→</span>
-              </span>
-            </div>
-          </div>
-        </div>
+        <img
+          src="/images/hp-banner-lab-v3.png"
+          alt="YouTubeチャンネル 小さな会社の経営者へ 勝手に回る会社ラボ YouTubeで学ぶ、会社作りの自由研究 仕組み化・会社のお金・AI活用を、源さんとタクミの掛け合いで。毎晩19時配信"
+          width="1280"
+          height="512"
+          loading="eager"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          class="w-full h-auto block"
+        />
       </a>
     </div>
   </section>
@@ -318,16 +293,36 @@ const youtubeCards = [
           </div>
         ))}
       </div>
+
+      <div class="flex justify-end">
+        <a
+          href="/manga/"
+          class="inline-flex items-center gap-2.5 text-xs sm:text-sm font-semibold text-brand-800 hover:text-brand-950 transition-colors group"
+        >
+          <img
+            src="/images/manga/icon.png"
+            alt=""
+            width="28"
+            height="28"
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            class="w-7 h-7 rounded-full object-cover border border-brand-300 shadow-xs shrink-0"
+          />
+          <span class="underline underline-offset-4">代表・大橋の自己紹介漫画を読む（全8話）</span>
+          <span class="group-hover:translate-x-0.5 transition-transform" aria-hidden="true">→</span>
+        </a>
+      </div>
     </div>
   </section>
 
   <!-- 2. 何が変わるか（導入前後 BEFORE / AFTER 3組） -->
   <section class="py-16 sm:py-24 bg-white border-b border-sand-200">
     <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
-      <div class="max-w-2xl space-y-2">
+      <div class="max-w-3xl space-y-2">
         <p class="text-xs font-bold text-brand-700">導入による変化</p>
-        <h2 class="text-2xl sm:text-4xl font-bold font-serif text-slate-900 text-balance">
-          現場の頑張り頼みから、仕組みで回る会社へ
+        <h2 class="text-2xl sm:text-4xl font-bold font-serif text-slate-900 text-balance leading-snug">
+          現場の頑張り頼みから、<br class="sm:hidden" /><span class="text-brand-800 underline decoration-amber-400 decoration-4 underline-offset-8">仕組みで回る会社へ</span>
         </h2>
         <p class="text-sm text-slate-600 leading-relaxed">
           多くの企業で利益を圧迫しているのは、能力不足ではなく「仕組みの分断」です。

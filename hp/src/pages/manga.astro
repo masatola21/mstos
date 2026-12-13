@@ -3,121 +3,112 @@ import Layout from '../layouts/Layout.astro';
 
 const episodes = [
   {
-    ep: '第1話',
-    title: 'フランチャイズ本部が突然倒産。深夜の事務所で気づいた「仕組み」の正体',
-    image: '/images/manga-ep1.jpg',
-    imageAlt: '自己紹介漫画 第1話：多業種での事業立ち上げとFC本部倒産による業務停止の危機',
-    panels: [
-      {
-        num: '1コマ目',
-        text: '25歳でのWeb事業起業を皮切りに、スクール運営や自動車流通、実店舗運営など、現場の最前線でいくつもの事業を立ち上げてきました。',
-      },
-      {
-        num: '2コマ目',
-        text: 'ところが、介護保険外サービスを立ち上げて運営していたある日、加盟していたフランチャイズ本部が突然倒産。本部の業務システムが一瞬で停止しました。',
-      },
-      {
-        num: '3コマ目',
-        text: '給与計算、毎日のシフト・案件管理、毎月の請求書発行がすべてストップ。深夜の事務所で山積みの紙と電卓を前に、文字通り途方に暮れました。',
-      },
-      {
-        num: '4コマ目',
-        text: '「気合いと根性で回す会社」と「仕組みで回る会社」は天と地ほど違う。この夜を境に、現場で止まらない自前の仕組みづくりを決意しました。',
-      },
-    ],
+    id: 'ep1',
+    num: '第1話',
+    title: '25歳、Web事業を立ち上げた',
+    image: '/images/manga/ep1.png',
+    alt: '自己紹介① 25歳、Web事業を立ち上げた｜25歳で独立、集客と導線作り・販売に明け暮れ、初めてのお客様・初売上に至るまで',
   },
   {
-    ep: '第2話',
-    title: '直営サービス「アシスタ大垣」と「MST経営OS」を1つずつ組み立てる',
-    image: '/images/manga-ep2.jpg',
-    imageAlt: '自己紹介漫画 第2話：ボトルネックを1つずつ仕組み化しMST経営OSを構築',
-    panels: [
-      {
-        num: '1コマ目',
-        text: '最初にやったのは、全部を一気に変えることではありません。業務の流れを書き出し、「一番詰まっている1箇所」を特定することでした。',
-      },
-      {
-        num: '2コマ目',
-        text: '顧客対応・案件管理・請求・集客導線を、自社の実務に合わせて1つずつ実装。これが現在の「MST経営OS」の原型になりました。',
-      },
-      {
-        num: '3コマ目',
-        text: '難しいマニュアルは不要。直営サービス「アシスタ大垣」の現場スタッフも、スマホやタブレットから迷わず使える画面に整えました。',
-      },
-      {
-        num: '4コマ目',
-        text: '社長が毎日現場に張り付かなくても、数字が見え、請求が漏れず、集客が回る状態へ。自社で毎日使っているからこそ、改善点もすぐ分かります。',
-      },
-    ],
+    id: 'ep2',
+    num: '第2話',
+    title: '事業を広げて、運営しまくった',
+    image: '/images/manga/ep2.png',
+    alt: '自己紹介② 事業を広げて、運営しまくった｜スクールの運営、自動車流通事業、M&Aで事業承継、複数事業を同時に運営',
   },
   {
-    ep: '第3話',
-    title: '助言だけで終わらせない。自社で回っている仕組みを、あなたの会社へ',
-    image: '/images/manga-ep3.jpg',
-    imageAlt: '自己紹介漫画 第3話：中小企業の現場に入り1つずつ仕組みを定着させる伴走支援',
-    panels: [
-      {
-        num: '1コマ目',
-        text: '「忙しいのに利益が残らない」「社長が抜けると現場が止まる」。かつての自分と同じ悩みを抱える中小企業の現場へ足を運びます。',
-      },
-      {
-        num: '2コマ目',
-        text: '立派な資料や全部入りの高額システムは提案しません。まずは一番効くボトルネックを1つだけ決め、無理のない順番を一緒に決めます。',
-      },
-      {
-        num: '3コマ目',
-        text: '自社運用で検証済みの仕組みをベースに、貴社の業務に合わせて調整し、現場スタッフが実際に使いこなせるところまで伴走します。',
-      },
-      {
-        num: '4コマ目',
-        text: '実業を経営する立場だからこそ分かる「現場のリアル」に寄り添い、社長がいなくても利益が残る強い会社を一緒につくります。',
-      },
-    ],
+    id: 'ep3',
+    num: '第3話',
+    title: '経営の裏側も、全部自分で',
+    image: '/images/manga/ep3.png',
+    alt: '自己紹介③ 経営の裏側も、全部自分で｜経理、銀行との融資交渉、補助金申請、節税・申告まで対応',
+  },
+  {
+    id: 'ep4',
+    num: '第4話',
+    title: 'FC本部が倒産。最大のピンチ',
+    image: '/images/manga/ep4.png',
+    alt: '自己紹介④ FC本部が倒産。最大のピンチ｜FC加盟出店後に本部が倒産し、本部の業務を自分で仕組み化して継続',
+  },
+  {
+    id: 'ep5',
+    num: '第5話',
+    title: '店舗と介護の現場',
+    image: '/images/manga/ep5.png',
+    alt: '自己紹介⑤ 店舗と介護の現場｜エステサロンや介護保険外サービスの運営で現場と運営の痛みを知り、スタッフと回す',
+  },
+  {
+    id: 'ep6',
+    num: '第6話',
+    title: '1つずつ、仕組み化した',
+    image: '/images/manga/ep6.png',
+    alt: '自己紹介⑥ 1つずつ、仕組み化した｜ツール連携と業務の自動流れ化で、朝は数字と進捗を管理できる体制へ',
+  },
+  {
+    id: 'ep7',
+    num: '第7話',
+    title: '状況に合わせて、仕組みを作る',
+    image: '/images/manga/ep7.png',
+    alt: '自己紹介⑦ 状況に合わせて、仕組みを作る｜HP・LP開発、Workspace開発、Webアプリ開発、AI駆動の経営OS開発',
+  },
+  {
+    id: 'ep8',
+    num: '第8話',
+    title: '今やっていること',
+    image: '/images/manga/ep8.png',
+    alt: '自己紹介⑧ 今やっていること｜忙しすぎる社長を助けたい。経営・現場・ITの経験で負担を減らし、無料診断から1つずつ始める',
   },
 ];
 ---
 
 <Layout
-  title="代表・大橋真人の自己紹介漫画｜有限会社MST（岐阜県大垣市）"
-  description="有限会社MST 代表取締役・大橋真人が、なぜ「実業主義」「自社運用の仕組み」「1つずつの仕組み化」にこだわるのか。フランチャイズ本部倒産の危機からMST経営OS誕生までの歩みを漫画でご紹介します。"
+  title="代表・大橋真人の自己紹介漫画（全8話）｜有限会社MST"
+  description="有限会社MST 代表取締役・大橋真人の歩みを全8話の4コマ漫画でご紹介。25歳でのWeb起業からFC本部倒産の危機、直営サービス運営と仕組み化、現在の伴走支援まで。"
   breadcrumbs={[
     { name: 'ホーム', url: '/' },
     { name: '会社概要・代表挨拶', url: '/company/' },
-    { name: '自己紹介漫画', url: '/manga/' },
+    { name: '自己紹介漫画（全8話）', url: '/manga/' },
   ]}
 >
-  <!-- ページヘッダー -->
-  <section class="bg-brand-950 text-white py-14 sm:py-20 border-b border-brand-900">
-    <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+  <!-- ページヘッダー ＋ 表紙 -->
+  <section class="bg-brand-950 text-white py-12 sm:py-18 border-b border-brand-900">
+    <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
       <div class="grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
         <div class="md:col-span-7 space-y-4">
           <p class="text-xs font-semibold tracking-wider text-brand-300">
-            REPRESENTATIVE STORY · 全3話（約2分で読めます）
+            有限会社MST 代表取締役・大橋真人｜全8話
           </p>
           <h1 class="text-2xl sm:text-4xl font-bold font-serif text-white leading-snug text-balance">
             漫画でわかる、<br />
-            代表・大橋真人とMSTの原点
+            代表・大橋真人のこれまでと今
           </h1>
           <p class="text-sm text-slate-200 leading-relaxed font-light">
-            なぜ有限会社MSTは、助言だけで終わらず「自社運用の仕組み」を現場に定着させるところまで伴走するのか。きっかけとなった実体験を3話の4コマ漫画にまとめました。
+            Web起業、複数事業の運営、FC本部の倒産、店舗・介護の現場経験を経て、なぜ「1つずつ仕組み化する」支援にたどり着いたのかを全8話にまとめました。
           </p>
-          <div class="pt-1">
+          <div class="pt-1 flex flex-wrap items-center gap-4 text-xs">
+            <a
+              href="#ep1"
+              class="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold transition-colors"
+            >
+              <span>第1話から読む</span>
+              <span aria-hidden="true">↓</span>
+            </a>
             <a
               href="/company/"
-              class="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300 hover:text-amber-200 underline underline-offset-4"
+              class="text-slate-300 hover:text-white underline underline-offset-4 font-semibold"
             >
-              <span>← 会社概要・代表挨拶へ戻る</span>
+              ← 会社概要・代表挨拶へ戻る
             </a>
           </div>
         </div>
 
         <div class="md:col-span-5">
-          <div class="max-w-[280px] mx-auto rounded-2xl overflow-hidden border border-brand-800 shadow-lg bg-slate-900">
+          <div class="max-w-[260px] mx-auto rounded-2xl overflow-hidden border border-brand-800 shadow-lg bg-white">
             <img
-              src="/images/manga-cover.jpg"
-              alt="有限会社MST 代表取締役 大橋真人 自己紹介漫画 表紙"
-              width="768"
-              height="1024"
+              src="/images/manga/cover.png"
+              alt="有限会社MST 全8話 自己紹介 経営の仕組み化 × 利益改善 大橋真人"
+              width="1080"
+              height="1920"
               fetchpriority="high"
               decoding="async"
               referrerPolicy="no-referrer"
@@ -129,46 +120,36 @@ const episodes = [
     </div>
   </section>
 
-  <!-- 漫画本編（全3話） -->
-  <section class="py-14 sm:py-20 bg-sand-50 border-b border-sand-200">
-    <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-16">
-      {episodes.map((item) => (
-        <article class="bg-white rounded-2xl border border-sand-300 p-5 sm:p-8 shadow-sm space-y-6">
-          <div class="space-y-1.5 border-b border-sand-200 pb-4">
-            <div class="text-xs font-bold text-brand-700">{item.ep}</div>
-            <h2 class="text-xl sm:text-2xl font-bold font-serif text-slate-900 leading-snug">
-              {item.title}
-            </h2>
-          </div>
+  <!-- 話数ショートカット（軽量アンカー） -->
+  <nav aria-label="話数一覧" class="bg-white border-b border-sand-200 py-3.5 sticky top-16 sm:top-20 z-30">
+    <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center gap-2 overflow-x-auto text-xs">
+      <span class="text-slate-500 font-semibold whitespace-nowrap shrink-0 mr-1">目次：</span>
+      {episodes.map((ep) => (
+        <a
+          href={`#${ep.id}`}
+          class="px-3 py-1.5 rounded-lg bg-sand-100 hover:bg-brand-50 text-slate-800 hover:text-brand-800 font-semibold whitespace-nowrap shrink-0 transition-colors"
+        >
+          {ep.num}
+        </a>
+      ))}
+    </div>
+  </nav>
 
-          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
-            <div class="lg:col-span-7 rounded-xl overflow-hidden border border-sand-200 bg-white">
-              <img
-                src={item.image}
-                alt={item.imageAlt}
-                width="768"
-                height="1024"
-                loading="lazy"
-                decoding="async"
-                referrerPolicy="no-referrer"
-                class="w-full h-auto block"
-              />
-            </div>
-
-            <div class="lg:col-span-5 space-y-3">
-              <div class="text-xs font-bold text-slate-500">ストーリー解説</div>
-              <ol class="space-y-3">
-                {item.panels.map((panel) => (
-                  <li class="rounded-xl bg-sand-50 border border-sand-200 p-4 space-y-1">
-                    <div class="text-[11px] font-bold text-brand-800">{panel.num}</div>
-                    <p class="text-xs sm:text-sm text-slate-700 leading-relaxed">
-                      {panel.text}
-                    </p>
-                  </li>
-                ))}
-              </ol>
-            </div>
-          </div>
+  <!-- 漫画本編（全8話） -->
+  <section class="py-10 sm:py-16 bg-sand-50 border-b border-sand-200">
+    <div class="max-w-xl mx-auto px-4 sm:px-6 space-y-10 sm:space-y-12">
+      {episodes.map((ep) => (
+        <article id={ep.id} class="scroll-mt-32 rounded-2xl overflow-hidden border border-sand-300 bg-white shadow-sm">
+          <img
+            src={ep.image}
+            alt={ep.alt}
+            width="1080"
+            height="1920"
+            loading={ep.id === 'ep1' ? 'eager' : 'lazy'}
+            decoding="async"
+            referrerPolicy="no-referrer"
+            class="w-full h-auto block"
+          />
         </article>
       ))}
     </div>
@@ -179,10 +160,10 @@ const episodes = [
     <div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
       <p class="text-xs font-semibold text-brand-300">まずは現状の整理から</p>
       <h2 class="text-2xl sm:text-3xl font-bold font-serif text-white text-balance">
-        自社のボトルネックを、3分で見つけませんか
+        1つずつ、始めませんか？
       </h2>
       <p class="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-xl mx-auto">
-        5つの質問に答えるだけで、利益改善・属人化解消・業務自動化の優先順位をその場で判定します。
+        5つの質問に答える3分無料診断で、今の貴社が一番ラクになる改善ポイントを確認できます。
       </p>
       <div class="pt-2">
         <a
