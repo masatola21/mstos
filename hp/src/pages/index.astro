@@ -98,6 +98,25 @@ const beforeAfterPairs = [
   },
 ];
 
+// 差別化要素（3項目・見出し1行＋説明2文・CTAなし）
+const differentiationPoints = [
+  {
+    num: '01',
+    title: '実業主義',
+    desc: '自ら事業を経営する会社です。助言だけで終わらせず、現場で回るところまで伴走します。',
+  },
+  {
+    num: '02',
+    title: '自社運用の仕組みを渡す',
+    desc: 'MST経営OSと直営サービス「アシスタ大垣」で実際に回している仕組みを、あなたの会社に合わせて整えます。',
+  },
+  {
+    num: '03',
+    title: '1つずつ仕組み化する',
+    desc: '全部入りは失敗します。ボトルネックを1つ特定し、そこから無理なく定着させます。',
+  },
+];
+
 // 進め方（3ステップ）
 const processSteps = [
   {
@@ -221,6 +240,34 @@ const youtubeCards = [
             </a>
           </div>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 1-B. 差別化要素（3項目・見出し1行＋説明2文・CTAなし） -->
+  <section class="py-12 sm:py-16 bg-sand-50 border-b border-sand-200">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+      <div class="space-y-1.5">
+        <p class="text-xs font-bold text-brand-700">MSTが選ばれる理由</p>
+        <h2 class="text-xl sm:text-3xl font-bold font-serif text-slate-900 text-balance">
+          現場で回る仕組みをつくる3つの姿勢
+        </h2>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        {differentiationPoints.map((point) => (
+          <div class="rounded-2xl border border-sand-300 bg-white p-6 space-y-2.5">
+            <div class="flex items-baseline gap-2.5">
+              <span class="text-xs font-mono tabular-nums font-bold text-brand-700 shrink-0">{point.num}</span>
+              <h3 class="text-base sm:text-lg font-bold font-serif text-slate-900 leading-snug">
+                {point.title}
+              </h3>
+            </div>
+            <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              {point.desc}
+            </p>
+          </div>
+        ))}
       </div>
     </div>
   </section>
