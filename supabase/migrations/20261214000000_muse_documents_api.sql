@@ -1370,7 +1370,15 @@ REVOKE ALL ON FUNCTION public.muse_api_apply_and_complete(text, uuid, text, text
 GRANT EXECUTE ON FUNCTION public.muse_api_apply_and_complete(text, uuid, text, text, jsonb, text) TO anon, authenticated;
 
 -- 7. muse_api_record_send_artifacts: p_document_id を追加し communication_outbox.document_id に記録
+ALTER TABLE public.communication_outbox
+  ADD COLUMN IF NOT EXISTS sender_name text,
+  ADD COLUMN IF NOT EXISTS sender_email text,
+  ADD COLUMN IF NOT EXISTS reply_to_email text,
+  ADD COLUMN IF NOT EXISTS document_id uuid REFERENCES public.customer_documents(id) ON DELETE SET NULL;
+
+DROP FUNCTION IF EXISTS public.muse_api_record_send_artifacts(text, text, uuid, uuid, text, text, text, text, text, text);
 DROP FUNCTION IF EXISTS public.muse_api_record_send_artifacts(text, text, uuid, uuid, text, text, text, text, text, text, text, text, text);
+DROP FUNCTION IF EXISTS public.muse_api_record_send_artifacts(text, text, uuid, uuid, text, text, text, text, text, text, text, text, text, uuid);
 
 CREATE OR REPLACE FUNCTION public.muse_api_record_send_artifacts(
   p_key_hash text,

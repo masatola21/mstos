@@ -1886,6 +1886,12 @@ export function formatMuseDbError(err: any, fallbackMessage: string): string {
   ) {
     return 'Muse連携用テーブルが未作成です。Supabase SQL Editor で Muse連携マイグレーション（20261211000000_muse_integration_api.sql 〜 20261214000000_muse_documents_api.sql）を適用してください。';
   }
+  if (
+    code === 'PGRST203' ||
+    /Could not choose the best candidate function.*muse_api_record_send_artifacts/i.test(rawMsg)
+  ) {
+    return 'Muse送信記録関数（muse_api_record_send_artifacts）の重複オーバーロードが検出されました。Supabase SQL Editor でマイグレーション（20261215000000_fix_muse_record_send_artifacts_overload.sql）を適用してください。';
+  }
   return rawMsg || fallbackMessage;
 }
 

@@ -677,46 +677,214 @@ async function sendSingleResendEmail(params: {
   };
 }
 
+interface MuseRecordSendArtifactsArgs {
+  p_key_hash: string | null;
+  p_channel: string;
+  p_contact_id: string | null;
+  p_company_id: string | null;
+  p_recipient_address: string;
+  p_subject: string;
+  p_body_text: string;
+  p_source_type: string;
+  p_provider_message_id: string;
+  p_prospect_id: string | null;
+  p_sender_name?: string | null;
+  p_sender_email?: string | null;
+  p_reply_to_email?: string | null;
+  p_document_id?: string | null;
+}
+
+function isRpcNotFoundError(err: any): boolean {
+  if (!err) return false;
+  const code = String(err.code || '').trim();
+  const msg = String(err.message || '').trim();
+  return code === 'PGRST202' || msg.includes('Could not find the function');
+}
+
+function isRpcAmbiguousError(err: any): boolean {
+  if (!err) return false;
+  const code = String(err.code || '').trim();
+  const msg = String(err.message || '').trim();
+  return code === 'PGRST203' || msg.includes('Could not choose the best candidate function');
+}
+
+async function recordMuseSendArtifactsViaUserClient(
+  userClient: SupabaseClient,
+  ownerId: string,
+  args: MuseRecordSendArtifactsArgs,
+): Promise<void> {
+  const nowIso = new Date().toISOString();
+  const baseRow: Record<string, any> = {
+    owner_id: ownerId,
+    recipient_contact_id: args.p_contact_id,
+    channel: args.p_channel,
+    source_type: args.p_source_type || 'muse_approved_send',
+    recipient_address: args.p_recipient_address,
+    subject: args.p_subject,
+    body_text: args.p_body_text,
+    status: 'sent',
+    provider_message_id: args.p_provider_message_id,
+    sent_at: nowIso,
+    created_at: nowIso,
+    updated_at: nowIso,
+  };
+  const optionalCols: Record<string, any> = {
+    document_id: args.p_document_id ?? null,
+    sender_name: args.p_sender_name ? String(args.p_sender_name).trim() || null : null,
+    sender_email: args.p_sender_email ? String(args.p_sender_email).trim() || null : null,
+    reply_to_email: args.p_reply_to_email ? String(args.p_reply_to_email).trim() || null : null,
+    consent_basis: 'ユーザー承認済みMuse送信',
+    consent_confirmed_at: nowIso,
+  };
+
+  let rowToInsert: Record<string, any> = { ...baseRow, ...optionalCols };
+  let insertErr: any = null;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const { error } = await userClient.from('communication_outbox').insert(rowToInsert);
+    if (!error) {
+      insertErr = null;
+      break;
+    }
+    insertErr = error;
+    if (!isMissingColumnError(error)) break;
+    const msg = String(error.message || '');
+    const missingKey = Object.keys(optionalCols).find((k) => msg.includes(k));
+    if (missingKey && missingKey in rowToInsert) {
+      const next = { ...rowToInsert };
+      delete next[missingKey];
+      rowToInsert = next;
+    } else if (Object.keys(rowToInsert).some((k) => k in optionalCols)) {
+      rowToInsert = { ...baseRow };
+    } else {
+      break;
+    }
+  }
+  if (insertErr) throw insertErr;
+
+  if (args.p_channel === 'line' && args.p_recipient_address) {
+    const lineEventId = `muse-${args.p_provider_message_id || `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`}`;
+    const { error: lineErr } = await userClient.from('line_inbox_messages').upsert(
+      {
+        owner_id: ownerId,
+        line_event_id: lineEventId,
+        direction: 'outbound',
+        contact_id: args.p_contact_id,
+        line_user_id: args.p_recipient_address,
+        message_type: 'text',
+        body: args.p_body_text,
+        status: 'sent',
+        received_at: nowIso,
+      },
+      { onConflict: 'owner_id,line_event_id,direction', ignoreDuplicates: true },
+    );
+    if (lineErr) throw lineErr;
+  }
+
+  if (args.p_prospect_id && String(args.p_prospect_id).trim()) {
+    const pid = String(args.p_prospect_id).trim();
+    const { data: prospectRow } = await userClient
+      .from('prospects')
+      .select('status')
+      .eq('id', pid)
+      .eq('owner_id', ownerId)
+      .maybeSingle();
+    const curStatus = String(prospectRow?.status || '');
+    const nextStatus = ['', '新規', '未アプローチ'].includes(curStatus) ? 'アプローチ済' : curStatus;
+    await userClient
+      .from('prospects')
+      .update({
+        last_contacted_at: nowIso,
+        status: nextStatus,
+        updated_at: nowIso,
+      })
+      .eq('id', pid)
+      .eq('owner_id', ownerId);
+  }
+}
+
 async function recordMuseSendArtifacts(
   client: any,
-  args: {
-    p_key_hash: string | null;
-    p_channel: string;
-    p_contact_id: string | null;
-    p_company_id: string | null;
-    p_recipient_address: string;
-    p_subject: string;
-    p_body_text: string;
-    p_source_type: string;
-    p_provider_message_id: string;
-    p_prospect_id: string | null;
-    p_sender_name?: string | null;
-    p_sender_email?: string | null;
-    p_reply_to_email?: string | null;
-    p_document_id?: string | null;
-  },
+  args: MuseRecordSendArtifactsArgs,
+  userCtx?: { ownerId: string; userClient: SupabaseClient },
 ): Promise<void> {
-  const { error } = await client.rpc('muse_api_record_send_artifacts', args);
+  // Always include all 14 named parameters first so PostgREST/PostgreSQL
+  // unambiguously selects the 14-arg signature even if an older 10-arg overload lingers.
+  const full14Args = {
+    p_key_hash: args.p_key_hash,
+    p_channel: args.p_channel,
+    p_contact_id: args.p_contact_id,
+    p_company_id: args.p_company_id,
+    p_recipient_address: args.p_recipient_address,
+    p_subject: args.p_subject,
+    p_body_text: args.p_body_text,
+    p_source_type: args.p_source_type,
+    p_provider_message_id: args.p_provider_message_id,
+    p_prospect_id: args.p_prospect_id,
+    p_sender_name: args.p_sender_name ?? null,
+    p_sender_email: args.p_sender_email ?? null,
+    p_reply_to_email: args.p_reply_to_email ?? null,
+    p_document_id: args.p_document_id ?? null,
+  };
+
+  let lastErr: any = null;
+  const { error } = await client.rpc('muse_api_record_send_artifacts', full14Args);
   if (!error) return;
-  const msg = String(error.message || '');
+  lastErr = error;
+
+  if (isRpcNotFoundError(lastErr)) {
+    const { p_document_id: _di, ...args13 } = full14Args;
+    const { error: err13 } = await client.rpc('muse_api_record_send_artifacts', args13);
+    if (!err13) return;
+    lastErr = err13;
+
+    if (isRpcNotFoundError(lastErr)) {
+      const {
+        p_sender_name: _sn,
+        p_sender_email: _se,
+        p_reply_to_email: _rt,
+        ...legacy10Args
+      } = args13;
+      const { error: err10 } = await client.rpc('muse_api_record_send_artifacts', legacy10Args);
+      if (!err10) return;
+      lastErr = err10;
+    }
+  }
+
+  const lastMsg = String(lastErr?.message || '');
+  const isSchemaOrOverloadIssue =
+    isRpcAmbiguousError(lastErr) ||
+    isMissingColumnError(lastErr) ||
+    lastMsg.includes('sender_name') ||
+    lastMsg.includes('sender_email') ||
+    lastMsg.includes('reply_to_email') ||
+    lastMsg.includes('document_id');
+
+  if (isSchemaOrOverloadIssue && userCtx) {
+    await recordMuseSendArtifactsViaUserClient(userCtx.userClient, userCtx.ownerId, args);
+    return;
+  }
+
   if (
-    error.code === 'PGRST202' ||
-    msg.includes('Could not find the function') ||
-    msg.includes('sender_name') ||
-    msg.includes('document_id')
+    !isRpcAmbiguousError(lastErr) &&
+    (lastMsg.includes('sender_name') || lastMsg.includes('document_id'))
   ) {
     const {
       p_sender_name: _sn,
       p_sender_email: _se,
       p_reply_to_email: _rt,
       p_document_id: _di,
-      ...legacyArgs
-    } = args;
-    const { error: fallbackErr } = await client.rpc('muse_api_record_send_artifacts', legacyArgs);
-    if (fallbackErr) throw fallbackErr;
-    return;
+      ...legacy10Args
+    } = full14Args;
+    const { error: fallbackErr } = await client.rpc('muse_api_record_send_artifacts', legacy10Args);
+    if (!fallbackErr) return;
+    if (isRpcAmbiguousError(fallbackErr) && userCtx) {
+      await recordMuseSendArtifactsViaUserClient(userCtx.userClient, userCtx.ownerId, args);
+      return;
+    }
+    throw fallbackErr;
   }
-  throw error;
+
+  throw lastErr;
 }
 
 async function sendSingleLinePush(params: {
@@ -2087,6 +2255,8 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
     const { auth, queueId } = params;
     const client = auth.mode === 'muse_key' ? auth.anonClient : auth.userClient;
     const keyHashArg = auth.mode === 'muse_key' ? auth.keyHash : null;
+    const userCtx =
+      auth.mode === 'user_jwt' ? { ownerId: auth.user.id, userClient: auth.userClient } : undefined;
 
     let actorLabel = '';
     let actorType: 'muse_api' | 'user' = 'muse_api';
@@ -2167,21 +2337,25 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
             emailSettings,
             createEmailUnsubscribeUrl: deps.createEmailUnsubscribeUrl,
           });
-          await recordMuseSendArtifacts(client, {
-            p_key_hash: keyHashArg,
-            p_channel: 'email',
-            p_contact_id: contactId,
-            p_company_id: companyId,
-            p_recipient_address: recipientAddress,
-            p_subject: subject,
-            p_body_text: sentBodyText,
-            p_source_type: 'muse_inbox_reply',
-            p_provider_message_id: providerMessageId,
-            p_prospect_id: null,
-            p_sender_name: senderName,
-            p_sender_email: senderEmail,
-            p_reply_to_email: replyToEmail,
-          });
+          await recordMuseSendArtifacts(
+            client,
+            {
+              p_key_hash: keyHashArg,
+              p_channel: 'email',
+              p_contact_id: contactId,
+              p_company_id: companyId,
+              p_recipient_address: recipientAddress,
+              p_subject: subject,
+              p_body_text: sentBodyText,
+              p_source_type: 'muse_inbox_reply',
+              p_provider_message_id: providerMessageId,
+              p_prospect_id: null,
+              p_sender_name: senderName,
+              p_sender_email: senderEmail,
+              p_reply_to_email: replyToEmail,
+            },
+            userCtx,
+          );
           externalResult = { channel: 'email', recipientAddress, providerMessageId };
         } else if (channel === 'line') {
           const { providerMessageId } = await sendSingleLinePush({
@@ -2189,18 +2363,22 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
             bodyText,
             retryKey: `muse-reply-${queueId}`,
           });
-          await client.rpc('muse_api_record_send_artifacts', {
-            p_key_hash: keyHashArg,
-            p_channel: 'line',
-            p_contact_id: contactId,
-            p_company_id: companyId,
-            p_recipient_address: recipientAddress,
-            p_subject: '',
-            p_body_text: bodyText,
-            p_source_type: 'muse_inbox_reply',
-            p_provider_message_id: providerMessageId,
-            p_prospect_id: null,
-          });
+          await recordMuseSendArtifacts(
+            client,
+            {
+              p_key_hash: keyHashArg,
+              p_channel: 'line',
+              p_contact_id: contactId,
+              p_company_id: companyId,
+              p_recipient_address: recipientAddress,
+              p_subject: '',
+              p_body_text: bodyText,
+              p_source_type: 'muse_inbox_reply',
+              p_provider_message_id: providerMessageId,
+              p_prospect_id: null,
+            },
+            userCtx,
+          );
           externalResult = { channel: 'line', recipientAddress, providerMessageId };
         } else {
           throw new Error(`未対応の返信チャネルです (${channel})`);
@@ -2260,21 +2438,25 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
               emailSettings,
               createEmailUnsubscribeUrl: deps.createEmailUnsubscribeUrl,
             });
-            await recordMuseSendArtifacts(client, {
-              p_key_hash: keyHashArg,
-              p_channel: 'email',
-              p_contact_id: contactId,
-              p_company_id: companyId,
-              p_recipient_address: toEmail,
-              p_subject: subject,
-              p_body_text: sentBodyText,
-              p_source_type: 'muse_sales_outreach',
-              p_provider_message_id: providerMessageId,
-              p_prospect_id: prospectId,
-              p_sender_name: senderName,
-              p_sender_email: senderEmail,
-              p_reply_to_email: replyToEmail,
-            });
+            await recordMuseSendArtifacts(
+              client,
+              {
+                p_key_hash: keyHashArg,
+                p_channel: 'email',
+                p_contact_id: contactId,
+                p_company_id: companyId,
+                p_recipient_address: toEmail,
+                p_subject: subject,
+                p_body_text: sentBodyText,
+                p_source_type: 'muse_sales_outreach',
+                p_provider_message_id: providerMessageId,
+                p_prospect_id: prospectId,
+                p_sender_name: senderName,
+                p_sender_email: senderEmail,
+                p_reply_to_email: replyToEmail,
+              },
+              userCtx,
+            );
             sentCount += 1;
             details.push({ target: toEmail, status: 'sent', message: providerMessageId });
           } else if (channel === 'line') {
@@ -2289,18 +2471,22 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
               bodyText,
               retryKey: `muse-outreach-${queueId}-${i}`,
             });
-            await client.rpc('muse_api_record_send_artifacts', {
-              p_key_hash: keyHashArg,
-              p_channel: 'line',
-              p_contact_id: contactId,
-              p_company_id: companyId,
-              p_recipient_address: luid,
-              p_subject: '',
-              p_body_text: bodyText,
-              p_source_type: 'muse_sales_outreach',
-              p_provider_message_id: providerMessageId,
-              p_prospect_id: prospectId,
-            });
+            await recordMuseSendArtifacts(
+              client,
+              {
+                p_key_hash: keyHashArg,
+                p_channel: 'line',
+                p_contact_id: contactId,
+                p_company_id: companyId,
+                p_recipient_address: luid,
+                p_subject: '',
+                p_body_text: bodyText,
+                p_source_type: 'muse_sales_outreach',
+                p_provider_message_id: providerMessageId,
+                p_prospect_id: prospectId,
+              },
+              userCtx,
+            );
             sentCount += 1;
             details.push({ target: luid, status: 'sent', message: providerMessageId });
           }
@@ -2431,22 +2617,26 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
           createEmailUnsubscribeUrl: deps.createEmailUnsubscribeUrl,
         });
 
-        await recordMuseSendArtifacts(client, {
-          p_key_hash: keyHashArg,
-          p_channel: 'email',
-          p_contact_id: resolvedContactId,
-          p_company_id: resolvedCompanyId,
-          p_recipient_address: toEmail,
-          p_subject: subject,
-          p_body_text: sentBodyText,
-          p_source_type: 'customer_document',
-          p_provider_message_id: providerMessageId,
-          p_prospect_id: null,
-          p_sender_name: senderName,
-          p_sender_email: senderEmail,
-          p_reply_to_email: replyToEmail,
-          p_document_id: String(doc.id),
-        });
+        await recordMuseSendArtifacts(
+          client,
+          {
+            p_key_hash: keyHashArg,
+            p_channel: 'email',
+            p_contact_id: resolvedContactId,
+            p_company_id: resolvedCompanyId,
+            p_recipient_address: toEmail,
+            p_subject: subject,
+            p_body_text: sentBodyText,
+            p_source_type: 'customer_document',
+            p_provider_message_id: providerMessageId,
+            p_prospect_id: null,
+            p_sender_name: senderName,
+            p_sender_email: senderEmail,
+            p_reply_to_email: replyToEmail,
+            p_document_id: String(doc.id),
+          },
+          userCtx,
+        );
 
         externalResult = {
           channel: 'email',

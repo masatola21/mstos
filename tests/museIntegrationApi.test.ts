@@ -933,6 +933,202 @@ describe('Muse Important Documents API (STEP 1-5, PDF Export, & Approval-Gated S
       else process.env.VITE_SUPABASE_PUBLISHABLE_KEY = prevVitePub;
     }
   });
+
+  it('always passes all 14 parameters to muse_api_record_send_artifacts and falls back cleanly via userClient on PGRST203 overload ambiguity during approval', async () => {
+    const prevUrl = process.env.SUPABASE_URL;
+    const prevAnon = process.env.SUPABASE_ANON_KEY;
+    const prevResendKey = process.env.RESEND_API_KEY;
+    const prevResendFrom = process.env.RESEND_FROM_EMAIL;
+    const prevFetch = globalThis.fetch;
+
+    process.env.SUPABASE_URL = 'https://example.supabase.co';
+    process.env.SUPABASE_ANON_KEY = 'anon-test-key';
+    process.env.RESEND_API_KEY = 're_test_key';
+    process.env.RESEND_FROM_EMAIL = 'contact@mstcorp.info';
+
+    const ownerId = '11111111-1111-1111-1111-111111111111';
+    const queueId = '66666666-6666-6666-6666-666666666666';
+    const contactId = '77777777-7777-7777-7777-777777777777';
+    let rpcPayload: any = null;
+    const outboxInserts: any[] = [];
+    let queueStatus: 'pending' | 'approved' | 'executing' | 'executed' = 'pending';
+
+    globalThis.fetch = (async (input: any, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : String(input?.url || '');
+      const method = String(init?.method || 'GET').toUpperCase();
+      const body = init?.body && typeof init.body === 'string' ? JSON.parse(init.body) : {};
+
+      if (url.includes('/auth/v1/user')) {
+        return new Response(JSON.stringify({ id: ownerId, email: 'owner@example.com' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (url.includes('/rest/v1/muse_approval_queue')) {
+        if (method === 'GET') {
+          return new Response(
+            JSON.stringify({
+              id: queueId,
+              owner_id: ownerId,
+              action_type: 'inbox_reply',
+              title: 'メール返信案',
+              status: queueStatus,
+              draft_payload: {
+                channel: 'email',
+                recipientAddress: 'client@example.jp',
+                contactId,
+                subject: 'お問い合わせありがとうございます',
+                body: 'ご連絡ありがとうございます。',
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (method === 'PATCH') {
+          queueStatus = body.status || 'approved';
+          return new Response(
+            JSON.stringify({
+              id: queueId,
+              owner_id: ownerId,
+              action_type: 'inbox_reply',
+              title: 'メール返信案',
+              status: queueStatus,
+              draft_payload: {
+                channel: 'email',
+                recipientAddress: 'client@example.jp',
+                contactId,
+                subject: 'お問い合わせありがとうございます',
+                body: 'ご連絡ありがとうございます。',
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+      }
+
+      if (url.includes('/rest/v1/muse_execution_logs')) {
+        return new Response('[]', { status: 201, headers: { 'Content-Type': 'application/json' } });
+      }
+
+      if (url.includes('/rest/v1/communication_outbox')) {
+        outboxInserts.push(body);
+        if (outboxInserts.length === 1) {
+          // Simulate missing sender_name column on first direct insert attempt too
+          return new Response(
+            JSON.stringify({ code: '42703', message: 'column "sender_name" of relation "communication_outbox" does not exist' }),
+            { status: 400, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response('[]', { status: 201, headers: { 'Content-Type': 'application/json' } });
+      }
+
+      if (url.includes('/rest/v1/rpc/')) {
+        const fnName = url.split('/rest/v1/rpc/')[1]?.split('?')[0];
+        if (fnName === 'muse_api_prepare_send_execution') {
+          return new Response(
+            JSON.stringify({
+              queue_item: {
+                id: queueId,
+                action_type: 'inbox_reply',
+                draft_payload: {
+                  channel: 'email',
+                  recipientAddress: 'client@example.jp',
+                  contactId,
+                  subject: 'お問い合わせありがとうございます',
+                  body: 'ご連絡ありがとうございます。',
+                },
+              },
+              kill_switch_paused: false,
+              email_settings: { sender_name: '有限会社MST', sender_email: 'contact@mstcorp.info' },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (fnName === 'muse_api_record_send_artifacts') {
+          rpcPayload = body;
+          return new Response(
+            JSON.stringify({
+              code: 'PGRST203',
+              message:
+                'Could not choose the best candidate function between: public.muse_api_record_send_artifacts(...), public.muse_api_record_send_artifacts(...)',
+            }),
+            { status: 300, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (fnName === 'muse_api_apply_and_complete') {
+          assert.equal(body.p_external_error, null);
+          return new Response(
+            JSON.stringify({
+              id: queueId,
+              status: 'executed',
+              action_type: 'inbox_reply',
+              execution_result: body.p_external_result,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+      }
+
+      if (url === 'https://api.resend.com/emails') {
+        return new Response(JSON.stringify({ id: 'resend_msg_fallback_123' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      return new Response(JSON.stringify({ error: `Unexpected fetch: ${method} ${url}` }), { status: 500 });
+    }) as typeof fetch;
+
+    const app = express();
+    app.use(express.json());
+    app.use(createMuseApiRouter());
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+
+    try {
+      const address = server.address() as { port: number };
+      const res = await originalFetch(
+        prevFetch,
+        `http://127.0.0.1:${address.port}/api/muse/queue/${queueId}/approve`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${makeFakeJwt('authenticated')}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ note: '', executeNow: true }),
+        },
+      );
+      assert.equal(res.status, 200);
+      const json = (await res.json()) as any;
+      assert.equal(json.executed, true);
+      assert.equal(json.queueItem.status, 'executed');
+
+      // Primary RPC call must explicitly include all 14 parameters including p_document_id: null
+      assert.ok(rpcPayload);
+      assert.equal(Object.keys(rpcPayload).length, 14);
+      assert.ok('p_document_id' in rpcPayload);
+      assert.equal(rpcPayload.p_document_id, null);
+
+      // Direct userClient fallback succeeded after stripping missing sender_name column
+      assert.equal(outboxInserts.length, 2);
+      assert.equal('sender_name' in outboxInserts[1], false);
+      assert.equal(outboxInserts[1].recipient_address, 'client@example.jp');
+      assert.equal(outboxInserts[1].provider_message_id, 'resend_msg_fallback_123');
+    } finally {
+      globalThis.fetch = prevFetch;
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      if (prevUrl === undefined) delete process.env.SUPABASE_URL;
+      else process.env.SUPABASE_URL = prevUrl;
+      if (prevAnon === undefined) delete process.env.SUPABASE_ANON_KEY;
+      else process.env.SUPABASE_ANON_KEY = prevAnon;
+      if (prevResendKey === undefined) delete process.env.RESEND_API_KEY;
+      else process.env.RESEND_API_KEY = prevResendKey;
+      if (prevResendFrom === undefined) delete process.env.RESEND_FROM_EMAIL;
+      else process.env.RESEND_FROM_EMAIL = prevResendFrom;
+    }
+  });
 });
 
 function originalFetch(realFetch: typeof fetch, input: string, init?: RequestInit) {
