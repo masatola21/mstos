@@ -456,15 +456,11 @@ export default function MaterialForm() {
             className="w-full px-4 py-3 rounded-xl border border-sand-300 focus:outline-none focus:ring-2 focus:ring-brand-500 text-xs sm:text-sm bg-white text-slate-800 cursor-pointer"
           >
             <option value="">選択してください（任意）</option>
-            <option value="Instagram">Instagram</option>
-            <option value="Threads">Threads</option>
-            <option value="Facebook">Facebook</option>
-            <option value="LinkedIn">LinkedIn</option>
+            <option value="検索">検索（Google / Yahoo等）</option>
+            <option value="SNS・YouTube">SNS・YouTube</option>
             <option value="ブログ">ブログ・HPコラム</option>
-            <option value="検索">検索（Google/Yahoo等）</option>
             <option value="紹介">知人・提携先からの紹介</option>
-            <option value="メール">メールマガジン・案内</option>
-            <option value="その他">その他</option>
+            <option value="その他">メール・その他</option>
           </select>
         </div>
       </div>

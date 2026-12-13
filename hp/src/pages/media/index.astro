@@ -23,36 +23,32 @@ const articles = await getLiveArticles();
   ]}
 >
   <!-- ページヘッダー -->
-  <section class="bg-gradient-to-b from-brand-950 via-brand-900 to-slate-900 text-white py-16 sm:py-24 border-b border-brand-800">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-4">
-      <span class="text-xs font-bold text-brand-300 tracking-widest uppercase bg-brand-800 px-3.5 py-1.5 rounded-full border border-brand-700">
-        OWN MEDIA & INSIGHTS
-      </span>
-      <h1 class="text-3xl sm:text-5xl font-bold font-serif text-white">
+  <section class="bg-brand-950 text-white py-14 sm:py-20 border-b border-brand-900">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-4">
+      <p class="text-xs font-semibold text-brand-300">実務ノウハウコラム</p>
+      <h1 class="text-3xl sm:text-5xl font-bold font-serif text-white text-balance">
         お役立ち情報・自社メディア
       </h1>
       <p class="text-sm sm:text-base text-slate-300 max-w-2xl mx-auto leading-relaxed font-light">
-        机上の空論ではない、現場の実践と検証から得られた<br class="hidden sm:inline" />
-        「経営の仕組み化」と「利益改善」の実務ノウハウをお届けします。
+        現場の実践と検証から得られた「経営の仕組み化」と「利益改善」の実務ノウハウをお届けします。
       </p>
     </div>
   </section>
 
   <!-- 記事一覧 -->
-  <section class="py-16 sm:py-24 bg-sand-50">
+  <section class="py-14 sm:py-20 bg-sand-50">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      
-      <!-- カテゴリ切り替えボタン -->
+      <!-- カテゴリ絞り込みフィルター（現行維持） -->
       <div id="media-category-filters" class="flex items-center gap-2 overflow-x-auto pb-4 mb-10 border-b border-sand-300 scrollbar-none">
         {categories.map((c, idx) => (
           <button
             type="button"
             data-category-slug={c.slug}
             aria-pressed={idx === 0 ? 'true' : 'false'}
-            class={`px-4 py-2 rounded-full text-xs font-bold shrink-0 transition-all cursor-pointer ${
-              idx === 0 
-                ? 'bg-brand-900 text-white shadow-sm' 
-                : 'bg-white text-gray-700 hover:bg-sand-200 border border-sand-300'
+            class={`px-4 py-2 rounded-lg text-xs font-bold shrink-0 transition-colors cursor-pointer whitespace-nowrap ${
+              idx === 0
+                ? 'bg-brand-900 text-white shadow-sm'
+                : 'bg-white text-slate-700 hover:bg-sand-200 border border-sand-300'
             }`}
           >
             {c.name}
@@ -60,112 +56,66 @@ const articles = await getLiveArticles();
         ))}
       </div>
 
-      <!-- 記事グリッド -->
+      <!-- 記事グリッド（カード全体をリンク化、タイトル＋カテゴリ1つ＋日付のみ） -->
       <div
         id="live-media-grid"
-        data-initial-signature={JSON.stringify(articles.map((a) => [a.slug, a.title, a.category, a.summary, a.heroImage, a.publishedAt, a.relatedService?.name || '', a.relatedService?.href || '']))}
-        class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8"
+        data-initial-signature={JSON.stringify(articles.map((a) => [a.slug, a.title, a.category, a.heroImage, a.publishedAt]))}
+        class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8"
       >
         {articles.map((article) => (
-          <article data-category={article.categorySlug} class="bg-white rounded-2xl border border-sand-300 shadow-sm overflow-hidden flex flex-col justify-between hover:border-brand-500 hover:shadow-xl transition-all duration-200 group">
-            <!-- 視覚的識別サムネイル（16:9比率） -->
-            <div class="relative h-44 overflow-hidden border-b border-sand-200 bg-sand-200">
+          <a
+            href={`/media/${article.slug}/`}
+            data-category={article.categorySlug}
+            class="bg-white rounded-2xl border border-sand-300 overflow-hidden flex flex-col justify-between hover:border-brand-500 transition-colors group"
+          >
+            <div class="h-44 overflow-hidden border-b border-sand-200 bg-sand-100">
               <img
                 src={article.heroImage || '/images/hero-consulting.jpg'}
                 alt={article.title}
-                class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                 loading="lazy"
+                decoding="async"
                 onerror="this.onerror=null; this.src='/images/hero-consulting.jpg';"
               />
-              <div class="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/25 to-transparent"></div>
-              <div class="flex items-center justify-between absolute top-3 left-3 right-3 z-10">
-                <span class="text-[11px] font-bold tracking-wider text-white/95 bg-slate-900/80 backdrop-blur-md px-2.5 py-0.5 rounded shadow-sm">
-                  {article.category}
-                </span>
-                <span class={`text-[11px] font-serif font-bold ${article.thumbnailTheme?.accentColor || 'text-brand-300'} drop-shadow`}>
-                  MST MEDIA
-                </span>
-              </div>
-              <div class="absolute bottom-3 left-3 z-10 flex items-center gap-2 text-white/90">
-                <div class="w-6 h-6 rounded-md bg-white/20 backdrop-blur-sm border border-white/30 flex items-center justify-center text-white">
-                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z"/></svg>
-                </div>
-                <span class="text-xs font-medium drop-shadow">実務解説コラム</span>
-              </div>
             </div>
 
-            <div class="p-6 sm:p-8 space-y-4 flex-grow flex flex-col justify-between">
-              <div class="space-y-3">
-                <div class="flex items-center justify-between text-xs text-gray-500">
-                  <span class="font-semibold text-brand-700">
-                    {article.category}
-                  </span>
-                  <time>{article.publishedAt}</time>
-                </div>
-
-                <h2 class="text-lg font-bold font-serif text-slate-900 group-hover:text-brand-600 transition-colors leading-snug">
-                  <a href={`/media/${article.slug}/`}>
-                    {article.title}
-                  </a>
-                </h2>
-
-                <p class="text-xs text-gray-600 leading-relaxed line-clamp-3">
-                  {article.summary}
-                </p>
+            <div class="p-5 sm:p-6 space-y-2.5 flex-grow flex flex-col">
+              <div class="flex items-center gap-2 text-xs text-slate-500">
+                <span class="font-semibold text-brand-800">{article.category}</span>
+                <span aria-hidden="true">·</span>
+                <time class="tabular-nums">{article.publishedAt}</time>
               </div>
 
-              <div class="pt-4 border-t border-sand-100 flex items-center justify-between gap-2 mt-auto">
-                <span class="text-xs text-gray-500 min-w-0 truncate">
-                  関連: <strong class="text-slate-800">{article.relatedService.name}</strong>
-                </span>
-                <a
-                  href={`/media/${article.slug}/`}
-                  class="shrink-0 inline-flex items-center gap-1 text-xs font-bold text-brand-700 group-hover:translate-x-1 transition-transform"
-                >
-                  <span>記事を読む</span>
-                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
-                </a>
-              </div>
+              <h2 class="text-base sm:text-lg font-bold font-serif text-slate-900 group-hover:text-brand-800 transition-colors leading-snug">
+                {article.title}
+              </h2>
             </div>
-          </article>
+          </a>
         ))}
       </div>
-      <p id="media-empty-filter" class="hidden text-center text-sm text-gray-500 py-12">
+
+      <p id="media-empty-filter" class="hidden text-center text-sm text-slate-500 py-12">
         このカテゴリの記事はまだ公開されていません。
       </p>
-
     </div>
   </section>
 
-  <!-- 無料診断・資料請求バナー -->
-  <section class="py-16 bg-white border-t border-sand-200">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="bg-sand-100 rounded-3xl p-8 sm:p-12 border border-sand-300 flex flex-col lg:flex-row items-center justify-between gap-8">
-        <div class="space-y-2 text-center lg:text-left">
-          <span class="text-xs font-bold text-brand-700 bg-white px-3 py-1 rounded-full border border-sand-300">
-            ACTION
-          </span>
-          <h3 class="text-2xl font-bold font-serif text-slate-900">
-            自社の現状ボトルネックを3分で診断しませんか？
-          </h3>
-          <p class="text-xs sm:text-sm text-gray-600">
-            全5問の診断で、改善優先度と仕組み化スコアを判定します。初回相談も無料でお受けしています。
-          </p>
-        </div>
-        <div class="flex flex-col sm:flex-row gap-4 shrink-0">
-          <a
-            href="/diagnosis/"
-            class="px-6 py-3.5 bg-brand-900 hover:bg-brand-800 text-white font-bold rounded-xl text-xs sm:text-sm shadow transition text-center"
-          >
-            無料ボトルネック診断
-          </a>
-          <a
-            href="/materials/"
-            class="px-6 py-3.5 bg-white hover:bg-sand-50 text-slate-900 font-bold rounded-xl text-xs sm:text-sm border border-sand-300 transition text-center"
-          >
-            経営改善資料請求
-          </a>
-        </div>
+  <!-- 単一CTA（3分無料診断） -->
+  <section class="py-14 bg-white border-t border-sand-200">
+    <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-4">
+      <h2 class="text-xl sm:text-2xl font-bold font-serif text-slate-900 text-balance">
+        自社の現状ボトルネックを3分で診断しませんか？
+      </h2>
+      <p class="text-xs sm:text-sm text-slate-600">
+        全5問の診断で、改善優先度と最初に着手すべきテーマを判定します。
+      </p>
+      <div class="pt-1">
+        <a
+          href="/diagnosis/"
+          class="inline-flex items-center justify-center px-7 py-3.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold rounded-xl text-sm transition-colors whitespace-nowrap"
+        >
+          3分無料診断 →
+        </a>
       </div>
     </div>
   </section>
@@ -187,93 +137,48 @@ const articles = await getLiveArticles();
   }
 
   function buildMediaCard(article: Article): HTMLElement {
-    const card = document.createElement('article');
-    card.setAttribute('data-category', article.categorySlug || 'management');
-    card.className = 'bg-white rounded-2xl border border-sand-300 shadow-sm overflow-hidden flex flex-col justify-between hover:border-brand-500 hover:shadow-xl transition-all duration-200 group';
+    const link = document.createElement('a');
+    link.href = `/media/${encodeURIComponent(article.slug)}/`;
+    link.setAttribute('data-category', article.categorySlug || 'management');
+    link.className = 'bg-white rounded-2xl border border-sand-300 overflow-hidden flex flex-col justify-between hover:border-brand-500 transition-colors group';
 
     const thumb = document.createElement('div');
-    thumb.className = 'relative h-44 overflow-hidden border-b border-sand-200 bg-sand-200';
+    thumb.className = 'h-44 overflow-hidden border-b border-sand-200 bg-sand-100';
 
     const img = document.createElement('img');
     img.src = safeUrl(article.heroImage, '/images/hero-consulting.jpg');
     img.alt = article.title;
-    img.className = 'w-full h-full object-cover group-hover:scale-105 transition-transform duration-500';
+    img.className = 'w-full h-full object-cover group-hover:scale-105 transition-transform duration-300';
     img.loading = 'lazy';
+    img.decoding = 'async';
     img.addEventListener('error', () => {
       img.src = '/images/hero-consulting.jpg';
     }, { once: true });
     thumb.appendChild(img);
 
-    const overlay = document.createElement('div');
-    overlay.className = 'absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/25 to-transparent';
-    thumb.appendChild(overlay);
-
-    const topBar = document.createElement('div');
-    topBar.className = 'flex items-center justify-between absolute top-3 left-3 right-3 z-10';
-    const catPill = document.createElement('span');
-    catPill.className = 'text-[11px] font-bold tracking-wider text-white/95 bg-slate-900/80 backdrop-blur-md px-2.5 py-0.5 rounded shadow-sm';
-    catPill.textContent = article.category;
-    const brandPill = document.createElement('span');
-    brandPill.className = `text-[11px] font-serif font-bold ${article.thumbnailTheme?.accentColor || 'text-brand-300'} drop-shadow`;
-    brandPill.textContent = 'MST MEDIA';
-    topBar.append(catPill, brandPill);
-    thumb.appendChild(topBar);
-
-    const bottomBar = document.createElement('div');
-    bottomBar.className = 'absolute bottom-3 left-3 z-10 flex items-center gap-2 text-white/90';
-    const colLabel = document.createElement('span');
-    colLabel.className = 'text-xs font-medium drop-shadow';
-    colLabel.textContent = '実務解説コラム';
-    bottomBar.appendChild(colLabel);
-    thumb.appendChild(bottomBar);
-
     const body = document.createElement('div');
-    body.className = 'p-6 sm:p-8 space-y-4 flex-grow flex flex-col justify-between';
-
-    const textWrap = document.createElement('div');
-    textWrap.className = 'space-y-3';
+    body.className = 'p-5 sm:p-6 space-y-2.5 flex-grow flex flex-col';
 
     const metaRow = document.createElement('div');
-    metaRow.className = 'flex items-center justify-between text-xs text-gray-500';
+    metaRow.className = 'flex items-center gap-2 text-xs text-slate-500';
     const metaCat = document.createElement('span');
-    metaCat.className = 'font-semibold text-brand-700';
+    metaCat.className = 'font-semibold text-brand-800';
     metaCat.textContent = article.category;
+    const sep = document.createElement('span');
+    sep.setAttribute('aria-hidden', 'true');
+    sep.textContent = '·';
     const timeEl = document.createElement('time');
+    timeEl.className = 'tabular-nums';
     timeEl.textContent = article.publishedAt;
-    metaRow.append(metaCat, timeEl);
+    metaRow.append(metaCat, sep, timeEl);
 
     const h2 = document.createElement('h2');
-    h2.className = 'text-lg font-bold font-serif text-slate-900 group-hover:text-brand-600 transition-colors leading-snug';
-    const titleLink = document.createElement('a');
-    titleLink.href = `/media/${encodeURIComponent(article.slug)}/`;
-    titleLink.textContent = article.title;
-    h2.appendChild(titleLink);
+    h2.className = 'text-base sm:text-lg font-bold font-serif text-slate-900 group-hover:text-brand-800 transition-colors leading-snug';
+    h2.textContent = article.title;
 
-    const summary = document.createElement('p');
-    summary.className = 'text-xs text-gray-600 leading-relaxed line-clamp-3';
-    summary.textContent = article.summary;
-
-    textWrap.append(metaRow, h2, summary);
-
-    const footerRow = document.createElement('div');
-    footerRow.className = 'pt-4 border-t border-sand-100 flex items-center justify-between gap-2 mt-auto';
-    const relatedWrap = document.createElement('span');
-    relatedWrap.className = 'text-xs text-gray-500 min-w-0 truncate';
-    relatedWrap.append(document.createTextNode('関連: '));
-    const relatedStrong = document.createElement('strong');
-    relatedStrong.className = 'text-slate-800';
-    relatedStrong.textContent = article.relatedService?.name || '経営戦略・利益改善顧問';
-    relatedWrap.appendChild(relatedStrong);
-
-    const readLink = document.createElement('a');
-    readLink.href = `/media/${encodeURIComponent(article.slug)}/`;
-    readLink.className = 'shrink-0 inline-flex items-center gap-1 text-xs font-bold text-brand-700 group-hover:translate-x-1 transition-transform';
-    readLink.textContent = '記事を読む →';
-
-    footerRow.append(relatedWrap, readLink);
-    body.append(textWrap, footerRow);
-    card.append(thumb, body);
-    return card;
+    body.append(metaRow, h2);
+    link.append(thumb, body);
+    return link;
   }
 
   let activeCategory = 'all';
@@ -288,15 +193,15 @@ const articles = await getLiveArticles();
       buttons.forEach((btn) => {
         const isActive = btn.getAttribute('data-category-slug') === activeCategory;
         btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
-        btn.className = `px-4 py-2 rounded-full text-xs font-bold shrink-0 transition-all cursor-pointer ${
+        btn.className = `px-4 py-2 rounded-lg text-xs font-bold shrink-0 transition-colors cursor-pointer whitespace-nowrap ${
           isActive
             ? 'bg-brand-900 text-white shadow-sm'
-            : 'bg-white text-gray-700 hover:bg-sand-200 border border-sand-300'
+            : 'bg-white text-slate-700 hover:bg-sand-200 border border-sand-300'
         }`;
       });
     }
     if (grid) {
-      const cards = grid.querySelectorAll<HTMLElement>('article[data-category]');
+      const cards = grid.querySelectorAll<HTMLElement>('a[data-category]');
       let visibleCount = 0;
       cards.forEach((card) => {
         const cat = card.getAttribute('data-category') || '';
@@ -333,7 +238,7 @@ const articles = await getLiveArticles();
     try {
       const live = await getLiveArticles();
       const initialRaw = grid.getAttribute('data-initial-signature') || '[]';
-      const nextSignature = JSON.stringify(live.map((a) => [a.slug, a.title, a.category, a.summary, a.heroImage, a.publishedAt, a.relatedService?.name || '', a.relatedService?.href || '']));
+      const nextSignature = JSON.stringify(live.map((a) => [a.slug, a.title, a.category, a.heroImage, a.publishedAt]));
       if (initialRaw === nextSignature) return;
       grid.replaceChildren(...live.map(buildMediaCard));
       grid.setAttribute('data-initial-signature', nextSignature);

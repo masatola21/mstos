@@ -32,17 +32,8 @@ export interface CatalogProduct {
   beforeText: string;
   afterText: string;
   targets: string[];
+  visualKindLabel: string;
   visualCaption: string;
-  visualType:
-    | 'inbox_flow'
-    | 'diagnosis_dual'
-    | 'pipeline_crm'
-    | 'content_4way'
-    | 'field_ops'
-    | 'billing_monthly'
-    | 'hero_dashboard_link'
-    | 'ai_approval'
-    | 'care_package_pillars';
   visualItems: ProductVisualItem[];
   imageSrc?: string;
   imageAlt?: string;
@@ -59,7 +50,6 @@ export interface CatalogProduct {
 export interface FlowStage {
   step: string;
   title: string;
-  targetAnchor: string;
 }
 
 export interface FreeResourceItem {
@@ -70,14 +60,14 @@ export interface FreeResourceItem {
 }
 
 export const BUSINESS_FLOW_STAGES: FlowStage[] = [
-  { step: '01', title: '集客・発信', targetAnchor: '#product-1' },
-  { step: '02', title: '入口診断', targetAnchor: '#product-2' },
-  { step: '03', title: '育成・配信', targetAnchor: '#product-1' },
-  { step: '04', title: '商談・顧客管理', targetAnchor: '#product-3' },
-  { step: '05', title: '現場運営', targetAnchor: '#product-5' },
-  { step: '06', title: '契約・請求', targetAnchor: '#product-6' },
-  { step: '07', title: '月次集計', targetAnchor: '#product-6' },
-  { step: '08', title: '経営判断・AI承認', targetAnchor: '#product-7' },
+  { step: '01', title: '集客・発信' },
+  { step: '02', title: '入口診断' },
+  { step: '03', title: '育成・配信' },
+  { step: '04', title: '商談・顧客管理' },
+  { step: '05', title: '現場運営' },
+  { step: '06', title: '契約・請求' },
+  { step: '07', title: '月次集計' },
+  { step: '08', title: '経営判断・AI承認' },
 ];
 
 export const PRODUCT_GROUPS: ProductGroupMeta[] = [
@@ -124,8 +114,8 @@ export const CATALOG_PRODUCTS: CatalogProduct[] = [
     oneLiner: '問い合わせを、取りこぼさない仕組みに',
     catchphrase: '問い合わせは来ている。取りこぼしているのは、その後です。',
     description:
-      'LINE・メール・フォーム、バラバラに届く反響を1つの受信トレイに集約。返信・予約・成約で自動停止するステップ配信が、見込み客へ必要な情報を届けながら面談へ運びます。MST自身の集客も、この仕組みで回しています。',
-    sourceSystem: 'OS：LINE・メール自動配信（29シナリオ）、統合受信トレイ、公式導線マスタ',
+      'LINE・メール・フォームから届く反響を1つの受信トレイに集約し、返信や予約で自動停止する段階配信で面談へつなぎます。MST自身の集客も、この仕組みで回しています。',
+    sourceSystem: 'OS：LINE・メール配信（29シナリオ）、統合受信トレイ',
     practiceNote: '※うちのOSは「受信の統合」と「返信・予約での自動停止」をセットにする仕組みを採用しています',
     features: [
       '統合受信トレイ（LINE・メール・フォーム回答を1画面で管理）',
@@ -141,8 +131,8 @@ export const CATALOG_PRODUCTS: CatalogProduct[] = [
       '見積・資料送付後のフォローが漏れている',
       'LINEとメールの履歴がバラバラで追えない',
     ],
-    visualCaption: 'OS実画面構成：統合受信トレイと「反響 → 育成 → 面談」の連携フロー（社名・連絡先は伏せ字）',
-    visualType: 'inbox_flow',
+    visualKindLabel: '仕組みの図解（構成イメージ）',
+    visualCaption: '図解：統合受信トレイと「反響 → 育成 → 面談」の連携フロー',
     visualItems: [
       { label: '反響入口', value: 'LINE · メール · HPフォーム' },
       { label: '稼働シナリオ', value: '29本（返信/予約で自動停止）' },
@@ -163,7 +153,7 @@ export const CATALOG_PRODUCTS: CatalogProduct[] = [
     oneLiner: '売り込まずに、相談が来る入口を',
     catchphrase: '売り込まなくても、相談が来る入口を。',
     description:
-      '「無料診断」は、小さな会社にとって頼りになる集客の入口です。質問設計・結果レポート・資料配布・予約導線までを1つの仕組みに。回答はそのまま顧客台帳とステップ配信につながり、診断した人が見込み客として育っていきます。診断結果から「まず、どこを1つ仕組み化するか」の改善プランまでをセットで設計します。',
+      '質問設計・結果表示・資料配布・予約導線を1つにつなぎ、回答データをそのまま顧客台帳と段階配信へ連携します。診断結果に基づく「最初の1箇所」の改善プラン設計まで一式で整えます。',
     sourceSystem: 'OS：診断フォーム作成・配布資料連携、HPボトルネック診断',
     practiceNote: '※うちのOSは「診断回答→即リード台帳登録→資料配布・ステップ配信接続」を1本でつなぐ仕組みを採用しています',
     features: [
@@ -180,16 +170,12 @@ export const CATALOG_PRODUCTS: CatalogProduct[] = [
       'ホームページに人が来ても問い合わせにつながらない',
       '自社のどこから仕組み化すべきか分からず迷っている',
     ],
-    visualCaption: '実物体験：当サイトで稼働中の「3分・5問ボトルネック診断」そのものがサンプルです',
-    visualType: 'diagnosis_dual',
+    visualKindLabel: '仕組みの図解（構成イメージ）',
+    visualCaption: '図解：当サイトで稼働中の「3分・5問ボトルネック診断」と同一の仕組み構成',
     visualItems: [
       { label: '受ける側（体験）', value: '3分・5問で自社の急所を即時判定' },
-      { label: '導入する側（仕組み）', value: '最大40問・台帳・配信まで自動接続' },
+      { label: '導入する側（仕組み）', value: '最大40問・台帳・配信まで接続' },
     ],
-    extraLink: {
-      label: '実物はこちら：3分無料ボトルネック診断を試す',
-      href: '/diagnosis/',
-    },
     trackService: 'marketing',
   },
   {
@@ -204,7 +190,7 @@ export const CATALOG_PRODUCTS: CatalogProduct[] = [
     oneLiner: '反響から受注まで、1本で見える',
     catchphrase: '「あれ、どうなった？」が消える会社に。',
     description:
-      '反響・面談・提案・受注・契約までを1本のパイプラインで管理。誰が何を抱えているか、次に何をすべきかが画面で分かります。営業の進捗を聞きに行く時間がなくなり、社長は判断だけに集中できます。',
+      '反響・面談・提案・受注・契約までを1本のパイプラインで管理し、誰が何を抱えているかと次回アクションを画面で把握できます。営業の進捗確認に追われず、社長は判断だけに集中できます。',
     sourceSystem: 'OS：商談パイプライン、反響リード台帳、契約顧客台帳',
     practiceNote: '※うちのOSは「反響リード→商談→契約顧客」を1つの会社IDで貫き、重複登録を防ぐ仕組みを採用しています',
     features: [
@@ -221,8 +207,8 @@ export const CATALOG_PRODUCTS: CatalogProduct[] = [
       '見積を出した後のフォロー漏れを防ぎたい',
       '営業担当が変わっても引き継げる台帳を作りたい',
     ],
-    visualCaption: 'OS実画面構成：商談パイプライン＆反響リード台帳（会社名・金額は伏せ字表示）',
-    visualType: 'pipeline_crm',
+    visualKindLabel: '仕組みの図解（データ項目例）',
+    visualCaption: '図解：商談パイプライン＆反響リード台帳のステータス管理例（社名・金額は伏せ字）',
     visualItems: [
       { label: '株式会社A社（非公開）', value: '見積提示 · 次回フォロー 3日後' },
       { label: '有限会社B社（非公開）', value: '初回面談 · 診断レポート済' },
@@ -242,8 +228,8 @@ export const CATALOG_PRODUCTS: CatalogProduct[] = [
     oneLiner: '発信を、思いつきから仕組みへ',
     catchphrase: '発信を、思いつきから仕組みへ。',
     description:
-      '1つのテーマから、長尺動画・縦動画・文章・短文・ブログへ展開する自社の制作ルーティンそのものです。ネタ出し、台本、文言、予約投稿までを型にし、担当が変わっても発信が止まらない状態を作ります。',
-    sourceSystem: '自社の配信ルーティン（1テーマ → 動画・縦動画・短文・ブログの4形態展開）',
+      '1つのテーマから長尺動画・縦動画・短文SNS・ブログへ展開する、自社の制作ルーティンそのものです。ネタ出しから台本・予約運用までを型にし、担当が変わっても発信が止まらない体制をつくります。',
+    sourceSystem: '自社配信ルーティン（1テーマ → 4形態展開）',
     practiceNote: '※うちのOSは「1つの現場実務ネタを4形態に分解して自社メディアとSNSへつなぐ型」を採用しています',
     features: [
       '現場の悩みから切り出すテーマ・タイトル決定の型',
@@ -258,18 +244,14 @@ export const CATALOG_PRODUCTS: CatalogProduct[] = [
       '担当者任せになっており、発信の品質と頻度が安定しない',
       '何を発信すれば問い合わせにつながるか分からない',
     ],
-    visualCaption: '自社運用実例：「勝手に回る会社ラボ」YouTube・Instagram・自社メディア連動の4形態展開図',
-    visualType: 'content_4way',
+    visualKindLabel: '仕組みの図解（4形態展開フロー）',
+    visualCaption: '図解：「勝手に回る会社ラボ」YouTube・Instagram・自社メディア連動の4形態展開図',
     visualItems: [
       { label: '① 長尺解説', value: 'YouTube「勝手に回る会社ラボ」' },
       { label: '② 縦型ショート', value: 'Instagram リール・ショート動画' },
       { label: '③ 短文・図解', value: 'SNSフィード投稿・要点共有' },
       { label: '④ 記事・導線', value: '自社メディア記事 → 3分診断' },
     ],
-    extraLink: {
-      label: '自社メディア・発信記事一覧を見る',
-      href: '/media/',
-    },
     trackService: 'marketing',
   },
   {
@@ -285,8 +267,8 @@ export const CATALOG_PRODUCTS: CatalogProduct[] = [
     oneLiner: '予約から報告まで、現場の事務を1つに',
     catchphrase: '予約・訪問・報告。現場の事務を、1つの仕組みに。',
     description:
-      '自社直営の介護保険外サービス「アシスタ大垣」で実際に使っている運営システムです。予約受付、案件ステータス、スタッフへのカルテ送信・報告、ケアマネ・家族への報告までを1つに整理。訪問系だけでなく、清掃・保守・出張サービス等の現場事業にもそのまま転用できます。現場が増えても、事務は増えません。',
-    sourceSystem: 'アシスタ大垣：予約・案件ステータス・スタッフ報告・家族／ケアマネ報告',
+      '直営の介護保険外サービス「アシスタ大垣」で毎日使っている運営システムで、予約受付・カルテ共有・完了報告・関係先連絡までを1つに整理します。訪問系だけでなく清掃・保守・出張サービス業にもそのまま転用でき、現場が増えても事務は増えません。',
+    sourceSystem: 'アシスタ大垣：予約・案件ステータス・スタッフ報告',
     practiceNote: '※うちの仕組みは「電話・紙の伝言をなくし、現場スタッフの報告がそのまま顧客記録になる設計」を採用しています',
     features: [
       '予約受付〜案件ステータス（予定・対応中・完了）の一元管理',
@@ -301,8 +283,8 @@ export const CATALOG_PRODUCTS: CatalogProduct[] = [
       'スタッフへの予定共有と完了報告が電話や紙で煩雑になっている',
       'お客様や関係先への報告作業が特定スタッフの負担になっている',
     ],
-    visualCaption: '直営事業実画面構成：予約・案件ステータス管理とスタッフ報告フロー（個人情報は伏せ字）',
-    visualType: 'field_ops',
+    visualKindLabel: '仕組みの図解（現場連携フロー）',
+    visualCaption: '図解：直営事業で使っている予約・スタッフ報告・関係先連携の業務フロー',
     visualItems: [
       { label: '予約受付', value: '日時・サービス内容・担当割当' },
       { label: '現場実施', value: 'カルテ確認 → スマホで作業報告' },
@@ -322,8 +304,8 @@ export const CATALOG_PRODUCTS: CatalogProduct[] = [
     oneLiner: '働いたのに、請求してないお金をなくす',
     catchphrase: '働いたのに、請求してないお金をなくす。',
     description:
-      '案件・作業時間から請求書とスタッフ報酬明細を自動計算し、売上・給与・利益・訪問回数・平均単価まで月次で自動集計。月末の「請求漏れチェック」と「集計作業」そのものを減らします。自社ではこの集計を毎月仕組みで回しています。',
-    sourceSystem: 'アシスタ大垣／OS：請求・報酬明細の自動計算、売上・給与・利益の月次自動集計',
+      '案件・作業実績から請求書とスタッフ報酬明細を自動計算し、売上・給与・利益・平均単価まで月次で自動集計します。月末の請求漏れチェックと集計作業そのものをなくすため、自社でも毎月この仕組みで回しています。',
+    sourceSystem: 'アシスタ大垣／OS：請求・報酬明細・月次自動集計',
     practiceNote: '※うちの仕組みは「現場の完了実績から請求書・報酬明細・月次利益を同じ元データで計算する設計」を採用しています',
     features: [
       '実績データからの請求書・領収書の自動作成',
@@ -338,8 +320,8 @@ export const CATALOG_PRODUCTS: CatalogProduct[] = [
       '月末の請求・給与計算が特定の事務担当者1人に集中している',
       '月が終わって数週間経たないと、その月の利益が分からない',
     ],
-    visualCaption: '実画面構成：月次集計ダッシュボード＆請求・報酬連動サンプル（金額・件数は伏せ字サンプル）',
-    visualType: 'billing_monthly',
+    visualKindLabel: '仕組みの図解（集計項目イメージ）',
+    visualCaption: '図解：完了実績ベースで連動する請求・報酬・月次集計の項目構成（数値は伏せ字）',
     visualItems: [
       { label: '月次売上（サンプル）', value: '¥X,XXX,XXX（自動集計）' },
       { label: '報酬・原価', value: 'スタッフ明細と自動突合' },
@@ -359,8 +341,8 @@ export const CATALOG_PRODUCTS: CatalogProduct[] = [
     oneLiner: '朝、数字と進捗を見るだけに',
     catchphrase: '朝、数字と進捗を見るだけに。',
     description:
-      '売上・商談・未対応・請求の状態を1枚の画面に。経営者が毎朝やるのは、数字と進捗を確認して判断することだけ。「報告を聞きに行く会社」から「画面を見れば分かる会社」へ変えていきます。',
-    sourceSystem: 'OS：経営ダッシュボード（確定売上・進行商談・本日タスク・請求健全性）',
+      '売上・商談・未対応・請求の状態を1枚の画面に集約し、毎朝の確認と判断だけで経営が回る状態をつくります。「報告を聞きに行く会社」から「画面を見れば分かる会社」へ切り替える中核です。',
+    sourceSystem: 'OS：経営ダッシュボード（確定売上・商談・タスク・請求）',
     practiceNote: '※うちのOSは「見に行くべき今日の最優先アクションと、月次の数字を同じトップ画面に置く仕組み」を採用しています',
     features: [
       '月次の確定売上・粗利・進行中商談金額のリアルタイム推移',
@@ -375,8 +357,8 @@ export const CATALOG_PRODUCTS: CatalogProduct[] = [
       '各担当への状況確認に時間を取られ、判断が遅れる',
       '管理表やツールがあちこちに散らばっている',
     ],
-    visualCaption: '実画面：ページ冒頭のヒーローと同じ「MST経営OS 経営ダッシュボード」の実物画面です（ダミーデータ）',
-    visualType: 'hero_dashboard_link',
+    visualKindLabel: '実画面スクリーンショット（ダミーデータ表示）',
+    visualCaption: '実画面：自社で運用している「MST経営OS 経営ダッシュボード」のスクリーンショット（社名・数値はダミー）',
     visualItems: [
       { label: '本日の優先アクション', value: '面談・反響即応・タスク集約' },
       { label: '業績・商談KPI', value: '確定売上・進行商談・成約率' },
@@ -394,11 +376,11 @@ export const CATALOG_PRODUCTS: CatalogProduct[] = [
     flowId: 'product-8',
     statusBadge: '自社運用中',
     name: 'AI連携システム（AI経営室）',
-    oneLiner: 'AIに任せる8割と、人が仕上げる2割を設計する',
+    oneLiner: '8割を仕組み・AI、2割を人間が仕上げる',
     catchphrase: '「AIに全部任せる」は、現段階では無理です。だから、任せ方を設計します。',
     description:
-      'AIエージェントの派手な画面は、かえって現場の負担を増やします。大事なのは、どの仕事をAI・仕組みに任せ、どこを人間が仕上げるかの線引きです。MSTでは、役割別の専門AIと承認フロー（下書き→人の承認→実行）で、8割を仕組み・AIに任せ、最後の2割を人間が仕上げる運用を自社で回しています。',
-    sourceSystem: 'OS：AI社長室・専門AI役割、Muse連携API・承認キュー',
+      '役割別の専門AIと承認フロー（下書き→人の承認→実行）を組み合わせ、準備の8割をAI・仕組みが担い、最終判断の2割を人間が仕上げます。社外送信や金額確定の前に必ず人の承認を挟む安全な運用です。',
+    sourceSystem: 'OS：AI社長室・専門AI役割、承認キュー',
     practiceNote: '※うちのOSは「AIは必ず下書き・提案まで。社外送信や金額確定は人が承認してから実行する安全設計」を採用しています',
     features: [
       '役割別専門AI（営業参謀・経理・法務・マーケティング・記事編集等）',
@@ -413,12 +395,12 @@ export const CATALOG_PRODUCTS: CatalogProduct[] = [
       'チャットAIを契約しただけで現場の実務に定着していない',
       '誤送信や誤判断を防ぎながら、準備・作成時間を減らしたい',
     ],
-    visualCaption: 'OS実画面構成：AI社長室と「下書き（8割）→ 人の承認 → 実行（2割）」安全フロー',
-    visualType: 'ai_approval',
+    visualKindLabel: '仕組みの図解（AI承認フロー）',
+    visualCaption: '図解：「下書き（8割）→ 人の承認 → 実行（2割）」の段階承認モデル',
     visualItems: [
-      { label: 'Step 1（AI・仕組み：8割）', value: '社内ナレッジ参照 → 診断・返信・記事の下書き作成' },
-      { label: 'Step 2（人の承認：2割）', value: '内容確認・ニュアンス修正 → 承認ボタンで確定' },
-      { label: 'Step 3（安全装置）', value: '送信・確定は承認後のみ実行 ／ 緊急停止あり' },
+      { label: 'Step 1（AI・仕組み：8割）', value: '社内ナレッジ参照 → 下書き作成' },
+      { label: 'Step 2（人の承認：2割）', value: '内容確認・修正 → 承認して確定' },
+      { label: 'Step 3（安全装置）', value: '承認後のみ実行 ／ 緊急停止あり' },
     ],
     trackService: 'it-dx',
   },
@@ -434,8 +416,8 @@ export const CATALOG_PRODUCTS: CatalogProduct[] = [
     oneLiner: '新しい事業を、ゼロから作らない',
     catchphrase: '新しい事業を、ゼロから作らない。',
     description:
-      '他の8点が「仕組みを1つずつ」取り入れる仕組みなのに対し、こちらは直営の介護保険外サービス「アシスタ大垣」で培った「事業そのもの」を渡すパッケージです。事業設計・集客基盤・業務システム・全10回の伴走をまとめて導入でき、資格や許認可に縛られない第2の収益の柱をつくれます。',
-    sourceSystem: '既存LP（事業設計・集客基盤・業務システム・全10回伴走 ／ 開業資金目安：約100万〜150万円）',
+      '直営の介護保険外サービス「アシスタ大垣」で培った事業設計・集客基盤・業務システム・全10回の伴走支援をまとめて導入する開業パッケージです。資格や許認可に縛られない第2の収益の柱を、初期リスクを抑えて立ち上げられます。',
+    sourceSystem: '直営基盤パッケージ（開業資金目安：約100万〜150万円）',
     practiceNote: '※うちの会社は「仕組みは1つずつが基本。ただ新規事業として丸ごと立ち上げたい場合だけパッケージ化」を採用しています',
     features: [
       '柱① 事業設計：地域需要に合う自費メニュー・価格帯・収益モデル設計',
@@ -450,11 +432,11 @@ export const CATALOG_PRODUCTS: CatalogProduct[] = [
       '清掃・生活支援・地域密着ビジネスの新規事業を立ち上げたい',
       '1つずつの部品ではなく、事業として回る型をまとめて導入したい',
     ],
-    visualCaption: '4本柱パッケージ全体像 ＋ 直営「アシスタ大垣」実践モデル（費用詳細は個別相談）',
-    visualType: 'care_package_pillars',
+    visualKindLabel: '仕組みの図解（4本柱構成）',
+    visualCaption: '図解：直営「アシスタ大垣」実践モデルに基づく4本柱パッケージ構成',
     visualItems: [
       { label: '01 事業設計', value: '自費メニュー・単価・規約・マニュアル' },
-      { label: '02 集客基盤', value: '地域SEO・HP・LINE自動化導線' },
+      { label: '02 集客基盤', value: '地域SEO・HP・LINE仕組み化導線' },
       { label: '03 業務システム', value: '予約・カルテ・報告・請求・月次集計' },
       { label: '04 全10回伴走', value: '開業準備〜初受注〜定着まで個別支援' },
     ],
@@ -475,20 +457,20 @@ export const FREE_DISTRIBUTION_RESOURCES: FreeResourceItem[] = [
     title: '中小企業向け 業務棚卸し・属人化解消チェックリスト',
     description:
       '社内のどの業務が誰に依存しているかを1枚で整理し、標準化・仕組み化の優先順位を判定するための実務チェックシートです。',
-    format: '診断・LINE登録でご案内',
+    format: '資料請求・LINEでご案内',
   },
   {
     category: '採算管理シート',
     title: '案件別 採算・粗利管理スプレッドシート',
     description:
       '工数と直接原価を入力するだけで、案件別・取引先別の限界利益と粗利率を見える化する管理シートの考え方と型をまとめています。',
-    format: '個別相談・LINE登録でご案内',
+    format: '資料請求・個別相談でご案内',
   },
   {
     category: 'AI活用実務集',
     title: '生成AI 実務導入プロンプト集（8割下書き・2割人間仕上げ）',
     description:
       '議事録要約、一次返信の下書き、社内マニュアル化など、中小企業の現場で無理なく使える実務プロンプトの型を収録しています。',
-    format: 'LINE登録・無料診断でご案内',
+    format: '資料請求・LINEでご案内',
   },
 ];

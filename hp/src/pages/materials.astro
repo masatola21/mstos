@@ -7,65 +7,58 @@ import MaterialForm from '../components/MaterialForm';
   title="経営改善実務ガイド・資料請求｜岐阜県大垣市の有限会社MST（全国対応）"
   description="岐阜県大垣市を拠点に全国の中小企業を支援する有限会社MSTの「経営の仕組み化」実務ガイドブック、および介護保険外サービス開業パッケージ資料を無料ダウンロード。"
   preconnectOs={true}
+  hideHeaderCta={true}
   breadcrumbs={[
     { name: 'ホーム', url: '/' },
     { name: '実務ガイド・サービス資料請求', url: '/materials/' },
   ]}
 >
   <!-- ページヘッダー -->
-  <section class="bg-gradient-to-b from-brand-950 via-brand-900 to-slate-900 text-white py-14 sm:py-20 border-b border-brand-800">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-4">
-      <span class="text-xs font-bold text-brand-300 tracking-widest uppercase bg-brand-800 px-3.5 py-1.5 rounded-full border border-brand-700">
-        DOWNLOAD GUIDE & MATERIALS
-      </span>
-      <h1 class="text-3xl sm:text-5xl font-bold font-serif text-white">
+  <section class="bg-brand-950 text-white py-12 sm:py-16 border-b border-brand-900">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-3">
+      <p class="text-xs font-semibold text-brand-300">無料PDFダウンロード</p>
+      <h1 class="text-3xl sm:text-4xl font-bold font-serif text-white text-balance">
         実務ガイド・サービス資料請求
       </h1>
-      <p class="text-sm sm:text-base text-slate-300 max-w-2xl mx-auto leading-relaxed font-light">
-        中小企業の「経営の仕組み化・利益改善」と「介護保険外サービス開業」の実践論を凝縮した特別資料。<br class="hidden sm:inline" />
-        フォーム送信後、すぐにPDFをダウンロードしてご確認いただけます。
+      <p class="text-xs sm:text-sm text-slate-300 max-w-xl mx-auto leading-relaxed font-light">
+        フォーム送信後、すぐにPDF資料を画面上でご確認いただけます。
       </p>
     </div>
   </section>
 
   <!-- 資料のポイント ＆ 請求フォーム -->
-  <section class="py-12 sm:py-20 bg-sand-100">
+  <section class="py-12 sm:py-16 bg-sand-100">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
-        
-        <!-- 資料の紹介・見どころ -->
-        <div class="lg:col-span-5 space-y-6">
-          <div class="bg-white p-6 sm:p-8 rounded-2xl border border-sand-300 shadow-sm space-y-6">
-            <span class="text-xs font-bold text-brand-700 bg-brand-50 px-3 py-1 rounded-full border border-brand-200">
-              無料ダウンロード配布中
-            </span>
-            <h2 class="text-xl font-bold font-serif text-slate-900">
-              ご提供している2つの実務資料
-            </h2>
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+        <!-- 資料2件の違いを各1行で明示 -->
+        <div class="lg:col-span-5 space-y-5">
+          <div class="bg-white p-6 sm:p-8 rounded-2xl border border-sand-300 space-y-5">
+            <div class="space-y-1">
+              <p class="text-xs font-bold text-brand-700">選べる2つの資料</p>
+              <h2 class="text-lg sm:text-xl font-bold font-serif text-slate-900">
+                資料ごとの対象・内容の違い
+              </h2>
+            </div>
 
-            <!-- 資料1: 経営改善実務ガイド -->
-            <div class="p-4 bg-sand-50/70 rounded-xl border border-sand-200 space-y-2">
-              <span class="text-[11px] font-bold text-brand-800 bg-brand-100/80 px-2.5 py-0.5 rounded">資料 ①</span>
+            <div class="p-4 bg-sand-50 rounded-xl border border-sand-200 space-y-1.5">
+              <div class="text-xs font-bold text-brand-800">資料 ①｜中小企業の社内改善・利益改善向け</div>
               <h3 class="text-sm font-bold text-slate-900">経営改善実務ガイドブック（要点解説スライド）</h3>
-              <p class="text-xs text-gray-600 leading-relaxed font-light">
-                なぜ売上が伸びても利益が残らないのか、その構造的ボトルネックを解説。業務自動化・伴走顧問・専用ツールの導入による自社実践データを公開しています。
+              <p class="text-xs text-slate-600 leading-relaxed">
+                全業種向け：属人化と手作業を減らし、会社に利益を残す仕組み化の進め方を解説。
               </p>
             </div>
 
-            <!-- 資料2: 介護保険外開業パッケージ -->
-            <div class="p-4 bg-emerald-50/70 rounded-xl border border-emerald-200 space-y-2">
-              <span class="text-[11px] font-bold text-emerald-800 bg-emerald-100 px-2.5 py-0.5 rounded">資料 ②</span>
+            <div class="p-4 bg-forest-50 rounded-xl border border-forest-200 space-y-1.5">
+              <div class="text-xs font-bold text-forest-800">資料 ②｜新規事業・介護保険外開業向け</div>
               <h3 class="text-sm font-bold text-slate-900">介護保険外サービス開業パッケージ資料</h3>
-              <p class="text-xs text-gray-600 leading-relaxed font-light">
-                直営店舗の実践データに基づく提供メニュー設計・集客導線（Web/LINE/カルテ管理）の完全マニュアル。既存介護事業者の新規事業立ち上げにも最適です。
+              <p class="text-xs text-slate-600 leading-relaxed">
+                新規事業向け：直営「アシスタ大垣」の事業設計・集客・業務システム一式の概要を公開。
               </p>
             </div>
 
-            <!-- 安心の注記 -->
-            <div class="border-t border-sand-200 pt-4 text-[11px] text-gray-500 space-y-1">
-              <div>✓ 送信直後に画面上でPDFを直接閲覧いただけます。</div>
-              <div>✓ 送信後のしつこい営業電話等は一切ございません。</div>
-              <div>✓ ご希望に応じて、自社に合わせた30分オンライン無料面談も承ります。</div>
+            <div class="border-t border-sand-200 pt-4 text-xs text-slate-500 space-y-1">
+              <p>・送信直後に画面上でPDFを直接ご覧いただけます。</p>
+              <p>・送信後の強引な営業電話は一切ございません。</p>
             </div>
           </div>
         </div>
@@ -74,7 +67,6 @@ import MaterialForm from '../components/MaterialForm';
         <div class="lg:col-span-7">
           <MaterialForm client:load />
         </div>
-
       </div>
     </div>
   </section>

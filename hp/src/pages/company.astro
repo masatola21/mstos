@@ -62,29 +62,17 @@ import Layout from '../layouts/Layout.astro';
           </div>
         </div>
 
-        <!-- ご挨拶本文（段落ごとに読みやすく配置） -->
-        <div class="space-y-6 text-sm sm:text-base text-gray-700 leading-relaxed font-light pt-2">
+        <!-- ご挨拶本文（2段落に圧縮） -->
+        <div class="space-y-5 text-sm sm:text-base text-gray-700 leading-relaxed font-light pt-2">
           <p>
-            中小企業・小規模事業者の経営には、売上や利益、業務効率、人材、集客など多くの課題があります。目の前の業務に追われるうちに、経営者自身が現場から離れられず、会社の将来に時間を使えない。そんな状況を数多く見てきました。
-          </p>
-
-          <p>
-            私自身、25歳でのWeb事業立ち上げを皮切りに、スクール運営、自動車流通、M&Aによる事業承継、実店舗サロン経営、介護保険外サービス「アシスタ大垣」の直営など、多様な現場で事業の立ち上げと改善を実践してきました。その中で実感したのは、良い戦略だけでなく「実行できる仕組み」がなければ事業は成長しないということです。
+            私自身、25歳でのWeb事業立ち上げを皮切りに、スクール運営、自動車流通、M&Aによる事業承継、実店舗サロン経営、介護保険外サービス「アシスタ大垣」の直営など、多様な現場で事業の立ち上げと改善を実践してきました。その中で実感したのは、良い戦略だけでなく「人が代わっても実行できる仕組み」がなければ事業は持続成長しないということです。
           </p>
 
           <p>
-            有限会社MSTでは、経営課題の整理から利益改善、業務効率化、マーケティング設計、IT・AI活用、システム構築まで、お客様の状況に合わせて支援しています。すべてをシステム化するのではなく、人が担うべきことと仕組みで効率化すべきことを見極め、無理なく運用できる形に落とし込みます。
+            有限会社MSTは、すべてを画一的にシステム化するのではなく、人が担うべき判断と仕組みで効率化すべき業務を見極めて実装します。改善を回し続けることで<strong class="font-semibold text-slate-900">「社長がいなくても勝手に回る会社」</strong>をつくり、将来の事業承継やM&Aも自由に選べる強い企業体質を共に育ててまいります。
           </p>
 
-          <p>
-            私たちが仕組み化や業務改善の継続をご支援する本当のゴールは、目先の時短やコスト削減だけではありません。改善を回し続けることで<strong class="font-semibold text-slate-900">「社長がいなくても勝手に回る会社」</strong>をつくり、その先にある<strong class="font-semibold text-slate-900">「次世代の後継者への安心な事業承継」</strong>や<strong class="font-semibold text-slate-900">「企業価値を高めたM&A」</strong>といった未来の選択肢を、経営者様が自由に選べる状態を実現することです。
-          </p>
-
-          <p class="font-normal text-slate-900">
-            経営者が次の成長や承継を見据えた判断と行動に集中できるように。有限会社MSTは、経営の仕組み化と利益改善を通じて、中小企業の持続的な成長と価値向上を支えてまいります。
-          </p>
-
-          <div class="pt-6 text-right">
+          <div class="pt-4 text-right">
             <p class="text-xs text-gray-500">有限会社MST</p>
             <p class="text-lg font-bold font-serif text-slate-900 mt-0.5">代表取締役　大橋 真人</p>
           </div>
@@ -245,90 +233,34 @@ import Layout from '../layouts/Layout.astro';
         </p>
       </div>
 
-      <!-- 相談導線 -->
-      <div class="mt-8 sm:mt-10 text-center">
-        <a
-          href="/diagnosis/"
-          class="inline-flex items-center justify-center gap-2 px-8 py-3.5 bg-brand-900 hover:bg-brand-800 text-white font-bold rounded-xl text-sm transition shadow-sm hover:shadow"
-        >
-          <span>御社の場合を相談する</span>
-          <span>→</span>
-        </a>
-      </div>
-
     </div>
   </section>
 
-  <!-- ページ内導線 -->
-  <section class="py-16 sm:py-20 bg-sand-50 border-t border-sand-200">
-    <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
-      
-      <div class="text-center space-y-2">
-        <h3 class="text-xl font-bold font-serif text-slate-900">
-          まずはお気軽にご相談・お問い合わせください
-        </h3>
-        <p class="text-xs sm:text-sm text-gray-600">
-          貴社の現状やお困りごとに合わせて、最適な方法をお選びいただけます。
-        </p>
-      </div>
-
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <!-- LINE相談 -->
+  <!-- 末尾CTA（3分無料診断1件に集約） -->
+  <section class="py-16 sm:py-20 bg-sand-50 border-t border-sand-200 text-center">
+    <div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
+      <h3 class="text-xl sm:text-2xl font-bold font-serif text-slate-900">
+        まずは自社の課題整理からお気軽にご相談ください
+      </h3>
+      <p class="text-xs sm:text-sm text-gray-600">
+        5つの質問に答える3分無料診断で、今の貴社に合った改善テーマを確認できます。
+      </p>
+      <div class="pt-1">
         <a
-          href="https://lin.ee/qWsuD6f"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="p-5 rounded-2xl bg-[#06C755] text-white hover:opacity-95 transition shadow flex items-center justify-between group"
+          href="/diagnosis/"
+          class="inline-flex items-center justify-center gap-2 px-8 py-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-sm transition-colors whitespace-nowrap"
         >
-          <div class="flex items-center gap-3">
-            <svg class="w-7 h-7 fill-current shrink-0" viewBox="0 0 24 24">
-              <path d="M12 2C6.477 2 2 5.918 2 10.751c0 3.332 2.131 6.223 5.309 7.643-.233.784-.848 2.855-.972 3.29-.153.535.195.526.411.383.17-.113 2.709-1.841 3.806-2.587.47.07 1.05.108 1.646.108 5.523 0 10-3.918 10-8.751C22 5.918 17.523 2 12 2z"/>
-            </svg>
-            <div>
-              <div class="text-xs opacity-90">チャットで気軽に相談</div>
-              <div class="text-sm font-bold">LINEで無料相談する</div>
-            </div>
-          </div>
-          <svg class="w-4 h-4 transition-transform group-hover:translate-x-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
-        </a>
-
-        <!-- フォーム問い合わせ -->
-        <a
-          href="/contact/"
-          class="p-5 rounded-2xl bg-brand-900 text-white hover:bg-brand-800 transition shadow flex items-center justify-between group"
-        >
-          <div class="flex items-center gap-3">
-            <svg class="w-7 h-7 text-brand-300 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
-            </svg>
-            <div>
-              <div class="text-xs opacity-90">Webフォームから直接</div>
-              <div class="text-sm font-bold">お問い合わせ・ご相談</div>
-            </div>
-          </div>
-          <svg class="w-4 h-4 transition-transform group-hover:translate-x-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
+          <span>3分無料診断</span>
+          <span aria-hidden="true">→</span>
         </a>
       </div>
-
-      <!-- サブ導線 -->
-      <div class="pt-4 flex flex-wrap justify-center gap-6 text-xs text-gray-600">
-        <a href="/diagnosis/" class="hover:text-brand-700 underline flex items-center gap-1">
-          <span>3分無料経営診断</span>
-        </a>
-        <span class="text-gray-300">•</span>
-        <a href="/materials/" class="hover:text-brand-700 underline flex items-center gap-1">
-          <span>経営改善資料請求（PDF）</span>
-        </a>
-        <span class="text-gray-300">•</span>
-        <a href="/services/" class="hover:text-brand-700 underline flex items-center gap-1">
-          <span>支援サービス一覧</span>
-        </a>
-        <span class="text-gray-300">•</span>
-        <a href="/privacy/" class="hover:text-brand-700 underline flex items-center gap-1">
-          <span>プライバシーポリシー</span>
-        </a>
+      <div class="pt-2 flex flex-wrap justify-center gap-x-5 gap-y-2 text-xs text-slate-600">
+        <a href="/contact/" class="hover:text-brand-800 underline underline-offset-4">お問い合わせフォーム</a>
+        <span class="text-slate-300" aria-hidden="true">/</span>
+        <a href="https://lin.ee/qWsuD6f" target="_blank" rel="noopener noreferrer" class="hover:text-brand-800 underline underline-offset-4">LINE公式相談</a>
+        <span class="text-slate-300" aria-hidden="true">/</span>
+        <a href="/materials/" class="hover:text-brand-800 underline underline-offset-4">実務資料請求</a>
       </div>
-
     </div>
   </section>
 </Layout>

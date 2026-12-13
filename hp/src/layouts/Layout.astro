@@ -15,6 +15,7 @@ interface Props {
   ogType?: string;
   noindex?: boolean;
   preconnectOs?: boolean;
+  hideHeaderCta?: boolean;
   ogImage?: string;
   breadcrumbs?: BreadcrumbItem[];
   jsonLd?: Record<string, unknown> | Array<Record<string, unknown>>;
@@ -27,6 +28,7 @@ const {
   ogType = 'website',
   noindex = false,
   preconnectOs = false,
+  hideHeaderCta = false,
   ogImage = 'https://corp.mstcorp.info/og-image.png',
   breadcrumbs,
   jsonLd,
@@ -196,11 +198,11 @@ const extraSchemas = Array.isArray(jsonLd) ? jsonLd : jsonLd ? [jsonLd] : [];
     ))}
   </head>
   <body class="min-h-screen flex flex-col font-sans bg-sand-50 text-gray-900 antialiased selection:bg-brand-600 selection:text-white">
-    <Header currentPath={Astro.url.pathname} />
+    <Header currentPath={Astro.url.pathname} hideHeaderCta={hideHeaderCta} />
     <main class="flex-grow">
       <slot />
     </main>
-    <Footer />
+    <Footer currentPath={Astro.url.pathname} />
     <script is:inline>
       (function () {
         function handleTrack(e) {
