@@ -5,6 +5,7 @@ interface MaterialItem {
   key: string;
   label: string;
   description: string;
+  highlights?: string[];
   url: string;
   category?: string;
   sort_order?: number;
@@ -14,14 +15,24 @@ const FALLBACK_MATERIALS: MaterialItem[] = [
   {
     key: 'management-guide',
     label: '① 経営改善実務ガイドブック（要点解説スライド）',
-    description: '中小企業が「手作業の山」「属人化」から脱却し、利益を残すための仕組み化実践論。',
+    description: '全業種の中小企業向けに、属人化と手作業を減らして利益を残す仕組み化の進め方を解説。',
+    highlights: [
+      '属人化・二重入力をなくす業務整理の進め方',
+      '案件別の粗利・採算を見える化する管理の型',
+      '自社に合わせて1箇所ずつ定着させるDX・AI活用順',
+    ],
     url: '/materials/mst-management-guide.pdf',
     category: '経営実務・仕組み化',
   },
   {
     key: 'care-package-overview',
     label: '② 介護保険外サービス開業パッケージ資料',
-    description: '直営店舗の実践データ、集客・カルテ自動化、トラブルを防ぐ開業手順を網羅。',
+    description: '直営「アシスタ大垣」で実運用している事業設計・集客基盤・業務システム一式の全体像を公開。',
+    highlights: [
+      '地域需要に合う自費メニュー・価格帯・収益モデル',
+      '紹介頼みから抜け出すWeb・公式LINE集客導線',
+      '予約・記録・請求まで連動する業務システムと伴走体制',
+    ],
     url: '/materials/care-package-proposal.pdf',
     category: '開業パッケージ',
   },
@@ -74,19 +85,25 @@ export default function MaterialForm() {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         if (!cancelled && data.success && Array.isArray(data.materials) && data.materials.length > 0) {
-          const sanitizedMaterials = data.materials.map((m: MaterialItem) => ({
-            ...m,
-            label: (m.label || '')
+          const sanitizedMaterials = data.materials.map((m: MaterialItem) => {
+            const fallback = FALLBACK_MATERIALS.find((f) => f.key === m.key);
+            const cleanLabel = (m.label || '')
               .replace(/[・\s]*収益シミュレーション[資料]*/g, '')
               .replace(/収益シミュレーション[・\s]*/g, '')
               .replace(/[・\s]*シミュレーション[資料]*/g, '')
-              .trim(),
-            description: (m.description || '')
+              .trim();
+            const cleanDesc = (m.description || '')
               .replace(/[・\s]*収益シミュレーション[資料]*/g, '')
               .replace(/収益シミュレーション[・\s]*/g, '')
               .replace(/[・\s]*シミュレーション[資料]*/g, '')
-              .trim(),
-          }));
+              .trim();
+            return {
+              ...m,
+              label: cleanLabel || fallback?.label || '',
+              description: cleanDesc || fallback?.description || '',
+              highlights: Array.isArray(m.highlights) && m.highlights.length > 0 ? m.highlights : fallback?.highlights,
+            };
+          });
           setAvailableMaterials(sanitizedMaterials);
 
           // URLパラメータに応じた事前選択
@@ -328,11 +345,11 @@ export default function MaterialForm() {
         </div>
       )}
 
-      {/* ご希望の資料選択（選択可能・一括選択可） */}
-      <div className="p-4 bg-brand-50/60 rounded-2xl border border-brand-200/80 space-y-3">
+      {/* 1. ご希望の資料選択（説明・要点付き、単一カラム） */}
+      <div className="p-4 sm:p-5 bg-brand-50/60 rounded-2xl border border-brand-200/80 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <span className="text-[13px] sm:text-xs font-bold text-slate-800">
-            ご希望の資料を選択してください（複数選択可） <span className="text-rose-500">*</span>
+          <span className="text-sm font-bold text-slate-900">
+            1. ご希望の資料を選択してください（複数選択可） <span className="text-rose-500">*</span>
           </span>
           <button
             type="button"
@@ -343,16 +360,16 @@ export default function MaterialForm() {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="space-y-3">
           {availableMaterials.map((mat) => {
             const isSelected = selectedKeys.includes(mat.key);
             return (
               <label
                 key={mat.key}
-                className={`p-4 rounded-xl border transition-all cursor-pointer block select-none ${
+                className={`p-4 sm:p-5 rounded-xl border transition-all cursor-pointer block select-none ${
                   isSelected
                     ? 'bg-white border-brand-600 shadow-md ring-2 ring-brand-500/20'
-                    : 'bg-sand-50/70 border-sand-300 hover:border-sand-400 opacity-85'
+                    : 'bg-white/80 border-sand-300 hover:border-sand-400'
                 }`}
               >
                 <div className="flex items-start gap-3">
@@ -360,11 +377,28 @@ export default function MaterialForm() {
                     type="checkbox"
                     checked={isSelected}
                     onChange={() => toggleMaterial(mat.key)}
-                    className="mt-0.5 h-4 w-4 rounded text-brand-600 focus:ring-brand-500 border-sand-300 cursor-pointer shrink-0"
+                    className="mt-1 h-4 w-4 rounded text-brand-600 focus:ring-brand-500 border-sand-300 cursor-pointer shrink-0"
                   />
-                  <span className="text-[13px] sm:text-xs font-bold text-slate-900 leading-snug">
-                    {mat.label}
-                  </span>
+                  <div className="space-y-2 min-w-0">
+                    <div className="text-sm sm:text-base font-bold font-serif text-slate-900 leading-snug">
+                      {mat.label}
+                    </div>
+                    {mat.description && (
+                      <p className="text-[13px] sm:text-sm text-slate-600 leading-relaxed">
+                        {mat.description}
+                      </p>
+                    )}
+                    {mat.highlights && mat.highlights.length > 0 && (
+                      <ul className="pt-0.5 space-y-1 text-[13px] sm:text-sm text-slate-700 leading-snug">
+                        {mat.highlights.map((item) => (
+                          <li key={item} className="flex items-start gap-2">
+                            <span className="text-brand-700 font-bold shrink-0" aria-hidden="true">✓</span>
+                            <span>{item}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
                 </div>
               </label>
             );
@@ -372,8 +406,12 @@ export default function MaterialForm() {
         </div>
       </div>
 
-      {/* 連絡先入力欄 */}
+      {/* 2. 連絡先入力欄 */}
       <div className="space-y-4 pt-2">
+        <p className="text-sm font-bold text-slate-900">
+          2. お届け先・ご連絡先をご入力ください
+        </p>
+
         <div>
           <label className="block text-[13px] sm:text-xs font-bold text-slate-800 mb-1">
             会社名・屋号 <span className="text-gray-400 font-normal">（個人の場合は「個人」とご記入ください）</span>
@@ -459,14 +497,14 @@ export default function MaterialForm() {
             <span className="animate-pulse">送信中...</span>
           ) : (
             <>
-              <span>無料資料を今すぐ受け取る</span>
+              <span>選択した資料を請求する</span>
               <svg className="w-4 h-4 group-hover:translate-x-1 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" />
               </svg>
             </>
           )}
         </button>
-        <p className="text-[11px] text-gray-500 text-center mt-2">
+        <p className="text-xs text-gray-500 text-center mt-2.5 leading-relaxed">
           ご入力いただいた情報は、資料送付および関連するご案内のみに使用いたします。強引な営業は一切行いません。
         </p>
       </div>

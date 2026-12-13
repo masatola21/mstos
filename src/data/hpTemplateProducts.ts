@@ -1,7 +1,4 @@
-// 公式HP「商品・ツール」ページに最初から載っていた4件（テンプレート）。
-// OSの「集客戦略・SNS・メディア」→「自社HP・連携設定」にある
-// 「商品・ツール掲載」の「テンプレート商品を復元」ボタンで、公開状態で登録されます。
-// 登録後は通常の掲載と同じく、OSで編集・削除できます（HPも自動で再デプロイ）。
+// 公式HP旧構成の4件ID（HP商品ページが新9点構成へ移行したため非公開対象）と提供状況オプション。
 
 export type HpProductStatusType = 'available' | 'developing' | 'planned';
 
@@ -9,6 +6,13 @@ export const HP_STATUS_OPTIONS: { value: HpProductStatusType; label: string }[] 
   { value: 'available', label: '現在提供中' },
   { value: 'developing', label: '開発中' },
   { value: 'planned', label: '将来提供予定' },
+];
+
+export const HP_LEGACY_PRODUCT_IDS: readonly string[] = [
+  'hpproduct-template-care-package-docs',
+  'hpproduct-template-task-inventory-checklist',
+  'hpproduct-template-profit-management-sheet',
+  'hpproduct-template-ai-prompt-collection',
 ];
 
 export type HpTemplateProduct = {

@@ -1,7 +1,7 @@
-import React, { useMemo, useState } from 'react';
-import { Plus, Trash2, Pencil, Globe, RefreshCw, CheckCircle2, EyeOff } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Plus, Trash2, Pencil, Globe, CheckCircle2, EyeOff } from 'lucide-react';
 import { getSupabase } from '../../lib/supabaseClient';
-import { HP_STATUS_OPTIONS, HP_TEMPLATE_PRODUCTS, type HpProductStatusType } from '../../data/hpTemplateProducts';
+import { HP_LEGACY_PRODUCT_IDS, HP_STATUS_OPTIONS, type HpProductStatusType } from '../../data/hpTemplateProducts';
 
 export type HpProductRow = {
   id: string;
@@ -26,11 +26,11 @@ type Draft = {
 
 const emptyDraft = (): Draft => ({
   title: '',
-  category: '業務改善ツール',
-  statusType: 'developing',
-  statusLabel: '開発中',
+  category: 'テンプレート / ガイド',
+  statusType: 'available',
+  statusLabel: '現在提供中',
   desc: '',
-  price: '販売予定',
+  price: '無料配布',
   href: '',
   visible: true,
 });
@@ -41,9 +41,8 @@ const inputCls =
 const isPublished = (r: HpProductRow) => ['公開', 'published', '公開済み'].includes(r.status || r.payload?.publishStatus || '');
 
 /**
- * 公式HP「商品・ツール」ページの掲載管理。
- * 記事と同じく mst_ai_acquisition_records（record_type='product'）に保存し、
- * 保存・削除のたびにHPを再デプロイする。HPには下記の表示項目だけが載る。
+ * 公式HP「無料配布・資料」枠などの掲載管理。
+ * HP商品ページの主要9仕組みはHP側の新9点構成へ移行済みのため、旧4件テンプレートは非公開扱いとする。
  */
 export const HpProductListingManager: React.FC<{
   rows: HpProductRow[];
@@ -63,12 +62,44 @@ export const HpProductListingManager: React.FC<{
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [isError, setIsError] = useState(false);
+  const unpublishedLegacyRef = useRef<Set<string>>(new Set());
 
   const say = (msg: string, error = false) => {
     setMessage(msg);
     setIsError(error);
   };
-  const deployNote = (ok: boolean) => (ok ? '（HPの再デプロイを開始しました）' : '（※HPに反映するには再デプロイが必要です）');
+  const deployNote = (ok: boolean) => (ok ? '（HPの再デプロイを開始しました）' : '（※HPへ反映する場合は再デプロイが必要です）');
+
+  // 旧HP構成の4件が「公開」状態のまま残っていれば、自動で「非公開」に揃える
+  useEffect(() => {
+    const db = getSupabase();
+    if (!db || !userId) return;
+    const legacyPublished = products.filter(
+      (r) => HP_LEGACY_PRODUCT_IDS.includes(r.id) && isPublished(r) && !unpublishedLegacyRef.current.has(r.id)
+    );
+    if (legacyPublished.length === 0) return;
+
+    legacyPublished.forEach((r) => unpublishedLegacyRef.current.add(r.id));
+
+    void (async () => {
+      const now = new Date().toISOString();
+      const updatedRows: HpProductRow[] = legacyPublished.map((r) => ({
+        ...r,
+        status: '非公開',
+        payload: { ...(r.payload || {}), publishStatus: '非公開' },
+        updated_at: now,
+      }));
+      const { error } = await db
+        .from('mst_ai_acquisition_records')
+        .upsert(updatedRows.map((r) => ({ ...r, user_id: userId })), { onConflict: 'user_id,id' });
+      if (!error) {
+        onRowsChange((prev) =>
+          prev.map((row) => updatedRows.find((u) => u.id === row.id) || row)
+        );
+        say(`旧構成の${updatedRows.length}件を「非公開」に切り替えました。`);
+      }
+    })();
+  }, [products, userId, onRowsChange]);
 
   const startNew = () => {
     setEditingId('new');
@@ -143,7 +174,7 @@ export const HpProductListingManager: React.FC<{
   };
 
   const remove = async (r: HpProductRow) => {
-    if (!window.confirm(`「${r.title}」を削除しますか？（HPからも消えます）`)) return;
+    if (!window.confirm(`「${r.title}」を削除しますか？`)) return;
     const db = getSupabase();
     if (!db) return;
     setBusy(true);
@@ -158,38 +189,6 @@ export const HpProductListingManager: React.FC<{
     say(`削除しました。${deployNote(deployed)}`);
   };
 
-  const restoreTemplates = async () => {
-    const db = getSupabase();
-    if (!db || !userId) return say('Supabaseに接続してログインしてください。', true);
-    const existingIds = new Set(rows.map((r) => r.id));
-    const targets = HP_TEMPLATE_PRODUCTS.filter((t) => !existingIds.has(t.id));
-    if (targets.length === 0) return say('テンプレート商品はすべて登録済みです。');
-    if (!window.confirm(`テンプレート商品 ${targets.length} 件を「公開」状態で復元します。HPにも反映されます。よろしいですか？`)) return;
-
-    const now = new Date().toISOString();
-    const newRows: HpProductRow[] = targets.map((t) => ({
-      id: t.id,
-      record_type: 'product',
-      title: t.title,
-      product_id: null,
-      status: '公開',
-      payload: { ...t.payload, publishStatus: '公開' },
-      updated_at: now,
-    }));
-    setBusy(true);
-    const { error } = await db
-      .from('mst_ai_acquisition_records')
-      .upsert(newRows.map((r) => ({ ...r, user_id: userId })), { onConflict: 'user_id,id' });
-    if (error) {
-      setBusy(false);
-      return say('テンプレート商品を復元できませんでした: ' + error.message, true);
-    }
-    onRowsChange((prev) => [...newRows, ...prev.filter((r) => !targets.some((t) => t.id === r.id))]);
-    const deployed = await kickDeploy();
-    setBusy(false);
-    say(`テンプレート商品を ${targets.length} 件復元しました。${deployNote(deployed)}`);
-  };
-
   const update = (patch: Partial<Draft>) => setDraft((d) => (d ? { ...d, ...patch } : d));
 
   return (
@@ -198,31 +197,21 @@ export const HpProductListingManager: React.FC<{
         <div>
           <div className="flex items-center gap-2">
             <Globe className="h-5 w-5 text-purple-600" />
-            <h3 className="font-bold text-base text-slate-900">公式HP「商品・ツール」掲載管理</h3>
+            <h3 className="font-bold text-base text-slate-900">公式HP「無料配布・資料」掲載管理</h3>
           </div>
-          <p className="mt-1 text-xs text-slate-600">
-            ここに登録した商品・ツールが、公式HPの「商品・ツール」ページに表示されます。保存・削除するとHPが自動で再デプロイされます。
+          <p className="mt-1 text-xs text-slate-600 leading-relaxed">
+            HP商品ページの主要9仕組みは新構成へ移行したため、旧4件は非公開に整理しています。今後この画面は、ページ末尾の「無料配布・実務資料」枠の掲載管理用として利用します。
           </p>
         </div>
         {!draft && (
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={busy}
-              onClick={() => void restoreTemplates()}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2.5 text-xs font-bold text-slate-700 shadow-xs transition disabled:opacity-50 cursor-pointer"
-              title="HPに最初から載っていた4件を復元します（復元後はOSで編集・削除できます）"
-            >
-              <RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} />
-              テンプレート商品を復元
-            </button>
-            <button
-              type="button"
               onClick={startNew}
               className="inline-flex items-center gap-2 rounded-xl bg-purple-600 hover:bg-purple-700 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition cursor-pointer"
             >
               <Plus className="h-4 w-4" />
-              商品・ツールを追加
+              資料・配布物を追加
             </button>
           </div>
         )}
@@ -236,7 +225,7 @@ export const HpProductListingManager: React.FC<{
 
       {draft && (
         <div className="rounded-xl border border-purple-200 bg-purple-50/40 p-4 space-y-3">
-          <h4 className="text-sm font-bold text-slate-900">{editingId === 'new' ? '商品・ツールを追加' : '商品・ツールを編集'}</h4>
+          <h4 className="text-sm font-bold text-slate-900">{editingId === 'new' ? '資料・配布物を追加' : '掲載内容を編集'}</h4>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="text-xs font-medium text-slate-700 sm:col-span-2">
               掲載タイトル
@@ -244,7 +233,7 @@ export const HpProductListingManager: React.FC<{
             </label>
             <label className="text-xs font-medium text-slate-700">
               カテゴリ表示
-              <input className={inputCls} value={draft.category} onChange={(e) => update({ category: e.target.value })} placeholder="例: GAS / 業務ツール" />
+              <input className={inputCls} value={draft.category} onChange={(e) => update({ category: e.target.value })} placeholder="例: テンプレート / ガイド" />
             </label>
             <label className="text-xs font-medium text-slate-700">
               提供状況
@@ -264,14 +253,14 @@ export const HpProductListingManager: React.FC<{
               </select>
             </label>
             <label className="text-xs font-medium text-slate-700">
-              価格表示
-              <input className={inputCls} value={draft.price} onChange={(e) => update({ price: e.target.value })} placeholder="例: 無償配布予定 / 販売予定 / 3,000円" />
+              形式・価格表示
+              <input className={inputCls} value={draft.price} onChange={(e) => update({ price: e.target.value })} placeholder="例: 無料配布 / PDF資料" />
             </label>
             <label className="text-xs font-medium text-slate-700">
-              HPでの表示
+              公開設定
               <select className={inputCls} value={draft.visible ? 'on' : 'off'} onChange={(e) => update({ visible: e.target.value === 'on' })}>
-                <option value="on">表示する（公開）</option>
-                <option value="off">表示しない（非公開）</option>
+                <option value="on">公開</option>
+                <option value="off">非公開</option>
               </select>
             </label>
             <label className="text-xs font-medium text-slate-700 sm:col-span-2">
@@ -284,7 +273,7 @@ export const HpProductListingManager: React.FC<{
                 className={inputCls}
                 value={draft.href}
                 onChange={(e) => update({ href: e.target.value })}
-                placeholder="https://... または /services/care-package/（空欄なら「公開時にLINE等でお知らせ」と表示）"
+                placeholder="https://... または /materials/"
               />
             </label>
           </div>
@@ -293,7 +282,7 @@ export const HpProductListingManager: React.FC<{
               キャンセル
             </button>
             <button type="button" disabled={busy} onClick={() => void save()} className="rounded-xl bg-purple-600 hover:bg-purple-700 px-4 py-2 text-xs font-bold text-white shadow-xs disabled:opacity-50 cursor-pointer">
-              {busy ? '保存中…' : '保存してHPに反映'}
+              {busy ? '保存中…' : '保存する'}
             </button>
           </div>
         </div>
@@ -301,13 +290,14 @@ export const HpProductListingManager: React.FC<{
 
       {products.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center">
-          <p className="text-sm font-semibold text-slate-700">掲載中の商品・ツールはまだありません。</p>
-          <p className="mt-1 text-xs text-slate-500">「テンプレート商品を復元」で従来の4件を戻すか、「商品・ツールを追加」から登録してください。</p>
+          <p className="text-sm font-semibold text-slate-700">登録されている無料配布・資料はまだありません。</p>
+          <p className="mt-1 text-xs text-slate-500">必要に応じて「資料・配布物を追加」から登録してください。</p>
         </div>
       ) : (
         <div className="space-y-2">
           {products.map((r) => {
             const published = isPublished(r);
+            const isLegacy = HP_LEGACY_PRODUCT_IDS.includes(r.id);
             return (
               <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
                 <div className="min-w-0 space-y-1">
@@ -316,12 +306,17 @@ export const HpProductListingManager: React.FC<{
                     {published ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
                         <CheckCircle2 className="h-3 w-3" />
-                        HP掲載中
+                        公開中
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
                         <EyeOff className="h-3 w-3" />
                         非公開
+                      </span>
+                    )}
+                    {isLegacy && (
+                      <span className="inline-flex items-center rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                        旧HP構成・未反映
                       </span>
                     )}
                   </div>
