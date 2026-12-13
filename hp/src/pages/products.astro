@@ -41,10 +41,10 @@ const productsByGroup = PRODUCT_GROUPS.map((group) => ({
   ]}
 >
   <!-- 1. ヒーロー（実画面スクリーンショット × 3分無料診断CTA 1件） -->
-  <section class="bg-brand-950 text-white py-16 sm:py-24 border-b border-brand-900">
+  <section class="bg-brand-950 text-white py-12 sm:py-18 border-b border-brand-900">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
-        <div class="lg:col-span-6 flex flex-col justify-center space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+        <div class="lg:col-span-5 flex flex-col justify-center space-y-5">
           <p class="text-xs font-semibold tracking-wider text-brand-300">
             MST経営OS · 直営「アシスタ大垣」運営システム · 全9仕組み
           </p>
@@ -73,71 +73,91 @@ const productsByGroup = PRODUCT_GROUPS.map((group) => ({
           </p>
         </div>
 
-        <div class="lg:col-span-6 flex flex-col justify-between bg-slate-900/90 border border-brand-800/80 rounded-2xl p-4 sm:p-5">
+        <div class="lg:col-span-7 flex flex-col justify-between bg-slate-900/90 border border-brand-800/80 rounded-2xl p-4 sm:p-5">
           <div class="flex items-center justify-between gap-3 pb-3 border-b border-slate-800 text-xs">
             <span class="font-semibold text-white">MST経営OS 経営ダッシュボード（実画面スクリーンショット）</span>
-            <a href="#product-7" class="text-brand-300 hover:text-brand-200 underline underline-offset-4 whitespace-nowrap shrink-0">
-              No.07の詳細 ↓
-            </a>
           </div>
 
           <a
             href="/images/dashboard_sample.png"
             target="_blank"
             rel="noopener noreferrer"
-            class="block my-3 rounded-xl overflow-hidden border border-slate-700/80 bg-white hover:opacity-95 transition-opacity lg:flex-1"
+            class="block my-3 rounded-xl overflow-hidden border border-slate-700/80 bg-white hover:opacity-95 transition-opacity"
             aria-label="MST経営OS 経営ダッシュボード実画面を拡大表示（新しいタブで開きます）"
           >
-            <picture>
-              <source
-                media="(max-width: 767px)"
-                srcset="/images/dashboard_sample_mobile.png"
-                width="731"
-                height="670"
-              />
-              <img
-                src="/images/dashboard_sample.png"
-                alt="MST AI経営OS 経営ダッシュボードの実画面スクリーンショット（社名・金額はダミーデータ表示）"
-                width="1897"
-                height="904"
-                fetchpriority="high"
-                decoding="async"
-                class="w-full h-full object-cover object-top block"
-              />
-            </picture>
+            <img
+              src="/images/dashboard_sample.png"
+              alt="MST AI経営OS 経営ダッシュボードの実画面スクリーンショット（左メニュー・全体画面、社名・金額はダミーデータ表示）"
+              width="1897"
+              height="904"
+              fetchpriority="high"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              class="w-full h-auto block"
+            />
           </a>
 
-          <p class="text-[11px] text-slate-300 pt-1">
-            ※ 実際に自社で運用している画面スクリーンショットです（社名・金額はダミーデータ）
-          </p>
+          <div class="pt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300">
+            <span>※ 実際に自社で運用している画面スクリーンショットです（社名・金額はダミーデータ）</span>
+            <a
+              href="/images/dashboard_sample.png"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="text-brand-300 hover:text-brand-200 underline underline-offset-4 whitespace-nowrap shrink-0"
+            >
+              画像を拡大表示 ↗
+            </a>
+          </div>
         </div>
       </div>
     </div>
   </section>
 
   <!-- 2. 業務の流れ図（リンクなしの軽い流れの絵） ＋ 9点要約一覧表 -->
-  <section class="py-12 sm:py-16 bg-white border-b border-sand-200">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
-      <!-- 軽い8ステップ全体図（リンク化なし） -->
+  <section class="py-10 sm:py-16 bg-white border-b border-sand-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10 sm:space-y-12">
+      <!-- 軽い8ステップ全体図（スマホは1本の縦ラインで直感的に表示） -->
       <div class="space-y-4">
         <div class="space-y-1">
           <p class="text-xs font-semibold text-brand-700">業務のつながり全体図</p>
-          <h2 class="text-xl sm:text-2xl font-bold font-serif text-slate-900">
-            集客から月次集計・経営判断まで、1本の線でつながる
+          <h2 class="text-xl sm:text-2xl font-bold font-serif text-slate-900 leading-snug">
+            <span class="inline-block">集客から月次集計・経営判断まで、</span><span class="inline-block">1本の線でつながる</span>
           </h2>
         </div>
 
-        <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2" aria-label="業務フローの全体像">
+        <!-- スマホ専用：1本の線でつながる縦タイムライン -->
+        <ol class="sm:hidden relative pl-5 space-y-2 before:content-[''] before:absolute before:left-[5px] before:top-4 before:bottom-4 before:w-0.5 before:bg-brand-300" aria-label="業務フローの全体像">
           {BUSINESS_FLOW_STAGES.map((stage) => (
-            <div class="rounded-lg border border-sand-200 bg-sand-50 px-3 py-2.5 flex flex-col gap-1">
-              <span class="text-[10px] font-mono tabular-nums text-slate-500">STEP {stage.step}</span>
-              <span class="text-xs font-semibold text-slate-900 leading-snug">{stage.title}</span>
+            <li class="relative">
+              <span
+                class="absolute -left-5 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-brand-700 ring-4 ring-white"
+                aria-hidden="true"
+              ></span>
+              <div class="rounded-xl border border-sand-300 bg-sand-50 px-3.5 py-2.5 flex items-center gap-3">
+                <span class="text-[11px] font-mono tabular-nums font-bold text-brand-800 shrink-0">STEP {stage.step}</span>
+                <span class="text-sm font-bold text-slate-900 leading-snug">{stage.title}</span>
+              </div>
+            </li>
+          ))}
+        </ol>
+
+        <!-- タブレット・PC：横並び8ステップ -->
+        <div class="hidden sm:grid sm:grid-cols-4 lg:grid-cols-8 gap-2.5" aria-label="業務フローの全体像">
+          {BUSINESS_FLOW_STAGES.map((stage, idx) => (
+            <div class="relative rounded-xl border border-sand-200 bg-sand-50 px-3 py-3 flex flex-col gap-1">
+              <div class="flex items-center justify-between">
+                <span class="text-[10px] font-mono tabular-nums font-bold text-brand-700">STEP {stage.step}</span>
+                {idx < BUSINESS_FLOW_STAGES.length - 1 && (
+                  <span class="hidden lg:inline text-xs text-brand-400 font-bold" aria-hidden="true">→</span>
+                )}
+              </div>
+              <span class="text-xs font-bold text-slate-900 leading-snug">{stage.title}</span>
             </div>
           ))}
         </div>
       </div>
 
-      <!-- 冒頭：9点要約一覧表（商品名＋一言） -->
+      <!-- 冒頭：9点要約一覧（スマホは横スクロール不要のカード一覧・PCは比較表） -->
       <div class="space-y-4">
         <div class="space-y-1">
           <p class="text-xs font-semibold text-brand-700">全9仕組みの早見表</p>
@@ -146,39 +166,65 @@ const productsByGroup = PRODUCT_GROUPS.map((group) => ({
           </h2>
         </div>
 
-        <div class="bg-white rounded-2xl border border-sand-300 overflow-hidden">
-          <div class="overflow-x-auto">
-            <table class="w-full text-left border-collapse text-xs sm:text-sm">
-              <thead>
-                <tr class="bg-sand-100 border-b border-sand-300 text-slate-700">
-                  <th class="py-3 px-4 font-bold w-16">No.</th>
-                  <th class="py-3 px-4 font-bold w-32">分類</th>
-                  <th class="py-3 px-4 font-bold">仕組み・商品名</th>
-                  <th class="py-3 px-4 font-bold">一言でいうと</th>
+        <!-- スマホ専用：横スクロール不要の縦積みカードリスト -->
+        <div class="md:hidden space-y-2.5">
+          {CATALOG_PRODUCTS.map((p) => (
+            <a
+              href={`#${p.flowId}`}
+              class="block rounded-xl border border-sand-300 bg-white p-4 hover:border-brand-500 active:bg-sand-50 transition-colors"
+            >
+              <div class="flex items-center justify-between gap-2 pb-1.5">
+                <div class="flex items-center gap-2 text-xs">
+                  <span class="font-mono tabular-nums font-bold text-brand-800">
+                    No.{String(p.num).padStart(2, '0')}
+                  </span>
+                  <span class="text-slate-300" aria-hidden="true">|</span>
+                  <span class="font-semibold text-slate-600">{p.groupName}</span>
+                </div>
+                <span class="text-xs font-bold text-brand-700 shrink-0" aria-hidden="true">詳細 ↓</span>
+              </div>
+              <div class="text-sm font-bold font-serif text-slate-900 leading-snug">
+                {p.name}
+              </div>
+              <p class="mt-1.5 text-xs text-slate-700 leading-relaxed">
+                {p.oneLiner}
+              </p>
+            </a>
+          ))}
+        </div>
+
+        <!-- タブレット・PC：4列要約テーブル -->
+        <div class="hidden md:block bg-white rounded-2xl border border-sand-300 overflow-hidden">
+          <table class="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr class="bg-sand-100 border-b border-sand-300 text-slate-700">
+                <th class="py-3 px-4 font-bold w-16">No.</th>
+                <th class="py-3 px-4 font-bold w-36">分類</th>
+                <th class="py-3 px-4 font-bold">仕組み・商品名</th>
+                <th class="py-3 px-4 font-bold">一言でいうと</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-sand-200">
+              {CATALOG_PRODUCTS.map((p) => (
+                <tr class="hover:bg-sand-50 transition-colors">
+                  <td class="py-3 px-4 font-mono tabular-nums font-bold text-brand-800 whitespace-nowrap">
+                    {String(p.num).padStart(2, '0')}
+                  </td>
+                  <td class="py-3 px-4 text-xs text-slate-600 whitespace-nowrap">
+                    {p.groupName}
+                  </td>
+                  <td class="py-3 px-4 font-bold text-slate-900">
+                    <a href={`#${p.flowId}`} class="hover:text-brand-800 hover:underline underline-offset-4">
+                      {p.name}
+                    </a>
+                  </td>
+                  <td class="py-3 px-4 text-sm text-slate-700">
+                    {p.oneLiner}
+                  </td>
                 </tr>
-              </thead>
-              <tbody class="divide-y divide-sand-200">
-                {CATALOG_PRODUCTS.map((p) => (
-                  <tr class="hover:bg-sand-50 transition-colors">
-                    <td class="py-3 px-4 font-mono tabular-nums font-bold text-brand-800">
-                      {String(p.num).padStart(2, '0')}
-                    </td>
-                    <td class="py-3 px-4 text-xs text-slate-600 whitespace-nowrap">
-                      {p.groupName}
-                    </td>
-                    <td class="py-3 px-4 font-bold text-slate-900">
-                      <a href={`#${p.flowId}`} class="hover:text-brand-800 hover:underline underline-offset-4">
-                        {p.name}
-                      </a>
-                    </td>
-                    <td class="py-3 px-4 text-xs sm:text-sm text-slate-700">
-                      {p.oneLiner}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>
@@ -252,10 +298,14 @@ const productsByGroup = PRODUCT_GROUPS.map((group) => ({
                     </ul>
                   </div>
 
-                  <!-- 折りたたみ詳細（機能リスト・Before/After・図解または実画面スクリーンショット） -->
+                  <!-- 折りたたみ詳細（機能リスト・Before/After・図解） -->
                   <details class="group rounded-xl border border-sand-300 bg-sand-50/70 [&_summary::-webkit-details-marker]:hidden">
                     <summary class="px-4 py-3 flex items-center justify-between cursor-pointer text-xs font-bold text-brand-800 hover:text-brand-950 select-none">
-                      <span>詳しく見る（含まれる機能 · Before/After · {p.imageSrc ? '実画面' : '図解'}）</span>
+                      <span>
+                        {p.detailsFocusOnly
+                          ? '詳しく見る（含まれる機能 · Before/After）'
+                          : `詳しく見る（含まれる機能 · Before/After · ${p.imageSrc ? '実画面' : '図解'}）`}
+                      </span>
                       <span class="transition-transform group-open:rotate-180 shrink-0 ml-2" aria-hidden="true">▾</span>
                     </summary>
 
@@ -285,78 +335,104 @@ const productsByGroup = PRODUCT_GROUPS.map((group) => ({
                         </div>
                       </div>
 
-                      <!-- 実画面スクリーンショット（#7）または仕組み図解（#1-#6, #8, #9） -->
-                      <div class="rounded-lg border border-sand-200 bg-white p-3 space-y-2.5">
-                        <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-slate-600">
-                          <span>{p.visualKindLabel}</span>
-                          <span class="text-slate-500">{p.sourceSystem}</span>
-                        </div>
+                      {!p.detailsFocusOnly && (
+                        <>
+                          <!-- 仕組み図解（#1-#6, #8, #9） -->
+                          <div class="rounded-lg border border-sand-200 bg-white p-3 space-y-2.5">
+                            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-slate-600">
+                              <span>{p.visualKindLabel}</span>
+                              <span class="text-slate-500">{p.sourceSystem}</span>
+                            </div>
 
-                        {p.imageSrc ? (
-                          <a
-                            href={p.imageSrc}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            class="block rounded-lg overflow-hidden border border-sand-300 bg-white hover:opacity-95 transition-opacity"
-                          >
-                            <img
-                              src={p.imageSrc}
-                              alt={p.imageAlt || p.name}
-                              loading="lazy"
-                              decoding="async"
-                              class="w-full h-auto block"
-                            />
-                          </a>
-                        ) : (
-                          <div class={`grid gap-2 ${p.visualItems.length === 4 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
-                            {p.visualItems.map((vi) => (
-                              <div class="rounded-lg border border-sand-200 bg-sand-50 px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs">
-                                <span class="font-semibold text-slate-800">{vi.label}</span>
-                                <span class="text-slate-600 font-mono tabular-nums text-[11px] sm:text-right">{vi.value}</span>
+                            {p.imageSrc ? (
+                              <a
+                                href={p.imageSrc}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="block rounded-lg overflow-hidden border border-sand-300 bg-white hover:opacity-95 transition-opacity"
+                              >
+                                <img
+                                  src={p.imageSrc}
+                                  alt={p.imageAlt || p.name}
+                                  loading="lazy"
+                                  decoding="async"
+                                  class="w-full h-auto block"
+                                />
+                              </a>
+                            ) : (
+                              <div class={`grid gap-2 ${p.visualItems.length === 4 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
+                                {p.visualItems.map((vi) => (
+                                  <div class="rounded-lg border border-sand-200 bg-sand-50 px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs">
+                                    <span class="font-semibold text-slate-800">{vi.label}</span>
+                                    <span class="text-slate-600 font-mono tabular-nums text-[11px] sm:text-right">{vi.value}</span>
+                                  </div>
+                                ))}
                               </div>
-                            ))}
+                            )}
+
+                            <p class="text-[11px] text-slate-500 leading-relaxed">
+                              {p.visualCaption}
+                            </p>
                           </div>
-                        )}
 
-                        <p class="text-[11px] text-slate-500 leading-relaxed">
-                          {p.visualCaption}
-                        </p>
-                      </div>
+                          <p class="text-xs text-slate-600 leading-relaxed">
+                            {p.practiceNote}
+                            {p.secondaryNote && (
+                              <span class="block mt-1 font-medium text-slate-700">{p.secondaryNote}</span>
+                            )}
+                          </p>
 
-                      <p class="text-xs text-slate-600 leading-relaxed">
-                        {p.practiceNote}
-                        {p.secondaryNote && (
-                          <span class="block mt-1 font-medium text-slate-700">{p.secondaryNote}</span>
-                        )}
-                      </p>
-
-                      {p.extraLink && (
-                        <div>
-                          <a
-                            href={p.extraLink.href}
-                            target={p.extraLink.external ? '_blank' : undefined}
-                            rel={p.extraLink.external ? 'noopener noreferrer' : undefined}
-                            class="inline-flex items-center gap-1.5 text-xs font-bold text-brand-700 hover:text-brand-900 underline underline-offset-4"
-                          >
-                            <span>{p.extraLink.label}</span>
-                            <span aria-hidden="true">→</span>
-                          </a>
-                        </div>
+                          {p.extraLink && (
+                            <div>
+                              <a
+                                href={p.extraLink.href}
+                                target={p.extraLink.external ? '_blank' : undefined}
+                                rel={p.extraLink.external ? 'noopener noreferrer' : undefined}
+                                class="inline-flex items-center gap-1.5 text-xs font-bold text-brand-700 hover:text-brand-900 underline underline-offset-4"
+                              >
+                                <span>{p.extraLink.label}</span>
+                                <span aria-hidden="true">→</span>
+                              </a>
+                            </div>
+                          )}
+                        </>
                       )}
                     </div>
                   </details>
                 </div>
 
-                <!-- カード内CTA：1件のみ（3分無料診断） -->
-                <div class="pt-3 border-t border-sand-200 flex items-center justify-between gap-3">
-                  <span class="text-xs font-medium text-slate-600">個別構築・伴走導入</span>
-                  <a
-                    href="/diagnosis/"
-                    class="inline-flex items-center justify-center px-4 py-2.5 rounded-lg bg-brand-900 hover:bg-brand-800 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0"
-                  >
-                    3分無料診断 →
-                  </a>
-                </div>
+                <!-- カード内CTA（No.09は専用ページ＋相談・LINE相談、その他は3分無料診断） -->
+                {p.num === 9 ? (
+                  <div class="pt-3 border-t border-sand-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <span class="text-xs font-medium text-slate-600">新規事業パッケージ導入</span>
+                    <div class="flex flex-wrap items-center gap-2.5">
+                      <a
+                        href="https://business.mstcorp.info/"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="inline-flex items-center justify-center px-4 py-2.5 rounded-lg bg-brand-900 hover:bg-brand-800 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0"
+                      >
+                        専用ページを見る ↗
+                      </a>
+                      <a
+                        href="/contact/"
+                        class="inline-flex items-center justify-center px-4 py-2.5 rounded-lg border border-brand-300 bg-white hover:bg-brand-50 text-brand-900 text-xs font-bold transition-colors whitespace-nowrap shrink-0"
+                      >
+                        相談・LINE相談 →
+                      </a>
+                    </div>
+                  </div>
+                ) : (
+                  <div class="pt-3 border-t border-sand-200 flex items-center justify-between gap-3">
+                    <span class="text-xs font-medium text-slate-600">個別構築・伴走導入</span>
+                    <a
+                      href="/diagnosis/"
+                      class="inline-flex items-center justify-center px-4 py-2.5 rounded-lg bg-brand-900 hover:bg-brand-800 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0"
+                    >
+                      3分無料診断 →
+                    </a>
+                  </div>
+                )}
               </article>
             ))}
           </div>

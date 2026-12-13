@@ -98,14 +98,16 @@ const navLinks = [
   >
     <div>
       <div class="p-5 border-b border-sand-200 flex items-center justify-between">
-        <img
-          src="/images/logo.png"
-          alt="有限会社MST"
-          class="h-8 w-auto object-contain"
-          style="height: 32px; width: auto;"
-          width="135"
-          height="32"
-        />
+        <a href="/" class="flex items-center shrink-0 whitespace-nowrap" aria-label="有限会社MST トップページへ戻る">
+          <img
+            src="/images/logo.png"
+            alt="有限会社MST"
+            class="h-8 w-auto object-contain"
+            style="height: 32px; width: auto;"
+            width="135"
+            height="32"
+          />
+        </a>
         <button
           id="mobile-menu-close"
           type="button"
@@ -190,6 +192,9 @@ const navLinks = [
     openBtn.addEventListener('click', openDrawer);
     closeBtn.addEventListener('click', closeDrawer);
     backdrop.addEventListener('click', closeDrawer);
+    panel.querySelectorAll('a').forEach((link) => {
+      link.addEventListener('click', closeDrawer);
+    });
 
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') closeDrawer();

@@ -45,6 +45,7 @@ export interface CatalogProduct {
   secondaryNote?: string;
   trackService: string;
   isFeaturedWide?: boolean;
+  detailsFocusOnly?: boolean;
 }
 
 export interface FlowStage {
@@ -357,14 +358,10 @@ export const CATALOG_PRODUCTS: CatalogProduct[] = [
       '各担当への状況確認に時間を取られ、判断が遅れる',
       '管理表やツールがあちこちに散らばっている',
     ],
-    visualKindLabel: '実画面スクリーンショット（ダミーデータ表示）',
-    visualCaption: '実画面：自社で運用している「MST経営OS 経営ダッシュボード」のスクリーンショット（社名・数値はダミー）',
-    visualItems: [
-      { label: '本日の優先アクション', value: '面談・反響即応・タスク集約' },
-      { label: '業績・商談KPI', value: '確定売上・進行商談・成約率' },
-    ],
-    imageSrc: '/images/dashboard_sample.png',
-    imageAlt: 'MST AI経営OS 経営ダッシュボード実画面（サンプル・ダミーデータ表示）',
+    visualKindLabel: '',
+    visualCaption: '',
+    visualItems: [],
+    detailsFocusOnly: true,
     trackService: 'strategy',
   },
   {
