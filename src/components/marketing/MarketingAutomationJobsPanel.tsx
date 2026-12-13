@@ -388,8 +388,20 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
     return () => window.clearInterval(timer);
   }, [refresh, refreshHealth, authBlocked]);
 
-  const changeJob = async (job: JobView, action: 'retry' | 'cancel') => {
+  const changeJob = async (job: JobView, action: 'retry' | 'cancel' | 'resume') => {
     if (!db) return;
+    if (action === 'resume') {
+      const targetName = job.contactCompanyName
+        ? `${job.contactCompanyName} / ${job.contactName}`
+        : job.contactName;
+      if (
+        !window.confirm(
+          `${targetName} 様宛のステップ配信「${job.scenarioName}」を手動で再開しますか？\n※ 停止後は自動再開しないため、この操作時のみ再開されます。`,
+        )
+      ) {
+        return;
+      }
+    }
     setBusyJobId(job.id);
     setError('');
     setManualNotice('');
@@ -404,6 +416,8 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
       if (action === 'retry') {
         const statusMsg = result.status === 'sent' ? '✅ 送信完了しました！' : result.job?.error_message ? `⚠️ 再試行結果: ${result.job.error_message}` : '✅ 再試行を実行しました。';
         setManualNotice(statusMsg);
+      } else if (action === 'resume') {
+        setManualNotice('✅ 停止中のジョブを手動で再開しました（待機中へ戻しました）。');
       } else {
         setManualNotice('ジョブを取り消しました。');
       }
@@ -967,6 +981,17 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
                     >
                       <RefreshCw className="h-3.5 w-3.5" />
                       再実行
+                    </button>
+                  )}
+                  {(job.status === 'skipped' || job.status === 'canceled') && (
+                    <button
+                      disabled={busyJobId === job.id}
+                      onClick={() => void changeJob(job, 'resume')}
+                      className="flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 px-3 py-1.5 text-xs font-semibold text-emerald-800 disabled:opacity-50 shadow-xs transition cursor-pointer"
+                      title="手動操作のみで配信を再開します（自動再開はされません）"
+                    >
+                      <Play className="h-3.5 w-3.5" />
+                      手動再開
                     </button>
                   )}
                   {job.status === 'queued' && (

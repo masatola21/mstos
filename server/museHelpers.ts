@@ -707,22 +707,30 @@ export function buildSalesDataFromRaw(raw: RawMuseSalesPayload) {
     };
   });
 
-  const deals = dealsRaw.map((d) => ({
-    id: String(d.id),
-    companyId: d.company_id || null,
-    companyName: d.company_id ? companiesMap.get(String(d.company_id))?.company_name || '未設定' : '未設定',
-    leadId: d.lead_id || null,
-    dealName: d.deal_name || d.proposal_plan_name || '商談',
-    proposalPlanName: d.proposal_plan_name || '',
-    amount: Number(d.total_amount ?? d.amount ?? 0) || 0,
-    proposalStatus: d.proposal_status || d.stage || d.status || '未設定',
-    stage: d.stage || d.proposal_status || d.status || '',
-    closeDate: d.close_date || d.proposal_date || null,
-    meetingDate: d.meeting_date || null,
-    nextFollowupAt: d.next_followup_at || null,
-    createdAt: d.created_at,
-    updatedAt: d.updated_at,
-  }));
+  const deals = dealsRaw.map((d) => {
+    const resolvedStatus = d.proposal_status || d.status || d.stage || '未設定';
+    const resolvedMemo = d.memo ?? d.notes ?? d.note ?? null;
+    return {
+      id: String(d.id),
+      dealId: String(d.id),
+      companyId: d.company_id || null,
+      companyName: d.company_id ? companiesMap.get(String(d.company_id))?.company_name || '未設定' : '未設定',
+      leadId: d.lead_id || null,
+      dealName: d.deal_name || d.proposal_plan_name || '商談',
+      proposalPlanName: d.proposal_plan_name || '',
+      amount: Number(d.total_amount ?? d.amount ?? 0) || 0,
+      status: resolvedStatus,
+      proposalStatus: resolvedStatus,
+      stage: d.stage || d.proposal_status || d.status || '',
+      memo: resolvedMemo,
+      note: resolvedMemo,
+      closeDate: d.close_date || d.proposal_date || null,
+      meetingDate: d.meeting_date || null,
+      nextFollowupAt: d.next_followup_at || null,
+      createdAt: d.created_at,
+      updatedAt: d.updated_at,
+    };
+  });
 
   return {
     leads,
@@ -1870,6 +1878,68 @@ export function normalizeMuseDocumentSendDraftInput(
   };
 }
 
+export interface NormalizedMuseDealUpdateDraft {
+  dealId: string;
+  status: string;
+  note: string | null;
+  hasNote: boolean;
+  title: string;
+  summary: string;
+}
+
+export function normalizeMuseDealUpdateDraftInput(
+  rawBody: Record<string, any> | null | undefined,
+): { ok: true; draft: NormalizedMuseDealUpdateDraft } | { ok: false; error: string } {
+  const body = rawBody && typeof rawBody === 'object' ? rawBody : {};
+  const dealId = String(body.dealId ?? body.id ?? '').trim();
+  if (!dealId) {
+    return { ok: false, error: '更新対象の dealId を指定してください。' };
+  }
+  if (dealId.length > 120 || /[\r\n]/.test(dealId)) {
+    return { ok: false, error: 'dealId の形式が不正です。' };
+  }
+
+  const rawStatus = String(
+    body.status ?? body.proposalStatus ?? body.proposal_status ?? body.stage ?? '',
+  ).trim();
+  if (!rawStatus) {
+    return { ok: false, error: '更新後の商談ステータス（status）を指定してください。' };
+  }
+  if (rawStatus.length > 60 || /[\r\n]/.test(rawStatus)) {
+    return { ok: false, error: 'status は60文字以内の1行文字列で指定してください。' };
+  }
+
+  const hasNoteField = body.note !== undefined || body.memo !== undefined;
+  const rawNote = body.note !== undefined ? body.note : body.memo;
+  const trimmedNote = rawNote === null || rawNote === undefined ? '' : String(rawNote).trim();
+  if (trimmedNote.length > 4000) {
+    return { ok: false, error: 'note は4000文字以内で指定してください。' };
+  }
+
+  const note = trimmedNote || null;
+  const hasNote = hasNoteField && note !== null;
+  const customTitle = String(body.title || '').trim();
+  const customSummary = String(body.summary || '').trim();
+
+  const title = customTitle || `商談ステータス更新案: ${dealId} → ${rawStatus}`;
+  const summary =
+    customSummary ||
+    `商談（${dealId}）のステータスを「${rawStatus}」に更新` +
+      (note ? `（メモ: ${note.slice(0, 60)}${note.length > 60 ? '…' : ''}）` : '');
+
+  return {
+    ok: true,
+    draft: {
+      dealId,
+      status: rawStatus,
+      note,
+      hasNote,
+      title,
+      summary,
+    },
+  };
+}
+
 export function normalizeMuseSupabaseUrl(rawUrl: string): string {
   const trimmed = String(rawUrl || '').trim();
   if (!trimmed) return '';
@@ -1894,7 +1964,7 @@ export function formatMuseDbError(err: any, fallbackMessage: string): string {
     code === '42P01' ||
     /Could not find the table.*muse_|relation .*muse_.* does not exist/i.test(rawMsg)
   ) {
-    return 'Muse連携用テーブルが未作成です。Supabase SQL Editor で Muse連携マイグレーション（20261211000000_muse_integration_api.sql 〜 20261214000000_muse_documents_api.sql）を適用してください。';
+    return 'Muse連携用テーブルが未作成です。Supabase SQL Editor で Muse連携マイグレーション（20261211000000_muse_integration_api.sql 〜 20261217000000_muse_deal_update_api.sql）を適用してください。';
   }
   if (
     code === 'PGRST203' ||

@@ -188,10 +188,10 @@ export const FUNNEL_ORCHESTRATION_RULES: readonly FunnelOrchestrationRuleSummary
   },
   {
     id: 'cross_channel_reply_stop',
-    title: 'LINE・メールどちらへの返信でも即停止',
-    badge: '全チャネル返信検知',
+    title: '顧客返信・手動返信メール送信で自動教育を即停止',
+    badge: '返信・個別対応連動',
     description:
-      '顧客がLINEトークまたはメールのどちらかに返信した時点で、予約待ちの教育・追客ジョブ（LINE・メール両方）を即座に自動停止し、有人対応へ切り替えます。',
+      '顧客がLINEまたはメールに返信した時点、およびこちらから手動返信メール（自動配信以外）を送信した時点で、予約待ちのフォーム教育・自動ステップを自動停止します。停止後は自動再開せず、再開は手動操作のみで行います。',
   },
 ] as const;
 

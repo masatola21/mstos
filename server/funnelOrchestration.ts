@@ -7,6 +7,15 @@ import {
   normalizeEducationDelaySettings,
   resolvePreferredDeliveryChannels,
 } from '../src/utils/followupStarterScenarios.js';
+import {
+  findManualReplyEvidenceForContact,
+  isFormAutoEducationTarget,
+  isManualReplyOutboxRecord,
+  MANUAL_REPLY_EDUCATION_STOP_REASON,
+  shouldStopEducationJobForManualReply,
+  type ManualReplyEvidence,
+  type OutboxStopCandidate,
+} from '../src/utils/stepDeliveryStopPolicy.js';
 
 export interface ContactLineEmailEligibility {
   hasLineDeliverable: boolean;
@@ -437,5 +446,408 @@ export async function checkConsultationHumanReplyEligibility(
   } catch (err) {
     console.warn('[FunnelOrchestration] checkConsultationHumanReplyEligibility warning:', err);
     return { eligible: false, reason: '判定中にエラーが発生したためスキップ' };
+  }
+}
+
+async function fetchQueuedEducationJobsSafe(
+  db: SupabaseClient,
+  filter: { contactIds?: string[]; ownerIds?: string[] },
+): Promise<Array<{
+  id: string;
+  owner_id: string;
+  event_key: string | null;
+  scenario_id: string;
+  contact_id: string;
+  channel: string;
+  error_message: string | null;
+  manual_resumed_at?: string | null;
+}>> {
+  const buildQuery = (includeManualResumedAt: boolean) => {
+    const cols = includeManualResumedAt
+      ? 'id, owner_id, event_key, scenario_id, contact_id, channel, error_message, manual_resumed_at'
+      : 'id, owner_id, event_key, scenario_id, contact_id, channel, error_message';
+    let q = db.from('marketing_automation_jobs').select(cols).eq('status', 'queued');
+    if (filter.ownerIds && filter.ownerIds.length > 0) {
+      q = q.in('owner_id', filter.ownerIds);
+    }
+    if (filter.contactIds && filter.contactIds.length > 0) {
+      q = q.in('contact_id', filter.contactIds);
+    }
+    return q.limit(500);
+  };
+
+  let res = await buildQuery(true);
+  if (res.error && String(res.error.message || '').includes('manual_resumed_at')) {
+    res = await buildQuery(false);
+  }
+  if (res.error || !Array.isArray(res.data)) {
+    return [];
+  }
+  return res.data as any[];
+}
+
+/**
+ * 送信履歴（communication_outbox）に手動返信メール（自動配信以外の email / sent）が存在するか確認する。
+ */
+export async function hasManualReplyEmailInOutbox(
+  db: SupabaseClient,
+  contact: { id?: string | null; email?: string | null },
+  ownerIds?: string[],
+): Promise<ManualReplyEvidence | null> {
+  const contactId = String(contact?.id || '').trim();
+  let email = String(contact?.email || '').trim();
+
+  if (!contactId && !email) return null;
+
+  try {
+    if (contactId && contact?.email === undefined) {
+      const { data: contactRow } = await db
+        .from('contacts')
+        .select('email')
+        .eq('id', contactId)
+        .maybeSingle();
+      if (contactRow?.email) {
+        email = String(contactRow.email).trim();
+      }
+    }
+
+    const emailLower = email.toLowerCase();
+    const outboxRows: OutboxStopCandidate[] = [];
+
+    if (contactId) {
+      let qById = db
+        .from('communication_outbox')
+        .select('id, channel, status, source_type, recipient_contact_id, recipient_address, sent_at, created_at')
+        .eq('channel', 'email')
+        .eq('status', 'sent')
+        .eq('recipient_contact_id', contactId)
+        .order('sent_at', { ascending: false })
+        .limit(30);
+      if (ownerIds && ownerIds.length > 0) {
+        qById = qById.in('owner_id', ownerIds);
+      }
+      const { data } = await qById;
+      if (Array.isArray(data)) outboxRows.push(...data);
+    }
+
+    if (emailLower) {
+      let qByEmail = db
+        .from('communication_outbox')
+        .select('id, channel, status, source_type, recipient_contact_id, recipient_address, sent_at, created_at')
+        .eq('channel', 'email')
+        .eq('status', 'sent')
+        .ilike('recipient_address', emailLower)
+        .order('sent_at', { ascending: false })
+        .limit(30);
+      if (ownerIds && ownerIds.length > 0) {
+        qByEmail = qByEmail.in('owner_id', ownerIds);
+      }
+      const { data } = await qByEmail;
+      if (Array.isArray(data)) outboxRows.push(...data);
+    }
+
+    return findManualReplyEvidenceForContact(outboxRows, { id: contactId, email: emailLower });
+  } catch (err) {
+    console.warn('[FunnelOrchestration] hasManualReplyEmailInOutbox warning:', err);
+    return null;
+  }
+}
+
+/**
+ * 特定連絡先（同一メールアドレスの連絡先含む）の待機中フォーム自動教育ジョブを停止（skipped）する。
+ */
+export async function stopQueuedAutoEducationJobsForContact(
+  db: SupabaseClient,
+  contact: { id?: string | null; email?: string | null },
+  options?: {
+    ownerIds?: string[];
+    reason?: string;
+    sentAtIso?: string | null;
+    forceEvenWithoutOutboxQuery?: boolean;
+  },
+): Promise<{ stoppedCount: number; stoppedJobIds: string[] }> {
+  const contactId = String(contact?.id || '').trim();
+  let email = String(contact?.email || '').trim();
+
+  if (!contactId && !email) {
+    return { stoppedCount: 0, stoppedJobIds: [] };
+  }
+
+  try {
+    if (contactId && contact?.email === undefined) {
+      const { data: contactRow } = await db
+        .from('contacts')
+        .select('email')
+        .eq('id', contactId)
+        .maybeSingle();
+      if (contactRow?.email) {
+        email = String(contactRow.email).trim();
+      }
+    }
+
+    const emailLower = email.toLowerCase();
+    const targetContactIds = new Set<string>();
+    if (contactId) targetContactIds.add(contactId);
+
+    if (emailLower) {
+      const { data: sameEmailContacts } = await db
+        .from('contacts')
+        .select('id')
+        .ilike('email', emailLower)
+        .limit(20);
+      for (const c of sameEmailContacts || []) {
+        if (c?.id) targetContactIds.add(String(c.id));
+      }
+    }
+
+    if (targetContactIds.size === 0) {
+      return { stoppedCount: 0, stoppedJobIds: [] };
+    }
+
+    const queuedJobs = await fetchQueuedEducationJobsSafe(db, {
+      contactIds: Array.from(targetContactIds),
+      ownerIds: options?.ownerIds,
+    });
+    if (queuedJobs.length === 0) {
+      return { stoppedCount: 0, stoppedJobIds: [] };
+    }
+
+    let evidence: ManualReplyEvidence | null = null;
+    if (options?.forceEvenWithoutOutboxQuery) {
+      const sentIso = options.sentAtIso || new Date().toISOString();
+      const sentMs = Date.parse(sentIso);
+      evidence = {
+        matched: true,
+        outboxId: null,
+        sourceType: 'manual_email',
+        sentAtIso: sentIso,
+        sentAtMs: Number.isFinite(sentMs) ? sentMs : Date.now(),
+      };
+    } else {
+      evidence = await hasManualReplyEmailInOutbox(db, { id: contactId, email }, options?.ownerIds);
+      if (!evidence?.matched && options?.sentAtIso) {
+        const sentMs = Date.parse(options.sentAtIso);
+        evidence = {
+          matched: true,
+          outboxId: null,
+          sourceType: 'manual_email',
+          sentAtIso: options.sentAtIso,
+          sentAtMs: Number.isFinite(sentMs) ? sentMs : Date.now(),
+        };
+      }
+    }
+
+    if (!evidence?.matched) {
+      return { stoppedCount: 0, stoppedJobIds: [] };
+    }
+
+    const scenarioIds = Array.from(new Set(queuedJobs.map((j) => j.scenario_id).filter(Boolean)));
+    const scenCfgMap = new Map<string, any>();
+    if (scenarioIds.length > 0) {
+      const { data: scenarioRows } = await db
+        .from('marketing_automation_scenarios')
+        .select('owner_id, scenario_id, config')
+        .in('scenario_id', scenarioIds);
+      for (const r of scenarioRows || []) {
+        scenCfgMap.set(`${r.owner_id}:${r.scenario_id}`, r.config || {});
+        if (!scenCfgMap.has(r.scenario_id)) scenCfgMap.set(r.scenario_id, r.config || {});
+      }
+    }
+
+    const stopReason = options?.reason || MANUAL_REPLY_EDUCATION_STOP_REASON;
+    const jobIdsToStop: string[] = [];
+
+    for (const job of queuedJobs) {
+      const cfg = scenCfgMap.get(`${job.owner_id}:${job.scenario_id}`) || scenCfgMap.get(job.scenario_id) || {};
+      const decision = shouldStopEducationJobForManualReply({
+        job,
+        scenario: {
+          trigger: cfg.trigger,
+          targetTag: cfg.targetTag,
+          name: cfg.name,
+          phase: classifyScenarioFunnelPhase(cfg),
+        },
+        manualReplyEvidence: evidence,
+      });
+      if (decision.stop) {
+        jobIdsToStop.push(job.id);
+      }
+    }
+
+    if (jobIdsToStop.length === 0) {
+      return { stoppedCount: 0, stoppedJobIds: [] };
+    }
+
+    const nowIso = new Date().toISOString();
+    await db
+      .from('marketing_automation_jobs')
+      .update({
+        status: 'skipped',
+        error_message: stopReason,
+        updated_at: nowIso,
+      })
+      .in('id', jobIdsToStop)
+      .eq('status', 'queued');
+
+    return { stoppedCount: jobIdsToStop.length, stoppedJobIds: jobIdsToStop };
+  } catch (err) {
+    console.warn('[FunnelOrchestration] stopQueuedAutoEducationJobsForContact warning:', err);
+    return { stoppedCount: 0, stoppedJobIds: [] };
+  }
+}
+
+/**
+ * 既存の待機中（queued）フォーム自動教育ジョブを一括点検し、
+ * 送信履歴に手動返信メール（自動配信以外）がある相手（例：既存の手動返信済みリード）のジョブを停止する。
+ */
+export async function stopQueuedAutoEducationJobsForManualRepliedContacts(
+  db: SupabaseClient,
+  ownerIds?: string[],
+): Promise<{ checkedCount: number; stoppedCount: number }> {
+  try {
+    const queuedJobs = await fetchQueuedEducationJobsSafe(db, { ownerIds });
+    if (queuedJobs.length === 0) {
+      return { checkedCount: 0, stoppedCount: 0 };
+    }
+
+    const scenarioIds = Array.from(new Set(queuedJobs.map((j) => j.scenario_id).filter(Boolean)));
+    const scenCfgMap = new Map<string, any>();
+    if (scenarioIds.length > 0) {
+      const { data: scenarioRows } = await db
+        .from('marketing_automation_scenarios')
+        .select('owner_id, scenario_id, config')
+        .in('scenario_id', scenarioIds);
+      for (const r of scenarioRows || []) {
+        scenCfgMap.set(`${r.owner_id}:${r.scenario_id}`, r.config || {});
+        if (!scenCfgMap.has(r.scenario_id)) scenCfgMap.set(r.scenario_id, r.config || {});
+      }
+    }
+
+    const candidateJobs = queuedJobs.filter((job) => {
+      const cfg = scenCfgMap.get(`${job.owner_id}:${job.scenario_id}`) || scenCfgMap.get(job.scenario_id) || {};
+      return isFormAutoEducationTarget({
+        eventKey: job.event_key,
+        trigger: cfg.trigger,
+        targetTag: cfg.targetTag,
+        name: cfg.name,
+        phase: classifyScenarioFunnelPhase(cfg),
+      });
+    });
+
+    if (candidateJobs.length === 0) {
+      return { checkedCount: queuedJobs.length, stoppedCount: 0 };
+    }
+
+    const contactIds = Array.from(new Set(candidateJobs.map((j) => j.contact_id).filter(Boolean)));
+    const { data: contactRows } = contactIds.length > 0
+      ? await db.from('contacts').select('id, email').in('id', contactIds)
+      : { data: [] as any[] };
+    const contactsById = new Map<string, { id: string; email?: string | null }>();
+    const emailSet = new Set<string>();
+    for (const c of contactRows || []) {
+      if (c?.id) {
+        contactsById.set(String(c.id), c);
+        const e = String(c.email || '').trim().toLowerCase();
+        if (e) emailSet.add(e);
+      }
+    }
+
+    const outboxCandidates: OutboxStopCandidate[] = [];
+    const outboxOwnerIds = ownerIds && ownerIds.length > 0
+      ? ownerIds
+      : Array.from(new Set(candidateJobs.map((j) => j.owner_id).filter(Boolean)));
+
+    if (contactIds.length > 0) {
+      let qByContacts = db
+        .from('communication_outbox')
+        .select('id, owner_id, channel, status, source_type, recipient_contact_id, recipient_address, sent_at, created_at')
+        .eq('channel', 'email')
+        .eq('status', 'sent')
+        .in('recipient_contact_id', contactIds)
+        .limit(500);
+      if (outboxOwnerIds.length > 0) {
+        qByContacts = qByContacts.in('owner_id', outboxOwnerIds);
+      }
+      const { data } = await qByContacts;
+      if (Array.isArray(data)) outboxCandidates.push(...data);
+    }
+
+    if (emailSet.size > 0) {
+      const emailArray = Array.from(emailSet).slice(0, 200);
+      let qByEmails = db
+        .from('communication_outbox')
+        .select('id, owner_id, channel, status, source_type, recipient_contact_id, recipient_address, sent_at, created_at')
+        .eq('channel', 'email')
+        .eq('status', 'sent')
+        .in('recipient_address', emailArray)
+        .limit(500);
+      if (outboxOwnerIds.length > 0) {
+        qByEmails = qByEmails.in('owner_id', outboxOwnerIds);
+      }
+      const { data } = await qByEmails;
+      if (Array.isArray(data)) outboxCandidates.push(...data);
+
+      // 大文字混在アドレスへのフォールバック（小規模リスト時のみ直近送信済みメールを補助取得）
+      let qRecent = db
+        .from('communication_outbox')
+        .select('id, owner_id, channel, status, source_type, recipient_contact_id, recipient_address, sent_at, created_at')
+        .eq('channel', 'email')
+        .eq('status', 'sent')
+        .order('sent_at', { ascending: false })
+        .limit(500);
+      if (outboxOwnerIds.length > 0) {
+        qRecent = qRecent.in('owner_id', outboxOwnerIds);
+      }
+      const { data: recentData } = await qRecent;
+      if (Array.isArray(recentData)) {
+        for (const r of recentData) {
+          if (isManualReplyOutboxRecord(r)) {
+            outboxCandidates.push(r);
+          }
+        }
+      }
+    }
+
+    const jobIdsToStop: string[] = [];
+    for (const job of candidateJobs) {
+      const contact = contactsById.get(job.contact_id) || { id: job.contact_id, email: null };
+      const evidence = findManualReplyEvidenceForContact(outboxCandidates, contact);
+      if (!evidence?.matched) continue;
+
+      const cfg = scenCfgMap.get(`${job.owner_id}:${job.scenario_id}`) || scenCfgMap.get(job.scenario_id) || {};
+      const decision = shouldStopEducationJobForManualReply({
+        job,
+        scenario: {
+          trigger: cfg.trigger,
+          targetTag: cfg.targetTag,
+          name: cfg.name,
+          phase: classifyScenarioFunnelPhase(cfg),
+        },
+        manualReplyEvidence: evidence,
+      });
+      if (decision.stop) {
+        jobIdsToStop.push(job.id);
+      }
+    }
+
+    if (jobIdsToStop.length === 0) {
+      return { checkedCount: candidateJobs.length, stoppedCount: 0 };
+    }
+
+    const nowIso = new Date().toISOString();
+    await db
+      .from('marketing_automation_jobs')
+      .update({
+        status: 'skipped',
+        error_message: MANUAL_REPLY_EDUCATION_STOP_REASON,
+        updated_at: nowIso,
+      })
+      .in('id', jobIdsToStop)
+      .eq('status', 'queued');
+
+    return { checkedCount: candidateJobs.length, stoppedCount: jobIdsToStop.length };
+  } catch (err) {
+    console.warn('[FunnelOrchestration] stopQueuedAutoEducationJobsForManualRepliedContacts warning:', err);
+    return { checkedCount: 0, stoppedCount: 0 };
   }
 }

@@ -108,9 +108,20 @@ import {
   computeContactEducationDelayShiftDays,
   getContactBranchTags,
   hasContactAlreadyProgressedBeyondNurturing,
+  hasManualReplyEmailInOutbox,
   isLineFriendDeliverable,
   resolveContactDeliveryChannels,
+  stopQueuedAutoEducationJobsForContact,
+  stopQueuedAutoEducationJobsForManualRepliedContacts,
 } from './server/funnelOrchestration.js';
+import {
+  formatManualResumeErrorMarker,
+  isAutomaticOutboxSourceType,
+  isFormAutoEducationTarget,
+  isManualReplyOutboxRecord,
+  MANUAL_REPLY_EDUCATION_STOP_REASON,
+  shouldStopEducationJobForManualReply,
+} from './src/utils/stepDeliveryStopPolicy.js';
 import { classifyBottleneck } from './server/diagnosisAnalysis.js';
 import { DRAFT_CHAPTERS, DRAFT_SYSTEM_INSTRUCTION, buildProposalDraftPrompt, sanitizeDraftContext, cleanDraftOutput, type DraftChapter } from './server/proposalDraftBuilder.js';
 import {
@@ -3612,6 +3623,14 @@ async function enqueueScenariosForContact(
       tagName: options?.tagName,
     });
 
+    // 送信履歴に手動返信メール（自動配信以外）がある相手には、フォーム経由の自動教育ジョブを開始・再開しない（再開は手動操作のみ）
+    const manualReplyEvidence = await hasManualReplyEmailInOutbox(
+      lineSupabase,
+      contact,
+      onlyOwnerId ? [onlyOwnerId] : undefined,
+    );
+    const blockFormAutoEducationByManualReply = Boolean(manualReplyEvidence?.matched);
+
     let { data: scenarios, error: scenErr } = await lineSupabase
       .from('marketing_automation_scenarios')
       .select('owner_id, scenario_id, config');
@@ -3727,6 +3746,17 @@ async function enqueueScenariosForContact(
         })) {
           continue;
         }
+        if (
+          blockFormAutoEducationByManualReply &&
+          isFormAutoEducationTarget({
+            trigger: cfg.trigger,
+            targetTag: cfg.targetTag,
+            name: cfg.name,
+            phase,
+          })
+        ) {
+          continue;
+        }
         matchedScenarios.push({
           row: s,
           isDelayedEducation:
@@ -3740,6 +3770,7 @@ async function enqueueScenariosForContact(
 
       // 分岐完了・Web相談フォーム経由の連絡先には、未予約・未返信であれば教育ステップ（line_registered）を後ろ倒しで合流させる
       if (
+        !blockFormAutoEducationByManualReply &&
         resolvedEducationShiftDays !== null &&
         triggerName !== 'line_registered' &&
         phase === 'education_nurturing' &&
@@ -5001,7 +5032,24 @@ app.post('/api/email/webhook', express.raw({ type: 'application/json', limit: '2
 
 app.use(express.json({ limit: '80mb' }));
 app.use(express.urlencoded({ extended: false, limit: '20kb' }));
-app.use(createMuseApiRouter({ createEmailUnsubscribeUrl }));
+app.use(
+  createMuseApiRouter({
+    createEmailUnsubscribeUrl,
+    onManualEmailSent: async ({ ownerId, contactId, recipientAddress, sourceType, sentAtIso }) => {
+      if (!lineSupabase) return;
+      if (isAutomaticOutboxSourceType(sourceType)) return;
+      await stopQueuedAutoEducationJobsForContact(
+        lineSupabase,
+        { id: contactId, email: recipientAddress },
+        {
+          ownerIds: ownerId ? [ownerId] : undefined,
+          sentAtIso: sentAtIso || new Date().toISOString(),
+          forceEvenWithoutOutboxQuery: true,
+        },
+      );
+    },
+  }),
+);
 
 // SSRF対策: Webhook URLの検証ヘルパー（HTTPSのみ、ローカル・プライベートIP拒否）
 function isSafePublicHttpsUrl(urlStr: string): { safe: boolean; reason?: string } {
@@ -6761,7 +6809,7 @@ async function processMarketingAutomationJobs(options: { forceImmediate?: boolea
     // 待機中のジョブを取得（forceImmediate時はdue_at制限を解除して即時処理）
     let jobs: any[] | null = null;
     let query = lineSupabase.from('marketing_automation_jobs')
-      .select('id, owner_id, scenario_id, contact_id, channel, subject, body_text, line_message_payload, consent_basis, retry_count, due_at, created_at')
+      .select('id, owner_id, event_key, scenario_id, contact_id, channel, subject, body_text, line_message_payload, consent_basis, retry_count, due_at, created_at, error_message, manual_resumed_at')
       .eq('status', 'queued');
 
     if (options.targetJobId) {
@@ -6774,7 +6822,7 @@ async function processMarketingAutomationJobs(options: { forceImmediate?: boolea
 
     if (fetchWithRetry.error) {
       let fallbackQuery = lineSupabase.from('marketing_automation_jobs')
-        .select('id, owner_id, scenario_id, contact_id, channel, subject, body_text, line_message_payload, consent_basis, due_at, created_at')
+        .select('id, owner_id, event_key, scenario_id, contact_id, channel, subject, body_text, line_message_payload, consent_basis, due_at, created_at, error_message')
         .eq('status', 'queued');
       if (options.targetJobId) {
         fallbackQuery = fallbackQuery.eq('id', options.targetJobId);
@@ -6922,8 +6970,45 @@ async function processMarketingAutomationJobs(options: { forceImmediate?: boolea
           }
         }
 
-        // 2-2b. 共通教育ステップ実行直前チェック: すでに診断・資料・予約・商談へ進んでいればスキップ
-        if (classifyScenarioFunnelPhase(scenarioConfig) === 'education_nurturing') {
+        // 2-2b. フォーム自動教育ジョブ実行直前チェック:
+        //       (a) 送信履歴に手動返信メール（自動配信以外）がある相手は停止（手動再開時のみ継続）
+        //       (b) すでに予約・商談へ進んでいればスキップ
+        const scenarioPhase = classifyScenarioFunnelPhase(scenarioConfig);
+        if (
+          isFormAutoEducationTarget({
+            eventKey: job.event_key,
+            trigger: scenarioConfig.trigger,
+            targetTag: scenarioConfig.targetTag,
+            name: scenarioConfig.name,
+            phase: scenarioPhase,
+          })
+        ) {
+          const manualReplyEvidence = await hasManualReplyEmailInOutbox(
+            lineSupabase,
+            contact,
+            job.owner_id ? [job.owner_id] : undefined,
+          );
+          const manualReplyStop = shouldStopEducationJobForManualReply({
+            job,
+            scenario: {
+              trigger: scenarioConfig.trigger,
+              targetTag: scenarioConfig.targetTag,
+              name: scenarioConfig.name,
+              phase: scenarioPhase,
+            },
+            manualReplyEvidence,
+          });
+          if (manualReplyStop.stop) {
+            await lineSupabase.from('marketing_automation_jobs').update({
+              status: 'skipped',
+              error_message: manualReplyStop.reason || MANUAL_REPLY_EDUCATION_STOP_REASON,
+              updated_at: new Date().toISOString(),
+            }).eq('id', job.id);
+            continue;
+          }
+        }
+
+        if (scenarioPhase === 'education_nurturing') {
           const progressionCheck = await hasContactAlreadyProgressedBeyondNurturing(
             lineSupabase,
             contact.id,
@@ -7705,6 +7790,9 @@ app.get('/api/marketing/jobs', requireAuth, async (req, res) => {
     const ownerIds = await resolveWorkspaceOwnerIds(authUser.id);
     const showHidden = req.query.showHidden === 'true';
 
+    // 手動返信メール送信済み（既存含む）の相手に対する待機中フォーム自動教育ジョブを停止
+    await stopQueuedAutoEducationJobsForManualRepliedContacts(lineSupabase, ownerIds);
+
     let jobQuery = lineSupabase
       .from('marketing_automation_jobs')
       .select('id, owner_id, event_key, status, scenario_id, contact_id, channel, subject, due_at, error_message, hidden_at, created_at, updated_at')
@@ -7865,9 +7953,12 @@ app.post('/api/marketing/run-now', requireAuth, async (req, res) => {
     const ownerIds = await resolveWorkspaceOwnerIds(authUser.id);
     const nowIso = new Date().toISOString();
 
+    // 0. 手動返信メール送信済みの待機中フォーム自動教育ジョブを先に停止（今すぐ実行で誤送信しないため）
+    await stopQueuedAutoEducationJobsForManualRepliedContacts(lineSupabase, ownerIds);
+
     // 1. 待機中（自動リトライ待機中・未来due_at含む）のジョブの due_at を現在時刻に前倒し
     await lineSupabase.from('marketing_automation_jobs')
-      .update({ due_at: nowIso, error_message: null })
+      .update({ due_at: nowIso, updated_at: nowIso })
       .in('owner_id', ownerIds)
       .eq('status', 'queued');
 
@@ -8143,6 +8234,97 @@ app.post('/api/marketing/jobs/:id/cancel', async (req, res) => {
   if (error) return res.status(500).json({ error: 'ジョブを取り消せませんでした。' });
   if (!updated) return res.status(409).json({ error: '待機中のジョブが見つからないか、取消できる状態ではありません。' });
   return res.json({ success: true, status: 'canceled' });
+});
+
+// 停止・取消された自動教育ジョブを手動操作のみで再開する（自動再開はしない）
+app.post('/api/marketing/jobs/:id/resume', requireAuth, async (req, res) => {
+  if (!lineSupabase) return res.status(503).json({ error: '自動配信サーバーのSupabase設定がありません。' });
+  const authUser = (req as any).user;
+  const id = req.params.id;
+  if (!isPublicUuid(id)) return res.status(400).json({ error: 'ジョブIDが不正です。' });
+
+  const ownerIds = await resolveWorkspaceOwnerIds(authUser.id);
+  const { data: existing, error: fetchErr } = await lineSupabase
+    .from('marketing_automation_jobs')
+    .select('id, status, due_at, scenario_id, contact_id, channel')
+    .eq('id', id)
+    .in('owner_id', ownerIds)
+    .maybeSingle();
+
+  if (fetchErr) return res.status(500).json({ error: 'ジョブの取得に失敗しました。' });
+  if (!existing) return res.status(404).json({ error: '対象のジョブが見つかりません。' });
+  if (!['skipped', 'canceled', 'failed'].includes(String(existing.status || ''))) {
+    return res.status(409).json({ error: `現在の状態（${existing.status}）からは手動再開できません。` });
+  }
+
+  const nowIso = new Date().toISOString();
+  const existingDueMs = existing.due_at ? Date.parse(existing.due_at) : NaN;
+  const nextDueAt = Number.isFinite(existingDueMs) && existingDueMs > Date.now() ? existing.due_at : nowIso;
+  const resumeMarker = formatManualResumeErrorMarker(nowIso);
+
+  let updateRes = await lineSupabase
+    .from('marketing_automation_jobs')
+    .update({
+      status: 'queued',
+      due_at: nextDueAt,
+      manual_resumed_at: nowIso,
+      error_message: resumeMarker,
+      retry_count: 0,
+      updated_at: nowIso,
+    })
+    .eq('id', id)
+    .in('owner_id', ownerIds)
+    .in('status', ['skipped', 'canceled', 'failed'])
+    .select('id, status, channel, due_at, error_message, updated_at')
+    .maybeSingle();
+
+  if (
+    updateRes.error &&
+    (String(updateRes.error.message || '').includes('manual_resumed_at') ||
+      String(updateRes.error.message || '').includes('retry_count'))
+  ) {
+    updateRes = await lineSupabase
+      .from('marketing_automation_jobs')
+      .update({
+        status: 'queued',
+        due_at: nextDueAt,
+        error_message: resumeMarker,
+        updated_at: nowIso,
+      })
+      .eq('id', id)
+      .in('owner_id', ownerIds)
+      .in('status', ['skipped', 'canceled', 'failed'])
+      .select('id, status, channel, due_at, error_message, updated_at')
+      .maybeSingle();
+  }
+
+  if (updateRes.error) return res.status(500).json({ error: 'ジョブを手動再開できませんでした。' });
+  if (!updateRes.data) return res.status(409).json({ error: '再開可能な状態ではありません。' });
+
+  if (req.body?.executeNow) {
+    try {
+      await processMarketingAutomationJobs({
+        forceImmediate: true,
+        bypassTimeWindow: true,
+        targetJobId: id,
+        source: 'manual',
+      });
+    } catch (procErr) {
+      console.warn('[Resume] Immediate job execution warning:', procErr);
+    }
+  }
+
+  const { data: latestJob } = await lineSupabase
+    .from('marketing_automation_jobs')
+    .select('id, status, channel, due_at, error_message, updated_at')
+    .eq('id', id)
+    .maybeSingle();
+
+  return res.json({
+    success: true,
+    status: latestJob?.status || updateRes.data.status,
+    job: latestJob || updateRes.data,
+  });
 });
 
 // 営業メール：第1通を手動送信した後、第2〜5通（trigger = outreach_first_sent）の自動送信を予約する。
@@ -9311,9 +9493,33 @@ app.post('/api/communications/send', async (req, res) => {
       } catch (docTriggerErr) {
         console.warn('[Send] Document post-send automation trigger warning:', docTriggerErr);
       }
-    } else if (!row.document_id && sourceTypeLower !== 'diagnosis_report' && contact.id) {
-      // 個別相談リード（HP相談フォーム / LINE個別相談・介護相談）へ人が2通目以降の返信を送った場合、
-      // 未予約・未契約であれば「人の返信から4日後〜」で教育ステップ7話を再スケジュールする（さらに返信/予約が来れば即停止）
+    }
+
+    // 手動返信メール（自動配信以外）送信時は、その相手のフォームからの自動教育（ステップ配信）ジョブを即時停止（再開は手動操作のみ）
+    let stoppedAutoEducationJobs = 0;
+    if (
+      isManualReplyOutboxRecord({
+        channel: row.channel,
+        status: 'sent',
+        source_type: row.source_type,
+      })
+    ) {
+      try {
+        const stopRes = await stopQueuedAutoEducationJobsForContact(
+          lineSupabase,
+          { id: contact.id, email: contact.email },
+          {
+            ownerIds: [authData.user.id],
+            sentAtIso: sentAt,
+            forceEvenWithoutOutboxQuery: true,
+          },
+        );
+        stoppedAutoEducationJobs = stopRes.stoppedCount;
+      } catch (stopEduErr) {
+        console.warn('[Send] Manual reply auto-education stop warning:', stopEduErr);
+      }
+    } else if (row.channel !== 'email' && !row.document_id && sourceTypeLower !== 'diagnosis_report' && contact.id) {
+      // LINEのみ: 未予約・未返信の相談リード向け既存判定を維持（メール手動返信時は自動停止優先のため再スケジュールしない）
       try {
         const replyCheck = await checkConsultationHumanReplyEligibility(lineSupabase, {
           contactId: contact.id,
@@ -9332,6 +9538,7 @@ app.post('/api/communications/send', async (req, res) => {
     return res.json({
       status: 'sent',
       providerMessageId,
+      stoppedAutoEducationJobs,
       resolvedBodyText: resolvedLineSnapshot?.body_text ?? resolvedEmailSnapshot?.body_text ?? null,
     });
   } catch (error) {

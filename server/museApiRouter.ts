@@ -18,6 +18,7 @@ import {
   hashMuseApiKey,
   inferScopeFromMuseKeyPrefix,
   normalizeMuseArticleDraftInput,
+  normalizeMuseDealUpdateDraftInput,
   normalizeMuseDocumentDraftInput,
   normalizeMuseDocumentSendDraftInput,
   normalizeMuseSupabaseUrl,
@@ -32,6 +33,13 @@ import {
 
 export interface MuseRouterDeps {
   createEmailUnsubscribeUrl?: (contactId: string) => string;
+  onManualEmailSent?: (params: {
+    ownerId?: string | null;
+    contactId?: string | null;
+    recipientAddress: string;
+    sourceType: string;
+    sentAtIso: string;
+  }) => Promise<void> | void;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -455,7 +463,7 @@ async function fetchUserSalesRaw(
         userClient
           .from('deals')
           .select(
-            'id,company_id,lead_id,product_id,proposal_plan_name,total_amount,proposal_status,status,proposal_date,meeting_date,next_followup_at,created_at,updated_at',
+            'id,company_id,lead_id,product_id,proposal_plan_name,total_amount,proposal_status,status,proposal_date,meeting_date,next_followup_at,memo,created_at,updated_at',
           )
           .order('created_at', { ascending: false })
           .limit(limit),
@@ -1506,7 +1514,14 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
     try {
       const sales = await loadSalesPayload(auth, limit);
       const deals = sales.deals.filter((d) => {
-        if (statusFilter && statusFilter !== 'all' && d.proposalStatus !== statusFilter) return false;
+        if (
+          statusFilter &&
+          statusFilter !== 'all' &&
+          d.status !== statusFilter &&
+          d.proposalStatus !== statusFilter
+        ) {
+          return false;
+        }
         return true;
       });
       return res.json({ total: deals.length, deals });
@@ -1866,7 +1881,7 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
         return res.json(data);
       }
 
-      const [logsRes, ruleHistRes, knowledgeHistRes] = await Promise.all([
+      const [logsRes, ruleHistRes, knowledgeHistRes, dealHistRes] = await Promise.all([
         auth.userClient
           .from('muse_execution_logs')
           .select('id,queue_item_id,actor,actor_type,action_type,operation,target_summary,details,created_at')
@@ -1885,6 +1900,12 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
           .eq('owner_id', auth.user.id)
           .order('changed_at', { ascending: false })
           .limit(100),
+        auth.userClient
+          .from('muse_deal_update_history')
+          .select('id,queue_item_id,deal_id,before_status,after_status,before_note,after_note,before_state,after_state,note,changed_by,changed_at')
+          .eq('owner_id', auth.user.id)
+          .order('changed_at', { ascending: false })
+          .limit(100),
       ]);
 
       if (logsRes.error) {
@@ -1895,6 +1916,7 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
         logs: logsRes.data || [],
         ruleChangeHistory: ruleHistRes.data || [],
         knowledgeHistory: knowledgeHistRes.data || [],
+        dealUpdateHistory: dealHistRes.error ? [] : (dealHistRes.data || []),
       });
     } catch (err) {
       return handleMuseError(res, err, '実行ログの取得に失敗しました。');
@@ -1916,7 +1938,8 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
         | 'knowledge_create'
         | 'knowledge_update'
         | 'document_create'
-        | 'document_send';
+        | 'document_send'
+        | 'deal_update';
       title: string;
       summary: string;
       targetRef: Record<string, any>;
@@ -2245,6 +2268,31 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
     });
   });
 
+  // 2-8. 商談パイプライン（deals）ステータス・メモ更新の下書き作成
+  router.post('/api/muse/drafts/deal-update', async (req, res) => {
+    const normalized = normalizeMuseDealUpdateDraftInput(req.body);
+    if (!normalized.ok) {
+      return res.status(400).json({ error: normalized.error });
+    }
+    const draft = normalized.draft;
+
+    return createDraftQueueItem(req, res, {
+      actionType: 'deal_update',
+      title: draft.title,
+      summary: draft.summary,
+      targetRef: {
+        dealId: draft.dealId,
+        status: draft.status,
+      },
+      draftPayload: {
+        dealId: draft.dealId,
+        status: draft.status,
+        note: draft.note,
+        hasNote: draft.hasNote,
+      },
+    });
+  });
+
   // ===========================================================================
   // 3. 承認・却下エンドポイント（OSログインユーザー専用・APIキーでは承認不可）
   // ===========================================================================
@@ -2356,6 +2404,17 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
             },
             userCtx,
           );
+          try {
+            await deps.onManualEmailSent?.({
+              ownerId: queueItem?.owner_id || userCtx?.ownerId || null,
+              contactId,
+              recipientAddress,
+              sourceType: 'muse_inbox_reply',
+              sentAtIso: new Date().toISOString(),
+            });
+          } catch (stopErr) {
+            console.warn('[Muse] Post-reply auto-education stop warning:', stopErr);
+          }
           externalResult = { channel: 'email', recipientAddress, providerMessageId };
         } else if (channel === 'line') {
           const { providerMessageId } = await sendSingleLinePush({
@@ -2637,6 +2696,17 @@ export function createMuseApiRouter(deps: MuseRouterDeps = {}) {
           },
           userCtx,
         );
+        try {
+          await deps.onManualEmailSent?.({
+            ownerId: queueItem?.owner_id || userCtx?.ownerId || null,
+            contactId: resolvedContactId,
+            recipientAddress: toEmail,
+            sourceType: 'customer_document',
+            sentAtIso: new Date().toISOString(),
+          });
+        } catch (stopErr) {
+          console.warn('[Muse] Post-document-send auto-education stop warning:', stopErr);
+        }
 
         externalResult = {
           channel: 'email',

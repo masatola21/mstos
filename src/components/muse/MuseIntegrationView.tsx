@@ -43,7 +43,8 @@ interface MuseQueueItem {
     | 'knowledge_create'
     | 'knowledge_update'
     | 'document_create'
-    | 'document_send';
+    | 'document_send'
+    | 'deal_update';
   title: string;
   summary: string;
   target_ref: Record<string, any>;
@@ -110,6 +111,7 @@ const ACTION_TYPE_LABEL: Record<string, string> = {
   knowledge_update: '社内ナレッジ更新',
   document_create: '重要書類作成・確定',
   document_send: '重要書類メール送信',
+  deal_update: '商談ステータス更新',
 };
 
 const QUEUE_STATUS_META: Record<
@@ -1015,6 +1017,35 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                       </div>
                     )}
 
+                    {item.action_type === 'deal_update' && (
+                      <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-slate-600">
+                          <span>
+                            商談ID: <strong className="font-mono text-slate-900">{String(payload.dealId || item.target_ref?.dealId || '')}</strong>
+                          </span>
+                          {(payload.dealName || payload.companyName) && (
+                            <span>
+                              案件: <strong className="text-slate-900">{[payload.companyName, payload.dealName].filter(Boolean).join(' / ')}</strong>
+                            </span>
+                          )}
+                          <span>
+                            変更後ステータス: <strong className="text-emerald-700">{String(payload.status || item.target_ref?.status || '')}</strong>
+                          </span>
+                        </div>
+                        {payload.beforeState && (
+                          <div className="rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
+                            変更前ステータス: <strong>{String(payload.beforeState.proposal_status || payload.beforeState.status || '未設定')}</strong> → <strong>{String(payload.status || '')}</strong>
+                            {payload.beforeState.memo ? `（既存メモあり）` : ''}
+                          </div>
+                        )}
+                        {payload.note && (
+                          <pre className="whitespace-pre-wrap font-sans text-xs text-slate-800 bg-white border border-slate-200 rounded p-2.5 max-h-40 overflow-y-auto">
+                            {String(payload.note)}
+                          </pre>
+                        )}
+                      </div>
+                    )}
+
                     {/* Note input & error/result footer */}
                     {(item.status === 'pending' || item.status === 'failed') && (
                       <div className="flex items-center gap-2 pt-1">
@@ -1478,6 +1509,7 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                     ['P2 · write', 'POST /api/muse/drafts/knowledge', '社内ナレッジ追加・更新の下書き作成'],
                     ['P2 · write', 'POST /api/muse/drafts/document', '重要書類（STEP1〜5）の作成・更新下書き作成（承認後に確定・PDF化可能）'],
                     ['P2 · write', 'POST /api/muse/drafts/document-send', '確定済み重要書類のメール送信下書き作成（承認後にPDF添付送信＋送信履歴記録）'],
+                    ['P2 · write', 'POST /api/muse/drafts/deal-update', '商談パイプライン（deals）のステータス・メモ更新案作成（dealId / status / note任意）'],
                     ['OS User', 'POST /api/muse/queue/:id/approve | reject', 'OSログインユーザーによる承認・却下（Museキー不可）'],
                     ['P2 · write', 'POST /api/muse/execute/:id', '承認済みアイテムの実行・ログ/変更履歴記録'],
                   ].map(([phase, ep, desc], i) => (

@@ -19,6 +19,7 @@ import {
   hashMuseApiKey,
   inferScopeFromMuseKeyPrefix,
   normalizeMuseArticleDraftInput,
+  normalizeMuseDealUpdateDraftInput,
   normalizeMuseDocumentDraftInput,
   normalizeMuseDocumentSendDraftInput,
   normalizeMuseSupabaseUrl,
@@ -1134,5 +1135,348 @@ describe('Muse Important Documents API (STEP 1-5, PDF Export, & Approval-Gated S
 function originalFetch(realFetch: typeof fetch, input: string, init?: RequestInit) {
   return realFetch(input, init);
 }
+
+describe('Muse Deal Pipeline Update API (POST /api/muse/drafts/deal-update & GET /api/muse/sales/deals)', () => {
+  it('validates dealId, status, and optional note cleanly', () => {
+    const okWithNote = normalizeMuseDealUpdateDraftInput({
+      dealId: 'deal-2026-001',
+      status: '提案中',
+      note: '先方から見積提示依頼を受領。来週火曜に再確認。',
+    });
+    assert.equal(okWithNote.ok, true);
+    if (okWithNote.ok) {
+      assert.equal(okWithNote.draft.dealId, 'deal-2026-001');
+      assert.equal(okWithNote.draft.status, '提案中');
+      assert.equal(okWithNote.draft.hasNote, true);
+      assert.equal(okWithNote.draft.note, '先方から見積提示依頼を受領。来週火曜に再確認。');
+    }
+
+    const okWithoutNote = normalizeMuseDealUpdateDraftInput({
+      id: 'deal-2026-002',
+      proposalStatus: '受注',
+    });
+    assert.equal(okWithoutNote.ok, true);
+    if (okWithoutNote.ok) {
+      assert.equal(okWithoutNote.draft.dealId, 'deal-2026-002');
+      assert.equal(okWithoutNote.draft.status, '受注');
+      assert.equal(okWithoutNote.draft.hasNote, false);
+      assert.equal(okWithoutNote.draft.note, null);
+    }
+
+    const missingDealId = normalizeMuseDealUpdateDraftInput({ status: '失注' });
+    assert.equal(missingDealId.ok, false);
+
+    const missingStatus = normalizeMuseDealUpdateDraftInput({ dealId: 'deal-1', status: '  ' });
+    assert.equal(missingStatus.ok, false);
+
+    const multilineStatus = normalizeMuseDealUpdateDraftInput({ dealId: 'deal-1', status: '提案中\n不正改行' });
+    assert.equal(multilineStatus.ok, false);
+  });
+
+  it('includes dealId, status, and memo/note in buildSalesDataFromRaw deals output', () => {
+    const sales = buildSalesDataFromRaw({
+      companies: [{ id: 'comp-1', company_name: '株式会社テスト商事' }],
+      deals: [
+        {
+          id: 'deal-100',
+          company_id: 'comp-1',
+          proposal_plan_name: '業務仕組み化支援プラン',
+          total_amount: 980000,
+          proposal_status: '最終交渉',
+          status: '最終交渉',
+          memo: '契約書ドラフト確認中',
+          created_at: '2026-12-01T00:00:00Z',
+          updated_at: '2026-12-10T00:00:00Z',
+        },
+      ],
+    });
+
+    assert.equal(sales.deals.length, 1);
+    assert.equal(sales.deals[0].id, 'deal-100');
+    assert.equal(sales.deals[0].dealId, 'deal-100');
+    assert.equal(sales.deals[0].status, '最終交渉');
+    assert.equal(sales.deals[0].proposalStatus, '最終交渉');
+    assert.equal(sales.deals[0].memo, '契約書ドラフト確認中');
+    assert.equal(sales.deals[0].note, '契約書ドラフト確認中');
+  });
+
+  it('enforces auth scopes, queues deal_update drafts, executes on approval, and returns dealId/status on GET /api/muse/sales/deals', async () => {
+    const prevUrl = process.env.SUPABASE_URL;
+    const prevAnon = process.env.SUPABASE_ANON_KEY;
+    const prevFetch = globalThis.fetch;
+
+    process.env.SUPABASE_URL = 'https://example.supabase.co';
+    process.env.SUPABASE_ANON_KEY = 'anon-test-key';
+
+    const readKey = generateMuseApiKey('read').rawKey;
+    const writeKey = generateMuseApiKey('write').rawKey;
+    const ownerId = '11111111-1111-1111-1111-111111111111';
+    const queueId = '88888888-8888-8888-8888-888888888888';
+
+    let dealStatus = '提案中';
+    let dealNote: string | null = null;
+    let draftRpcBody: any = null;
+    let appliedCompleted = false;
+    let queueStatus: 'pending' | 'approved' | 'executing' | 'executed' = 'pending';
+
+    globalThis.fetch = (async (input: any, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : String(input?.url || '');
+      const method = String(init?.method || 'GET').toUpperCase();
+      const body = init?.body && typeof init.body === 'string' ? JSON.parse(init.body) : {};
+
+      if (url.includes('/auth/v1/user')) {
+        return new Response(JSON.stringify({ id: ownerId, email: 'owner@example.com' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (url.includes('/rest/v1/muse_approval_queue')) {
+        if (method === 'GET') {
+          return new Response(
+            JSON.stringify({
+              id: queueId,
+              owner_id: ownerId,
+              action_type: 'deal_update',
+              title: '商談ステータス更新案: deal-abc → 受注',
+              status: queueStatus,
+              draft_payload: {
+                dealId: 'deal-abc',
+                status: '受注',
+                note: '契約締結完了',
+                hasNote: true,
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (method === 'PATCH') {
+          queueStatus = body.status || 'approved';
+          return new Response(
+            JSON.stringify({
+              id: queueId,
+              owner_id: ownerId,
+              action_type: 'deal_update',
+              title: '商談ステータス更新案: deal-abc → 受注',
+              status: queueStatus,
+              draft_payload: {
+                dealId: 'deal-abc',
+                status: '受注',
+                note: '契約締結完了',
+                hasNote: true,
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+      }
+
+      if (url.includes('/rest/v1/muse_execution_logs')) {
+        return new Response('[]', { status: 201, headers: { 'Content-Type': 'application/json' } });
+      }
+
+      if (url.includes('/rest/v1/rpc/')) {
+        const fnName = url.split('/rest/v1/rpc/')[1]?.split('?')[0];
+        if (fnName === 'muse_api_create_draft') {
+          if (body.p_key_hash === hashMuseApiKey(readKey)) {
+            return new Response(
+              JSON.stringify({ message: 'MUSE_FORBIDDEN: write 用APIキーが必要です' }),
+              { status: 403, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          draftRpcBody = body;
+          return new Response(
+            JSON.stringify({
+              id: queueId,
+              owner_id: ownerId,
+              action_type: body.p_action_type,
+              title: body.p_title,
+              summary: body.p_summary,
+              target_ref: body.p_target_ref,
+              draft_payload: body.p_draft_payload,
+              status: 'pending',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+
+        if (fnName === 'muse_api_prepare_send_execution') {
+          return new Response(
+            JSON.stringify({
+              queue_item: {
+                id: queueId,
+                action_type: 'deal_update',
+                draft_payload: {
+                  dealId: 'deal-abc',
+                  status: '受注',
+                  note: '契約締結完了',
+                  hasNote: true,
+                },
+              },
+              kill_switch_paused: false,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+
+        if (fnName === 'muse_api_apply_and_complete') {
+          appliedCompleted = true;
+          dealStatus = '受注';
+          dealNote = '契約締結完了';
+          return new Response(
+            JSON.stringify({
+              id: queueId,
+              action_type: 'deal_update',
+              status: 'executed',
+              execution_result: {
+                dealId: 'deal-abc',
+                beforeStatus: '提案中',
+                afterStatus: '受注',
+                status: '受注',
+                note: '契約締結完了',
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+
+        if (fnName === 'muse_api_get_sales_data') {
+          return new Response(
+            JSON.stringify({
+              companies: [{ id: 'comp-1', company_name: 'サビカンパートナーズ' }],
+              deals: [
+                {
+                  id: 'deal-abc',
+                  company_id: 'comp-1',
+                  proposal_plan_name: '経営伴走プラン',
+                  total_amount: 1200000,
+                  proposal_status: dealStatus,
+                  status: dealStatus,
+                  memo: dealNote,
+                  created_at: '2026-12-01T00:00:00Z',
+                  updated_at: '2026-12-12T00:00:00Z',
+                },
+              ],
+              leads: [],
+              prospects: [],
+              contacts: [],
+              outbox_history: [],
+              automation_jobs: [],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+      }
+
+      return new Response(JSON.stringify({ error: `Unexpected fetch: ${method} ${url}` }), { status: 500 });
+    }) as typeof fetch;
+
+    const app = express();
+    app.use(express.json());
+    app.use(createMuseApiRouter());
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+
+    try {
+      const address = server.address() as { port: number };
+      const base = `http://127.0.0.1:${address.port}`;
+
+      // 1. 認証なしは401
+      const unauthRes = await originalFetch(prevFetch, `${base}/api/muse/drafts/deal-update`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dealId: 'deal-abc', status: '受注' }),
+      });
+      assert.equal(unauthRes.status, 401);
+
+      // 2. 読み取りキーで書き込みは403
+      const readRes = await originalFetch(prevFetch, `${base}/api/muse/drafts/deal-update`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-muse-api-key': readKey,
+        },
+        body: JSON.stringify({ dealId: 'deal-abc', status: '受注' }),
+      });
+      assert.equal(readRes.status, 403);
+
+      // 3. 入力不足は400
+      const badRes = await originalFetch(prevFetch, `${base}/api/muse/drafts/deal-update`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-muse-api-key': writeKey,
+        },
+        body: JSON.stringify({ dealId: 'deal-abc' }),
+      });
+      assert.equal(badRes.status, 400);
+
+      // 4. writeキーで下書き登録成功
+      const createRes = await originalFetch(prevFetch, `${base}/api/muse/drafts/deal-update`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-muse-api-key': writeKey,
+        },
+        body: JSON.stringify({ dealId: 'deal-abc', status: '受注', note: '契約締結完了' }),
+      });
+      assert.equal(createRes.status, 201);
+      const createdJson = (await createRes.json()) as any;
+      assert.equal(createdJson.queueItem.action_type, 'deal_update');
+      assert.equal(createdJson.queueItem.status, 'pending');
+      assert.equal(draftRpcBody?.p_action_type, 'deal_update');
+      assert.equal(draftRpcBody?.p_draft_payload?.dealId, 'deal-abc');
+      assert.equal(draftRpcBody?.p_draft_payload?.status, '受注');
+      assert.equal(draftRpcBody?.p_draft_payload?.note, '契約締結完了');
+
+      // 5. 人間が承認→実行
+      const approveRes = await originalFetch(prevFetch, `${base}/api/muse/queue/${queueId}/approve`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${makeFakeJwt('authenticated')}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ note: '承認OK', executeNow: true }),
+      });
+      assert.equal(approveRes.status, 200);
+      const approveJson = (await approveRes.json()) as any;
+      assert.equal(appliedCompleted, true);
+      assert.equal(approveJson.executed, true);
+      assert.equal(approveJson.queueItem.status, 'executed');
+      assert.equal(approveJson.queueItem.execution_result.afterStatus, '受注');
+
+      // 6. GET /api/muse/sales/deals で dealId と updated status を取得できること
+      const dealsRes = await originalFetch(prevFetch, `${base}/api/muse/sales/deals?status=${encodeURIComponent('受注')}`, {
+        headers: { 'x-muse-api-key': readKey },
+      });
+      assert.equal(dealsRes.status, 200);
+      const dealsJson = (await dealsRes.json()) as any;
+      assert.equal(dealsJson.total, 1);
+      assert.equal(dealsJson.deals[0].dealId, 'deal-abc');
+      assert.equal(dealsJson.deals[0].status, '受注');
+      assert.equal(dealsJson.deals[0].note, '契約締結完了');
+    } finally {
+      globalThis.fetch = prevFetch;
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      if (prevUrl === undefined) delete process.env.SUPABASE_URL;
+      else process.env.SUPABASE_URL = prevUrl;
+      if (prevAnon === undefined) delete process.env.SUPABASE_ANON_KEY;
+      else process.env.SUPABASE_ANON_KEY = prevAnon;
+    }
+  });
+
+  it('defines muse_deal_update_history, action_type check, and deal_update RPC handling in SQL migration', () => {
+    const sqlPath = path.resolve(process.cwd(), 'supabase/migrations/20261217000000_muse_deal_update_api.sql');
+    assert.equal(fs.existsSync(sqlPath), true);
+    const sql = fs.readFileSync(sqlPath, 'utf8');
+    assert.ok(sql.includes('CREATE TABLE IF NOT EXISTS public.muse_deal_update_history'));
+    assert.ok(sql.includes("'deal_update'"));
+    assert.ok(sql.includes('UPDATE public.deals'));
+    assert.ok(sql.includes('INSERT INTO public.muse_deal_update_history'));
+    assert.ok(sql.includes('muse_api_get_sales_data'));
+    assert.ok(sql.includes('muse_api_get_logs'));
+  });
+});
+
 
 
