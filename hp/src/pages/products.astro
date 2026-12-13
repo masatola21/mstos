@@ -4,7 +4,6 @@ import { getLiveArticles, type Article } from '../data/articles';
 import {
   BUSINESS_FLOW_STAGES,
   CATALOG_PRODUCTS,
-  FREE_DISTRIBUTION_RESOURCES,
   PRODUCT_GROUPS,
   type CatalogProduct,
 } from '../data/productsCatalog';
@@ -474,47 +473,7 @@ const productsByGroup = PRODUCT_GROUPS.map((group) => ({
     </div>
   </section>
 
-  <!-- 5. ページ末尾：資料請求枠（1回だけ） ＋ 最終CTA（3分無料診断） -->
-  <section id="free-resources" class="py-14 sm:py-20 bg-sand-100 border-b border-sand-200">
-    <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
-      <div class="flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div class="space-y-1">
-          <p class="text-xs font-bold text-brand-700">手元で整理したい方向け</p>
-          <h2 class="text-xl sm:text-2xl font-bold font-serif text-slate-900">
-            無料配布・実務資料
-          </h2>
-        </div>
-        <a
-          href="/materials/"
-          class="inline-flex items-center justify-center px-6 py-3 rounded-xl bg-brand-900 hover:bg-brand-800 text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0"
-        >
-          実務ガイド・資料を請求する →
-        </a>
-      </div>
-
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
-        {FREE_DISTRIBUTION_RESOURCES.map((item) => (
-          <div class="bg-white rounded-xl border border-sand-300 p-5 space-y-2">
-            <div class="flex items-center justify-between text-xs text-slate-500">
-              <span class="font-semibold text-brand-700">{item.category}</span>
-              <span>{item.format}</span>
-            </div>
-            <h3 class="text-sm font-bold font-serif text-slate-900 leading-snug">
-              {item.titleParts ? (
-                item.titleParts.map((part) => <span class="inline-block">{part}</span>)
-              ) : (
-                item.title
-              )}
-            </h3>
-            <p class="text-xs text-slate-600 leading-relaxed">
-              {item.description}
-            </p>
-          </div>
-        ))}
-      </div>
-    </div>
-  </section>
-
+  <!-- 5. 最終CTA（3分無料診断） -->
   <section class="py-14 sm:py-20 bg-brand-950 text-white">
     <div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-5">
       <h2 class="text-2xl sm:text-3xl font-bold font-serif text-white leading-snug">
