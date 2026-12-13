@@ -2229,6 +2229,26 @@ export function buildOperationsDataFromRaw(
       lastUpdatedAt: cu.last_updated_at || null,
     }));
 
+  const typeFilter = String(filters.type || 'all').trim().toLowerCase();
+  const isAllTypes = !typeFilter || typeFilter === 'all';
+  const includeContracts = isAllTypes || typeFilter === 'contract' || typeFilter === 'contracts';
+  const includeInvoices = isAllTypes || typeFilter === 'invoice' || typeFilter === 'invoices';
+  const includeRetainers =
+    isAllTypes ||
+    typeFilter === 'retainer' ||
+    typeFilter === 'retainers' ||
+    typeFilter === 'engagement' ||
+    typeFilter === 'engagements';
+  const includeMeetings =
+    isAllTypes ||
+    typeFilter === 'meeting' ||
+    typeFilter === 'meetings' ||
+    typeFilter === 'retainer' ||
+    typeFilter === 'retainers' ||
+    typeFilter === 'engagement' ||
+    typeFilter === 'engagements';
+  const includeCustomers = isAllTypes || typeFilter === 'customer' || typeFilter === 'customers';
+
   return {
     summary: {
       contractsCount: contracts.length,
@@ -2242,11 +2262,11 @@ export function buildOperationsDataFromRaw(
       meetingsCount: meetings.length,
       customersCount: customers.length,
     },
-    contracts,
-    invoices,
-    retainers,
-    meetings,
-    customers,
+    contracts: includeContracts ? contracts : [],
+    invoices: includeInvoices ? invoices : [],
+    retainers: includeRetainers ? retainers : [],
+    meetings: includeMeetings ? meetings : [],
+    customers: includeCustomers ? customers : [],
   };
 }
 

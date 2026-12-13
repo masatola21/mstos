@@ -9,8 +9,11 @@ import {
   buildDocumentDetailFromRaw,
   buildDocumentsListFromRaw,
   buildInboxItemsFromRaw,
+  buildOperationsDataFromRaw,
+  buildOsOutreachTemplatesCatalog,
   buildSalesDataFromRaw,
   buildSummaryFromRaw,
+  buildTasksDataFromRaw,
   computeElapsedInfo,
   extractMuseApiKeyFromHeaders,
   extractUserJwtFromHeaders,
@@ -18,11 +21,21 @@ import {
   generateMuseApiKey,
   hashMuseApiKey,
   inferScopeFromMuseKeyPrefix,
+  isMuseQueueStatusDeletable,
   normalizeMuseArticleDraftInput,
+  normalizeMuseContractDraftInput,
   normalizeMuseDealUpdateDraftInput,
   normalizeMuseDocumentDraftInput,
   normalizeMuseDocumentSendDraftInput,
+  normalizeMuseInboxTriageDraftInput,
+  normalizeMuseInvoiceDraftInput,
+  normalizeMusePersonalizedOutreachDraftInput,
+  normalizeMuseProspectCompanyDraftInput,
+  normalizeMuseQueueCleanupStatuses,
+  normalizeMuseRetainerDraftInput,
   normalizeMuseSupabaseUrl,
+  normalizeMuseTaskDraftInput,
+  renderPersonalizedOutreachFromOsTemplate,
 } from '../server/museHelpers.js';
 import { createMuseApiRouter } from '../server/museApiRouter.js';
 
@@ -1475,6 +1488,717 @@ describe('Muse Deal Pipeline Update API (POST /api/muse/drafts/deal-update & GET
     assert.ok(sql.includes('INSERT INTO public.muse_deal_update_history'));
     assert.ok(sql.includes('muse_api_get_sales_data'));
     assert.ok(sql.includes('muse_api_get_logs'));
+  });
+});
+
+describe('Muse Extended Domains & Queue Deletion/Cleanup', () => {
+  it('enforces draft-first vs confirmation for contracts/invoices/retainers and filters operations by type', () => {
+    // New contract defaults to draft and rejects signed without confirm: true
+    const newContractDraft = normalizeMuseContractDraftInput({
+      title: '顧問業務委託契約',
+      counterpartyName: 'テスト株式会社',
+      amount: 300000,
+    });
+    assert.equal(newContractDraft.ok, true);
+    if (newContractDraft.ok) {
+      assert.equal(newContractDraft.draft.status, 'draft');
+      assert.equal(newContractDraft.draft.requiresConfirmation, false);
+    }
+
+    const unconfirmedSigned = normalizeMuseContractDraftInput({
+      title: '即時確定テスト',
+      status: 'signed',
+    });
+    assert.equal(unconfirmedSigned.ok, false);
+
+    const confirmedUpdate = normalizeMuseContractDraftInput({
+      contractId: '11111111-1111-4111-8111-111111111111',
+      status: 'signed',
+    });
+    assert.equal(confirmedUpdate.ok, true);
+    if (confirmedUpdate.ok) {
+      assert.equal(confirmedUpdate.draft.operation, 'confirm');
+      assert.equal(confirmedUpdate.draft.requiresConfirmation, true);
+    }
+
+    // Invoice computes 10% tax and blocks issued without confirm: true on new create
+    const invoiceDraft = normalizeMuseInvoiceDraftInput({
+      title: '12月度顧問料',
+      amount: 200000,
+      dueDate: '2026-12-31',
+    });
+    assert.equal(invoiceDraft.ok, true);
+    if (invoiceDraft.ok) {
+      assert.equal(invoiceDraft.draft.status, 'draft');
+      assert.equal(invoiceDraft.draft.taxAmount, 20000);
+      assert.equal(invoiceDraft.draft.requiresConfirmation, false);
+    }
+
+    const invoiceConfirmDenied = normalizeMuseInvoiceDraftInput({
+      title: '12月度請求',
+      status: 'issued',
+    });
+    assert.equal(invoiceConfirmDenied.ok, false);
+
+    // Retainer defaults to planned and supports meeting notes
+    const retainerDraft = normalizeMuseRetainerDraftInput({
+      title: '伴走支援A社',
+      serviceType: 'implementation_support',
+      meeting: {
+        topic: '第1回定例',
+        decisions: '来週までにKPI確定',
+      },
+    });
+    assert.equal(retainerDraft.ok, true);
+    if (retainerDraft.ok) {
+      assert.equal(retainerDraft.draft.status, 'planned');
+      assert.equal(retainerDraft.draft.requiresConfirmation, false);
+      assert.equal(retainerDraft.draft.meeting?.topic, '第1回定例');
+    }
+
+    // buildOperationsDataFromRaw type filtering keeps summary counts while scoping arrays
+    const ops = buildOperationsDataFromRaw(
+      {
+        contracts: [{ id: 'c1', title: '契約1', status: 'draft', amount: 100000 }],
+        invoices: [{ id: 'i1', title: '請求1', status: 'issued', amount: 50000 }],
+        engagements: [{ id: 'e1', title: '顧問1', status: 'active' }],
+        meetings: [{ id: 'm1', engagement_id: 'e1', topic: '定例' }],
+        customers: [{ id: 'cu1', company_id: 'comp-1', contract_status: 'active' }],
+      },
+      { type: 'contract' },
+    );
+    assert.equal(ops.summary.contractsCount, 1);
+    assert.equal(ops.summary.invoicesCount, 1);
+    assert.equal(ops.contracts.length, 1);
+    assert.equal(ops.invoices.length, 0);
+    assert.equal(ops.retainers.length, 0);
+    assert.equal(ops.meetings.length, 0);
+    assert.equal(ops.customers.length, 0);
+  });
+
+  it('normalizes task, inbox triage, prospect registration, and personalized OS outreach templates', () => {
+    const taskRes = normalizeMuseTaskDraftInput({
+      title: '見積書の最終確認',
+      priority: 'high',
+      dueDate: '2026-12-20',
+      assigneeType: 'ai',
+    });
+    assert.equal(taskRes.ok, true);
+    if (taskRes.ok) {
+      assert.equal(taskRes.draft.operation, 'create');
+      assert.equal(taskRes.draft.status, 'waiting');
+      assert.equal(taskRes.draft.priority, 'high');
+    }
+
+    const tasksSummary = buildTasksDataFromRaw(
+      {
+        projects: [{ id: 'p1', name: '年末商戦プロジェクト', status: 'active', priority: 'high' }],
+        tasks: [
+          { id: 't1', project_id: 'p1', title: '資料作成', status: 'waiting', priority: 'high' },
+          { id: 't2', project_id: 'p1', title: '送付完了', status: 'completed', priority: 'low' },
+        ],
+      },
+      { status: 'waiting' },
+    );
+    assert.equal(tasksSummary.summaryCounts.total, 2);
+    assert.equal(tasksSummary.summaryCounts.waiting, 1);
+    assert.equal(tasksSummary.tasks.length, 1);
+    assert.equal(tasksSummary.tasks[0].projectName, '年末商戦プロジェクト');
+
+    const triageEmail = normalizeMuseInboxTriageDraftInput({
+      channel: 'email',
+      itemId: 'msg-123',
+      action: 'dismiss',
+      triageCategory: 'sales_inquiry',
+      memo: '担当へ引き継ぎ済み',
+    });
+    assert.equal(triageEmail.ok, true);
+    if (triageEmail.ok) {
+      assert.equal(triageEmail.draft.markRead, true);
+      assert.equal(triageEmail.draft.dismiss, true);
+      assert.equal(triageEmail.draft.status, 'resolved');
+    }
+
+    const badTriage = normalizeMuseInboxTriageDraftInput({
+      channel: 'forms',
+      itemId: 'sub-1',
+      status: 'invalid_status',
+    });
+    assert.equal(badTriage.ok, false);
+
+    const prospectRes = normalizeMuseProspectCompanyDraftInput({
+      companyName: '株式会社テスト建設',
+      industry: '建設業',
+      email: 'info@test-kensetsu.example.jp',
+      contactName: '佐藤 健',
+      aiScore: 88,
+    });
+    assert.equal(prospectRes.ok, true);
+    if (prospectRes.ok) {
+      assert.equal(prospectRes.draft.registerProspect, true);
+      assert.equal(prospectRes.draft.aiScore, 88);
+    }
+
+    const catalog = buildOsOutreachTemplatesCatalog();
+    assert.equal(catalog.templates.length, 7);
+    assert.equal(catalog.templates[0].templateKey, 'one_shot');
+
+    const outreachInput = normalizeMusePersonalizedOutreachDraftInput({
+      templateKey: 'one_shot',
+      companyId: 'comp-99',
+      openingHook: '貴社のDX推進記事を拝見しご連絡いたしました。',
+      customParagraph: '同業界で月次業務を35%削減した事例資料も同封可能です。',
+    });
+    assert.equal(outreachInput.ok, true);
+    if (outreachInput.ok) {
+      const rendered = renderPersonalizedOutreachFromOsTemplate({
+        input: outreachInput.input,
+        resolvedContext: {
+          companyId: 'comp-99',
+          companyName: 'ミライ製造株式会社',
+          contactName: '高橋 部長',
+          industry: '製造業',
+          email: 'takahashi@mirai.example.jp',
+          emailConsentStatus: 'unknown',
+        },
+      });
+      assert.equal(rendered.recipientEmail, 'takahashi@mirai.example.jp');
+      assert.ok(rendered.title.includes('ミライ製造株式会社'));
+      assert.ok(rendered.body.includes('高橋 部長 様'));
+      assert.ok(rendered.body.includes('製造業'));
+      assert.ok(rendered.body.includes('貴社のDX推進記事を拝見しご連絡いたしました。'));
+      assert.ok(rendered.body.includes('同業界で月次業務を35%削減した事例資料も同封可能です。'));
+      assert.equal(/\{\{[^}]+\}\}/.test(`${rendered.subject}\n${rendered.body}`), false);
+
+      const withoutContact = renderPersonalizedOutreachFromOsTemplate({
+        input: outreachInput.input,
+        resolvedContext: {
+          companyId: 'comp-99',
+          companyName: 'ミライ製造株式会社',
+          industry: '製造業',
+          email: 'info@mirai.example.jp',
+        },
+      });
+      assert.ok(withoutContact.body.includes('ミライ製造株式会社 ご担当者 様'));
+    }
+  });
+
+  it('validates deletable queue statuses and rejects pending/approved/executing in bulk cleanup helper', () => {
+    assert.equal(isMuseQueueStatusDeletable('executed'), true);
+    assert.equal(isMuseQueueStatusDeletable('failed'), true);
+    assert.equal(isMuseQueueStatusDeletable('rejected'), true);
+    assert.equal(isMuseQueueStatusDeletable('pending'), false);
+    assert.equal(isMuseQueueStatusDeletable('approved'), false);
+    assert.equal(isMuseQueueStatusDeletable('executing'), false);
+
+    const defCleanup = normalizeMuseQueueCleanupStatuses(undefined);
+    assert.equal(defCleanup.ok, true);
+    if (defCleanup.ok) {
+      assert.deepEqual(defCleanup.statuses, ['executed', 'failed', 'rejected']);
+    }
+
+    const partialCleanup = normalizeMuseQueueCleanupStatuses(['executed', 'rejected', 'executed']);
+    assert.equal(partialCleanup.ok, true);
+    if (partialCleanup.ok) {
+      assert.deepEqual(partialCleanup.statuses, ['executed', 'rejected']);
+    }
+
+    const forbiddenPending = normalizeMuseQueueCleanupStatuses(['pending', 'executed']);
+    assert.equal(forbiddenPending.ok, false);
+  });
+
+  it('serves extended Muse domain routes, personalized outreach approval+send, and enforces queue delete/cleanup rules', async () => {
+    const prevUrl = process.env.SUPABASE_URL;
+    const prevAnon = process.env.SUPABASE_ANON_KEY;
+    const prevResendKey = process.env.RESEND_API_KEY;
+    const prevResendFrom = process.env.RESEND_FROM_EMAIL;
+    const prevFetch = globalThis.fetch;
+
+    process.env.SUPABASE_URL = 'https://example.supabase.co';
+    process.env.SUPABASE_ANON_KEY = 'anon-test-key';
+    process.env.RESEND_API_KEY = 're_test_key';
+    process.env.RESEND_FROM_EMAIL = 'contact@mstcorp.info';
+
+    const readKey = generateMuseApiKey('read').rawKey;
+    const writeKey = generateMuseApiKey('write').rawKey;
+    const ownerId = '11111111-1111-1111-1111-111111111111';
+    const pendingId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const approvedId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const executedId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const failedId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const rejectedId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    const outreachQueueId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+    const prospectOptedOutId = '22222222-2222-4222-8222-222222222222';
+    const prospectActiveId = '33333333-3333-4333-8333-333333333333';
+
+    type QueueRow = {
+      id: string;
+      owner_id: string;
+      action_type: string;
+      title: string;
+      status: 'pending' | 'approved' | 'rejected' | 'executing' | 'executed' | 'failed';
+      draft_payload: Record<string, any>;
+    };
+
+    let queueRows: QueueRow[] = [
+      { id: pendingId, owner_id: ownerId, action_type: 'task_upsert', title: '承認待ちタスク', status: 'pending', draft_payload: {} },
+      { id: approvedId, owner_id: ownerId, action_type: 'contract_draft', title: '承認済み契約', status: 'approved', draft_payload: {} },
+      { id: executedId, owner_id: ownerId, action_type: 'inbox_triage', title: '実行済み振り分け', status: 'executed', draft_payload: {} },
+      { id: failedId, owner_id: ownerId, action_type: 'prospect_company_register', title: '失敗登録', status: 'failed', draft_payload: {} },
+      { id: rejectedId, owner_id: ownerId, action_type: 'invoice_draft', title: '却下請求', status: 'rejected', draft_payload: {} },
+    ];
+    const logInserts: any[] = [];
+    const resendPayloads: any[] = [];
+    let sendArtifactsCalled = false;
+
+    globalThis.fetch = (async (input: any, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : String(input?.url || '');
+      const method = String(init?.method || 'GET').toUpperCase();
+      const body = init?.body && typeof init.body === 'string' ? JSON.parse(init.body) : {};
+
+      if (url === 'https://api.resend.com/emails') {
+        resendPayloads.push(body);
+        return new Response(JSON.stringify({ id: 're_msg_outreach_1' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (url.includes('/auth/v1/user')) {
+        return new Response(JSON.stringify({ id: ownerId, email: 'owner@example.com' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (url.includes('/rest/v1/muse_execution_logs')) {
+        logInserts.push(body);
+        return new Response('[]', { status: 201, headers: { 'Content-Type': 'application/json' } });
+      }
+
+      if (url.includes('/rest/v1/muse_approval_queue')) {
+        const parsedUrl = new URL(url);
+        const idParam = parsedUrl.searchParams.get('id');
+        const statusParam = parsedUrl.searchParams.get('status');
+        const targetId = idParam?.startsWith('eq.') ? idParam.slice(3) : null;
+
+        if (method === 'GET' && targetId) {
+          const found = queueRows.find((r) => r.id === targetId) || null;
+          return new Response(JSON.stringify(found), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (method === 'PATCH' && targetId) {
+          const idx = queueRows.findIndex((r) => r.id === targetId);
+          if (idx >= 0) {
+            queueRows[idx] = { ...queueRows[idx], ...body };
+          }
+          return new Response(JSON.stringify(queueRows[idx] || null), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (method === 'DELETE') {
+          let allowedStatuses: string[] | null = null;
+          if (statusParam?.startsWith('in.(') && statusParam.endsWith(')')) {
+            allowedStatuses = statusParam
+              .slice(4, -1)
+              .split(',')
+              .map((s) => s.replace(/^"+|"+$/g, '').trim());
+          }
+          const matched = queueRows.filter((r) => {
+            if (targetId && r.id !== targetId) return false;
+            if (allowedStatuses && !allowedStatuses.includes(r.status)) return false;
+            return true;
+          });
+          const matchedIds = new Set(matched.map((m) => m.id));
+          queueRows = queueRows.filter((r) => !matchedIds.has(r.id));
+          if (targetId) {
+            return new Response(JSON.stringify(matched[0] || null), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+          return new Response(JSON.stringify(matched), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+      }
+
+      if (url.includes('/rest/v1/rpc/')) {
+        const fnName = url.split('/rest/v1/rpc/')[1]?.split('?')[0];
+
+        if (fnName === 'muse_api_get_operations') {
+          return new Response(
+            JSON.stringify({
+              contracts: [{ id: 'c1', title: '顧問契約A', status: 'draft', amount: 150000 }],
+              invoices: [{ id: 'i1', title: '請求書A', status: 'draft', amount: 150000 }],
+              engagements: [{ id: 'e1', title: '伴走支援A', status: 'planned' }],
+              meetings: [],
+              customers: [],
+              companies: [],
+              contacts: [],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+
+        if (fnName === 'muse_api_get_tasks') {
+          return new Response(
+            JSON.stringify({
+              projects: [{ id: 'proj-1', name: '集客強化', status: 'active', priority: 'high' }],
+              tasks: [{ id: 'task-1', project_id: 'proj-1', title: 'LP改修', status: 'waiting', priority: 'high' }],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+
+        if (fnName === 'muse_api_get_outreach_templates') {
+          return new Response(
+            JSON.stringify({
+              scenarios: [],
+              forms: [{ id: 'f1', name: '経営診断', public_slug: 'keiei-check', form_type: 'diagnosis' }],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+
+        if (fnName === 'muse_api_resolve_outreach_context') {
+          const isOptedOut = body.p_prospect_id === prospectOptedOutId;
+          return new Response(
+            JSON.stringify({
+              prospect: {
+                id: body.p_prospect_id,
+                email: isOptedOut ? 'stop@example.jp' : 'ceo@growth.example.jp',
+                contact_person: '鈴木 代表',
+                opted_out: isOptedOut,
+              },
+              company: {
+                id: 'comp-growth',
+                company_name: 'グローステック株式会社',
+                industry: 'IT・SaaS',
+              },
+              contact: {
+                id: '44444444-4444-4444-8444-444444444444',
+                full_name: '鈴木 代表',
+                email: isOptedOut ? 'stop@example.jp' : 'ceo@growth.example.jp',
+                email_consent_status: isOptedOut ? 'opted_out' : 'opted_in',
+              },
+              scenarios: [],
+              default_diagnostic_url: 'https://corp.mstcorp.info/f/keiei-check',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+
+        if (fnName === 'muse_api_create_draft') {
+          if (body.p_key_hash === hashMuseApiKey(readKey)) {
+            return new Response(
+              JSON.stringify({ message: 'MUSE_FORBIDDEN: write 用APIキーが必要です' }),
+              { status: 403, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          const createdId =
+            body.p_action_type === 'personalized_sales_outreach'
+              ? outreachQueueId
+              : '99999999-9999-4999-8999-999999999999';
+          const newRow: QueueRow = {
+            id: createdId,
+            owner_id: ownerId,
+            action_type: body.p_action_type,
+            title: body.p_title,
+            status: 'pending',
+            draft_payload: body.p_draft_payload || {},
+          };
+          queueRows.push(newRow);
+          return new Response(JSON.stringify(newRow), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+
+        if (fnName === 'muse_api_prepare_send_execution') {
+          const item = queueRows.find((r) => r.id === body.p_queue_id);
+          return new Response(
+            JSON.stringify({
+              queue_item: item,
+              kill_switch_paused: false,
+              email_settings: { senderName: 'MSTテスト', senderEmail: 'contact@mstcorp.info' },
+              recipients: [
+                {
+                  prospectId: prospectActiveId,
+                  companyId: 'comp-growth',
+                  contactId: '44444444-4444-4444-8444-444444444444',
+                  email: 'ceo@growth.example.jp',
+                  emailConsentStatus: 'opted_in',
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+
+        if (fnName === 'muse_api_record_send_artifacts') {
+          sendArtifactsCalled = true;
+          return new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+
+        if (fnName === 'muse_api_apply_and_complete') {
+          const idx = queueRows.findIndex((r) => r.id === body.p_queue_id);
+          if (idx >= 0) queueRows[idx].status = 'executed';
+          return new Response(
+            JSON.stringify({
+              ...queueRows[idx],
+              status: 'executed',
+              execution_result: body.p_external_result || {},
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+
+        if (fnName === 'muse_api_delete_queue_item') {
+          if (body.p_key_hash === hashMuseApiKey(readKey)) {
+            return new Response(
+              JSON.stringify({ message: 'MUSE_FORBIDDEN: write 用APIキーが必要です' }),
+              { status: 403, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          const target = queueRows.find((r) => r.id === body.p_queue_id);
+          if (!target) {
+            return new Response(JSON.stringify({ message: 'MUSE_NOT_FOUND: 見つかりません' }), {
+              status: 404,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+          if (!isMuseQueueStatusDeletable(target.status)) {
+            return new Response(
+              JSON.stringify({ message: 'MUSE_NOT_APPROVED: 承認待ちの項目は削除できません' }),
+              { status: 409, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          queueRows = queueRows.filter((r) => r.id !== target.id);
+          return new Response(
+            JSON.stringify({ deletedId: target.id, status: target.status, title: target.title }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+
+        if (fnName === 'muse_api_cleanup_queue') {
+          const statuses: string[] = Array.isArray(body.p_statuses)
+            ? body.p_statuses
+            : ['executed', 'failed', 'rejected'];
+          const deleted = queueRows.filter((r) => statuses.includes(r.status));
+          const deletedIds = deleted.map((d) => d.id);
+          queueRows = queueRows.filter((r) => !statuses.includes(r.status));
+          return new Response(
+            JSON.stringify({ deletedCount: deleted.length, deletedIds, statuses }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+      }
+
+      return new Response(JSON.stringify({ error: `Unexpected fetch: ${method} ${url}` }), { status: 500 });
+    }) as typeof fetch;
+
+    const app = express();
+    app.use(express.json());
+    app.use(createMuseApiRouter());
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+
+    try {
+      const address = server.address() as { port: number };
+      const base = `http://127.0.0.1:${address.port}`;
+
+      // 1. Read endpoints
+      const opsRes = await originalFetch(prevFetch, `${base}/api/muse/operations?type=contract`, {
+        headers: { 'x-muse-api-key': readKey },
+      });
+      assert.equal(opsRes.status, 200);
+      const opsJson = (await opsRes.json()) as any;
+      assert.equal(opsJson.contracts.length, 1);
+      assert.equal(opsJson.invoices.length, 0);
+      assert.equal(opsJson.summary.invoicesCount, 1);
+
+      const tasksRes = await originalFetch(prevFetch, `${base}/api/muse/tasks`, {
+        headers: { 'x-muse-api-key': readKey },
+      });
+      assert.equal(tasksRes.status, 200);
+      const tasksJson = (await tasksRes.json()) as any;
+      assert.equal(tasksJson.tasks.length, 1);
+
+      const tplRes = await originalFetch(prevFetch, `${base}/api/muse/sales/outreach-templates`, {
+        headers: { 'x-muse-api-key': readKey },
+      });
+      assert.equal(tplRes.status, 200);
+      const tplJson = (await tplRes.json()) as any;
+      assert.equal(tplJson.templates.length, 7);
+
+      // 2. Draft routes reject readKey and accept writeKey
+      for (const [endpoint, payload] of [
+        ['/api/muse/drafts/contract', { title: '新規契約ドラフト' }],
+        ['/api/muse/drafts/invoice', { title: '新規請求ドラフト', amount: 100000 }],
+        ['/api/muse/drafts/retainer', { title: '新規顧問ドラフト' }],
+        ['/api/muse/drafts/task', { title: '新規タスク案' }],
+        ['/api/muse/drafts/inbox-triage', { channel: 'line', itemId: 'U1234', action: 'dismiss' }],
+        ['/api/muse/drafts/prospect-company', { companyName: '株式会社テスト見込み' }],
+      ] as const) {
+        const forbidden = await originalFetch(prevFetch, `${base}${endpoint}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-muse-api-key': readKey },
+          body: JSON.stringify(payload),
+        });
+        assert.equal(forbidden.status, 403);
+
+        const created = await originalFetch(prevFetch, `${base}${endpoint}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-muse-api-key': writeKey },
+          body: JSON.stringify(payload),
+        });
+        assert.equal(created.status, 201);
+        const createdJson = (await created.json()) as any;
+        assert.equal(createdJson.queueItem.status, 'pending');
+      }
+
+      // 3. Personalized sales outreach rejects opted_out, queues active prospect, and sends via Resend on approval
+      const optOutRes = await originalFetch(prevFetch, `${base}/api/muse/drafts/personalized-outreach`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-muse-api-key': writeKey },
+        body: JSON.stringify({ templateKey: 'one_shot', prospectId: prospectOptedOutId }),
+      });
+      assert.equal(optOutRes.status, 400);
+
+      const outreachCreateRes = await originalFetch(prevFetch, `${base}/api/muse/drafts/personalized-outreach`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-muse-api-key': writeKey },
+        body: JSON.stringify({
+          templateKey: 'one_shot',
+          prospectId: prospectActiveId,
+          openingHook: 'SaaS業界での急成長を拝見いたしました。',
+        }),
+      });
+      assert.equal(outreachCreateRes.status, 201);
+
+      const approveOutreachRes = await originalFetch(
+        prevFetch,
+        `${base}/api/muse/queue/${outreachQueueId}/approve`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${makeFakeJwt('authenticated')}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ executeNow: true }),
+        },
+      );
+      assert.equal(approveOutreachRes.status, 200);
+      assert.equal(resendPayloads.length, 1);
+      assert.equal(resendPayloads[0].to[0], 'ceo@growth.example.jp');
+      assert.equal(sendArtifactsCalled, true);
+
+      // 4. Queue deletion & bulk cleanup protections
+      const unauthDelRes = await originalFetch(prevFetch, `${base}/api/muse/queue/${executedId}`, {
+        method: 'DELETE',
+      });
+      assert.equal(unauthDelRes.status, 401);
+
+      const readKeyDelRes = await originalFetch(prevFetch, `${base}/api/muse/queue/${executedId}`, {
+        method: 'DELETE',
+        headers: { 'x-muse-api-key': readKey },
+      });
+      assert.equal(readKeyDelRes.status, 403);
+
+      // Pending & approved items must NOT be deletable (409)
+      const pendingDelRes = await originalFetch(prevFetch, `${base}/api/muse/queue/${pendingId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${makeFakeJwt('authenticated')}` },
+      });
+      assert.equal(pendingDelRes.status, 409);
+
+      const approvedDelRes = await originalFetch(prevFetch, `${base}/api/muse/queue/${approvedId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${makeFakeJwt('authenticated')}` },
+      });
+      assert.equal(approvedDelRes.status, 409);
+
+      // Single delete of executed item succeeds (OS user JWT)
+      const singleDelRes = await originalFetch(prevFetch, `${base}/api/muse/queue/${executedId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${makeFakeJwt('authenticated')}` },
+      });
+      assert.equal(singleDelRes.status, 200);
+      const singleDelJson = (await singleDelRes.json()) as any;
+      assert.equal(singleDelJson.deletedId, executedId);
+
+      // Bulk cleanup rejects pending status (400)
+      const badBulkRes = await originalFetch(prevFetch, `${base}/api/muse/queue/cleanup`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${makeFakeJwt('authenticated')}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ statuses: ['pending', 'failed'] }),
+      });
+      assert.equal(badBulkRes.status, 400);
+
+      // Bulk cleanup deletes remaining failed/rejected/executed items while keeping pending/approved
+      const bulkRes = await originalFetch(prevFetch, `${base}/api/muse/queue/cleanup`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${makeFakeJwt('authenticated')}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ statuses: ['executed', 'failed', 'rejected'] }),
+      });
+      assert.equal(bulkRes.status, 200);
+      const bulkJson = (await bulkRes.json()) as any;
+      assert.ok(bulkJson.deletedCount >= 3); // outreachQueueId (executed), failedId, rejectedId
+      assert.ok(queueRows.some((r) => r.id === pendingId));
+      assert.ok(queueRows.some((r) => r.id === approvedId));
+      assert.ok(logInserts.some((l) => l.operation === 'queue_deleted'));
+      assert.ok(logInserts.some((l) => l.operation === 'queue_bulk_deleted'));
+    } finally {
+      globalThis.fetch = prevFetch;
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      if (prevUrl === undefined) delete process.env.SUPABASE_URL;
+      else process.env.SUPABASE_URL = prevUrl;
+      if (prevAnon === undefined) delete process.env.SUPABASE_ANON_KEY;
+      else process.env.SUPABASE_ANON_KEY = prevAnon;
+      if (prevResendKey === undefined) delete process.env.RESEND_API_KEY;
+      else process.env.RESEND_API_KEY = prevResendKey;
+      if (prevResendFrom === undefined) delete process.env.RESEND_FROM_EMAIL;
+      else process.env.RESEND_FROM_EMAIL = prevResendFrom;
+    }
+  });
+
+  it('defines extended action types, RPCs, triage columns, and queue cleanup RPCs in SQL migration', () => {
+    const sqlPath = path.resolve(process.cwd(), 'supabase/migrations/20261218000000_muse_extended_operations_api.sql');
+    assert.equal(fs.existsSync(sqlPath), true);
+    const sql = fs.readFileSync(sqlPath, 'utf8');
+    for (const token of [
+      "'contract_draft'",
+      "'invoice_draft'",
+      "'retainer_draft'",
+      "'task_upsert'",
+      "'inbox_triage'",
+      "'prospect_company_register'",
+      "'personalized_sales_outreach'",
+      'triage_category',
+      'triage_status',
+      'muse_api_get_operations',
+      'muse_api_get_tasks',
+      'muse_api_get_outreach_templates',
+      'muse_api_resolve_outreach_context',
+      'muse_api_delete_queue_item',
+      'muse_api_cleanup_queue',
+    ]) {
+      assert.ok(sql.includes(token), `Missing ${token} in 20261218000000_muse_extended_operations_api.sql`);
+    }
   });
 });
 

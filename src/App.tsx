@@ -3757,7 +3757,9 @@ function AppContent() {
                 user &&
                 (actionType === 'automation_rule_change' ||
                   actionType === 'knowledge_create' ||
-                  actionType === 'knowledge_update')
+                  actionType === 'knowledge_update' ||
+                  actionType === 'task_upsert' ||
+                  actionType === 'article_publish')
               ) {
                 void reloadWorkspaceFromCloudPurely(user.id)
                   .then((data) => hydrateWorkspaceState(data))

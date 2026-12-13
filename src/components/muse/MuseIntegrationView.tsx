@@ -33,6 +33,18 @@ interface MuseApiKeyRow {
   replaced_by_id: string | null;
 }
 
+type QueueDeleteModalState =
+  | { mode: 'single'; item: MuseQueueItem }
+  | { mode: 'bulk'; statuses: Record<'executed' | 'failed' | 'rejected', boolean> };
+
+type DeletableQueueStatus = 'executed' | 'failed' | 'rejected';
+
+const DELETABLE_QUEUE_STATUSES: DeletableQueueStatus[] = ['executed', 'failed', 'rejected'];
+
+function isQueueItemDeletable(status: MuseQueueItem['status']): status is DeletableQueueStatus {
+  return status === 'executed' || status === 'failed' || status === 'rejected';
+}
+
 interface MuseQueueItem {
   id: string;
   action_type:
@@ -44,7 +56,14 @@ interface MuseQueueItem {
     | 'knowledge_update'
     | 'document_create'
     | 'document_send'
-    | 'deal_update';
+    | 'deal_update'
+    | 'contract_draft'
+    | 'invoice_draft'
+    | 'retainer_draft'
+    | 'task_upsert'
+    | 'inbox_triage'
+    | 'prospect_company_register'
+    | 'personalized_sales_outreach';
   title: string;
   summary: string;
   target_ref: Record<string, any>;
@@ -112,6 +131,15 @@ const ACTION_TYPE_LABEL: Record<string, string> = {
   document_create: '重要書類作成・確定',
   document_send: '重要書類メール送信',
   deal_update: '商談ステータス更新',
+  contract_draft: '契約下書き・確定',
+  invoice_draft: '請求下書き・確定',
+  retainer_draft: '顧問支援下書き・確定',
+  task_upsert: 'タスク作成・更新',
+  inbox_triage: '受信トレイ振り分け',
+  prospect_company_register: '見込み企業登録',
+  personalized_sales_outreach: '個別化営業メール',
+  queue_cleanup: '承認キュー整理',
+  api_key: 'APIキー管理',
 };
 
 const QUEUE_STATUS_META: Record<
@@ -158,6 +186,8 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
   const [queueFilter, setQueueFilter] = useState<QueueFilterStatus>('all');
   const [noteByItem, setNoteByItem] = useState<Record<string, string>>({});
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
+  const [deleteModal, setDeleteModal] = useState<QueueDeleteModalState | null>(null);
+  const [deletingQueue, setDeletingQueue] = useState(false);
 
   // Keys state
   const [keys, setKeys] = useState<MuseApiKeyRow[]>([]);
@@ -254,10 +284,33 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
     void loadAll();
   }, [loadAll]);
 
+  useEffect(() => {
+    if (!deleteModal) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !deletingQueue) {
+        setDeleteModal(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [deleteModal, deletingQueue]);
+
   const pendingCount = useMemo(
     () => queueItems.filter((i) => i.status === 'pending').length,
     [queueItems],
   );
+
+  const deletableCounts = useMemo(
+    () => ({
+      executed: queueItems.filter((i) => i.status === 'executed').length,
+      failed: queueItems.filter((i) => i.status === 'failed').length,
+      rejected: queueItems.filter((i) => i.status === 'rejected').length,
+    }),
+    [queueItems],
+  );
+
+  const totalDeletableCount =
+    deletableCounts.executed + deletableCounts.failed + deletableCounts.rejected;
 
   const filteredQueueItems = useMemo(() => {
     if (queueFilter === 'all') return queueItems;
@@ -396,7 +449,13 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
       );
       if (executeNow) {
         window.dispatchEvent(new Event('mst:crm-data-changed'));
-        if (item.action_type === 'document_create' || item.action_type === 'document_send') {
+        if (
+          item.action_type === 'document_create' ||
+          item.action_type === 'document_send' ||
+          item.action_type === 'contract_draft' ||
+          item.action_type === 'invoice_draft' ||
+          item.action_type === 'retainer_draft'
+        ) {
           window.dispatchEvent(new CustomEvent('mst:documents-changed'));
         }
         onKnowledgeOrRuleApplied?.(item.action_type);
@@ -446,7 +505,13 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
       if (!res.ok) throw new Error(json.error || '実行処理に失敗しました。');
       setSuccessMsg(`「${item.title}」を実行しました。`);
       window.dispatchEvent(new Event('mst:crm-data-changed'));
-      if (item.action_type === 'document_create' || item.action_type === 'document_send') {
+      if (
+        item.action_type === 'document_create' ||
+        item.action_type === 'document_send' ||
+        item.action_type === 'contract_draft' ||
+        item.action_type === 'invoice_draft' ||
+        item.action_type === 'retainer_draft'
+      ) {
         window.dispatchEvent(new CustomEvent('mst:documents-changed'));
       }
       onKnowledgeOrRuleApplied?.(item.action_type);
@@ -456,6 +521,69 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
       await loadAll();
     } finally {
       setBusyItemId(null);
+    }
+  };
+
+  const openSingleDeleteDialog = (item: MuseQueueItem) => {
+    if (!isQueueItemDeletable(item.status)) return;
+    setDeleteModal({ mode: 'single', item });
+  };
+
+  const openBulkCleanupDialog = () => {
+    if (totalDeletableCount === 0) return;
+    setDeleteModal({
+      mode: 'bulk',
+      statuses: {
+        executed: deletableCounts.executed > 0,
+        failed: deletableCounts.failed > 0,
+        rejected: deletableCounts.rejected > 0,
+      },
+    });
+  };
+
+  const handleConfirmQueueDelete = async () => {
+    if (!deleteModal || deletingQueue) return;
+    setDeletingQueue(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const headers = await getAuthHeaders();
+      if (deleteModal.mode === 'single') {
+        const target = deleteModal.item;
+        const res = await fetch(`/api/muse/queue/${encodeURIComponent(target.id)}`, {
+          method: 'DELETE',
+          headers,
+        });
+        if (!res.ok) {
+          throw new Error(await readMuseApiError(res, 'キュー項目の削除に失敗しました。'));
+        }
+        setDeleteModal(null);
+        setSuccessMsg(`「${target.title}」を承認キューから削除しました。`);
+        await loadAll();
+      } else {
+        const selectedStatuses = DELETABLE_QUEUE_STATUSES.filter((s) => deleteModal.statuses[s]);
+        if (selectedStatuses.length === 0) {
+          setDeletingQueue(false);
+          return;
+        }
+        const res = await fetch('/api/muse/queue/cleanup', {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ statuses: selectedStatuses }),
+        });
+        if (!res.ok) {
+          throw new Error(await readMuseApiError(res, '承認キューの一括削除に失敗しました。'));
+        }
+        const json = await res.json().catch(() => ({}));
+        const count = Number(json.deletedCount || 0);
+        setDeleteModal(null);
+        setSuccessMsg(`承認キューの履歴項目を ${count}件 削除しました。`);
+        await loadAll();
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || '削除処理に失敗しました。');
+    } finally {
+      setDeletingQueue(false);
     }
   };
 
@@ -628,14 +756,26 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                 </button>
               ))}
             </div>
-            <span className="text-xs text-slate-500 font-mono tabular-nums">
-              表示 {filteredQueueItems.length}件 / 全 {queueItems.length}件
-            </span>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="text-xs text-slate-500 font-mono tabular-nums">
+                表示 {filteredQueueItems.length}件 / 全 {queueItems.length}件
+              </span>
+              <button
+                type="button"
+                onClick={openBulkCleanupDialog}
+                disabled={totalDeletableCount === 0 || deletingQueue || busyItemId !== null}
+                title="実行済み・実行失敗・却下の項目をまとめて削除します（承認待ちは削除不可）"
+                className="inline-flex items-center gap-1.5 rounded-md border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                一括削除・整理 ({totalDeletableCount}件)
+              </button>
+            </div>
           </div>
 
           {filteredQueueItems.length === 0 ? (
             <div className="rounded-lg border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
-              該当する承認キューアイテムはありません。Museからの書き込み提案（返信案・営業アプローチ・重要書類の作成/送信・ルール変更・記事・ナレッジ）がここに登録されます。
+              該当する承認キューアイテムはありません。Museからの書き込み提案（返信案・個別化営業・契約/請求/顧問支援・タスク・受信振り分け・見込み企業・ルール変更・記事・ナレッジ）がここに登録されます。
             </div>
           ) : (
             <div className="space-y-3">
@@ -729,6 +869,17 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                               却下へ変更
                             </button>
                           </>
+                        )}
+                        {isQueueItemDeletable(item.status) && (
+                          <button
+                            type="button"
+                            disabled={isBusy || deletingQueue}
+                            onClick={() => openSingleDeleteDialog(item)}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            削除
+                          </button>
                         )}
                       </div>
                     </div>
@@ -1043,6 +1194,295 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                             {String(payload.note)}
                           </pre>
                         )}
+                      </div>
+                    )}
+
+                    {item.action_type === 'contract_draft' && (
+                      <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
+                        {payload.requiresConfirmation && (
+                          <div className="rounded border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900">
+                            確定承認が必要: OS承認・実行により契約ステータスが「{String(payload.status || 'signed')}」へ確定更新されます
+                          </div>
+                        )}
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-slate-600">
+                          <span>
+                            契約名: <strong className="text-slate-900">{String(payload.title || '—')}</strong>
+                          </span>
+                          {payload.counterpartyName && (
+                            <span>
+                              相手先: <strong className="text-slate-900">{String(payload.counterpartyName)}</strong>
+                            </span>
+                          )}
+                          <span>
+                            種別: <strong className="font-mono text-slate-900">{String(payload.contractType || 'service_agreement')}</strong>
+                          </span>
+                          <span>
+                            ステータス: <strong className="font-mono text-emerald-700">{String(payload.status || 'draft')}</strong>
+                          </span>
+                          {payload.amount !== null && payload.amount !== undefined && (
+                            <span className="font-mono tabular-nums">
+                              金額: <strong className="text-slate-900">¥{Number(payload.amount).toLocaleString()}</strong>
+                            </span>
+                          )}
+                          {(payload.startDate || payload.endDate) && (
+                            <span className="font-mono tabular-nums">
+                              期間: <strong className="text-slate-900">{payload.startDate || '—'} 〜 {payload.endDate || '—'}</strong>
+                            </span>
+                          )}
+                        </div>
+                        {payload.notes && (
+                          <pre className="whitespace-pre-wrap font-sans text-xs text-slate-800 bg-white border border-slate-200 rounded p-2.5 max-h-36 overflow-y-auto">
+                            {String(payload.notes)}
+                          </pre>
+                        )}
+                      </div>
+                    )}
+
+                    {item.action_type === 'invoice_draft' && (
+                      <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
+                        {payload.requiresConfirmation && (
+                          <div className="rounded border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900">
+                            確定承認が必要: OS承認・実行により請求ステータスが「{String(payload.status || 'issued')}」へ確定更新されます
+                          </div>
+                        )}
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-slate-600">
+                          {payload.invoiceNumber && (
+                            <span className="font-mono">
+                              請求番号: <strong className="text-slate-900">{String(payload.invoiceNumber)}</strong>
+                            </span>
+                          )}
+                          <span>
+                            件名: <strong className="text-slate-900">{String(payload.title || '—')}</strong>
+                          </span>
+                          {payload.recipientName && (
+                            <span>
+                              請求先: <strong className="text-slate-900">{String(payload.recipientName)}</strong>
+                            </span>
+                          )}
+                          <span>
+                            ステータス: <strong className="font-mono text-emerald-700">{String(payload.status || 'draft')}</strong>
+                          </span>
+                          {payload.amount !== null && payload.amount !== undefined && (
+                            <span className="font-mono tabular-nums">
+                              金額（税抜/税込）:{' '}
+                              <strong className="text-slate-900">
+                                ¥{Number(payload.amount).toLocaleString()} / ¥{(Number(payload.amount) + Number(payload.taxAmount || 0)).toLocaleString()}
+                              </strong>
+                            </span>
+                          )}
+                          {payload.issueDate && (
+                            <span className="font-mono">発行日: {String(payload.issueDate)}</span>
+                          )}
+                          {payload.dueDate && (
+                            <span className="font-mono">支払期限: {String(payload.dueDate)}</span>
+                          )}
+                        </div>
+                        {payload.notes && (
+                          <pre className="whitespace-pre-wrap font-sans text-xs text-slate-800 bg-white border border-slate-200 rounded p-2.5 max-h-36 overflow-y-auto">
+                            {String(payload.notes)}
+                          </pre>
+                        )}
+                      </div>
+                    )}
+
+                    {item.action_type === 'retainer_draft' && (
+                      <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
+                        {payload.requiresConfirmation && (
+                          <div className="rounded border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900">
+                            確定承認が必要: OS承認・実行により顧問支援ステータスが「{String(payload.status || 'active')}」へ確定更新されます
+                          </div>
+                        )}
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-slate-600">
+                          <span>
+                            支援形態:{' '}
+                            <strong className="text-slate-900">
+                              {payload.serviceType === 'implementation_support' ? '伴走・導入支援' : '顧問契約'}
+                            </strong>
+                          </span>
+                          <span>
+                            案件名: <strong className="text-slate-900">{String(payload.title || '—')}</strong>
+                          </span>
+                          <span>
+                            ステータス: <strong className="font-mono text-emerald-700">{String(payload.status || 'planned')}</strong>
+                          </span>
+                          {payload.nextMeetingAt && (
+                            <span className="font-mono">次回MTG: {String(payload.nextMeetingAt)}</span>
+                          )}
+                        </div>
+                        {payload.meeting && typeof payload.meeting === 'object' && (
+                          <div className="rounded border border-slate-200 bg-white p-2.5 space-y-1 text-[11px] text-slate-700">
+                            <div className="font-semibold text-slate-900">
+                              議事記録案: {String(payload.meeting.topic || '')}
+                            </div>
+                            {payload.meeting.decisions && <div>決定事項: {String(payload.meeting.decisions)}</div>}
+                            {payload.meeting.clientHomework && <div>先方宿題: {String(payload.meeting.clientHomework)}</div>}
+                            {payload.meeting.mstHomework && <div>自社宿題: {String(payload.meeting.mstHomework)}</div>}
+                          </div>
+                        )}
+                        {payload.notes && (
+                          <pre className="whitespace-pre-wrap font-sans text-xs text-slate-800 bg-white border border-slate-200 rounded p-2.5 max-h-36 overflow-y-auto">
+                            {String(payload.notes)}
+                          </pre>
+                        )}
+                      </div>
+                    )}
+
+                    {item.action_type === 'task_upsert' && (
+                      <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-slate-600">
+                          <span>
+                            操作: <strong className="text-slate-900">{payload.operation === 'update' ? '既存タスク更新' : '新規タスク作成'}</strong>
+                          </span>
+                          <span>
+                            タイトル: <strong className="text-slate-900">{String(payload.title || payload.taskId || '—')}</strong>
+                          </span>
+                          {payload.status && (
+                            <span>
+                              ステータス: <strong className="font-mono text-emerald-700">{String(payload.status)}</strong>
+                            </span>
+                          )}
+                          {payload.priority && (
+                            <span>
+                              優先度: <strong className="font-mono text-slate-900">{String(payload.priority)}</strong>
+                            </span>
+                          )}
+                          {payload.dueDate && (
+                            <span className="font-mono">期限: {String(payload.dueDate)}</span>
+                          )}
+                          {payload.assigneeType && (
+                            <span className="font-mono">担当: {String(payload.assigneeType)}</span>
+                          )}
+                          {payload.workArea && (
+                            <span>領域: <strong className="text-slate-900">{String(payload.workArea)}</strong></span>
+                          )}
+                        </div>
+                        {(payload.description || payload.completionCriteria || payload.resultNotes) && (
+                          <div className="rounded border border-slate-200 bg-white p-2.5 space-y-1 text-[11px] text-slate-700">
+                            {payload.description && (
+                              <div className="whitespace-pre-wrap text-slate-800">{String(payload.description)}</div>
+                            )}
+                            {payload.completionCriteria && (
+                              <div><span className="font-semibold text-slate-500">完了条件: </span>{String(payload.completionCriteria)}</div>
+                            )}
+                            {payload.resultNotes && (
+                              <div><span className="font-semibold text-slate-500">対応メモ: </span>{String(payload.resultNotes)}</div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {item.action_type === 'inbox_triage' && (
+                      <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-slate-600">
+                          <span>
+                            チャネル: <strong className="font-mono text-slate-900">{String(payload.channel || '').toUpperCase()}</strong>
+                          </span>
+                          <span className="font-mono">
+                            対象ID: <strong className="text-slate-900">{String(payload.itemId || '')}</strong>
+                          </span>
+                          {payload.triageCategory && (
+                            <span>
+                              分類: <strong className="text-slate-900">{String(payload.triageCategory)}</strong>
+                            </span>
+                          )}
+                          {payload.status && (
+                            <span>
+                              ステータス: <strong className="font-mono text-emerald-700">{String(payload.status)}</strong>
+                            </span>
+                          )}
+                          <span>
+                            既読化: <strong className="text-slate-900">{payload.markRead ? 'する' : 'しない'}</strong>
+                          </span>
+                          {payload.dismiss && (
+                            <span>
+                              未対応から除外: <strong className="text-slate-900">する</strong>
+                            </span>
+                          )}
+                        </div>
+                        {payload.memo && (
+                          <pre className="whitespace-pre-wrap font-sans text-xs text-slate-800 bg-white border border-slate-200 rounded p-2.5 max-h-32 overflow-y-auto">
+                            {String(payload.memo)}
+                          </pre>
+                        )}
+                      </div>
+                    )}
+
+                    {item.action_type === 'prospect_company_register' && (
+                      <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-slate-600">
+                          <span>
+                            企業名: <strong className="text-slate-900">{String(payload.companyName || '—')}</strong>
+                          </span>
+                          {payload.industry && (
+                            <span>
+                              業種: <strong className="text-slate-900">{String(payload.industry)}</strong>
+                            </span>
+                          )}
+                          {payload.companyStatus && (
+                            <span>
+                              企業区分: <strong className="text-slate-900">{String(payload.companyStatus)}</strong>
+                            </span>
+                          )}
+                          <span>
+                            開拓リスト登録: <strong className="text-slate-900">{payload.registerProspect === false ? '企業のみ' : '登録する'}</strong>
+                          </span>
+                          {payload.aiScore !== null && payload.aiScore !== undefined && (
+                            <span className="font-mono tabular-nums">
+                              AIスコア: <strong className="text-slate-900">{Number(payload.aiScore)}</strong>
+                            </span>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 rounded border border-slate-200 bg-white p-2.5 text-[11px] text-slate-700">
+                          {payload.website && <div className="truncate"><span className="font-semibold text-slate-500">Web: </span>{String(payload.website)}</div>}
+                          {(payload.email || payload.contactEmail) && <div className="font-mono truncate"><span className="font-sans font-semibold text-slate-500">Email: </span>{String(payload.contactEmail || payload.email)}</div>}
+                          {(payload.phone || payload.contactPhone) && <div className="font-mono"><span className="font-sans font-semibold text-slate-500">電話: </span>{String(payload.contactPhone || payload.phone)}</div>}
+                          {payload.contactName && <div><span className="font-semibold text-slate-500">担当者: </span>{String(payload.contactName)}{payload.contactRoleTitle ? ` (${String(payload.contactRoleTitle)})` : ''}</div>}
+                          {payload.address && <div className="sm:col-span-2"><span className="font-semibold text-slate-500">住所: </span>{payload.postalCode ? `〒${String(payload.postalCode)} ` : ''}{String(payload.address)}</div>}
+                          {payload.aiReason && <div className="sm:col-span-2"><span className="font-semibold text-slate-500">選定理由: </span>{String(payload.aiReason)}</div>}
+                          {payload.memo && <div className="sm:col-span-2 whitespace-pre-wrap"><span className="font-semibold text-slate-500">メモ: </span>{String(payload.memo)}</div>}
+                        </div>
+                      </div>
+                    )}
+
+                    {item.action_type === 'personalized_sales_outreach' && (
+                      <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-slate-600">
+                          <span>
+                            OSテンプレート: <strong className="text-slate-900">{String(payload.baseTemplateName || payload.templateKey || '—')}</strong>
+                          </span>
+                          <span>
+                            送信先企業: <strong className="text-slate-900">{String(payload.companyName || '—')}</strong>
+                          </span>
+                          <span>
+                            宛先: <strong className="font-mono text-slate-900">{String(payload.recipientEmail || '—')}</strong>
+                          </span>
+                          <span>
+                            配信同意:{' '}
+                            <strong className={payload.emailConsentStatus === 'opted_out' ? 'text-rose-700' : 'text-emerald-700'}>
+                              {payload.emailConsentStatus === 'opted_out' ? '配信停止済（送信不可）' : '送信可'}
+                            </strong>
+                          </span>
+                        </div>
+                        {payload.subject && (
+                          <div className="rounded border border-slate-200 bg-white px-2.5 py-1.5 text-xs">
+                            <span className="font-semibold text-slate-500">件名: </span>
+                            <strong className="text-slate-900">{String(payload.subject)}</strong>
+                          </div>
+                        )}
+                        {(payload.openingHook || payload.customParagraph) && (
+                          <div className="rounded border border-blue-200 bg-blue-50/60 px-2.5 py-1.5 text-[11px] text-slate-800 space-y-1">
+                            {payload.openingHook && (
+                              <div><span className="font-semibold text-blue-900">個別化導入フック: </span>{String(payload.openingHook)}</div>
+                            )}
+                            {payload.customParagraph && (
+                              <div><span className="font-semibold text-blue-900">個別追記段落: </span>{String(payload.customParagraph)}</div>
+                            )}
+                          </div>
+                        )}
+                        <pre className="whitespace-pre-wrap font-sans text-xs text-slate-800 bg-white border border-slate-200 rounded p-2.5 max-h-56 overflow-y-auto">
+                          {String(payload.body || '')}
+                        </pre>
                       </div>
                     )}
 
@@ -1502,16 +1942,25 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                     ['P1 · read', 'GET /api/muse/documents', '重要書類一覧取得（type / status / companyName / companyId / q で絞込・画面集計と一致）'],
                     ['P1 · read', 'GET /api/muse/documents/:id', '重要書類詳細取得（本文HTML/テキスト・構造化項目・紐付け先・ステータス・送信履歴）'],
                     ['P1 · read', 'GET /api/muse/documents/:id/pdf', '確定済み書類（approved / sent）のPDFバイナリ取得（?download=1 / ?format=base64 対応・下書きは409）'],
+                    ['P1 · read', 'GET /api/muse/operations?type=all|contract|invoice|retainer|meeting|customer', '契約・請求・顧問支援（議事・顧客メモ含む）の一覧・サマリ取得'],
+                    ['P1 · read', 'GET /api/muse/tasks?status=all&priority=all&projectId=all&q=', 'タスク・プロジェクト一覧およびステータス別集計取得'],
+                    ['P1 · read', 'GET /api/muse/sales/outreach-templates', 'OS標準・カスタム営業メール文面テンプレート（変数仕様・件名・本文）の取得'],
                     ['P2 · write', 'POST /api/muse/drafts/reply', '受信トレイ返信（LINE/メール）の下書き作成'],
                     ['P2 · write', 'POST /api/muse/drafts/sales-outreach', '営業アプローチ下書き作成（送信先リスト解決・確認付）'],
+                    ['P2 · write', 'POST /api/muse/drafts/personalized-outreach', 'OSセット文面ベースの個別化営業メール下書き作成（承認後にResend送信・履歴記録）'],
                     ['P2 · write', 'POST /api/muse/drafts/rule-change', '自動送信ルール変更案の作成（beforeState保存）'],
                     ['P2 · write', 'POST /api/muse/drafts/article', '記事投稿・予約の下書き作成（metaTitle・metaDescription※excerpt兼用・keywords・relatedService・eyecatchImage・videoUrl対応）'],
                     ['P2 · write', 'POST /api/muse/drafts/knowledge', '社内ナレッジ追加・更新の下書き作成'],
                     ['P2 · write', 'POST /api/muse/drafts/document', '重要書類（STEP1〜5）の作成・更新下書き作成（承認後に確定・PDF化可能）'],
                     ['P2 · write', 'POST /api/muse/drafts/document-send', '確定済み重要書類のメール送信下書き作成（承認後にPDF添付送信＋送信履歴記録）'],
                     ['P2 · write', 'POST /api/muse/drafts/deal-update', '商談パイプライン（deals）のステータス・メモ更新案作成（dealId / status / note任意）'],
+                    ['P2 · write', 'POST /api/muse/drafts/contract | /invoice | /retainer', '契約・請求・顧問支援の下書き作成（確定ステータス遷移はOS承認必須）'],
+                    ['P2 · write', 'POST /api/muse/drafts/task', 'タスクの作成・更新下書き作成（承認後にタスク一覧へ反映）'],
+                    ['P2 · write', 'POST /api/muse/drafts/inbox-triage', '受信トレイ振り分け（メール/LINE/フォームの分類・既読化・除外・メモ）の下書き作成'],
+                    ['P2 · write', 'POST /api/muse/drafts/prospect-company', '見込み企業・担当者・開拓リスト登録の下書き作成'],
                     ['OS User', 'POST /api/muse/queue/:id/approve | reject', 'OSログインユーザーによる承認・却下（Museキー不可）'],
                     ['P2 · write', 'POST /api/muse/execute/:id', '承認済みアイテムの実行・ログ/変更履歴記録'],
+                    ['OS / write', 'DELETE /api/muse/queue/:id & POST /api/muse/queue/cleanup', '実行済み・実行失敗・却下項目の個別削除および一括整理（承認待ちは409/400で削除不可）'],
                   ].map(([phase, ep, desc], i) => (
                     <tr key={i}>
                       <td className="px-3 py-2 text-slate-700 whitespace-nowrap">{phase}</td>
@@ -1567,6 +2016,148 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                   </div>
                 ))}
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Queue Delete / Bulk Cleanup Confirmation Dialog */}
+      {deleteModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4"
+          onClick={() => {
+            if (!deletingQueue) setDeleteModal(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="muse-delete-dialog-title"
+            className="w-full max-w-md rounded-xl border border-slate-200 bg-white shadow-xl p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <h2 id="muse-delete-dialog-title" className="text-sm font-bold text-slate-900">
+                  {deleteModal.mode === 'single'
+                    ? '承認キュー項目の削除確認'
+                    : '承認キューの一括削除・整理'}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  {deleteModal.mode === 'single'
+                    ? 'この履歴項目を承認キューから削除します。実行ログ側の監査記録は保持されます。'
+                    : '選択した状態（実行済み・実行失敗・却下）の項目をまとめて削除します。'}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={deletingQueue}
+                onClick={() => setDeleteModal(null)}
+                aria-label="閉じる"
+                className="text-slate-400 hover:text-slate-700 disabled:opacity-50 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {deleteModal.mode === 'single' ? (
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1.5 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`px-2 py-0.5 rounded border font-semibold ${QUEUE_STATUS_META[deleteModal.item.status].className}`}
+                  >
+                    {QUEUE_STATUS_META[deleteModal.item.status].label}
+                  </span>
+                  <span className="px-2 py-0.5 rounded border border-slate-200 bg-white text-slate-700 font-medium">
+                    {ACTION_TYPE_LABEL[deleteModal.item.action_type] || deleteModal.item.action_type}
+                  </span>
+                </div>
+                <div className="font-bold text-slate-900">{deleteModal.item.title}</div>
+                <div className="text-[11px] font-mono text-slate-500">
+                  ID: {deleteModal.item.id.slice(0, 8)} · 作成:{' '}
+                  {formatJapaneseDateTime(deleteModal.item.created_at, {
+                    includeWeekday: false,
+                    style: 'slash',
+                  })}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3 text-xs">
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2">
+                  {(
+                    [
+                      { key: 'executed', label: '実行済み', count: deletableCounts.executed },
+                      { key: 'failed', label: '実行失敗', count: deletableCounts.failed },
+                      { key: 'rejected', label: '却下', count: deletableCounts.rejected },
+                    ] as const
+                  ).map((opt) => (
+                    <label
+                      key={opt.key}
+                      className={`flex items-center justify-between gap-2 rounded border border-slate-200 bg-white px-3 py-2 ${
+                        opt.count === 0 ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2 font-medium text-slate-800">
+                        <input
+                          type="checkbox"
+                          disabled={opt.count === 0 || deletingQueue}
+                          checked={deleteModal.statuses[opt.key]}
+                          onChange={(e) =>
+                            setDeleteModal((prev) =>
+                              prev && prev.mode === 'bulk'
+                                ? {
+                                    ...prev,
+                                    statuses: { ...prev.statuses, [opt.key]: e.target.checked },
+                                  }
+                                : prev,
+                            )
+                          }
+                          className="rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+                        />
+                        {opt.label}
+                      </span>
+                      <span className="font-mono tabular-nums text-slate-600">{opt.count}件</span>
+                    </label>
+                  ))}
+                </div>
+                <div className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
+                  承認待ち（{pendingCount}件）・承認済み・実行中の項目は保護されており、一括削除の対象に含まれません。
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={deletingQueue}
+                onClick={() => setDeleteModal(null)}
+                className="rounded-md border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+              >
+                キャンセル
+              </button>
+              <button
+                type="button"
+                disabled={
+                  deletingQueue ||
+                  (deleteModal.mode === 'bulk' &&
+                    DELETABLE_QUEUE_STATUSES.reduce(
+                      (sum, s) => sum + (deleteModal.statuses[s] ? deletableCounts[s] : 0),
+                      0,
+                    ) === 0)
+                }
+                onClick={() => void handleConfirmQueueDelete()}
+                className="inline-flex items-center gap-1.5 rounded-md bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {deletingQueue
+                  ? '削除中...'
+                  : deleteModal.mode === 'single'
+                    ? '削除する'
+                    : `選択した ${DELETABLE_QUEUE_STATUSES.reduce(
+                        (sum, s) => sum + (deleteModal.statuses[s] ? deletableCounts[s] : 0),
+                        0,
+                      )}件を削除する`}
+              </button>
             </div>
           </div>
         </div>
