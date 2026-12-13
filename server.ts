@@ -9151,6 +9151,7 @@ app.post('/api/communications/send', async (req, res) => {
     .update({ status: 'sending', updated_at: new Date().toISOString() }).eq('id', outboxId).eq('owner_id', authData.user.id).eq('status', 'queued').select('id').maybeSingle();
   if (claimError || !claimed) return res.status(409).json({ error: '送信処理がすでに開始されています。' });
   let resolvedEmailSnapshot: {
+    subject?: string;
     body_text: string;
     sender_name: string;
     sender_email: string;

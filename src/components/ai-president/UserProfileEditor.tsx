@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { OwnerCompanyProfile, UserProfile } from '../../types';
 import { getSupabase } from '../../lib/supabaseClient';
+import { loadUserProfile } from '../../utils/storage';
 
 export const DEFAULT_OWNER_COMPANY_PROFILE: OwnerCompanyProfile = {
   companyName: '有限会社MST',
@@ -33,6 +34,18 @@ export const DEFAULT_OWNER_COMPANY_PROFILE: OwnerCompanyProfile = {
   replyToEmail: 'contact@mstcorp.info',
   bookingUrl: 'https://timerex.net/s/mstcorp/c3dd3eea',
 };
+
+export function loadOwnerCompanyProfile(): OwnerCompanyProfile {
+  try {
+    const profile = loadUserProfile();
+    return {
+      ...DEFAULT_OWNER_COMPANY_PROFILE,
+      ...(profile.companyProfile || {}),
+    };
+  } catch {
+    return { ...DEFAULT_OWNER_COMPANY_PROFILE };
+  }
+}
 
 interface UserProfileEditorProps {
   userProfile: UserProfile;
