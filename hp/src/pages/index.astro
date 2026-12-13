@@ -63,7 +63,7 @@ const unifiedServices = [
   },
   {
     num: '05',
-    group: '集客が止まっている',
+    group: '新しい柱を作りたい',
     title: '新規事業の企画・立ち上げ支援',
     forWho: '既存事業に次ぐ第2の収益の柱をつくりたい経営者向け',
     desc: '事業設計から初期リスクを抑えた集客・運用フロー構築まで、実業経験をもとに立ち上げを伴走します。',
@@ -73,7 +73,7 @@ const unifiedServices = [
   },
   {
     num: '06',
-    group: '集客が止まっている',
+    group: '新しい柱を作りたい',
     title: '介護保険外サービス開業パッケージ',
     forWho: '直営「アシスタ大垣」の型を使い、生活支援事業を丸ごと立ち上げたい方向け',
     desc: '事業設計・集客基盤・業務システム・全10回の伴走支援をセットで導入し、ゼロからの開業リスクを抑えます。',
@@ -196,16 +196,32 @@ const processSteps = [
 
         <div class="lg:col-span-5 flex flex-col justify-between bg-slate-900/80 border border-brand-800 rounded-2xl p-4 sm:p-5">
           <div class="rounded-xl overflow-hidden border border-slate-800 bg-slate-950 lg:flex-1">
-            <img
-              src="/images/hero-automated-os.jpg"
-              alt="業務フローやダッシュボードが連動して自動で動く仕組み化のイメージ"
-              width="1200"
-              height="900"
-              fetchpriority="high"
-              decoding="async"
-              referrerPolicy="no-referrer"
-              class="w-full h-56 sm:h-64 lg:h-full object-cover object-center block"
-            />
+            <video
+              id="hero-os-loop-video"
+              autoplay
+              loop
+              muted
+              playsinline
+              preload="metadata"
+              poster="/images/hero-automated-os.jpg"
+              width="960"
+              height="716"
+              aria-label="業務フローやダッシュボードが連動して自動で動く仕組み化のイメージ"
+              class="w-full aspect-[4/3] sm:aspect-auto sm:h-64 lg:h-full object-cover object-center block"
+            >
+              <source src="/videos/hero-automated-os.webm" type="video/webm" />
+              <source src="/videos/hero-automated-os.mp4" type="video/mp4" />
+              <img
+                src="/images/hero-automated-os.jpg"
+                alt="業務フローやダッシュボードが連動して自動で動く仕組み化のイメージ"
+                width="1200"
+                height="896"
+                fetchpriority="high"
+                decoding="async"
+                referrerPolicy="no-referrer"
+                class="w-full aspect-[4/3] sm:aspect-auto sm:h-64 lg:h-full object-cover object-center block"
+              />
+            </video>
           </div>
           <div class="pt-3 flex items-center justify-between gap-2 text-xs text-slate-300">
             <span>自社でも「MST経営OS」を実運用中</span>
@@ -680,6 +696,24 @@ const processSteps = [
     }
   }
 
+  function initHeroVideoPlayback() {
+    const video = document.getElementById('hero-os-loop-video') as HTMLVideoElement | null;
+    if (!video) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      video.pause();
+      return;
+    }
+    if (video.paused) {
+      video.play().catch(() => {
+        // Keep poster visible if browser blocks autoplay
+      });
+    }
+  }
+
+  initHeroVideoPlayback();
   syncHomeArticles();
-  document.addEventListener('astro:page-load', syncHomeArticles);
+  document.addEventListener('astro:page-load', () => {
+    initHeroVideoPlayback();
+    syncHomeArticles();
+  });
 </script>
