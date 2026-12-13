@@ -14,7 +14,7 @@ interface ServiceItem {
 interface IssueGroup {
   key: string;
   issueTitle: string;
-  issueLead: string;
+  issueLeadParts: string[];
   items: ServiceItem[];
 }
 
@@ -22,7 +22,7 @@ const issueGroups: IssueGroup[] = [
   {
     key: 'profit',
     issueTitle: '経営の数字が見えない',
-    issueLead: '売上はあるのに利益が残らない、案件別の粗利や判断基準を整えたい経営者向けの支援です。',
+    issueLeadParts: ['売上はあるのに利益が残らない、', '粗利や判断基準を整えたい経営者向け。'],
     items: [
       {
         id: 'strategy',
@@ -38,7 +38,7 @@ const issueGroups: IssueGroup[] = [
   {
     key: 'operations',
     issueTitle: '現場が回らない',
-    issueLead: '社長や特定担当への属人化、Excelの二重入力・転記の手間を解消したい会社向けの支援です。',
+    issueLeadParts: ['社長や特定担当への属人化、', '二重入力の手間を解消したい会社向け。'],
     items: [
       {
         id: 'it-dx',
@@ -63,7 +63,7 @@ const issueGroups: IssueGroup[] = [
   {
     key: 'growth',
     issueTitle: '集客が止まっている・新しい柱をつくりたい',
-    issueLead: '紹介やポータル依存から抜け出し、自社集客の仕組みや新規事業を立ち上げたい会社向けの支援です。',
+    issueLeadParts: ['紹介やポータル依存から抜け出し、', '自社集客や新規事業を始めたい会社向け。'],
     items: [
       {
         id: 'marketing',
@@ -153,8 +153,8 @@ const servicesFaqJsonLd = {
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-16">
       {issueGroups.map((group, gIdx) => (
         <div class="space-y-6">
-          <div class="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 pb-3 border-b border-sand-300">
-            <div class="space-y-1">
+          <div class="flex flex-col md:flex-row md:items-end justify-between gap-2 pb-3 border-b border-sand-300">
+            <div class="space-y-1 shrink-0">
               <p class="text-xs font-bold text-brand-700 font-mono tabular-nums">
                 困りごと 0{gIdx + 1}
               </p>
@@ -162,8 +162,10 @@ const servicesFaqJsonLd = {
                 {group.issueTitle}
               </h2>
             </div>
-            <p class="text-xs sm:text-sm text-slate-600 max-w-xl">
-              {group.issueLead}
+            <p class="text-xs sm:text-sm text-slate-600 md:text-right leading-relaxed">
+              {group.issueLeadParts.map((part) => (
+                <span class="inline-block">{part}</span>
+              ))}
             </p>
           </div>
 
