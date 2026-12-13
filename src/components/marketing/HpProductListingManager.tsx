@@ -41,7 +41,7 @@ const inputCls =
 const isPublished = (r: HpProductRow) => ['公開', 'published', '公開済み'].includes(r.status || r.payload?.publishStatus || '');
 
 /**
- * 公式HP「無料配布・資料」枠などの掲載管理。
+ * 公式HP「配布資料・ツール」掲載管理（無料配布資料および将来的な有料ツール対応）。
  * HP商品ページの主要9仕組みはHP側の新9点構成へ移行済みのため、旧4件テンプレートは非公開扱いとする。
  */
 export const HpProductListingManager: React.FC<{
@@ -197,10 +197,10 @@ export const HpProductListingManager: React.FC<{
         <div>
           <div className="flex items-center gap-2">
             <Globe className="h-5 w-5 text-purple-600" />
-            <h3 className="font-bold text-base text-slate-900">公式HP「無料配布・資料」掲載管理</h3>
+            <h3 className="font-bold text-base text-slate-900">公式HP「配布資料・ツール」掲載管理</h3>
           </div>
           <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-            HP商品ページの主要9仕組みは新構成へ移行したため、旧4件は非公開に整理しています。今後この画面は、ページ末尾の「無料配布・実務資料」枠の掲載管理用として利用します。
+            HP商品ページの主要9仕組みは新構成へ移行したため、旧4件は非公開に整理しています。今後この画面は、ページ末尾の「無料配布・実務資料」枠や将来的な有料ツール掲載の管理用として利用します。
           </p>
         </div>
         {!draft && (
@@ -211,7 +211,7 @@ export const HpProductListingManager: React.FC<{
               className="inline-flex items-center gap-2 rounded-xl bg-purple-600 hover:bg-purple-700 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition cursor-pointer"
             >
               <Plus className="h-4 w-4" />
-              資料・配布物を追加
+              資料・ツールを追加
             </button>
           </div>
         )}
@@ -225,7 +225,7 @@ export const HpProductListingManager: React.FC<{
 
       {draft && (
         <div className="rounded-xl border border-purple-200 bg-purple-50/40 p-4 space-y-3">
-          <h4 className="text-sm font-bold text-slate-900">{editingId === 'new' ? '資料・配布物を追加' : '掲載内容を編集'}</h4>
+          <h4 className="text-sm font-bold text-slate-900">{editingId === 'new' ? '資料・ツールを追加' : '掲載内容を編集'}</h4>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="text-xs font-medium text-slate-700 sm:col-span-2">
               掲載タイトル
@@ -233,7 +233,7 @@ export const HpProductListingManager: React.FC<{
             </label>
             <label className="text-xs font-medium text-slate-700">
               カテゴリ表示
-              <input className={inputCls} value={draft.category} onChange={(e) => update({ category: e.target.value })} placeholder="例: テンプレート / ガイド" />
+              <input className={inputCls} value={draft.category} onChange={(e) => update({ category: e.target.value })} placeholder="例: テンプレート / ガイド / 業務ツール" />
             </label>
             <label className="text-xs font-medium text-slate-700">
               提供状況
@@ -254,7 +254,7 @@ export const HpProductListingManager: React.FC<{
             </label>
             <label className="text-xs font-medium text-slate-700">
               形式・価格表示
-              <input className={inputCls} value={draft.price} onChange={(e) => update({ price: e.target.value })} placeholder="例: 無料配布 / PDF資料" />
+              <input className={inputCls} value={draft.price} onChange={(e) => update({ price: e.target.value })} placeholder="例: 無料配布 / PDF資料 / 3,000円（税込） / 販売予定" />
             </label>
             <label className="text-xs font-medium text-slate-700">
               公開設定
@@ -268,12 +268,12 @@ export const HpProductListingManager: React.FC<{
               <textarea className={inputCls} rows={3} value={draft.desc} onChange={(e) => update({ desc: e.target.value })} />
             </label>
             <label className="text-xs font-medium text-slate-700 sm:col-span-2">
-              詳細リンク（任意）
+              詳細・購入リンク（任意）
               <input
                 className={inputCls}
                 value={draft.href}
                 onChange={(e) => update({ href: e.target.value })}
-                placeholder="https://... または /materials/"
+                placeholder="https://... または /materials/（配布・購入・案内ページURL）"
               />
             </label>
           </div>
@@ -290,8 +290,8 @@ export const HpProductListingManager: React.FC<{
 
       {products.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center">
-          <p className="text-sm font-semibold text-slate-700">登録されている無料配布・資料はまだありません。</p>
-          <p className="mt-1 text-xs text-slate-500">必要に応じて「資料・配布物を追加」から登録してください。</p>
+          <p className="text-sm font-semibold text-slate-700">登録されている配布資料・ツールはまだありません。</p>
+          <p className="mt-1 text-xs text-slate-500">必要に応じて「資料・ツールを追加」から登録してください。</p>
         </div>
       ) : (
         <div className="space-y-2">
