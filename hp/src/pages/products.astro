@@ -499,7 +499,11 @@ const productsByGroup = PRODUCT_GROUPS.map((group) => ({
               <span>{item.format}</span>
             </div>
             <h3 class="text-sm font-bold font-serif text-slate-900 leading-snug">
-              {item.title}
+              {item.titleParts ? (
+                item.titleParts.map((part) => <span class="inline-block">{part}</span>)
+              ) : (
+                item.title
+              )}
             </h3>
             <p class="text-xs text-slate-600 leading-relaxed">
               {item.description}
@@ -512,8 +516,9 @@ const productsByGroup = PRODUCT_GROUPS.map((group) => ({
 
   <section class="py-14 sm:py-20 bg-brand-950 text-white">
     <div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-5">
-      <h2 class="text-2xl sm:text-3xl font-bold font-serif text-white text-balance">
-        最初に1つだけ直すならどこか、3分で確認しませんか
+      <h2 class="text-2xl sm:text-3xl font-bold font-serif text-white leading-snug">
+        <span class="inline-block">最初に1つだけ</span><span class="inline-block">直すならどこか、</span>{' '}
+        <span class="inline-block">3分で確認しませんか</span>
       </h2>
       <p class="text-xs sm:text-sm text-slate-300 leading-relaxed">
         5つの質問に答えるだけで、今の貴社に最も効果が大きい仕組み化の優先箇所を判定します。

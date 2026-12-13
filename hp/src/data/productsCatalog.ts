@@ -56,6 +56,7 @@ export interface FlowStage {
 export interface FreeResourceItem {
   category: string;
   title: string;
+  titleParts?: string[];
   description: string;
   format: string;
 }
@@ -451,7 +452,8 @@ export const CATALOG_PRODUCTS: CatalogProduct[] = [
 export const FREE_DISTRIBUTION_RESOURCES: FreeResourceItem[] = [
   {
     category: 'チェックリスト',
-    title: '中小企業向け 業務棚卸し・属人化解消チェックリスト',
+    title: '業務棚卸し・属人化解消チェックリスト',
+    titleParts: ['業務棚卸し・', '属人化解消', 'チェックリスト'],
     description:
       '社内のどの業務が誰に依存しているかを1枚で整理し、標準化・仕組み化の優先順位を判定するための実務チェックシートです。',
     format: '資料請求・LINEでご案内',
@@ -459,6 +461,7 @@ export const FREE_DISTRIBUTION_RESOURCES: FreeResourceItem[] = [
   {
     category: '採算管理シート',
     title: '案件別 採算・粗利管理スプレッドシート',
+    titleParts: ['案件別\u00A0採算・粗利管理', 'スプレッドシート'],
     description:
       '工数と直接原価を入力するだけで、案件別・取引先別の限界利益と粗利率を見える化する管理シートの考え方と型をまとめています。',
     format: '資料請求・個別相談でご案内',
@@ -466,6 +469,7 @@ export const FREE_DISTRIBUTION_RESOURCES: FreeResourceItem[] = [
   {
     category: 'AI活用実務集',
     title: '生成AI 実務導入プロンプト集（8割下書き・2割人間仕上げ）',
+    titleParts: ['生成AI 実務導入プロンプト集', '（8割下書き・2割人間仕上げ）'],
     description:
       '議事録要約、一次返信の下書き、社内マニュアル化など、中小企業の現場で無理なく使える実務プロンプトの型を収録しています。',
     format: '資料請求・LINEでご案内',
