@@ -25,7 +25,8 @@ const unifiedServices = [
     num: '01',
     group: '経営の数字が見えない',
     title: '経営戦略・利益改善顧問',
-    forWho: '利益構造・数字を整理し、経営判断の軸を整えたい社長向け',
+    forWho: '利益構造・数字を整理し、判断軸を整えたい社長向け',
+    forWhoParts: ['利益構造・数字を整理し、', '判断軸を整えたい社長向け'],
     desc: '案件別の粗利・原価を可視化し、どんぶり勘定から抜け出して利益が残る意思決定体制をつくります。',
     href: '/services/strategy/',
     image: '/images/service-strategy.jpg',
@@ -35,7 +36,8 @@ const unifiedServices = [
     num: '02',
     group: '現場が回らない',
     title: '業務改善・IT・DX・AI顧問',
-    forWho: '社長や特定担当への属人化を解き、IT・AI定着を進めたい会社向け',
+    forWho: '属人化を解き、IT・AIを定着させたい会社向け',
+    forWhoParts: ['属人化を解き、', 'IT・AIを定着させたい会社向け'],
     desc: '業務の棚卸しと標準化を進め、身の丈に合ったIT・生成AIツールが現場に定着するまで毎月伴走します。',
     href: '/services/it-dx/',
     image: '/images/service-it-dx.jpg',
@@ -46,6 +48,7 @@ const unifiedServices = [
     group: '現場が回らない',
     title: 'システム構築・業務自動化',
     forWho: 'Excelの二重入力や転記作業をなくしたい会社向け',
+    forWhoParts: ['Excelの二重入力や', '転記作業をなくしたい会社向け'],
     desc: 'GAS・API連携から現場向け専用Webアプリまで直接開発し、現場と事務所の分断を解消します。',
     href: '/services/system/',
     image: '/images/service-system.jpg',
@@ -55,7 +58,8 @@ const unifiedServices = [
     num: '04',
     group: '集客が止まっている',
     title: 'マーケティング戦略・集客導線構築',
-    forWho: '紹介やポータルサイト依存を減らし、自社集客を仕組み化したい会社向け',
+    forWho: '紹介頼みを減らし、自社集客を仕組み化したい会社向け',
+    forWhoParts: ['紹介頼みを減らし、', '自社集客を仕組み化したい会社向け'],
     desc: 'Web・公式LINE・診断導線を組み合わせて、問い合わせ獲得から商談・リピートまでの流れを設計します。',
     href: '/services/marketing/',
     image: '/images/service-marketing.jpg',
@@ -65,7 +69,8 @@ const unifiedServices = [
     num: '05',
     group: '新しい柱を作りたい',
     title: '新規事業の企画・立ち上げ支援',
-    forWho: '既存事業に次ぐ第2の収益の柱をつくりたい経営者向け',
+    forWho: '第2の収益の柱をつくりたい経営者向け',
+    forWhoParts: ['第2の収益の柱を', 'ゼロからつくりたい経営者向け'],
     desc: '事業設計から初期リスクを抑えた集客・運用フロー構築まで、実業経験をもとに立ち上げを伴走します。',
     href: '/services/new-business/',
     image: '/images/consulting-meeting.jpg',
@@ -75,7 +80,8 @@ const unifiedServices = [
     num: '06',
     group: '新しい柱を作りたい',
     title: '介護保険外サービス開業パッケージ',
-    forWho: '直営「アシスタ大垣」の型を使い、生活支援事業を丸ごと立ち上げたい方向け',
+    forWho: '「アシスタ大垣」の型で生活支援を開業したい方向け',
+    forWhoParts: ['「アシスタ大垣」の型で', '生活支援を開業したい方向け'],
     desc: '事業設計・集客基盤・業務システム・全10回の伴走支援をセットで導入し、ゼロからの開業リスクを抑えます。',
     href: '/services/care-package/',
     image: '/images/service-care-package.jpg',
@@ -139,7 +145,7 @@ const processSteps = [
   },
   {
     num: '02',
-    title: '仕組み設計・必要なツールの実装',
+    title: '仕組み設計・ツール実装',
     desc: '顧問による業務整理を土台に、必要な範囲だけGAS・Webアプリ・集客導線を最小限で実装します。',
   },
   {
@@ -234,15 +240,15 @@ const processSteps = [
     </div>
   </section>
 
-  <!-- 1-A. YouTube公式チャンネルバナー（ヒーロー直下・ヒーローより控えめなサイズ） -->
+  <!-- 1-A. YouTube公式チャンネルバナー（ヒーロー直下・本文カラム幅） -->
   <section class="py-4 sm:py-5 bg-white border-b border-sand-200">
-    <div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
       <a
         href="https://www.youtube.com/@kattenimawaru_lab"
         target="_blank"
         rel="noopener noreferrer"
         aria-label="YouTube公式チャンネル「勝手に回る会社ラボ」を見る"
-        class="group block rounded-xl overflow-hidden border border-brand-800 shadow-sm hover:opacity-95 transition-opacity bg-brand-950"
+        class="group block rounded-2xl overflow-hidden border border-brand-800 shadow-sm hover:opacity-95 transition-opacity bg-brand-950"
       >
         <img
           src="/images/hp-banner-lab-v3.png"
@@ -392,7 +398,7 @@ const processSteps = [
                   {s.title}
                 </h3>
                 <p class="text-xs font-semibold text-brand-800 leading-snug">
-                  {s.forWho}
+                  <span class="inline-block">{s.forWhoParts[0]}</span><span class="inline-block">{s.forWhoParts[1]}</span>
                 </p>
                 <p class="text-xs text-slate-600 leading-relaxed">
                   {s.desc}

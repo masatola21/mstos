@@ -314,15 +314,12 @@ export default function MaterialForm() {
   return (
     <form onSubmit={handleSubmit} className="bg-white p-6 sm:p-10 rounded-2xl border border-sand-300 shadow-lg space-y-6">
       <div className="border-b border-sand-200 pb-4">
-        <span className="text-xs font-bold text-brand-700 bg-brand-50 px-3 py-1 rounded-full uppercase tracking-wider border border-brand-200">
+        <span className="inline-block text-xs font-bold text-brand-700 bg-brand-50 px-3 py-1 rounded-md border border-brand-200">
           無料ダウンロード
         </span>
         <h2 className="text-xl sm:text-2xl font-bold font-serif text-slate-900 mt-2">
           資料請求フォーム
         </h2>
-        <p className="text-xs text-gray-500 mt-1">
-          フォーム送信後、すぐにPDF資料を画面上でご確認・ダウンロードいただけます。
-        </p>
       </div>
 
       {errorMsg && (
@@ -334,18 +331,13 @@ export default function MaterialForm() {
       {/* ご希望の資料選択（選択可能・一括選択可） */}
       <div className="p-4 bg-brand-50/60 rounded-2xl border border-brand-200/80 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] font-bold text-brand-800 bg-brand-100 px-2.5 py-0.5 rounded-full border border-brand-300">
-              資料選択
-            </span>
-            <span className="text-xs font-bold text-slate-800">
-              ご希望の資料を選択してください（複数選択可） <span className="text-rose-500">*</span>
-            </span>
-          </div>
+          <span className="text-[13px] sm:text-xs font-bold text-slate-800">
+            ご希望の資料を選択してください（複数選択可） <span className="text-rose-500">*</span>
+          </span>
           <button
             type="button"
             onClick={selectAll}
-            className="text-[11px] text-brand-700 hover:text-brand-900 font-bold underline text-left cursor-pointer"
+            className="text-xs text-brand-700 hover:text-brand-900 font-bold underline text-left cursor-pointer"
           >
             全資料を一括選択する
           </button>
@@ -357,30 +349,22 @@ export default function MaterialForm() {
             return (
               <label
                 key={mat.key}
-                onClick={() => toggleMaterial(mat.key)}
                 className={`p-4 rounded-xl border transition-all cursor-pointer block select-none ${
                   isSelected
                     ? 'bg-white border-brand-600 shadow-md ring-2 ring-brand-500/20'
-                    : 'bg-sand-50/70 border-sand-300 hover:border-sand-400 opacity-75'
+                    : 'bg-sand-50/70 border-sand-300 hover:border-sand-400 opacity-85'
                 }`}
               >
                 <div className="flex items-start gap-3">
                   <input
                     type="checkbox"
                     checked={isSelected}
-                    onChange={() => {}} // handled by parent onClick
-                    className="mt-0.5 h-4 w-4 rounded text-brand-600 focus:ring-brand-500 border-sand-300 cursor-pointer"
+                    onChange={() => toggleMaterial(mat.key)}
+                    className="mt-0.5 h-4 w-4 rounded text-brand-600 focus:ring-brand-500 border-sand-300 cursor-pointer shrink-0"
                   />
-                  <div className="space-y-1">
-                    <div className="text-xs font-bold text-slate-900 leading-snug">
-                      {mat.label}
-                    </div>
-                    {mat.description && (
-                      <div className="text-[11px] text-gray-500 font-light leading-relaxed">
-                        {mat.description}
-                      </div>
-                    )}
-                  </div>
+                  <span className="text-[13px] sm:text-xs font-bold text-slate-900 leading-snug">
+                    {mat.label}
+                  </span>
                 </div>
               </label>
             );
@@ -391,7 +375,7 @@ export default function MaterialForm() {
       {/* 連絡先入力欄 */}
       <div className="space-y-4 pt-2">
         <div>
-          <label className="block text-xs font-bold text-slate-800 mb-1">
+          <label className="block text-[13px] sm:text-xs font-bold text-slate-800 mb-1">
             会社名・屋号 <span className="text-gray-400 font-normal">（個人の場合は「個人」とご記入ください）</span>
           </label>
           <input
@@ -399,13 +383,13 @@ export default function MaterialForm() {
             value={formData.company_name}
             onChange={(e) => setFormData({ ...formData, company_name: e.target.value })}
             placeholder="例: 有限会社〇〇 / 個人開業準備中"
-            className="w-full px-4 py-3 rounded-xl border border-sand-300 focus:outline-none focus:ring-2 focus:ring-brand-500 text-xs sm:text-sm"
+            className="w-full px-4 py-3 rounded-xl border border-sand-300 focus:outline-none focus:ring-2 focus:ring-brand-500 text-base sm:text-sm"
           />
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-bold text-slate-800 mb-1">
+            <label className="block text-[13px] sm:text-xs font-bold text-slate-800 mb-1">
               お名前 <span className="text-rose-500">*</span>
             </label>
             <input
@@ -414,12 +398,12 @@ export default function MaterialForm() {
               value={formData.name}
               onChange={(e) => setFormData({ ...formData, name: e.target.value })}
               placeholder="例: 山田 太郎"
-              className="w-full px-4 py-3 rounded-xl border border-sand-300 focus:outline-none focus:ring-2 focus:ring-brand-500 text-xs sm:text-sm"
+              className="w-full px-4 py-3 rounded-xl border border-sand-300 focus:outline-none focus:ring-2 focus:ring-brand-500 text-base sm:text-sm"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-800 mb-1">
+            <label className="block text-[13px] sm:text-xs font-bold text-slate-800 mb-1">
               メールアドレス <span className="text-rose-500">*</span>
             </label>
             <input
@@ -428,13 +412,13 @@ export default function MaterialForm() {
               value={formData.email}
               onChange={(e) => setFormData({ ...formData, email: e.target.value })}
               placeholder="例: yamada@example.com"
-              className="w-full px-4 py-3 rounded-xl border border-sand-300 focus:outline-none focus:ring-2 focus:ring-brand-500 text-xs sm:text-sm"
+              className="w-full px-4 py-3 rounded-xl border border-sand-300 focus:outline-none focus:ring-2 focus:ring-brand-500 text-base sm:text-sm"
             />
           </div>
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-slate-800 mb-1">
+          <label className="block text-[13px] sm:text-xs font-bold text-slate-800 mb-1">
             電話番号 <span className="text-gray-400 font-normal">（任意）</span>
           </label>
           <input
@@ -442,18 +426,18 @@ export default function MaterialForm() {
             value={formData.phone}
             onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
             placeholder="例: 090-1234-5678"
-            className="w-full px-4 py-3 rounded-xl border border-sand-300 focus:outline-none focus:ring-2 focus:ring-brand-500 text-xs sm:text-sm"
+            className="w-full px-4 py-3 rounded-xl border border-sand-300 focus:outline-none focus:ring-2 focus:ring-brand-500 text-base sm:text-sm"
           />
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-slate-800 mb-1">
+          <label className="block text-[13px] sm:text-xs font-bold text-slate-800 mb-1">
             どこで知りましたか？ <span className="text-gray-400 font-normal">（任意）</span>
           </label>
           <select
             value={formData.hear_about}
             onChange={(e) => setFormData({ ...formData, hear_about: e.target.value })}
-            className="w-full px-4 py-3 rounded-xl border border-sand-300 focus:outline-none focus:ring-2 focus:ring-brand-500 text-xs sm:text-sm bg-white text-slate-800 cursor-pointer"
+            className="w-full px-4 py-3 rounded-xl border border-sand-300 focus:outline-none focus:ring-2 focus:ring-brand-500 text-base sm:text-sm bg-white text-slate-800 cursor-pointer"
           >
             <option value="">選択してください（任意）</option>
             <option value="検索">検索（Google / Yahoo等）</option>
