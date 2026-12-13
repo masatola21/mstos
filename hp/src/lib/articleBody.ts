@@ -27,6 +27,40 @@ function isSafeHref(href: string): boolean {
   }
 }
 
+function formatAutoLinkLabel(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    const path = parsed.pathname.toLowerCase();
+
+    if (host === 'corp.mstcorp.info' || host === 'mstcorp.info') {
+      if (path.startsWith('/diagnosis')) return '3分無料・経営ボトルネック診断はこちら →';
+      if (path.startsWith('/materials')) return '経営改善実務ガイド・資料請求はこちら →';
+      if (path.startsWith('/contact')) return 'お問い合わせ・無料相談はこちら →';
+      if (path.startsWith('/services')) return '支援サービス一覧・詳細を見る →';
+      if (path.startsWith('/products')) return 'MST経営OS・仕組み一覧を見る →';
+      if (path.startsWith('/media')) return '関連記事・メディアを見る →';
+      if (path.startsWith('/company')) return '会社概要・代表挨拶を見る →';
+      if (path.startsWith('/ogaki')) return '大垣・西濃エリアの対面支援を見る →';
+      if (path.startsWith('/manga')) return '代表の自己紹介漫画を読む →';
+      if (path === '/' || path === '') return '有限会社MST 公式サイトを見る →';
+      return '有限会社MST 関連ページを見る →';
+    }
+    if (host === 'business.mstcorp.info') {
+      return '介護保険外サービス開業パッケージ専用ページを見る →';
+    }
+    if (host === 'lin.ee') {
+      return '公式LINEで無料相談する →';
+    }
+    if (host.includes('youtube.com') || host === 'youtu.be') {
+      return 'YouTubeで解説動画を見る →';
+    }
+    return `${parsed.hostname} の関連ページを見る →`;
+  } catch {
+    return rawUrl;
+  }
+}
+
 export function parseInlineSegments(raw: string): InlineSegment[] {
   const input = String(raw || '');
   if (!input) return [];
@@ -52,7 +86,8 @@ export function parseInlineSegments(raw: string): InlineSegment[] {
       segments.push({ kind: 'bold', text: match[3] });
     } else if (match[4] !== undefined) {
       const url = match[4];
-      segments.push({ kind: 'link', href: url, label: url, isAutoLink: true });
+      const label = formatAutoLinkLabel(url);
+      segments.push({ kind: 'link', href: url, label, isAutoLink: label === url });
     }
     lastIndex = tokenRe.lastIndex;
   }

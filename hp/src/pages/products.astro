@@ -235,14 +235,12 @@ const productsByGroup = PRODUCT_GROUPS.map((group) => ({
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-16">
       {productsByGroup.map(({ group, items }) => (
         <div class="space-y-6">
-          <div class="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 pb-3 border-b border-sand-300">
-            <div class="space-y-1">
-              <p class="text-xs font-bold text-brand-700">{group.label}</p>
-              <h2 class="text-xl sm:text-2xl font-bold font-serif text-slate-900">
-                {group.title}
-              </h2>
-            </div>
-            <p class="text-xs text-slate-600 max-w-xl">
+          <div class="space-y-1.5 pb-3 border-b border-sand-300">
+            <p class="text-xs font-bold text-brand-700">{group.label}</p>
+            <h2 class="text-xl sm:text-2xl font-bold font-serif text-slate-900">
+              {group.title}
+            </h2>
+            <p class="text-xs sm:text-sm text-slate-600 max-w-3xl leading-relaxed pt-0.5">
               {group.subtitle}
             </p>
           </div>
@@ -251,7 +249,7 @@ const productsByGroup = PRODUCT_GROUPS.map((group) => ({
             {items.map((p: CatalogProduct) => (
               <article
                 id={p.flowId}
-                class={`rounded-2xl border p-6 sm:p-7 flex flex-col justify-between gap-5 ${
+                class={`scroll-mt-24 sm:scroll-mt-28 rounded-2xl border p-6 sm:p-7 flex flex-col justify-between gap-5 ${
                   p.isFeaturedWide
                     ? 'lg:col-span-2 bg-sand-100/70 border-brand-300'
                     : 'bg-white border-sand-300'

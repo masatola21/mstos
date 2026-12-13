@@ -344,29 +344,34 @@ export default function ContactForm() {
 
       {/* 個人情報取り扱い */}
       <div className="text-xs text-gray-500 leading-relaxed bg-sand-50/70 p-3.5 rounded-xl border border-sand-200">
-        ご入力いただいた情報は、お問い合わせ対応および面談日程のご案内のためにのみ利用いたします。詳細は当社の<a href="/privacy/" target="_blank" className="text-brand-700 underline font-semibold">プライバシーポリシー</a>をご確認ください。
+        ご入力いただいた情報は、お問い合わせ対応および面談日程のご案内のためにのみ利用いたします。詳細は当社の<a href="/privacy/" target="_blank" rel="noopener noreferrer" className="text-brand-700 underline font-semibold hover:text-brand-900">プライバシーポリシー</a>をご確認ください。
       </div>
 
       {/* 送信ボタン */}
-      <button
-        type="submit"
-        disabled={loading}
-        className="w-full py-4 px-6 bg-brand-900 hover:bg-brand-800 disabled:bg-gray-400 text-white font-bold rounded-xl text-sm sm:text-base transition shadow-md flex items-center justify-center gap-2"
-      >
-        {loading ? (
-          <>
-            <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
-              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-            </svg>
-            送信中...
-          </>
-        ) : (
-          <>
-            入力内容を送信する（無料相談） →
-          </>
-        )}
-      </button>
+      <div>
+        <button
+          type="submit"
+          disabled={loading}
+          className="w-full py-4 px-6 bg-brand-900 hover:bg-brand-800 disabled:bg-gray-400 text-white font-bold rounded-xl text-sm sm:text-base transition shadow-md flex items-center justify-center gap-2"
+        >
+          {loading ? (
+            <>
+              <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+              </svg>
+              送信中...
+            </>
+          ) : (
+            <>
+              入力内容を送信する（無料相談） →
+            </>
+          )}
+        </button>
+        <p className="text-xs text-gray-500 text-center mt-2.5 leading-relaxed">
+          送信内容は<a href="/privacy/" target="_blank" rel="noopener noreferrer" className="text-brand-700 underline font-semibold hover:text-brand-900">プライバシーポリシー</a>に基づき適切に管理いたします。
+        </p>
+      </div>
     </form>
   );
 }

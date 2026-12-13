@@ -32,9 +32,62 @@ export const CATEGORY_IMAGE_MAP: Record<string, string> = {
   operations: '/images/service-it-dx.jpg',
   marketing: '/images/service-marketing.jpg',
   'it-dx': '/images/service-system.jpg',
-  'new-business': '/images/consulting-meeting.jpg',
+  'new-business': '/images/service-care-package.jpg',
 };
 export const DEFAULT_HERO_IMAGE = '/images/hero-consulting.jpg';
+
+const CATEGORY_IMAGE_POOL: Record<string, string[]> = {
+  management: [
+    '/images/media-succession.jpg',
+    '/images/service-strategy.jpg',
+    '/images/consulting-meeting.jpg',
+    '/images/hero-consulting.jpg',
+    '/images/dashboard_sample.png',
+  ],
+  operations: [
+    '/images/service-it-dx.jpg',
+    '/images/service-care-package.jpg',
+    '/images/system-blueprint.jpg',
+    '/images/hp-banner-lab-v3.png',
+  ],
+  marketing: [
+    '/images/service-marketing.jpg',
+    '/images/hp-banner-lab-v3.png',
+    '/images/consulting-meeting.jpg',
+  ],
+  'it-dx': [
+    '/images/service-system.jpg',
+    '/images/hero-automated-os.jpg',
+    '/images/dashboard_sample.png',
+  ],
+  'new-business': [
+    '/images/service-care-package.jpg',
+    '/images/consulting-meeting.jpg',
+    '/images/hero-consulting.jpg',
+  ],
+};
+
+const GLOBAL_IMAGE_POOL: string[] = [
+  '/images/media-succession.jpg',
+  '/images/service-strategy.jpg',
+  '/images/consulting-meeting.jpg',
+  '/images/hero-consulting.jpg',
+  '/images/hero-automated-os.jpg',
+  '/images/service-it-dx.jpg',
+  '/images/service-system.jpg',
+  '/images/system-blueprint.jpg',
+  '/images/service-marketing.jpg',
+  '/images/service-care-package.jpg',
+  '/images/dashboard_sample.png',
+  '/images/hp-banner-lab-v3.png',
+];
+
+function normalizeSortableDate(raw?: string): string {
+  const target = (raw || '').trim();
+  const m = target.match(/^(\d{4})[./-](\d{1,2})[./-](\d{1,2})/);
+  if (!m) return '0000-00-00';
+  return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+}
 
 export const CATEGORY_MAP: Record<string, { name: Article['category']; slug: Article['categorySlug'] }> = {
   management: { name: '経営改善・利益改善', slug: 'management' },
@@ -84,7 +137,7 @@ export async function getLiveArticles(): Promise<Article[]> {
   }
 
   // Supabaseから取得した記事を Article 型に変換
-  const remoteArticles: Article[] = data
+  const mapped: Array<Article & { _hasExplicitImage: boolean }> = data
     .filter((row: any) => {
       const payload = row.payload || {};
       const status = row.status || payload.publishStatus || '';
@@ -106,7 +159,8 @@ export async function getLiveArticles(): Promise<Article[]> {
 
       const publishedAt = p.publishedDate || row.created_at?.slice(0, 10)?.replace(/-/g, '.') || '2026.10.29';
       const summary = p.metaDescription || p.excerpt || p.summary || '';
-      const heroImage = p.heroImage || p.thumbnailUrl || p.thumbnail || p.image || CATEGORY_IMAGE_MAP[categorySlug] || DEFAULT_HERO_IMAGE;
+      const explicitHeroImage = String(p.heroImage || p.thumbnailUrl || p.thumbnail || p.image || '').trim();
+      const heroImage = explicitHeroImage || CATEGORY_IMAGE_MAP[categorySlug] || DEFAULT_HERO_IMAGE;
 
       const keywordText =
         typeof p.keyword === 'string' && p.keyword.trim()
@@ -130,6 +184,7 @@ export async function getLiveArticles(): Promise<Article[]> {
         summary,
         description: summary,
         heroImage,
+        _hasExplicitImage: Boolean(explicitHeroImage),
         videoUrl: typeof p.videoUrl === 'string' && p.videoUrl.trim() ? p.videoUrl.trim() : undefined,
         keyword: keywordText,
         content: contentLines.length > 0 ? contentLines : [p.body || ''],
@@ -149,6 +204,42 @@ export async function getLiveArticles(): Promise<Article[]> {
             },
       };
     });
+
+  // 公開日の新しい順（同日の場合は更新日時の新しい順）にソート
+  mapped.sort((a, b) => {
+    const dateCmp = normalizeSortableDate(b.publishedAt).localeCompare(normalizeSortableDate(a.publishedAt));
+    if (dateCmp !== 0) return dateCmp;
+    return String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
+  });
+
+  // サムネイル重複を解消（明示設定がある記事を優先し、未設定記事にはカテゴリ別プールから未使用画像を割り当て）
+  const usedImages = new Set<string>();
+  for (const item of mapped) {
+    if (item._hasExplicitImage && item.heroImage) {
+      usedImages.add(item.heroImage);
+    }
+  }
+
+  let globalFallbackCursor = 0;
+  const remoteArticles: Article[] = mapped.map(({ _hasExplicitImage, ...article }) => {
+    if (_hasExplicitImage) {
+      return article;
+    }
+    const candidates = [
+      ...(CATEGORY_IMAGE_POOL[article.categorySlug] || []),
+      ...GLOBAL_IMAGE_POOL,
+    ];
+    const picked = candidates.find((img) => !usedImages.has(img));
+    const resolvedImage =
+      picked ||
+      GLOBAL_IMAGE_POOL[globalFallbackCursor++ % GLOBAL_IMAGE_POOL.length] ||
+      DEFAULT_HERO_IMAGE;
+    usedImages.add(resolvedImage);
+    return {
+      ...article,
+      heroImage: resolvedImage,
+    };
+  });
 
   return remoteArticles;
 }
