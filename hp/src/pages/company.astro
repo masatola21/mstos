@@ -146,11 +146,14 @@ import Layout from '../layouts/Layout.astro';
             </dd>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-3 p-4 sm:p-6 bg-sand-50/50 items-center">
-            <dt class="font-bold text-slate-900">対応エリア</dt>
-            <dd class="sm:col-span-2 text-gray-700 mt-1 sm:mt-0">
-              <p>岐阜県大垣市・西濃地域・岐阜・東海エリア（対面訪問・来社相談対応）／日本全国（オンライン対応）</p>
-              <p class="mt-1">
+          <div class="grid grid-cols-1 sm:grid-cols-3 p-4 sm:p-6 bg-sand-50/50 items-start">
+            <dt class="font-bold text-slate-900 sm:pt-0.5">対応エリア</dt>
+            <dd class="sm:col-span-2 text-gray-700 mt-1 sm:mt-0 leading-relaxed">
+              <p>
+                <span class="inline-block">岐阜県大垣市・西濃地域・</span><span class="inline-block">岐阜・東海エリア</span><span class="inline-block">（対面訪問・来社相談対応）</span><br />
+                <span class="inline-block">日本全国</span><span class="inline-block">（オンライン対応）</span>
+              </p>
+              <p class="mt-1.5">
                 <a href="/ogaki/" class="text-xs text-brand-700 underline font-semibold hover:text-brand-900">
                   岐阜県大垣市・西濃エリアの対面支援詳細はこちら →
                 </a>
@@ -178,10 +181,11 @@ import Layout from '../layouts/Layout.astro';
             </dd>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-3 p-4 sm:p-6 bg-sand-50/50 items-center">
-            <dt class="font-bold text-slate-900">主要取引銀行</dt>
-            <dd class="sm:col-span-2 text-gray-700 mt-1 sm:mt-0">
-              三菱UFJ銀行、十六銀行、大垣西濃信用金庫、ゆうちょ銀行、ドコモSMTBネット銀行
+          <div class="grid grid-cols-1 sm:grid-cols-3 p-4 sm:p-6 bg-sand-50/50 items-start">
+            <dt class="font-bold text-slate-900 sm:pt-0.5">主要取引銀行</dt>
+            <dd class="sm:col-span-2 text-gray-700 mt-1 sm:mt-0 leading-relaxed">
+              <span class="inline-block">三菱UFJ銀行、</span><span class="inline-block">十六銀行、</span><span class="inline-block">大垣西濃信用金庫、</span><br class="hidden sm:inline" />
+              <span class="inline-block">ゆうちょ銀行、</span><span class="inline-block">ドコモSMTBネット銀行</span>
             </dd>
           </div>
 
