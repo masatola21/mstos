@@ -112,7 +112,10 @@ function isStandaloneVideoUrl(line: string): ParsedVideoEmbed | null {
 
 export function parseArticleBlocks(content: string | string[]): ArticleBlock[] {
   const rawLines = Array.isArray(content)
-    ? content.flatMap((chunk) => String(chunk || '').split(/\r?\n/))
+    ? content.flatMap((chunk, idx) => {
+        const lines = String(chunk || '').split(/\r?\n/);
+        return idx === 0 ? lines : ['', ...lines];
+      })
     : String(content || '').split(/\r?\n/);
 
   const blocks: ArticleBlock[] = [];

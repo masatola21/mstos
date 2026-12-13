@@ -352,6 +352,52 @@ export default function DiagnosisForm() {
   // ==========================================
   const activeQuestion = MST_OFFICIAL_BOTTLENECK_QUESTIONS[currentStep];
 
+  const QUESTION_HEADING_CHUNKS: Record<string, string[]> = {
+    q_ops_bottleneck: [
+      '【業務・手作業】',
+      '日々の業務で',
+      '最も時間や手間を奪われている',
+      '手作業・ボトルネックは',
+      '何ですか？',
+    ],
+    q_profit_bottleneck: [
+      '【売上・利益】',
+      '売上と利益の現状について、',
+      '最も当てはまるお悩みは',
+      '何ですか？',
+    ],
+    q_delay_reason: [
+      '【改善停滞の原因】',
+      '「改善したい」と思いながらも',
+      '後回しになっている',
+      '主な原因は何ですか？',
+    ],
+    q_ideal_future: [
+      '【目指したい未来】',
+      '仕組み化によって',
+      '経営者の時間と利益が創出できたら、',
+      '何に一番時間を',
+      '使いたいですか？',
+    ],
+    q_free_notes: [
+      '今、経営や業務で',
+      '一番お悩みのことは何ですか？',
+      '具体的に書いていただくほど、',
+      '診断結果が貴社向けになります',
+      '（任意）',
+    ],
+  };
+
+  const renderQuestionHeading = (questionId: string, fallbackLabel: string) => {
+    const chunks = QUESTION_HEADING_CHUNKS[questionId];
+    if (!chunks) return fallbackLabel;
+    return chunks.map((chunk, idx) => (
+      <span key={idx} className="inline-block">
+        {chunk}
+      </span>
+    ));
+  };
+
   return (
     <div ref={stepContainerRef} className="bg-white p-6 sm:p-10 rounded-3xl border border-sand-300 shadow-xl max-w-3xl mx-auto">
       {/* プログレスバー */}
@@ -386,7 +432,7 @@ export default function DiagnosisForm() {
               第 {currentStep + 1} 問
             </span>
             <h3 className="text-lg sm:text-xl font-bold font-serif text-slate-900 mt-3 leading-snug">
-              {activeQuestion.label}
+              {renderQuestionHeading(activeQuestion.id, activeQuestion.label)}
             </h3>
           </div>
 
@@ -449,7 +495,7 @@ export default function DiagnosisForm() {
               第 5 問（任意）
             </span>
             <h3 className="text-lg sm:text-xl font-bold font-serif text-slate-900 mt-3 leading-snug">
-              {activeQuestion.label}
+              {renderQuestionHeading(activeQuestion.id, activeQuestion.label)}
             </h3>
             <p className="text-xs text-gray-500 mt-1">
               特に思いつかない場合は未記入のまま次へお進みいただけます。

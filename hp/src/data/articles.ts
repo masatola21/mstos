@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { LEGACY_TEMPLATE_FULL_BODY_MAP } from './legacyTemplateBodies';
 
 export interface Article {
   id?: string;
@@ -36,13 +37,20 @@ export const CATEGORY_IMAGE_MAP: Record<string, string> = {
 };
 export const DEFAULT_HERO_IMAGE = '/images/hero-consulting.jpg';
 
+// 記事テーマに合致する専用サムネイル指定（DB側で個別画像が未設定の場合に適用）
+export const SLUG_IMAGE_MAP: Record<string, string> = {
+  'senior-support-turnkey-business': '/images/media-senior-support.jpg',
+  'ogaki-profit-management-improvement': '/images/media-company-car.jpg',
+  'profit-improvement-bottleneck': '/images/service-strategy.jpg',
+  '1796140404063-diwcuy': '/images/dashboard_sample.png',
+};
+
 const CATEGORY_IMAGE_POOL: Record<string, string[]> = {
   management: [
     '/images/media-succession.jpg',
-    '/images/service-strategy.jpg',
     '/images/consulting-meeting.jpg',
+    '/images/service-strategy.jpg',
     '/images/hero-consulting.jpg',
-    '/images/dashboard_sample.png',
   ],
   operations: [
     '/images/service-it-dx.jpg',
@@ -61,6 +69,7 @@ const CATEGORY_IMAGE_POOL: Record<string, string[]> = {
     '/images/dashboard_sample.png',
   ],
   'new-business': [
+    '/images/media-senior-support.jpg',
     '/images/service-care-package.jpg',
     '/images/consulting-meeting.jpg',
     '/images/hero-consulting.jpg',
@@ -69,6 +78,8 @@ const CATEGORY_IMAGE_POOL: Record<string, string[]> = {
 
 const GLOBAL_IMAGE_POOL: string[] = [
   '/images/media-succession.jpg',
+  '/images/media-company-car.jpg',
+  '/images/media-senior-support.jpg',
   '/images/service-strategy.jpg',
   '/images/consulting-meeting.jpg',
   '/images/hero-consulting.jpg',
@@ -150,8 +161,10 @@ export async function getLiveArticles(): Promise<Article[]> {
       const categorySlug =
         Object.values(CATEGORY_MAP).find((c) => c.name === category)?.slug || 'management';
 
-      // 本文を行単位の配列に変換
-      const rawBody = p.body || p.content || '';
+      // 本文を行単位の配列に変換（初期テンプレート要約版のみの場合は完全版本文で補完）
+      const dbBody = String(p.body || p.content || '').trim();
+      const legacyFullBody = LEGACY_TEMPLATE_FULL_BODY_MAP[slug];
+      const rawBody = legacyFullBody && dbBody.length < 600 ? legacyFullBody : dbBody;
       const contentLines = rawBody
         .split(/\n\n+|\r\n\r\n+/)
         .map((s: string) => s.trim())
@@ -160,7 +173,9 @@ export async function getLiveArticles(): Promise<Article[]> {
       const publishedAt = p.publishedDate || row.created_at?.slice(0, 10)?.replace(/-/g, '.') || '2026.10.29';
       const summary = p.metaDescription || p.excerpt || p.summary || '';
       const explicitHeroImage = String(p.heroImage || p.thumbnailUrl || p.thumbnail || p.image || '').trim();
-      const heroImage = explicitHeroImage || CATEGORY_IMAGE_MAP[categorySlug] || DEFAULT_HERO_IMAGE;
+      const slugMappedImage = SLUG_IMAGE_MAP[slug] || '';
+      const resolvedExplicitOrSlugImage = explicitHeroImage || slugMappedImage;
+      const heroImage = resolvedExplicitOrSlugImage || CATEGORY_IMAGE_MAP[categorySlug] || DEFAULT_HERO_IMAGE;
 
       const keywordText =
         typeof p.keyword === 'string' && p.keyword.trim()
@@ -184,10 +199,10 @@ export async function getLiveArticles(): Promise<Article[]> {
         summary,
         description: summary,
         heroImage,
-        _hasExplicitImage: Boolean(explicitHeroImage),
+        _hasExplicitImage: Boolean(resolvedExplicitOrSlugImage),
         videoUrl: typeof p.videoUrl === 'string' && p.videoUrl.trim() ? p.videoUrl.trim() : undefined,
         keyword: keywordText,
-        content: contentLines.length > 0 ? contentLines : [p.body || ''],
+        content: contentLines.length > 0 ? contentLines : [rawBody],
         thumbnailTheme: {
           bgGradient: (CATEGORY_THEME[categorySlug] || DEFAULT_THEME).bgGradient,
           icon: p.icon || 'file-text',
@@ -212,7 +227,7 @@ export async function getLiveArticles(): Promise<Article[]> {
     return String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
   });
 
-  // サムネイル重複を解消（明示設定がある記事を優先し、未設定記事にはカテゴリ別プールから未使用画像を割り当て）
+  // サムネイル重複を解消（明示設定・記事別専用画像がある記事を優先し、未設定記事にはカテゴリ別プールから未使用画像を割り当て）
   const usedImages = new Set<string>();
   for (const item of mapped) {
     if (item._hasExplicitImage && item.heroImage) {

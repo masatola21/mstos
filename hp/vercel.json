@@ -12,16 +12,6 @@
       "permanent": true
     }
   ],
-  "rewrites": [
-    {
-      "source": "/media/:slug/",
-      "destination": "/media/view/index.html"
-    },
-    {
-      "source": "/media/:slug",
-      "destination": "/media/view/index.html"
-    }
-  ],
   "headers": [
     {
       "source": "/images/(.*)",
@@ -33,7 +23,7 @@
       ]
     },
     {
-      "source": "/materials/(.*)",
+      "source": "/materials/(.*\\.pdf)",
       "headers": [
         {
           "key": "Cache-Control",
