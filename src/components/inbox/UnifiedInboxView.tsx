@@ -45,7 +45,6 @@ import { fetchAllDiagnosisSubmissions, summarizeDiagnosisSubmissions } from '../
 
 interface UnifiedInboxCacheSnapshot {
   counts: {
-    lineTotal: number;
     lineUnread: number;
     lineAwaitingReply: number;
     emailTotal: number;
@@ -146,7 +145,6 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
   // Badge counters
   const [counts, setCounts] = useState(() =>
     initialCache?.counts || {
-      lineTotal: 0,
       lineUnread: 0,
       lineAwaitingReply: 0,
       emailTotal: 0,
@@ -227,8 +225,7 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
         if (filter) query = filter(query);
         return query;
       };
-      const [lineTotalRes, lineUnreadRes, emailRes, subTotalRes, subReceivedRes] = await Promise.all([
-        countOf('line_inbox_messages'),
+      const [lineUnreadRes, emailRes, subTotalRes, subReceivedRes] = await Promise.all([
         countOf('line_inbox_messages', (query) => query.eq('direction', 'inbound').neq('status', 'read')),
         countOf('email_inbox_messages'),
         countOf('diagnosis_submissions'),
@@ -293,7 +290,6 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
       } catch {}
 
       const next = {
-        lineTotal: (lineTotalRes.count as number | null) || 0,
         lineUnread: lineUnreadCount,
         lineAwaitingReply,
         emailTotal,
@@ -304,7 +300,6 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
       latestCountsRef.current = next;
       setCounts((prev) => {
         const updated =
-          prev.lineTotal === next.lineTotal &&
           prev.lineUnread === next.lineUnread &&
           prev.lineAwaitingReply === next.lineAwaitingReply &&
           prev.emailTotal === next.emailTotal &&
@@ -522,6 +517,8 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
       );
       setReportVersions((prev) => ({ ...prev, [String(result.diagnosisId)]: Number(result.version) || 1 }));
       void loadCounts();
+      window.dispatchEvent(new CustomEvent('mst_inbox_counts_updated'));
+      window.dispatchEvent(new CustomEvent('mst:crm-data-changed', { detail: { tableKey: 'diagnosis_submissions' } }));
       const companyId = result.companyId || sub.company_id;
       setNoticeAction({
         label: '書類を確認する',
@@ -575,6 +572,7 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
       const failed = ids.length - deleted.size;
       setSubmissionNotice(`${deleted.size}件の回答を削除しました。` + (failed > 0 ? `（${failed}件は削除できませんでした）` : ''));
       void loadCounts();
+      window.dispatchEvent(new CustomEvent('mst_inbox_counts_updated'));
       window.dispatchEvent(new CustomEvent('mst:crm-data-changed', { detail: { tableKey: 'diagnosis_submissions' } }));
     } catch (err: any) {
       setSubmissionError(err?.message || '回答を削除できませんでした。');
@@ -595,6 +593,7 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
     } else {
       setSubmissions((prev) => prev.map((s) => (s.id === sub.id ? { ...s, status: newStatus } : s)));
       void loadCounts();
+      window.dispatchEvent(new CustomEvent('mst_inbox_counts_updated'));
       window.dispatchEvent(new CustomEvent('mst:crm-data-changed', { detail: { tableKey: 'diagnosis_submissions' } }));
     }
   };
@@ -777,6 +776,8 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
       );
       setSubmissionNotice(`「${effectiveCompName}」を反響リードに登録しました。リード一覧で詳細確認やフォローが可能です。`);
       void loadCounts();
+      window.dispatchEvent(new CustomEvent('mst_inbox_counts_updated'));
+      window.dispatchEvent(new CustomEvent('mst:crm-data-changed', { detail: { tableKey: 'diagnosis_submissions' } }));
     } catch (err: any) {
       setSubmissionError(`エラーが発生しました: ${err.message}`);
     }
@@ -1073,22 +1074,14 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
         >
           <MessageSquare className={`w-4 h-4 ${activeChannel === 'line' ? 'text-white' : 'text-emerald-600'}`} />
           <span>LINE公式チャット</span>
-          <span
-            className={`px-2 py-0.5 rounded-full text-xs font-bold ${
-              activeChannel === 'line' ? 'bg-purple-700 text-purple-100' : 'bg-slate-100 text-slate-700'
-            }`}
-            title="LINEトークの送受信メッセージ累計通数"
-          >
-            履歴 {counts.lineTotal}通
-          </span>
-          <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+          <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${
             counts.lineUnread > 0
               ? activeChannel === 'line'
                 ? 'bg-emerald-300 text-emerald-950'
                 : 'bg-emerald-100 text-emerald-800 border border-emerald-300'
               : activeChannel === 'line'
-                ? 'bg-purple-700/70 text-purple-200'
-                : 'bg-slate-100 text-slate-500'
+                ? 'bg-purple-700 text-purple-100'
+                : 'bg-slate-100 text-slate-600'
           }`}>
             未読 {counts.lineUnread}件
           </span>

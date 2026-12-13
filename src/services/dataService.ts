@@ -1753,7 +1753,7 @@ export async function fetchDiagnosisCounts(): Promise<{
   if (!supabase) {
     return {
       total: 0,
-      byStatus: { received: 0, reviewed: 0, invited: 0, completed: 0, archived: 0 },
+      byStatus: { received: 0, reviewing: 0, reviewed: 0, invited: 0, completed: 0, archived: 0, rejected: 0 },
       error: { type: 'NOT_CONFIGURED', message: 'Supabaseが初期化されていません。' }
     };
   }
@@ -1763,7 +1763,7 @@ export async function fetchDiagnosisCounts(): Promise<{
     if (error) {
       return {
         total: 0,
-        byStatus: { received: 0, reviewed: 0, invited: 0, completed: 0, archived: 0 },
+        byStatus: { received: 0, reviewing: 0, reviewed: 0, invited: 0, completed: 0, archived: 0, rejected: 0 },
         error: parseSupabaseError(error)
       };
     }
@@ -1776,7 +1776,7 @@ export async function fetchDiagnosisCounts(): Promise<{
   } catch (err: any) {
     return {
       total: 0,
-      byStatus: { received: 0, reviewed: 0, invited: 0, completed: 0, archived: 0 },
+      byStatus: { received: 0, reviewing: 0, reviewed: 0, invited: 0, completed: 0, archived: 0, rejected: 0 },
       error: parseSupabaseError(err)
     };
   }

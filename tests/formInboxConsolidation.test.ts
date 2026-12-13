@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { summarizeDiagnosisSubmissions } from '../src/utils/diagnosisCountHelpers';
 
 // Helper mimicking isDiagnosisSubmission from UnifiedInboxView
 interface FormMeta {
@@ -231,5 +232,33 @@ describe('Form & Diagnosis Inbox Consolidation Tests', () => {
     // Case 3: Opened from Deal (company_id: 'comp-101', lead_id: 'lead-201' or undefined)
     const fromDeal = filterUnifiedCustomer('comp-101', 'lead-201');
     assert.equal(fromDeal.length, 2, 'Deal entry point sees all company submissions');
+  });
+
+  it('Test 6: summarizeDiagnosisSubmissions does not count rejected/reviewing/other statuses as received', () => {
+    const onlyRejected = summarizeDiagnosisSubmissions([{ status: 'rejected' }], 1);
+    assert.equal(onlyRejected.total, 1);
+    assert.equal(onlyRejected.byStatus.received, 0);
+    assert.equal(onlyRejected.byStatus.rejected, 1);
+
+    const mixed = summarizeDiagnosisSubmissions([
+      { status: 'received' },
+      { status: 'reviewing' },
+      { status: 'completed' },
+      { status: 'rejected' },
+      { status: 'reviewed' },
+      { status: 'invited' },
+      { status: 'archived' },
+      { status: 'generating' },
+      { status: 'reported' },
+      { status: null },
+    ]);
+    assert.equal(mixed.total, 10);
+    assert.equal(mixed.byStatus.received, 1);
+    assert.equal(mixed.byStatus.reviewing, 1);
+    assert.equal(mixed.byStatus.completed, 1);
+    assert.equal(mixed.byStatus.rejected, 1);
+    assert.equal(mixed.byStatus.reviewed, 1);
+    assert.equal(mixed.byStatus.invited, 1);
+    assert.equal(mixed.byStatus.archived, 1);
   });
 });

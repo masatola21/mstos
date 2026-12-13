@@ -39,26 +39,32 @@ export function summarizeDiagnosisSubmissions(
   total: number;
   byStatus: {
     received: number;
+    reviewing: number;
     reviewed: number;
     invited: number;
     completed: number;
     archived: number;
+    rejected: number;
   };
 } {
   const byStatus = {
     received: 0,
+    reviewing: 0,
     reviewed: 0,
     invited: 0,
     completed: 0,
     archived: 0,
+    rejected: 0,
   };
   for (const r of rows || []) {
-    const st = String(r?.status || 'received').trim().toLowerCase();
-    if (st === 'reviewed') byStatus.reviewed += 1;
+    const st = typeof r?.status === 'string' ? r.status.trim().toLowerCase() : '';
+    if (st === 'received') byStatus.received += 1;
+    else if (st === 'reviewing') byStatus.reviewing += 1;
+    else if (st === 'reviewed') byStatus.reviewed += 1;
     else if (st === 'invited') byStatus.invited += 1;
     else if (st === 'completed') byStatus.completed += 1;
     else if (st === 'archived') byStatus.archived += 1;
-    else byStatus.received += 1;
+    else if (st === 'rejected') byStatus.rejected += 1;
   }
   const total = typeof exactCount === 'number' && exactCount >= (rows?.length || 0) ? exactCount : (rows?.length || 0);
   return { total, byStatus };
