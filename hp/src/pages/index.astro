@@ -1,7 +1,6 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import MobileStickyCta from '../components/MobileStickyCta.astro';
-import IntroMangaCarousel from '../components/IntroMangaCarousel.astro';
 import { getLiveArticles } from '../data/articles';
 
 const liveArticles = await getLiveArticles();
@@ -1294,23 +1293,28 @@ const steps = [
         </p>
       </div>
 
-      <div class="max-w-6xl mx-auto">
+      <div class="max-w-4xl mx-auto">
         <a
           href="https://www.youtube.com/@kattenimawaru_lab"
           target="_blank"
           rel="noopener noreferrer"
-          class="block rounded-2xl overflow-hidden shadow-md hover:shadow-xl border border-sand-300/70 transition-all duration-300 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"
+          class="flex flex-col sm:flex-row items-center justify-between gap-6 rounded-2xl p-8 sm:p-10 bg-gradient-to-br from-brand-950 via-brand-900 to-slate-900 text-white shadow-md hover:shadow-xl border border-brand-800 transition-all duration-300 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"
           aria-label="YouTubeチャンネル「勝手に回る会社ラボ」を見る（新しいタブで開きます）"
         >
-          <img
-            src="/images/hp-banner-lab.webp"
-            alt="YouTubeチャンネル「勝手に回る会社ラボ」社長がいなくても、勝手に回る会社のつくり方。毎晩19時配信"
-            width="1280"
-            height="512"
-            loading="lazy"
-            decoding="async"
-            class="block w-full h-auto"
-          />
+          <div class="space-y-2 text-center sm:text-left">
+            <span class="inline-block text-[11px] font-bold tracking-widest uppercase text-amber-300 bg-white/10 px-2.5 py-0.5 rounded">
+              YOUTUBE CHANNEL
+            </span>
+            <h3 class="text-xl sm:text-2xl font-bold font-serif text-white">
+              勝手に回る会社ラボ
+            </h3>
+            <p class="text-xs sm:text-sm text-slate-300 leading-relaxed font-light">
+              社長がいなくても、勝手に回る会社のつくり方。経営改善・仕組み化・IT/AI活用の実務ノウハウを動画で解説しています。
+            </p>
+          </div>
+          <span class="shrink-0 inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white text-brand-950 font-bold text-xs sm:text-sm shadow">
+            YouTubeチャンネルを見る →
+          </span>
         </a>
       </div>
     </div>
@@ -1361,9 +1365,6 @@ const steps = [
       </div>
     </div>
   </section>
-
-  <!-- ⑧-B 漫画で自己紹介（代表プロフィール直下） -->
-  <IntroMangaCarousel sectionBg="sand" />
 
   <!-- ⑧-C 会社概要テーブル -->
   <section class="py-16 sm:py-24 bg-white border-b border-sand-200">
