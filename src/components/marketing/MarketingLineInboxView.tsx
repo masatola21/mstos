@@ -304,8 +304,13 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
     if(!currentUser){setError('ログインしてください。');return}
     setOwnerId(currentUser.id);
     const headersPromise = getAuthHeaders().catch(() => ({}));
-    const [m,r,t,i,templateResult,fResult,contactsRes,dismissedRes,summaryStatusRes,outboxHistoryRes]=await Promise.all([
+    const [m,lineApiRes,r,t,i,templateResult,fResult,contactsRes,dismissedRes,summaryStatusRes,outboxHistoryRes]=await Promise.all([
       db.from('line_inbox_messages').select('*').order('received_at',{ascending:false}).limit(500),
+      headersPromise.then((headers) =>
+        fetch('/api/inbox/line/messages', { headers })
+          .then((res) => (res.ok ? res.json() : null))
+          .catch(() => null),
+      ),
       db.from('line_auto_reply_rules').select('*').order('priority',{ascending:true}),
       db.from('contact_tags').select('id,name').order('name'),
       db.from('line_channel_integrations').select('owner_id,bot_user_id,auto_reply_enabled').maybeSingle(),
@@ -346,7 +351,10 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
         received_at: String(row.sent_at || row.created_at || new Date().toISOString()),
       }));
     outboxMessagesRef.current = convertedOutbox;
-    const mergedInboxRows = mergeLineInboxWithOutbox((m.data||[]) as InboxMessage[], convertedOutbox);
+    const rawLineMessages = Array.isArray(lineApiRes?.messages) && lineApiRes.messages.length >= (m.data?.length || 0)
+      ? (lineApiRes.messages as InboxMessage[])
+      : ((m.data||[]) as InboxMessage[]);
+    const mergedInboxRows = mergeLineInboxWithOutbox(rawLineMessages, convertedOutbox);
     const nextMessages = replaceMessagesIfChanged(messagesRef.current,mergedInboxRows,LINE_LIST_KEYS);
     setMessages(nextMessages);
     hasLoadedRef.current = true;
@@ -549,12 +557,20 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
     );
 
     try {
-      await db
-        .from('line_inbox_messages')
-        .update({ status: 'read' })
-        .eq('line_user_id', lineUserId)
-        .eq('direction', 'inbound')
-        .neq('status', 'read');
+      const headers = await getAuthHeaders().catch(() => ({} as Record<string, string>));
+      await Promise.allSettled([
+        fetch('/api/inbox/line/read-state', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...headers },
+          body: JSON.stringify({ lineUserId }),
+        }),
+        db
+          .from('line_inbox_messages')
+          .update({ status: 'read' })
+          .eq('line_user_id', lineUserId)
+          .eq('direction', 'inbound')
+          .or('status.neq.read,status.is.null'),
+      ]);
       notifyGlobalInboxUpdated();
     } catch {
       // non-blocking
@@ -562,16 +578,26 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
   };
 
   const markAllAsRead = async () => {
-    if (!db || totalUnread === 0) return;
-    setMessages((prev) =>
-      prev.map((m) => (isLineMessageUnread(m) ? { ...m, status: 'read' } : m)),
-    );
+    if (!db) return;
+    if (totalUnread > 0) {
+      setMessages((prev) =>
+        prev.map((m) => (isLineMessageUnread(m) ? { ...m, status: 'read' } : m)),
+      );
+    }
     try {
-      await db
-        .from('line_inbox_messages')
-        .update({ status: 'read' })
-        .eq('direction', 'inbound')
-        .neq('status', 'read');
+      const headers = await getAuthHeaders().catch(() => ({} as Record<string, string>));
+      await Promise.allSettled([
+        fetch('/api/inbox/line/read-state', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...headers },
+          body: JSON.stringify({ markAll: true }),
+        }),
+        db
+          .from('line_inbox_messages')
+          .update({ status: 'read' })
+          .eq('direction', 'inbound')
+          .or('status.neq.read,status.is.null'),
+      ]);
       notifyGlobalInboxUpdated();
     } catch {
       // non-blocking

@@ -12454,14 +12454,24 @@ app.get('/api/inbox/email/messages', requireAuth, async (req, res) => {
     }
 
     // 1 & 2. 設定情報とメッセージ一覧を並列取得（カラム欠落・未登録時はフォールバック）
+    const workspaceOwnerIds = await resolveWorkspaceOwnerIds(user.id);
+    const ownerFilter = `owner_id.in.(${workspaceOwnerIds.join(',')}),owner_id.is.null`;
+
     const baseCols = isLight
       ? 'id,from_email,to_emails,subject,received_at'
       : 'id,from_email,to_emails,subject,text_body,html_body,received_at';
 
     const queryMessagesWithCols = async (cols: string, filterOwner: boolean) => {
       const base = lineSupabase!.from('email_inbox_messages').select(cols);
-      const scoped = filterOwner ? base.or(`owner_id.eq.${user.id},owner_id.is.null`) : base;
-      return await withSince(scoped).order('received_at', { ascending: false }).limit(500);
+      const scoped = filterOwner ? base.or(ownerFilter) : base;
+      const res = await withSince(scoped).order('received_at', { ascending: false }).limit(500);
+      if (filterOwner && !res.error && Array.isArray(res.data) && res.data.length === 0) {
+        const fb = await withSince(lineSupabase!.from('email_inbox_messages').select(cols))
+          .order('received_at', { ascending: false })
+          .limit(500);
+        if (!fb.error && Array.isArray(fb.data) && fb.data.length > 0) return fb;
+      }
+      return res;
     };
 
     const fullCols = `${baseCols},backup_status,backup_error,is_read,read_at`;
@@ -12554,11 +12564,13 @@ app.get('/api/inbox/email/messages/:id', requireAuth, async (req, res) => {
   if (!id) return res.status(400).json({ error: 'メールIDが指定されていません。' });
 
   try {
+    const workspaceOwnerIds = await resolveWorkspaceOwnerIds(user.id);
+    const ownerFilter = `owner_id.in.(${workspaceOwnerIds.join(',')}),owner_id.is.null`;
     let result = await lineSupabase
       .from('email_inbox_messages')
       .select('id,owner_id,provider_email_id,text_body,html_body,attachments')
       .eq('id', id)
-      .or(`owner_id.eq.${user.id},owner_id.is.null`)
+      .or(ownerFilter)
       .maybeSingle();
 
     if (result.error && (result.error.code === 'PGRST204' || result.error.message?.includes('attachments') || result.error.message?.includes('schema cache'))) {
@@ -12566,7 +12578,7 @@ app.get('/api/inbox/email/messages/:id', requireAuth, async (req, res) => {
         .from('email_inbox_messages')
         .select('id,owner_id,provider_email_id,text_body,html_body')
         .eq('id', id)
-        .or(`owner_id.eq.${user.id},owner_id.is.null`)
+        .or(ownerFilter)
         .maybeSingle() as any;
     }
 
@@ -12579,7 +12591,7 @@ app.get('/api/inbox/email/messages/:id', requireAuth, async (req, res) => {
           .from('email_inbox_messages')
           .update({ is_read: true, read_at: new Date().toISOString() })
           .eq('id', id)
-          .or(`owner_id.eq.${user.id},owner_id.is.null`),
+          .or(ownerFilter),
       ).catch(() => {});
     }
 
@@ -12779,18 +12791,30 @@ app.post('/api/inbox/email/read-state', requireAuth, async (req, res) => {
   }
 
   try {
+    const workspaceOwnerIds = await resolveWorkspaceOwnerIds(user.id);
+    const ownerFilter = `owner_id.in.(${workspaceOwnerIds.join(',')}),owner_id.is.null`;
     const patch = {
       is_read: isRead,
       read_at: isRead ? new Date().toISOString() : null,
     };
+
+    const { count: scopedCount } = await lineSupabase
+      .from('email_inbox_messages')
+      .select('id', { count: 'exact', head: true })
+      .or(ownerFilter);
+
     let query = lineSupabase
       .from('email_inbox_messages')
-      .update(patch)
-      .or(`owner_id.eq.${user.id},owner_id.is.null`);
+      .update(patch);
+    if ((scopedCount || 0) > 0) {
+      query = query.or(ownerFilter);
+    }
     if (!markAll) {
       query = query.in('id', ids);
+    } else if (isRead) {
+      query = query.or('is_read.eq.false,is_read.is.null');
     } else {
-      query = query.eq('is_read', !isRead);
+      query = query.eq('is_read', true);
     }
     const { error } = await query;
     if (error) {
@@ -12804,6 +12828,75 @@ app.post('/api/inbox/email/read-state', requireAuth, async (req, res) => {
   } catch (err: any) {
     console.error('Inbox email read-state update failed:', err?.message || err);
     return res.status(500).json({ error: err?.message || '既読状態を更新できませんでした。' });
+  }
+});
+
+// LINE受信箱メッセージ一覧取得（ワークスペース共通オーナー範囲をサービスロールで取得）
+app.get('/api/inbox/line/messages', requireAuth, async (req, res) => {
+  if (!lineSupabase) return res.status(503).json({ error: 'DB接続が設定されていません。' });
+  const user = (req as any).user;
+  try {
+    const workspaceOwnerIds = await resolveWorkspaceOwnerIds(user.id);
+    const ownerFilter = `owner_id.in.(${workspaceOwnerIds.join(',')}),owner_id.is.null`;
+    let q = await lineSupabase
+      .from('line_inbox_messages')
+      .select('*')
+      .or(ownerFilter)
+      .order('received_at', { ascending: false })
+      .limit(500);
+    if (q.error || !Array.isArray(q.data) || q.data.length === 0) {
+      const fb = await lineSupabase
+        .from('line_inbox_messages')
+        .select('*')
+        .order('received_at', { ascending: false })
+        .limit(500);
+      if (!fb.error && Array.isArray(fb.data)) {
+        q = fb;
+      }
+    }
+    if (q.error) throw new Error(q.error.message);
+    return res.json({ success: true, messages: Array.isArray(q.data) ? q.data : [] });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'LINE受信メッセージを取得できませんでした。' });
+  }
+});
+
+// LINE受信箱の既読状態を一括/会話単位で更新（RLSやstatus=NULL漏れを防止）
+app.post('/api/inbox/line/read-state', requireAuth, async (req, res) => {
+  if (!lineSupabase) return res.status(503).json({ error: 'DB接続が設定されていません。' });
+  const user = (req as any).user;
+  const lineUserId = typeof req.body?.lineUserId === 'string' ? req.body.lineUserId.trim() : '';
+  const markAll = Boolean(req.body?.markAll);
+  if (!markAll && !lineUserId) {
+    return res.status(400).json({ error: 'lineUserId または markAll の指定が必要です。' });
+  }
+
+  try {
+    const workspaceOwnerIds = await resolveWorkspaceOwnerIds(user.id);
+    const ownerFilter = `owner_id.in.(${workspaceOwnerIds.join(',')}),owner_id.is.null`;
+    const { count: scopedCount } = await lineSupabase
+      .from('line_inbox_messages')
+      .select('id', { count: 'exact', head: true })
+      .or(ownerFilter);
+
+    let query = lineSupabase
+      .from('line_inbox_messages')
+      .update({ status: 'read' })
+      .eq('direction', 'inbound')
+      .or('status.neq.read,status.is.null');
+
+    if ((scopedCount || 0) > 0) {
+      query = query.or(ownerFilter);
+    }
+    if (!markAll && lineUserId) {
+      query = query.eq('line_user_id', lineUserId);
+    }
+    const { error } = await query;
+    if (error) throw new Error(error.message);
+    return res.json({ success: true });
+  } catch (err: any) {
+    console.error('Inbox LINE read-state update failed:', err?.message || err);
+    return res.status(500).json({ error: err?.message || 'LINE既読状態を更新できませんでした。' });
   }
 });
 

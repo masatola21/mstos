@@ -421,6 +421,13 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
   useEffect(() => {
     void loadCounts();
     void loadSubmissions({ silent: Boolean(initialCache) });
+    const onUpdated = () => {
+      void loadCounts();
+    };
+    window.addEventListener('mst_inbox_counts_updated', onUpdated);
+    return () => {
+      window.removeEventListener('mst_inbox_counts_updated', onUpdated);
+    };
   }, []);
 
   const didMountChannelRef = useRef(false);

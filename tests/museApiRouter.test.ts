@@ -18,7 +18,7 @@ function createInMemorySupabase(initial: Record<string, any[]>) {
     private limitNum: number | null = null;
     private headOnly = false;
     private wantCount = false;
-    private pendingOp: 'select' | 'upsert' | 'update' = 'select';
+    private pendingOp: 'select' | 'upsert' | 'update' | 'delete' = 'select';
     private upsertRows: any[] = [];
     private updatePatch: Record<string, any> | null = null;
 
@@ -62,6 +62,11 @@ function createInMemorySupabase(initial: Record<string, any[]>) {
       return this;
     }
 
+    delete() {
+      this.pendingOp = 'delete';
+      return this;
+    }
+
     private execute() {
       const list = tables[this.table] || [];
       if (this.pendingOp === 'upsert') {
@@ -83,6 +88,11 @@ function createInMemorySupabase(initial: Record<string, any[]>) {
             list[i] = { ...list[i], ...structuredClone(this.updatePatch) };
           }
         }
+        return { data: null, error: null };
+      }
+
+      if (this.pendingOp === 'delete') {
+        tables[this.table] = list.filter((row) => !this.filters.every((fn) => fn(row)));
         return { data: null, error: null };
       }
 
@@ -319,6 +329,134 @@ describe('Muse Integration API Router', () => {
 
       const resolvedApproval = db.tables.mst_ai_approvals.find((a: any) => a.id === draftJson.approvalId);
       assert.equal(resolvedApproval.status, 'approved');
+    });
+  });
+
+  it('supports issuing, registering custom token, authenticating, and revoking DB-stored Muse token without env vars', async () => {
+    const db = createInMemorySupabase({
+      products: [],
+      customer_contracts: [],
+      customer_invoices: [],
+      mst_ai_tasks: [],
+      mst_ai_approvals: [],
+      mst_ai_user_preferences: [
+        {
+          user_id: OWNER_ID,
+          top_goal: 'テスト目標',
+          user_profile: { companyProfile: { companyName: 'MSTテスト株式会社', websiteUrl: 'https://corp.mstcorp.info' } },
+        },
+      ],
+      mst_ai_acquisition_records: [],
+      mst_ai_knowledge_items: [],
+      mst_ai_activity_logs: [],
+    });
+
+    const router = createMuseApiRouter({
+      supabase: db,
+      env: {},
+      resolveSystemOwnerId: async () => OWNER_ID,
+      requireAuth: (req, _res, next) => {
+        (req as any).user = { id: OWNER_ID };
+        next();
+      },
+    });
+
+    await withTestServer(router, async (baseUrl) => {
+      // Initially standby
+      const initialStatus: any = await (await fetch(`${baseUrl}/api/muse/status`)).json();
+      assert.equal(initialStatus.enabled, false);
+      assert.equal(initialStatus.mode, 'standby');
+
+      // Generate token via OS UI endpoint
+      const genRes = await fetch(`${baseUrl}/api/muse/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'generate' }),
+      });
+      assert.equal(genRes.status, 200);
+      const genJson: any = await genRes.json();
+      assert.equal(genJson.success, true);
+      assert.equal(genJson.generated, true);
+      assert.ok(String(genJson.token).startsWith('mst_muse_'));
+
+      // Ensure DB stores hash only, never plaintext token
+      const storedRow = db.tables.mst_ai_acquisition_records.find((r: any) => r.id === 'muse_integration_config');
+      assert.ok(storedRow);
+      assert.equal(storedRow.record_type, 'muse_config');
+      assert.ok(/^[a-f0-9]{64}$/.test(storedRow.payload.tokenHash));
+      assert.equal(JSON.stringify(storedRow).includes(genJson.token), false);
+
+      // Public /api/muse/status becomes configured without leaking hash or hint
+      const configuredStatus: any = await (await fetch(`${baseUrl}/api/muse/status`)).json();
+      assert.equal(configuredStatus.enabled, true);
+      assert.equal(configuredStatus.mode, 'configured');
+      assert.equal(configuredStatus.hasDbToken, true);
+      assert.equal(configuredStatus.dbTokenHint, undefined);
+      assert.equal(configuredStatus.tokenHash, undefined);
+
+      // Generated token authenticates external Muse calls
+      const sumRes = await fetch(`${baseUrl}/api/muse/summary`, {
+        headers: { 'X-Muse-Api-Key': genJson.token },
+      });
+      assert.equal(sumRes.status, 200);
+
+      // Invalid token rejected with 401
+      const badRes = await fetch(`${baseUrl}/api/muse/summary`, {
+        headers: { 'X-Muse-Api-Key': 'wrong-token-value-1234' },
+      });
+      assert.equal(badRes.status, 401);
+
+      // Too-short custom token rejected with 400
+      const shortRes = await fetch(`${baseUrl}/api/muse/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'custom', token: 'short' }),
+      });
+      assert.equal(shortRes.status, 400);
+
+      // Overwrite with custom shared token
+      const customSecret = 'muse-shared-secret-token-987654';
+      const customRes = await fetch(`${baseUrl}/api/muse/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'custom', token: customSecret }),
+      });
+      assert.equal(customRes.status, 200);
+      const customJson: any = await customRes.json();
+      assert.equal(customJson.generated, false);
+      assert.equal(customJson.token, undefined);
+      assert.equal(customJson.tokenHint, '****7654');
+
+      // Old token no longer works, new custom token works
+      const oldTokenRes = await fetch(`${baseUrl}/api/muse/summary`, {
+        headers: { 'X-Muse-Api-Key': genJson.token },
+      });
+      assert.equal(oldTokenRes.status, 401);
+
+      const newTokenDraftRes = await fetch(`${baseUrl}/api/muse/drafts/article`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${customSecret}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          title: 'OS登録トークン経由のテスト記事',
+          body: '本文テストです。',
+        }),
+      });
+      assert.equal(newTokenDraftRes.status, 201);
+
+      // Revoke token returns to standby / 503
+      const delRes = await fetch(`${baseUrl}/api/muse/token`, { method: 'DELETE' });
+      assert.equal(delRes.status, 200);
+
+      const afterDeleteStatus: any = await (await fetch(`${baseUrl}/api/muse/status`)).json();
+      assert.equal(afterDeleteStatus.enabled, false);
+
+      const afterDeleteSummary = await fetch(`${baseUrl}/api/muse/summary`, {
+        headers: { Authorization: `Bearer ${customSecret}` },
+      });
+      assert.equal(afterDeleteSummary.status, 503);
     });
   });
 });

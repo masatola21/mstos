@@ -550,15 +550,15 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
     const unreadIds = messages
       .filter((m) => !isEmailMessageRead(m, localReadIds))
       .map((m) => m.id);
-    if (unreadIds.length === 0) return;
-    const idSet = new Set(unreadIds);
-    const nowIso = new Date().toISOString();
-
-    setLocalReadIds((prev) => updateLocalEmailReadIds(prev, unreadIds, true));
-    setMessages((prev) =>
-      prev.map((m) => (idSet.has(m.id) ? { ...m, is_read: true, read_at: nowIso } : m)),
-    );
-    setSelected((prev) => (prev ? { ...prev, is_read: true, read_at: nowIso } : prev));
+    if (unreadIds.length > 0) {
+      const idSet = new Set(unreadIds);
+      const nowIso = new Date().toISOString();
+      setLocalReadIds((prev) => updateLocalEmailReadIds(prev, unreadIds, true));
+      setMessages((prev) =>
+        prev.map((m) => (idSet.has(m.id) ? { ...m, is_read: true, read_at: nowIso } : m)),
+      );
+      setSelected((prev) => (prev ? { ...prev, is_read: true, read_at: nowIso } : prev));
+    }
 
     try {
       const headers = await getAuthHeaders();
