@@ -17,12 +17,14 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { UnifiedNavTab } from '../UnifiedNavbar';
 import { preloadTabChunk } from '../../utils/tabPreloader';
+import { getInboxUnreadBadgeCount } from '../../utils/inboxReadState';
 
 export interface InboxAlertSummary {
   lineUnread: number;
   lineAwaitingReply: number;
   emailUnread: number;
   formsReceived: number;
+  totalUnreadCount?: number;
   totalAttentionCount: number;
 }
 
@@ -122,6 +124,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   };
 
   const breadcrumbs = getBreadcrumbs();
+  const inboxUnreadCount = getInboxUnreadBadgeCount(inboxAlertSummary);
 
   return (
     <header className="sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-xs border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between">
@@ -180,21 +183,21 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
             currentTab === 'inbox_hub'
               ? 'bg-purple-50 text-purple-700 border-purple-200 font-bold'
-              : (inboxAlertSummary?.totalAttentionCount || 0) > 0
+              : inboxUnreadCount > 0
                 ? 'bg-rose-50/70 text-rose-900 border-rose-200 hover:bg-rose-100/70 font-semibold'
                 : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
           }`}
           title={
             inboxAlertSummary
-              ? `未対応アラート合計 ${inboxAlertSummary.totalAttentionCount}件（LINE要返信: ${inboxAlertSummary.lineAwaitingReply}名 / メール未読: ${inboxAlertSummary.emailUnread}件 / フォーム未対応: ${inboxAlertSummary.formsReceived}件）`
-              : '全チャネルの未対応メッセージ・反響を確認'
+              ? `未読メッセージ合計 ${inboxUnreadCount}件（LINE未読: ${inboxAlertSummary.lineUnread}件 / メール未読: ${inboxAlertSummary.emailUnread}件）`
+              : '全チャネルの未読メッセージを確認'
           }
         >
-          <Inbox className={`w-3.5 h-3.5 ${(inboxAlertSummary?.totalAttentionCount || 0) > 0 ? 'text-rose-600' : 'text-purple-600'}`} />
+          <Inbox className={`w-3.5 h-3.5 ${inboxUnreadCount > 0 ? 'text-rose-600' : 'text-purple-600'}`} />
           <span className="hidden sm:inline">受信トレイ</span>
-          {(inboxAlertSummary?.totalAttentionCount || 0) > 0 && (
+          {inboxUnreadCount > 0 && (
             <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-bold leading-4">
-              {inboxAlertSummary!.totalAttentionCount > 99 ? '99+' : inboxAlertSummary!.totalAttentionCount}
+              {inboxUnreadCount > 99 ? '99+' : inboxUnreadCount}
             </span>
           )}
         </button>

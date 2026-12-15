@@ -330,6 +330,7 @@ function AppContent() {
     lineAwaitingReply: 0,
     emailUnread: 0,
     formsReceived: 0,
+    totalUnreadCount: 0,
     totalAttentionCount: 0,
   });
   const inboxBaselineReadyRef = useRef(false);
@@ -446,6 +447,7 @@ function AppContent() {
         lineAwaitingReply: Number(data.lineAwaitingReply || 0),
         emailUnread: Number(data.emailUnread || 0),
         formsReceived: Number(data.formsReceived || 0),
+        totalUnreadCount: Number(data.totalUnreadCount ?? (Number(data.lineUnread || 0) + Number(data.emailUnread || 0))),
         totalAttentionCount: Number(data.totalAttentionCount || 0),
       };
       setInboxAlertSummary((prev) =>
@@ -453,6 +455,7 @@ function AppContent() {
         prev.lineAwaitingReply === next.lineAwaitingReply &&
         prev.emailUnread === next.emailUnread &&
         prev.formsReceived === next.formsReceived &&
+        prev.totalUnreadCount === next.totalUnreadCount &&
         prev.totalAttentionCount === next.totalAttentionCount
           ? prev
           : next,

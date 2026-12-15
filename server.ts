@@ -5060,6 +5060,10 @@ app.use(express.json({ limit: '80mb' }));
 app.use(express.urlencoded({ extended: false, limit: '20kb' }));
 app.use(
   createMuseApiRouter({
+    supabase: lineSupabase,
+    requireAuth,
+    resolveSystemOwnerId,
+    isSafePublicHttpsUrl,
     createEmailUnsubscribeUrl,
     onManualEmailSent: async ({ ownerId, contactId, recipientAddress, sourceType, sentAtIso }) => {
       if (!lineSupabase) return;
@@ -13396,6 +13400,7 @@ app.get('/api/inbox/summary', requireAuth, async (req, res) => {
     const formsTotal = Number(subTotalRes.count || 0);
     const formsReceived = Number(subCountRes.count || 0);
     const lineAwaitingReply = awaitingConversations.length;
+    const totalUnreadCount = lineUnread + emailUnread;
     const totalAttentionCount = lineAwaitingReply + emailUnread + formsReceived;
     const lineFriendStats = computeLineFriendStats(Array.isArray(friendsRes.data) ? (friendsRes.data as any[]) : []);
     const lineFriendsCount = lineFriendStats.total;
@@ -13407,6 +13412,7 @@ app.get('/api/inbox/summary', requireAuth, async (req, res) => {
       emailUnread,
       formsTotal,
       formsReceived,
+      totalUnreadCount,
       totalAttentionCount,
       lineConfigured,
       lineBotUserId: lineIntegrationRes?.data?.bot_user_id || null,

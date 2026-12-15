@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { AppSidebar } from './AppSidebar';
 import { AppHeader, type InboxAlertSummary } from './AppHeader';
 import { UnifiedNavTab } from '../UnifiedNavbar';
+import { getInboxUnreadBadgeCount } from '../../utils/inboxReadState';
 
 interface AppShellProps {
   currentTab: UnifiedNavTab;
@@ -55,7 +56,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         currentTab={currentTab}
         onSelectTab={onSelectTab}
         pendingApprovalsCount={pendingApprovalsCount}
-        inboxAttentionCount={inboxAlertSummary?.totalAttentionCount || 0}
+        inboxAttentionCount={getInboxUnreadBadgeCount(inboxAlertSummary)}
         isOpenMobile={isOpenMobile}
         onCloseMobile={() => setIsOpenMobile(false)}
         onOpenConfig={onOpenConfig}

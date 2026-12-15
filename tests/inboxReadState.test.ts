@@ -4,6 +4,7 @@ import {
   countUnreadEmails,
   countUnreadLineByUser,
   countUnreadLineMessages,
+  getInboxUnreadBadgeCount,
   getLatestLineInboundAt,
   getLineOutboundSourceLabel,
   isAutomatedLineOutboundMessage,
@@ -159,6 +160,26 @@ describe('Inbox Read/Unread State Helpers', () => {
       ]),
       false,
     );
+  });
+
+  it('computes inbox badge count from only LINE unread + email unread (excluding awaiting reply and forms)', () => {
+    assert.equal(getInboxUnreadBadgeCount(null), 0);
+    assert.equal(
+      getInboxUnreadBadgeCount({
+        lineUnread: 2,
+        emailUnread: 3,
+      }),
+      5,
+    );
+    // Extra fields like lineAwaitingReply / formsReceived / totalAttentionCount must not inflate unread badge
+    const summaryWithAttention = {
+      lineUnread: 0,
+      lineAwaitingReply: 4,
+      emailUnread: 1,
+      formsReceived: 6,
+      totalAttentionCount: 11,
+    } as any;
+    assert.equal(getInboxUnreadBadgeCount(summaryWithAttention), 1);
   });
 });
 
