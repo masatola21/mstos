@@ -3,6 +3,14 @@
 
 BEGIN;
 
+CREATE OR REPLACE FUNCTION public.touch_ashista_updated_at()
+RETURNS trigger AS $$
+BEGIN
+  NEW.updated_at = pg_catalog.now();
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SET search_path = '';
+
 CREATE TABLE IF NOT EXISTS public.ashista_inquiries (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   owner_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -41,7 +49,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.ashista_inquiries TO authenticate
 DROP TRIGGER IF EXISTS trg_ashista_inquiries_set_updated_at ON public.ashista_inquiries;
 CREATE TRIGGER trg_ashista_inquiries_set_updated_at
   BEFORE UPDATE ON public.ashista_inquiries
-  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+  FOR EACH ROW EXECUTE FUNCTION public.touch_ashista_updated_at();
 
 CREATE TABLE IF NOT EXISTS public.ashista_line_settings (
   owner_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -70,7 +78,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.ashista_line_settings TO authenti
 DROP TRIGGER IF EXISTS trg_ashista_line_settings_set_updated_at ON public.ashista_line_settings;
 CREATE TRIGGER trg_ashista_line_settings_set_updated_at
   BEFORE UPDATE ON public.ashista_line_settings
-  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+  FOR EACH ROW EXECUTE FUNCTION public.touch_ashista_updated_at();
 
 -- Allow Ashista Astro static build (anon key) to read ONLY published ashista_article rows
 DROP POLICY IF EXISTS "Public can read published ashista articles" ON public.mst_ai_acquisition_records;

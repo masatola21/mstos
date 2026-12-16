@@ -45,11 +45,11 @@ export const SITE = {
     nightHours: '18:00〜8:00',
     minDuration: '最低60分（以降30分単位）',
     travelFee: '大垣市内無料（市外・遠方は要相談）',
-    payment: '銀行振込、または自宅での集金（集金手数料 600円）',
+    payment: '銀行振込（翌月20日まで）、または自宅での集金（集金手数料 600円・税込）',
     cancel: {
       before72h: '無料',
       between72And24h: '料金の50%',
-      within24h: '料金の100%',
+      within24h: '料金の100%（無連絡含む）',
     },
   },
   legacyForms: {
