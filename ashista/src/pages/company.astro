@@ -1,12 +1,13 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import CtaBanner from '../components/CtaBanner.astro';
+import WhyStartedMangaCarousel from '../components/WhyStartedMangaCarousel';
 import { SITE } from '../data/site';
 ---
 
 <Layout
   title="運営会社紹介・始めた理由｜アシスタ大垣（有限会社MST）"
-  description="アシスタ大垣を運営する有限会社MSTの会社概要と、私たちが介護保険外サービス「アシスタ大垣」を始めた理由をご紹介します。"
+  description="アシスタ大垣を運営する有限会社MSTの会社概要と、代表の母ときょうだいが祖父母を支えた実体験から生まれた「アシスタ大垣を始めた理由」をご紹介します。"
   breadcrumbs={[
     { name: 'トップ', url: '/' },
     { name: '運営会社紹介', url: '/company/' },
@@ -23,34 +24,49 @@ import { SITE } from '../data/site';
         運営会社紹介・始めた理由
       </h1>
       <p class="text-base sm:text-lg text-warm-700">
-        「高齢者になることが待ち遠しいと思えるような社会を創り出す」ための取り組みをご紹介します。
+        代表自身の家族の経験から生まれた「アシスタ大垣」の想いと、運営会社の情報をご紹介します。
       </p>
     </div>
   </section>
 
-  <!-- 始めた理由 -->
+  <!-- 始めた理由（実体験＋Instagram漫画カルーセル） -->
   <section id="why-started" class="scroll-mt-24 py-12 sm:py-16 bg-white border-b border-warm-200">
-    <div class="max-w-5xl mx-auto px-4 grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
-      <div class="md:col-span-5">
-        <img
-          src="/images/legacy/1-min-6.jpg"
-          alt="アシスタ大垣を始めた理由"
-          class="w-full rounded-3xl shadow-md object-cover"
-        />
+    <div class="max-w-5xl mx-auto px-4 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
+      <div class="lg:col-span-6">
+        <WhyStartedMangaCarousel client:load />
       </div>
-      <div class="md:col-span-7 space-y-4">
-        <span class="inline-block text-xs font-bold text-ashista-700 bg-ashista-50 border border-ashista-200 px-3 py-1 rounded-full">
-          WHY WE STARTED
-        </span>
-        <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900">
+      <div class="lg:col-span-6 space-y-4">
+        <p class="text-xs font-bold text-ashista-700 tracking-wider">
+          アシスタ大垣の原点・実体験
+        </p>
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900 leading-snug text-balance">
           アシスタ大垣を始めた理由
         </h2>
-        <p class="text-base text-warm-700 leading-relaxed">
-          2040年までに介護人材は65万人不足すると言われる中、公的な介護保険制度だけでは「ちょっとした買い物」「病院の長い待ち時間の付き添い」「同居家族分の家事」「庭の草取りや雪かき」など、日々の暮らしに寄り添う細かなニーズをすべて支えることが難しくなっています。
+        <p class="text-base text-warm-800 font-bold leading-relaxed">
+          きっかけは、祖父母の暮らしを母ときょうだいで支えていた私たち家族の実体験でした。
         </p>
         <p class="text-base text-warm-700 leading-relaxed">
-          そこで私たちは、学生・主婦・アクティブシニアといった地域の力と高齢者をつなぎ、「低価格性」と「使いやすさ」にこだわった介護保険外サービス『アシスタ大垣』を立ち上げました。ご本人様だけでなく、離れて暮らす働くご家族様や地域のケアマネジャー様とも連携し、大垣・西濃エリアの暮らしを支えてまいります。
+          買い物への同行、平日の病院付き添い、電球交換や庭仕事など、祖父母の毎日の暮らしには細かな手助けが欠かせませんでした。私の母やそのきょうだいは自営業など時間の融通が効く働き方をしていたため、お互いに時間を調整しながら、ずっと家族で祖父母を支え続けることができました。
         </p>
+        <p class="text-base text-warm-700 leading-relaxed">
+          しかし、自分が会社員として定時の仕事をしながら家族を支える立場を想像したとき、「平日の通院付き添いや突発的な用事に対応するのはとても無理だ」と痛感しました。さらに調べてみると、日常の買い物や付き添い、庭仕事といった日々のちょっとした困りごとは介護保険の対象外になることが多く、制度の外側に置き去りにされてしまっていたのです。
+        </p>
+        <p class="text-base text-warm-700 leading-relaxed">
+          独居の方も、同居や遠方のご家族がいる方も、家族だけで全部を抱えるのは大変です。「同じように困っている人が大垣にもたくさんいるはず。頼める仕組みがないなら、自分で作ろう」——そう考えて生まれたのが、家族の代わりに日常の困りごとを支える『アシスタ大垣』です。
+        </p>
+        <div class="pt-2 border-t border-warm-200 flex flex-wrap items-center gap-4 text-sm">
+          <a
+            href={SITE.sns.instagram}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="font-bold text-ashista-700 hover:underline"
+          >
+            Instagram（{SITE.sns.instagramHandle}）を見る ↗
+          </a>
+          <a href="/services/" class="font-bold text-warm-800 hover:text-ashista-700 underline underline-offset-4">
+            できること一覧を見る →
+          </a>
+        </div>
       </div>
     </div>
   </section>

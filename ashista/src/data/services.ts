@@ -9,6 +9,45 @@ export interface TroubleGroup {
   href: string;
 }
 
+export interface DailyHighlight {
+  title: string;
+  examples: string;
+  anchor: string;
+}
+
+export const DAILY_HIGHLIGHTS: DailyHighlight[] = [
+  {
+    title: '買い物付き添い・代行',
+    examples: 'スーパー・ドラッグストアへの同行、重い荷物の持ち帰り、日用品の買い出し代行',
+    anchor: '/services/#outing',
+  },
+  {
+    title: '病院付き添い・薬受取',
+    examples: '通院の同行、待合・受付サポート、診察結果のメモ、処方薬の受け取り代行',
+    anchor: '/services/#outing',
+  },
+  {
+    title: '掃除・料理などの家事',
+    examples: 'お部屋・水回りの掃除、洗濯、作り置き料理、ゴミ出し、同居ご家族分の家事',
+    anchor: '/services/#housework',
+  },
+  {
+    title: '庭仕事・ちょっとした作業',
+    examples: '草取り・庭掃除、雪かき、電球交換、高い所の荷物出し、スマホ操作のサポート',
+    anchor: '/services/#housework',
+  },
+  {
+    title: '生前整理・実家の片付け',
+    examples: '荷物の仕分け・整理、家具の移動・模様替え、不用品整理、施設への引っ越し準備',
+    anchor: '/services/#organizing',
+  },
+  {
+    title: '見守り・話し相手',
+    examples: '定期的な安否確認、お茶や散歩のお話し相手、囲碁・将棋、夜間の見守り',
+    anchor: '/services/#watching',
+  },
+];
+
 export const TROUBLE_GROUPS: TroubleGroup[] = [
   {
     id: 'outing',
@@ -25,8 +64,8 @@ export const TROUBLE_GROUPS: TroubleGroup[] = [
     number: '02',
     title: '家事・暮らしの手伝い',
     subtitle: '同居家族ありのご家庭も利用可能',
-    description: '介護保険では頼みにくい「ご家族分の家事」や、草刈り・窓拭き・雪かきなど季節の困りごともお任せください。',
-    examples: ['お掃除・窓拭き・ゴミ捨て代行', 'お料理・作り置き・買い物代行', '草取り・庭掃除・雪かき', 'スマホ・パソコン操作のサポート'],
+    description: '介護保険では頼みにくい「ご家族分の家事」や、草刈り・窓拭き・電球交換・雪かきなど日常の困りごともお任せください。',
+    examples: ['お掃除・窓拭き・ゴミ捨て代行', 'お料理・作り置き・買い物代行', '草取り・庭掃除・雪かき・電球交換', 'スマホ・パソコン操作のサポート'],
     image: '/images/legacy/pxt00012240461301.jpg',
     href: '/services/#housework',
   },
@@ -44,8 +83,8 @@ export const TROUBLE_GROUPS: TroubleGroup[] = [
     id: 'watching',
     number: '04',
     title: '見守り・話し相手・急な用事',
-    subtitle: '遠方のご家族も安心（ご希望により報告可）',
-    description: 'ご希望に応じて訪問後にご家族へメールでご報告も可能です。急な入院荷物の受け取りや夜間の見守り、お話し相手にも対応します。',
+    subtitle: 'ご家族向け報告（ご希望によりメール等でお知らせ）',
+    description: 'ご希望に応じて、訪問後の様子をご家族へメール等でお知らせできます（追加料金なし）。急な入院荷物の受け取りや夜間の見守り、お話し相手にも対応します。',
     examples: ['定期的なご自宅の見守り・安否確認', 'お話し相手・囲碁・将棋・麻雀', '入院時の荷物受け取り・お薬受け取り', '夜間の見守り・ペットのお世話'],
     image: '/images/legacy/pxt00011413049501.jpg',
     href: '/services/#watching',

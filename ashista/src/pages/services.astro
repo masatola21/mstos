@@ -1,12 +1,12 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import CtaBanner from '../components/CtaBanner.astro';
-import { TROUBLE_GROUPS, DAILY_SERVICES, PRO_SERVICES } from '../data/services';
+import { TROUBLE_GROUPS, DAILY_HIGHLIGHTS, DAILY_SERVICES, PRO_SERVICES } from '../data/services';
 ---
 
 <Layout
   title="依頼一覧（約55項目）｜アシスタ大垣｜大垣市・西濃エリア"
-  description="アシスタ大垣でご依頼いただけるサービス一覧（約55項目）。外出付き添い・病院同行・家事代行・生前整理・施設引っ越し・見守り・お家やお車周りの専門サポートまで幅広く対応します。"
+  description="アシスタ大垣でご依頼いただけるサービス一覧（約55項目）。買い物・病院付き添い・家事代行・生前整理・施設引っ越し・見守りなど日常生活サポートから専門サポートまで幅広く対応します。"
   breadcrumbs={[
     { name: 'トップ', url: '/' },
     { name: '依頼一覧', url: '/services/' },
@@ -20,40 +20,64 @@ import { TROUBLE_GROUPS, DAILY_SERVICES, PRO_SERVICES } from '../data/services';
         <span class="font-bold text-warm-900">依頼一覧</span>
       </nav>
       <h1 class="text-3xl sm:text-4xl font-extrabold text-warm-900 mb-3">
-        依頼一覧（日常生活サポート・専門サポート）
+        依頼一覧（日常生活サポート中心・約55項目）
       </h1>
       <p class="text-base sm:text-lg text-warm-700 max-w-3xl">
-        学生・主婦・アクティブシニアなどのアシスタメンバーが日常の不便を解決する「日常生活サポート」から、その道のプロによる「専門サポート」まで約55項目以上に対応しています。記載にないご依頼もお気軽にご相談ください。
+        買い物・病院付き添い・掃除や料理などの家事・庭仕事・見守りといった「日常生活サポート」を中心に、約55項目以上に対応しています。記載にないお困りごともお気軽にご相談ください。
       </p>
     </div>
   </section>
 
-  <!-- 4グループクイックジャンプ -->
-  <section class="py-10 bg-white border-b border-warm-200">
-    <div class="max-w-6xl mx-auto px-4">
-      <h2 class="text-lg font-extrabold text-warm-900 mb-4">困りごと別 4つのグループ</h2>
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {TROUBLE_GROUPS.map((g) => (
+  <!-- よくご依頼いただく日常生活サポートの具体例（常時表示） -->
+  <section class="py-10 sm:py-12 bg-white border-b border-warm-200">
+    <div class="max-w-6xl mx-auto px-4 space-y-6">
+      <div>
+        <span class="text-xs font-bold text-ashista-600 tracking-wider">DAILY SUPPORT EXAMPLES</span>
+        <h2 class="text-xl sm:text-2xl font-extrabold text-warm-900 mt-1 mb-1">
+          よくご依頼いただく日常生活サポートの具体例
+        </h2>
+        <p class="text-sm sm:text-base text-warm-700">
+          まずは日常の「ちょっと助けてほしい」から1回60分〜ご利用いただけます。
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        {DAILY_HIGHLIGHTS.map((item) => (
           <a
-            href={`#${g.id}`}
-            class="p-4 rounded-2xl bg-warm-50 hover:bg-ashista-50 border border-warm-200 hover:border-ashista-300 transition-colors"
+            href={item.anchor.replace('/services/', '')}
+            class="p-5 rounded-2xl bg-ashista-50/70 hover:bg-ashista-100/70 border border-ashista-200 transition-colors"
           >
-            <div class="text-xs font-extrabold text-ashista-600 mb-1">GROUP {g.number}</div>
-            <div class="font-extrabold text-warm-900 text-base mb-1">{g.title}</div>
-            <div class="text-xs text-warm-700">{g.subtitle}</div>
+            <div class="text-base sm:text-lg font-extrabold text-warm-900 mb-1.5">{item.title}</div>
+            <p class="text-xs sm:text-sm text-warm-700 leading-relaxed">{item.examples}</p>
           </a>
         ))}
+      </div>
+
+      <div class="pt-2">
+        <h3 class="text-sm font-extrabold text-warm-700 mb-3">困りごと別 4つのグループへ移動</h3>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {TROUBLE_GROUPS.map((g) => (
+            <a
+              href={`#${g.id}`}
+              class="p-3.5 rounded-2xl bg-warm-50 hover:bg-ashista-50 border border-warm-200 hover:border-ashista-300 transition-colors"
+            >
+              <div class="text-xs font-extrabold text-ashista-600 mb-0.5 tabular-nums">{g.number}.</div>
+              <div class="font-extrabold text-warm-900 text-sm sm:text-base">{g.title}</div>
+              <div class="text-xs text-warm-700 mt-0.5">{g.subtitle}</div>
+            </a>
+          ))}
+        </div>
       </div>
     </div>
   </section>
 
-  <!-- 日常生活サポート -->
+  <!-- 日常生活サポート全項目 -->
   <section class="py-14 bg-white">
     <div class="max-w-6xl mx-auto px-4 space-y-12">
       <div>
         <span class="text-xs font-bold text-ashista-600 uppercase tracking-wider">DAILY SUPPORT</span>
         <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900 mt-1 mb-2">
-          日常生活サポート
+          日常生活サポート（全項目）
         </h2>
         <p class="text-base text-warm-700">
           定期・お試し <strong>60分 2,800円〜</strong>（1,400円/30分）、スポット <strong>60分 3,800円〜</strong>（1,900円/30分）※税込・最低60分〜 ／ 深夜・早朝（18:00〜8:00）は全プラン＋25%
@@ -65,7 +89,7 @@ import { TROUBLE_GROUPS, DAILY_SERVICES, PRO_SERVICES } from '../data/services';
         return (
           <div id={group.id} class="scroll-mt-28 rounded-3xl border border-warm-200 bg-warm-50 p-6 sm:p-8">
             <div class="flex flex-wrap items-center gap-3 mb-5 pb-4 border-b border-warm-200">
-              <span class="inline-flex items-center justify-center w-8 h-8 rounded-full bg-ashista-500 text-white text-sm font-extrabold">
+              <span class="inline-flex items-center justify-center w-8 h-8 rounded-full bg-ashista-500 text-white text-sm font-extrabold tabular-nums">
                 {group.number}
               </span>
               <div>
@@ -97,29 +121,29 @@ import { TROUBLE_GROUPS, DAILY_SERVICES, PRO_SERVICES } from '../data/services';
     </div>
   </section>
 
-  <!-- 専門サポート -->
-  <section class="py-14 bg-warm-100 border-t border-warm-200">
+  <!-- ご希望に応じた専門サポート（別見積り・補足） -->
+  <section class="py-12 bg-warm-100 border-t border-warm-200">
     <div class="max-w-6xl mx-auto px-4">
-      <div class="mb-8">
-        <span class="text-xs font-bold text-ashista-600 uppercase tracking-wider">SPECIALIST SUPPORT</span>
-        <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900 mt-1 mb-2">
-          専門サポート（※お見積り必要）
+      <div class="mb-6">
+        <span class="text-xs font-bold text-warm-700 uppercase tracking-wider">OPTIONAL SPECIALIST SUPPORT</span>
+        <h2 class="text-xl sm:text-2xl font-extrabold text-warm-900 mt-1 mb-1.5">
+          ご希望に応じた専門サポート（※別途お見積り）
         </h2>
-        <p class="text-base text-warm-700">
-          その道のプロが専門分野に特化したお困りごとを解決し、生活の豊かさを提供いたします。
+        <p class="text-sm sm:text-base text-warm-700">
+          日常生活サポートとあわせて、お家・お車・美容健康の専門業者による対応もご相談いただけます。
         </p>
       </div>
 
-      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {PRO_SERVICES.map((pro) => (
-          <div class="bg-white rounded-3xl p-6 border border-warm-200 shadow-sm">
-            <h3 class="text-lg font-extrabold text-warm-900 mb-4 pb-3 border-b border-warm-200">
+          <div class="bg-warm-50 rounded-2xl p-5 border border-warm-200">
+            <h3 class="text-base font-extrabold text-warm-900 mb-3 pb-2 border-b border-warm-200">
               {pro.name}
             </h3>
-            <ul class="space-y-2 text-sm sm:text-base text-warm-800">
+            <ul class="space-y-1.5 text-xs sm:text-sm text-warm-700">
               {pro.items.map((item) => (
                 <li class="flex items-start gap-2">
-                  <span class="text-ashista-500 font-bold">✓</span>
+                  <span class="text-warm-500 font-bold">・</span>
                   <span>{item}</span>
                 </li>
               ))}

@@ -50,7 +50,7 @@ import { SITE } from '../data/site';
                 </div>
                 <p class="text-sm font-bold text-warm-800 mt-0.5 tabular-nums">基本料金：{SITE.pricing.regular}（以降30分単位）</p>
                 <p class="text-sm text-ashista-700 font-bold mt-1">※送迎が発生する場合：1,900円（税込）/ 30分（60分 3,800円〜）</p>
-                <p class="text-sm text-warm-700 mt-1">※定期利用は月2回・合計2時間以上のご継続利用で適用</p>
+                <p class="text-sm text-warm-700 mt-1">※定期利用は{SITE.pricing.regularCondition}で適用（1回最低60分〜）</p>
                 <p class="text-xs text-warm-600 mt-1.5">
                   ※お試し条件：初回1回のみ・定期検討の方限定。初回後1週間以内の定期申込で継続OK（同じ1,400円/30分）。
                 </p>
@@ -123,7 +123,7 @@ import { SITE } from '../data/site';
       <div class="rounded-3xl bg-white border border-warm-200 p-6 sm:p-8 space-y-3 shadow-sm">
         <h2 class="text-xl font-extrabold text-warm-900">【定期サービスとは】</h2>
         <p class="text-base text-warm-700 leading-relaxed">
-          月2回以上の継続利用で定期料金（1,400円/30分）が適用されます。曜日固定・日付固定・通院後の次回予約など、ご都合に合わせた形で継続いただければ定期扱いとなります。定期サービスは、できる限り同じ曜日・時間帯でのご利用をお願いしております（枠の確保のため）。
+          {SITE.pricing.regularCondition}（1回最低60分〜）で定期料金（1,400円/30分）が適用されます。曜日固定・日付固定・通院後の次回予約など、ご都合に合わせた形で継続いただければ定期扱いとなります。定期サービスは、できる限り同じ曜日・時間帯でのご利用をお願いしております（枠の確保のため）。
         </p>
         <p class="text-sm font-bold text-ashista-700">
           ※定期サービスは、優先的にご予約枠を確保いたします。

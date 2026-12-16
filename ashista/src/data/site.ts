@@ -39,6 +39,7 @@ export const SITE = {
   },
   pricing: {
     regular: '1,400円（税込）/ 30分',
+    regularCondition: '月2回以上・合計2時間以上のご継続利用',
     trial: '1,400円（税込）/ 30分',
     spot: '1,900円（税込）/ 30分',
     nightSurcharge: '×1.25（＋25%）',

@@ -1,6 +1,5 @@
 ---
 import Layout from '../../layouts/Layout.astro';
-import CtaBanner from '../../components/CtaBanner.astro';
 import { getAllBlogPosts, toAbsoluteImageUrl, type BlogPost } from '../../data/blogPosts';
 import { parseVideoEmbed } from '../../lib/videoEmbed';
 import { SITE } from '../../data/site';
@@ -38,6 +37,10 @@ const { post, relatedPosts } = Astro.props;
 const videoEmbed = post.videoUrl ? parseVideoEmbed(post.videoUrl) : null;
 const isSpecificYoutubeVideo =
   videoEmbed?.provider === 'youtube' && videoEmbed.embedUrl.includes('/embed/');
+const isCareManagerPost =
+  post.slug.includes('care-manager') ||
+  post.category.includes('ケアマネ') ||
+  post.category.includes('事業者');
 
 const absoluteEyecatchUrl = toAbsoluteImageUrl(post.eyecatchImage, SITE.url);
 
@@ -145,42 +148,7 @@ const articleSchema = {
 
       <div class="article-body text-base sm:text-[17px] text-warm-800 leading-relaxed space-y-5" set:html={post.bodyHtml} />
 
-      {/* 記事末：LINE／電話で相談 */}
-      <section class="mt-12 rounded-3xl border-2 border-ashista-200 bg-ashista-50/70 p-6 sm:p-8" aria-label="LINE・電話でのご相談">
-        <div class="text-center max-w-xl mx-auto">
-          <p class="text-xs font-extrabold text-ashista-700 tracking-wider mb-1">CONSULTATION</p>
-          <h2 class="text-xl sm:text-2xl font-extrabold text-warm-900 mb-2">
-            記事の内容でお困りなら、まずはお気軽にご相談ください
-          </h2>
-          <p class="text-sm text-warm-700 leading-relaxed mb-5">
-            ご本人・ご家族様は24時間受付のLINE相談がスムーズです。お急ぎの方はそのままお電話ください。
-          </p>
-          <div class="grid grid-cols-2 gap-3 max-w-lg mx-auto">
-            <a
-              href={SITE.line.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              class="inline-flex items-center justify-center gap-1.5 px-4 py-3.5 rounded-2xl bg-[#06C755] hover:bg-[#05b34c] text-white font-extrabold text-sm sm:text-base shadow-sm transition-colors whitespace-nowrap"
-            >
-              <span>LINEで相談</span>
-            </a>
-            <a
-              href={SITE.phoneHref}
-              class="inline-flex items-center justify-center gap-1.5 px-4 py-3.5 rounded-2xl bg-ashista-500 hover:bg-ashista-600 text-white font-extrabold text-sm sm:text-base shadow-sm transition-colors whitespace-nowrap"
-            >
-              <span>📞 電話で相談</span>
-            </a>
-          </div>
-          <p class="text-xs text-warm-600 mt-3 tabular-nums">
-            電話：{SITE.phone}（{SITE.hours}） ／ ケアマネ・施設様は
-            <a href="/care-managers/#care-manager-form" class="font-bold text-ashista-700 underline hover:text-ashista-800">
-              電話・専用フォームへ
-            </a>
-          </p>
-        </div>
-      </section>
-
-      {/* 関連記事 */}
+      {/* 記事末：関連記事3件 */}
       {relatedPosts.length > 0 && (
         <section class="mt-12 pt-8 border-t border-warm-200" aria-label="関連記事">
           <h2 class="text-xl sm:text-2xl font-extrabold text-warm-900 mb-5">関連記事</h2>
@@ -217,6 +185,53 @@ const articleSchema = {
         </section>
       )}
 
+      {/* 記事末：LINEで相談／電話するの枠 */}
+      <section class="mt-10 rounded-3xl border-2 border-ashista-200 bg-ashista-50/70 p-6 sm:p-8" aria-label="LINE・電話でのご相談">
+        <div class="text-center max-w-xl mx-auto">
+          <p class="text-xs font-extrabold text-ashista-700 tracking-wider mb-1">CONSULTATION</p>
+          <h2 class="text-xl sm:text-2xl font-extrabold text-warm-900 mb-2">
+            記事の内容でお困りなら、まずはお気軽にご相談ください
+          </h2>
+          <p class="text-sm text-warm-700 leading-relaxed mb-5">
+            ご本人・ご家族様は24時間受付のLINE相談がスムーズです。お急ぎの方はそのままお電話ください。
+          </p>
+          <div class="grid grid-cols-2 gap-3 max-w-lg mx-auto">
+            <a
+              href={SITE.line.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center justify-center gap-1.5 px-4 py-3.5 rounded-2xl bg-[#06C755] hover:bg-[#05b34c] text-white font-extrabold text-sm sm:text-base shadow-sm transition-colors whitespace-nowrap"
+            >
+              <span>LINEで相談</span>
+            </a>
+            <a
+              href={SITE.phoneHref}
+              class="inline-flex items-center justify-center gap-1.5 px-4 py-3.5 rounded-2xl bg-ashista-500 hover:bg-ashista-600 text-white font-extrabold text-sm sm:text-base shadow-sm transition-colors whitespace-nowrap"
+            >
+              <span>📞 電話する</span>
+            </a>
+          </div>
+          <p class="text-xs text-warm-600 mt-3 tabular-nums">
+            電話：{SITE.phone}（{SITE.hours}） ／{' '}
+            {isCareManagerPost ? (
+              <>
+                ケアマネ・施設様は
+                <a href="/care-managers/#care-manager-form" class="font-bold text-ashista-700 underline hover:text-ashista-800">
+                  電話・専用フォームへ
+                </a>
+              </>
+            ) : (
+              <>
+                メール・Webでのご相談は
+                <a href="/contact/" class="font-bold text-ashista-700 underline hover:text-ashista-800">
+                  お問い合わせフォームへ →
+                </a>
+              </>
+            )}
+          </p>
+        </div>
+      </section>
+
       <div class="mt-10 pt-8 border-t border-warm-200 flex items-center justify-between gap-3">
         <a
           href="/blog/"
@@ -233,8 +248,6 @@ const articleSchema = {
       </div>
     </div>
   </article>
-
-  <CtaBanner />
 </Layout>
 
 <style>
