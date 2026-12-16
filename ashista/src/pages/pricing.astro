@@ -42,28 +42,17 @@ import { SITE } from '../data/site';
           <tbody class="divide-y divide-warm-200 bg-white text-sm sm:text-base">
             <tr class="bg-ashista-50/40">
               <td class="py-5 px-5 font-extrabold text-warm-900 align-top">
-                定期サービス
+                定期・お試し（初回）
               </td>
               <td class="py-5 px-5">
-                <div class="text-xl sm:text-2xl font-extrabold text-ashista-600">
+                <div class="text-xl sm:text-2xl font-extrabold text-ashista-600 tabular-nums">
                   最低60分：2,800円（税込）〜
                 </div>
-                <p class="text-sm font-bold text-warm-800 mt-0.5">基本料金：{SITE.pricing.regular}（以降30分単位）</p>
+                <p class="text-sm font-bold text-warm-800 mt-0.5 tabular-nums">基本料金：{SITE.pricing.regular}（以降30分単位）</p>
                 <p class="text-sm text-ashista-700 font-bold mt-1">※送迎が発生する場合：1,900円（税込）/ 30分（60分 3,800円〜）</p>
-                <p class="text-sm text-warm-700 mt-1">※月2回・合計2時間以上のご継続利用で適用</p>
-              </td>
-            </tr>
-            <tr>
-              <td class="py-5 px-5 font-extrabold text-warm-900 align-top">
-                お試し（初回）
-              </td>
-              <td class="py-5 px-5">
-                <div class="text-xl sm:text-2xl font-extrabold text-ashista-600">
-                  最低60分：2,800円（税込）〜
-                </div>
-                <p class="text-sm font-bold text-warm-800 mt-0.5">基本料金：{SITE.pricing.trial}（以降30分単位）</p>
-                <p class="text-sm text-warm-700 mt-1">
-                  ※初回1回のみ＋定期検討の方限定。初回後1週間以内に定期申込で継続OK
+                <p class="text-sm text-warm-700 mt-1">※定期利用は月2回・合計2時間以上のご継続利用で適用</p>
+                <p class="text-xs text-warm-600 mt-1.5">
+                  ※お試し条件：初回1回のみ・定期検討の方限定。初回後1週間以内の定期申込で継続OK（同じ1,400円/30分）。
                 </p>
               </td>
             </tr>
@@ -72,24 +61,25 @@ import { SITE } from '../data/site';
                 スポット（都度）
               </td>
               <td class="py-5 px-5">
-                <div class="text-xl sm:text-2xl font-extrabold text-warm-900">
+                <div class="text-xl sm:text-2xl font-extrabold text-warm-900 tabular-nums">
                   最低60分：3,800円（税込）〜
                 </div>
-                <p class="text-sm font-bold text-warm-800 mt-0.5">基本料金：{SITE.pricing.spot}（以降30分単位）</p>
+                <p class="text-sm font-bold text-warm-800 mt-0.5 tabular-nums">基本料金：{SITE.pricing.spot}（以降30分単位）</p>
                 <p class="text-sm text-ashista-700 font-bold mt-1">※送迎が発生する場合：2,800円（税込）/ 30分（60分 5,600円〜）</p>
-                <p class="text-sm text-warm-700 mt-1">※定期契約なしの都度利用の方</p>
+                <p class="text-sm text-warm-700 mt-1">※定期契約なしの単発利用の方</p>
               </td>
             </tr>
             <tr>
               <td class="py-5 px-5 font-extrabold text-warm-900 align-top">
-                深夜・早朝（{SITE.pricing.nightHours}）
+                深夜・早朝（{SITE.pricing.nightHours}）<br />
+                <span class="text-xs font-bold text-ashista-700">全プラン共通</span>
               </td>
               <td class="py-5 px-5">
-                <div class="text-lg sm:text-xl font-extrabold text-warm-900">
+                <div class="text-lg sm:text-xl font-extrabold text-warm-900 tabular-nums">
                   上記料金 {SITE.pricing.nightSurcharge}
                 </div>
                 <p class="text-sm text-warm-700 mt-1">
-                  18:00〜8:00 の時間帯は基本料金の25%割増となります。
+                  18:00〜8:00 の時間帯は、<strong>定期・お試し・スポットすべて共通</strong>で基本料金の25%割増（×1.25）となります。
                 </p>
               </td>
             </tr>
@@ -98,9 +88,18 @@ import { SITE } from '../data/site';
       </div>
 
       <!-- 補足 -->
-      <div class="rounded-3xl bg-warm-50 border border-warm-200 p-6 sm:p-8 space-y-4">
-        <h2 class="text-xl font-extrabold text-warm-900">【補足事項】</h2>
+      <div id="rules" class="scroll-mt-24 rounded-3xl bg-warm-50 border border-warm-200 p-6 sm:p-8 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-xl font-extrabold text-warm-900">【補足事項・共通注記】</h2>
+          <a href="/flow/#faq-billing" class="text-xs sm:text-sm font-bold text-ashista-700 hover:underline">
+            キャンセル料・交通費・支払い方法のFAQを見る →
+          </a>
+        </div>
         <ul class="space-y-2.5 text-base text-warm-800">
+          <li class="flex items-start gap-2.5">
+            <span class="text-ashista-500 font-bold">•</span>
+            <span><strong>深夜・早朝割増（18:00〜8:00）：</strong>定期・お試し・スポットすべてに＋25%（×1.25）が適用されます。</span>
+          </li>
           <li class="flex items-start gap-2.5">
             <span class="text-ashista-500 font-bold">•</span>
             <span><strong>交通費：</strong>大垣市内への訪問・送迎は無料です（市外・遠方は事前にご相談ください）。</span>
@@ -132,7 +131,7 @@ import { SITE } from '../data/site';
       </div>
 
       <!-- キャンセル規定 -->
-      <div class="rounded-3xl bg-amber-50 border border-amber-200 p-6 sm:p-8 space-y-4">
+      <div id="cancel" class="scroll-mt-24 rounded-3xl bg-amber-50 border border-amber-200 p-6 sm:p-8 space-y-4">
         <h2 class="text-xl font-extrabold text-warm-900">【キャンセル規定】</h2>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div class="bg-white rounded-2xl p-4 border border-amber-200 text-center">
@@ -141,11 +140,11 @@ import { SITE } from '../data/site';
           </div>
           <div class="bg-white rounded-2xl p-4 border border-amber-200 text-center">
             <div class="text-xs font-bold text-warm-600 mb-1">72〜24時間前</div>
-            <div class="text-2xl font-extrabold text-amber-700">{SITE.pricing.cancel.between72And24h}</div>
+            <div class="text-2xl font-extrabold text-amber-700 tabular-nums">{SITE.pricing.cancel.between72And24h}</div>
           </div>
           <div class="bg-white rounded-2xl p-4 border border-amber-200 text-center">
             <div class="text-xs font-bold text-warm-600 mb-1">24時間以内・当日・無連絡</div>
-            <div class="text-2xl font-extrabold text-red-700">{SITE.pricing.cancel.within24h}</div>
+            <div class="text-2xl font-extrabold text-red-700 tabular-nums">{SITE.pricing.cancel.within24h}</div>
           </div>
         </div>
         <p class="text-xs sm:text-sm text-warm-700">

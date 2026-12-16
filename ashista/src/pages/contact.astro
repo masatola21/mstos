@@ -30,30 +30,60 @@ import { SITE } from '../data/site';
 
   <section class="py-12 sm:py-16 bg-white">
     <div class="max-w-4xl mx-auto px-4 space-y-10">
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <a
-          href={SITE.phoneHref}
-          class="flex flex-col items-center justify-center p-6 rounded-3xl bg-ashista-500 hover:bg-ashista-600 text-white shadow-md transition-colors text-center"
-        >
-          <span class="text-xs font-medium opacity-95 mb-1">お電話でのご相談（{SITE.hours}）</span>
-          <span class="text-2xl font-extrabold">📞 {SITE.phone}</span>
-        </a>
-        <a
-          href={SITE.line.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          class="flex flex-col items-center justify-center p-6 rounded-3xl bg-line-500 hover:bg-line-600 text-white shadow-md transition-colors text-center"
-        >
-          <span class="text-xs font-medium opacity-95 mb-1">24時間受付・公式LINE</span>
-          <span class="text-xl font-extrabold">LINEで相談する（{SITE.line.id}）</span>
-        </a>
+      <div class="space-y-3">
+        <h2 class="text-lg sm:text-xl font-extrabold text-warm-900 text-center">
+          ご本人・ご家族様のご相談
+        </h2>
+        <div class="grid grid-cols-2 gap-3 sm:gap-4">
+          <a
+            href={SITE.line.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="flex flex-col items-center justify-center py-5 px-3 sm:p-6 rounded-3xl bg-line-500 hover:bg-line-600 text-white shadow-md transition-colors text-center"
+          >
+            <span class="text-[11px] sm:text-xs font-medium opacity-95 mb-1">24時間受付・公式LINE</span>
+            <span class="text-base sm:text-xl font-extrabold whitespace-nowrap">LINEで相談</span>
+            <span class="text-[11px] sm:text-xs opacity-90 mt-0.5">({SITE.line.id})</span>
+          </a>
+          <a
+            href={SITE.phoneHref}
+            class="flex flex-col items-center justify-center py-5 px-3 sm:p-6 rounded-3xl bg-ashista-500 hover:bg-ashista-600 text-white shadow-md transition-colors text-center"
+          >
+            <span class="text-[11px] sm:text-xs font-medium opacity-95 mb-1">お電話でのご相談（{SITE.hours}）</span>
+            <span class="text-base sm:text-xl font-extrabold whitespace-nowrap">📞 電話する</span>
+            <span class="text-xs sm:text-sm font-bold opacity-95 mt-0.5 tabular-nums">{SITE.phone}</span>
+          </a>
+        </div>
+      </div>
+
+      <div class="rounded-2xl bg-ashista-50 border border-ashista-200 p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div class="space-y-1">
+          <p class="text-xs font-bold text-ashista-700">ケアマネジャー・福祉事業者様へ</p>
+          <p class="text-sm font-bold text-warm-900">
+            連携・事業所からのご依頼はお電話またはケアマネ専用フォームをご利用ください。
+          </p>
+        </div>
+        <div class="shrink-0 flex flex-wrap gap-2">
+          <a
+            href={SITE.phoneHref}
+            class="px-4 py-2.5 rounded-xl bg-ashista-500 hover:bg-ashista-600 text-white text-xs sm:text-sm font-bold whitespace-nowrap"
+          >
+            📞 {SITE.phone}
+          </a>
+          <a
+            href="/care-managers/#care-manager-form"
+            class="px-4 py-2.5 rounded-xl bg-warm-900 hover:bg-warm-800 text-white text-xs sm:text-sm font-bold whitespace-nowrap"
+          >
+            ケアマネ専用フォーム →
+          </a>
+        </div>
       </div>
 
       <div class="bg-white border border-warm-200 rounded-3xl p-6 sm:p-8 shadow-sm">
         <InquiryForm
           client:load
           kind="contact"
-          title="Webお問い合わせフォーム"
+          title="Webお問い合わせフォーム（ご家族・一般の方）"
           submitLabel="問い合わせを送信する"
         />
       </div>

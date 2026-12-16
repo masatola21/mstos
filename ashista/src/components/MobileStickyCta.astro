@@ -2,23 +2,23 @@
 import { SITE } from '../data/site';
 ---
 
-<div class="fixed bottom-0 inset-x-0 z-40 lg:hidden bg-white/95 backdrop-blur border-t border-warm-200 px-3 py-2.5 shadow-[0_-4px_16px_rgba(0,0,0,0.08)] no-print">
-  <div class="max-w-lg mx-auto grid grid-cols-2 gap-2.5">
-    <a
-      href={SITE.phoneHref}
-      class="flex flex-col items-center justify-center py-2.5 px-3 rounded-xl bg-ashista-500 active:bg-ashista-600 text-white shadow-sm"
-    >
-      <span class="text-xs font-medium opacity-95">平日 9:00〜18:00</span>
-      <span class="text-sm sm:text-base font-extrabold tracking-wide">📞 電話する</span>
-    </a>
+<div class="fixed bottom-0 inset-x-0 z-40 lg:hidden bg-white/95 backdrop-blur border-t border-warm-200 px-3 py-2 shadow-[0_-4px_16px_rgba(0,0,0,0.08)] no-print">
+  <div class="max-w-lg mx-auto grid grid-cols-2 gap-2">
     <a
       href={SITE.line.url}
       target="_blank"
       rel="noopener noreferrer"
-      class="flex flex-col items-center justify-center py-2.5 px-3 rounded-xl bg-line-500 active:bg-line-600 text-white shadow-sm"
+      class="flex flex-col items-center justify-center py-2 px-2 rounded-xl bg-line-500 active:bg-line-600 text-white shadow-sm"
     >
-      <span class="text-xs font-medium opacity-95">24時間受付</span>
-      <span class="text-sm sm:text-base font-extrabold tracking-wide">LINEで相談する</span>
+      <span class="text-[11px] font-medium opacity-95 leading-tight">24時間・ご家族向け</span>
+      <span class="text-sm font-extrabold tracking-wide whitespace-nowrap">LINEで相談</span>
+    </a>
+    <a
+      href={SITE.phoneHref}
+      class="flex flex-col items-center justify-center py-2 px-2 rounded-xl bg-ashista-500 active:bg-ashista-600 text-white shadow-sm"
+    >
+      <span class="text-[11px] font-medium opacity-95 leading-tight">{SITE.hours}</span>
+      <span class="text-sm font-extrabold tracking-wide whitespace-nowrap">📞 電話する</span>
     </a>
   </div>
 </div>

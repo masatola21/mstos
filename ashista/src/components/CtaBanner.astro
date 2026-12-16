@@ -18,39 +18,51 @@ const {
 
 <section class="bg-ashista-50 border-y border-ashista-200 py-12 sm:py-16 no-print">
   <div class="max-w-4xl mx-auto px-4 text-center">
-    <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900 mb-3">
+    <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900 mb-3 text-balance">
       {title}
     </h2>
-    <p class="text-base sm:text-lg text-warm-700 leading-relaxed mb-8 max-w-2xl mx-auto">
+    <p class="text-base sm:text-lg text-warm-700 leading-relaxed mb-7 max-w-2xl mx-auto">
       {description}
     </p>
 
-    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-2xl mx-auto mb-6">
-      <a
-        href={SITE.phoneHref}
-        class="flex flex-col items-center justify-center p-5 rounded-2xl bg-ashista-500 hover:bg-ashista-600 text-white shadow-md transition-colors"
-      >
-        <span class="text-xs sm:text-sm font-medium opacity-95 mb-1">お電話でのご相談（{SITE.hours}）</span>
-        <span class="text-2xl sm:text-3xl font-extrabold tracking-wide">📞 {SITE.phone}</span>
-      </a>
-
+    <p class="text-xs sm:text-sm font-bold text-warm-700 mb-3">
+      ご本人・ご家族様のご相談（24時間受付の公式LINEが便利です）
+    </p>
+    <div class="grid grid-cols-2 gap-2.5 sm:gap-4 max-w-2xl mx-auto mb-6">
       <a
         href={SITE.line.url}
         target="_blank"
         rel="noopener noreferrer"
-        class="flex flex-col items-center justify-center p-5 rounded-2xl bg-line-500 hover:bg-line-600 text-white shadow-md transition-colors"
+        class="flex flex-col items-center justify-center py-4 px-3 sm:p-5 rounded-2xl bg-line-500 hover:bg-line-600 text-white shadow-md transition-colors"
       >
-        <span class="text-xs sm:text-sm font-medium opacity-95 mb-1">24時間受付・ご家族からもOK</span>
-        <span class="text-xl sm:text-2xl font-extrabold">LINEで相談する</span>
+        <span class="text-[11px] sm:text-sm font-medium opacity-95 mb-1">ご家族向け・24時間受付</span>
+        <span class="text-base sm:text-2xl font-extrabold whitespace-nowrap">LINEで相談</span>
+      </a>
+
+      <a
+        href={SITE.phoneHref}
+        class="flex flex-col items-center justify-center py-4 px-3 sm:p-5 rounded-2xl bg-ashista-500 hover:bg-ashista-600 text-white shadow-md transition-colors"
+      >
+        <span class="text-[11px] sm:text-sm font-medium opacity-95 mb-1">{SITE.hours}</span>
+        <span class="text-base sm:text-2xl font-extrabold tracking-wide whitespace-nowrap">📞 電話する</span>
+        <span class="text-xs sm:text-sm font-bold opacity-95 mt-0.5 tabular-nums">{SITE.phone}</span>
       </a>
     </div>
 
-    <div>
+    <div class="max-w-2xl mx-auto pt-4 border-t border-ashista-200 flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-6 text-xs sm:text-sm">
       <a
         href={formHref}
-        class="inline-flex items-center gap-2 text-sm sm:text-base font-bold text-ashista-700 hover:text-ashista-800 underline underline-offset-4"
+        class="inline-flex items-center gap-1.5 font-bold text-ashista-700 hover:text-ashista-800 underline underline-offset-4 whitespace-nowrap"
       >
         <span>{formLabel}</span>
+        <span aria-hidden="true">→</span>
+      </a>
+      <span class="hidden sm:inline text-warm-400" aria-hidden="true">|</span>
+      <a
+        href="/care-managers/#care-manager-form"
+        class="inline-flex items-center gap-1.5 font-bold text-warm-800 hover:text-ashista-700 underline underline-offset-4 whitespace-nowrap"
+      >
+        <span>ケアマネ・施設様は電話／専用フォームへ</span>
         <span aria-hidden="true">→</span>
       </a>
     </div>

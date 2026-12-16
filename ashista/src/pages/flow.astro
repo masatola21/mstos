@@ -106,8 +106,45 @@ const steps = [
   <section id="faq" class="scroll-mt-24 py-12 sm:py-16 bg-warm-100 border-t border-warm-200">
     <div class="max-w-4xl mx-auto px-4">
       <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900 mb-8">よくあるご質問（FAQ）</h2>
+
+      <!-- 料金・キャンセル・交通費・支払い方法のFAQ -->
+      <div id="faq-billing" class="scroll-mt-28 mb-8 rounded-3xl bg-ashista-50/70 border border-ashista-200 p-5 sm:p-6">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <h3 class="text-lg font-extrabold text-warm-900">キャンセル料・交通費・お支払い方法について</h3>
+          <a href="/pricing/#rules" class="text-xs sm:text-sm font-bold text-ashista-700 hover:underline">
+            料金表ページを見る →
+          </a>
+        </div>
+        <div class="space-y-3">
+          {FAQ_ITEMS.filter((item) =>
+            item.question.includes('支払い') ||
+            item.question.includes('キャンセル') ||
+            item.question.includes('交通費')
+          ).map((item) => (
+            <details class="group bg-white rounded-2xl border border-warm-200 p-5 shadow-sm" open>
+              <summary class="cursor-pointer list-none flex items-start justify-between gap-4 font-extrabold text-base sm:text-lg text-warm-900">
+                <span class="flex items-start gap-2.5">
+                  <span class="text-ashista-600 shrink-0">Q.</span>
+                  <span>{item.question}</span>
+                </span>
+                <span class="text-ashista-500 text-xl leading-none group-open:rotate-45 transition-transform">+</span>
+              </summary>
+              <div class="mt-3 pt-3 border-t border-warm-100 text-sm sm:text-base text-warm-700 leading-relaxed flex items-start gap-2.5">
+                <span class="text-emerald-700 font-extrabold shrink-0">A.</span>
+                <span>{item.answer}</span>
+              </div>
+            </details>
+          ))}
+        </div>
+      </div>
+
+      <!-- その他のFAQ -->
       <div class="space-y-4">
-        {FAQ_ITEMS.map((item) => (
+        {FAQ_ITEMS.filter((item) =>
+          !item.question.includes('支払い') &&
+          !item.question.includes('キャンセル') &&
+          !item.question.includes('交通費')
+        ).map((item) => (
           <details class="group bg-white rounded-2xl border border-warm-200 p-5 sm:p-6 shadow-sm" open>
             <summary class="cursor-pointer list-none flex items-start justify-between gap-4 font-extrabold text-base sm:text-lg text-warm-900">
               <span class="flex items-start gap-2.5">

@@ -49,10 +49,9 @@ const posts = await getAllBlogPosts();
             <div class="p-6 flex-1 flex flex-col justify-between">
               <div>
                 <div class="flex items-center gap-2 text-xs text-warm-600 mb-2">
-                  <span class="px-2.5 py-0.5 rounded-full bg-ashista-100 text-ashista-800 font-bold">
-                    {post.category}
-                  </span>
-                  <time datetime={post.publishedAt}>{post.publishedAt}</time>
+                  <span class="font-bold text-ashista-700">{post.category}</span>
+                  <span aria-hidden="true">·</span>
+                  <time datetime={post.publishedAt} class="tabular-nums">{post.publishedAt}</time>
                 </div>
                 <h2 class="text-lg font-extrabold text-warm-900 leading-snug mb-2 group-hover:text-ashista-700 transition-colors">
                   {post.title}

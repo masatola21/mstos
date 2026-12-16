@@ -20,17 +20,17 @@ import { SITE } from '../data/site';
           <span class="mx-2">|</span>
           <span class="font-bold text-warm-900">介護・福祉事業者の方へ</span>
         </nav>
-        <span class="inline-block bg-ashista-600 text-white text-xs font-bold px-3 py-1 rounded-full mb-2">
+        <p class="text-xs sm:text-sm font-bold text-ashista-700 mb-2">
           ケアマネジャー・地域包括支援センター・施設ご担当者様向け
-        </span>
-        <h1 class="text-2xl sm:text-4xl font-extrabold text-warm-900">
+        </p>
+        <h1 class="text-2xl sm:text-4xl font-extrabold text-warm-900 text-balance">
           介護保険では対応できない<br class="sm:hidden" />困りごとの連携パートナー
         </h1>
       </div>
       <button
         type="button"
         onclick="window.print()"
-        class="no-print shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-warm-300 text-warm-800 text-sm font-bold hover:bg-warm-100 shadow-sm"
+        class="no-print shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-warm-300 text-warm-800 text-sm font-bold hover:bg-warm-100 shadow-sm whitespace-nowrap"
       >
         <span>🖨️ このページを印刷・PDF保存</span>
       </button>
@@ -39,12 +39,12 @@ import { SITE } from '../data/site';
 
   <section class="py-12 bg-white">
     <div class="max-w-5xl mx-auto px-4 space-y-12">
-      <!-- 選ばれる3つの理由 -->
+      <!-- 選ばれる3つの理由（報告書PDFの説明を含む） -->
       <div>
         <h2 class="text-2xl font-extrabold text-warm-900 mb-6">アシスタ大垣が選ばれる3つの理由</h2>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
           <div class="rounded-3xl bg-warm-50 border border-warm-200 p-6 space-y-3">
-            <span class="inline-block bg-ashista-500 text-white text-xs font-extrabold px-3 py-1 rounded-full">理由 01</span>
+            <span class="text-xs font-extrabold text-ashista-700 tabular-nums">01. 報告書PDF</span>
             <h3 class="text-lg font-extrabold text-warm-900">訪問報告書をPDFでお送りします</h3>
             <p class="text-sm text-warm-700 leading-relaxed">
               報告頻度はケアマネさんのご希望に合わせて<strong>「毎回」「月1回まとめて」</strong>から選択可能。<strong>メール・FAX</strong>どちらにも対応しています。
@@ -59,7 +59,7 @@ import { SITE } from '../data/site';
           </div>
 
           <div class="rounded-3xl bg-warm-50 border border-warm-200 p-6 space-y-3">
-            <span class="inline-block bg-ashista-500 text-white text-xs font-extrabold px-3 py-1 rounded-full">理由 02</span>
+            <span class="text-xs font-extrabold text-ashista-700 tabular-nums">02. 緊急連携</span>
             <h3 class="text-lg font-extrabold text-warm-900">緊急時はすぐにご連絡します</h3>
             <p class="text-sm text-warm-700 leading-relaxed">
               訪問中に転倒リスクや体調の変化など気になることがあれば、<strong>その日のうちに</strong>担当のケアマネさんへご連絡いたします。
@@ -70,7 +70,7 @@ import { SITE } from '../data/site';
           </div>
 
           <div class="rounded-3xl bg-warm-50 border border-warm-200 p-6 space-y-3">
-            <span class="inline-block bg-ashista-500 text-white text-xs font-extrabold px-3 py-1 rounded-full">理由 03</span>
+            <span class="text-xs font-extrabold text-ashista-700 tabular-nums">03. 柔軟な補完</span>
             <h3 class="text-lg font-extrabold text-warm-900">介護保険の隙間を柔軟に補完</h3>
             <p class="text-sm text-warm-700 leading-relaxed">
               同居家族分の家事、長時間の通院付き添い、草取り・雪かき、生前整理・施設入所準備など、保険外ならではの柔軟な依頼に対応します。
@@ -80,33 +80,89 @@ import { SITE } from '../data/site';
             </div>
           </div>
         </div>
-      </div>
 
-      <!-- 施設・事業所向け人手不足支援 -->
-      <div class="rounded-3xl bg-warm-100 border border-warm-200 p-6 sm:p-8 grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
-        <div class="md:col-span-7 space-y-3">
-          <span class="text-xs font-bold text-ashista-700 uppercase">FOR FACILITIES</span>
-          <h2 class="text-xl sm:text-2xl font-extrabold text-warm-900">
-            施設・事業所での人手不足にも対応しています
-          </h2>
-          <p class="text-sm sm:text-base text-warm-700 leading-relaxed">
-            在宅支援だけでなく、介護施設や事業所において「人を1人雇うほどではないが手が足りない業務」をアシスタメンバーがサポートします。
-          </p>
-          <div class="flex flex-wrap gap-2 pt-1">
-            {['宿直', 'シーツ交換', '食事配膳補助', '清掃', '施設内イベント', '利用者様の見守り'].map((tag) => (
-              <span class="px-3 py-1.5 rounded-xl bg-white border border-warm-300 text-xs sm:text-sm font-bold text-warm-900">
-                {tag}
-              </span>
-            ))}
+        <!-- 報告書PDFの説明の直後：「連携のご相談はこちら」（電話／フォーム） -->
+        <div class="mt-6 rounded-3xl bg-ashista-50 border border-ashista-200 p-6 sm:p-7 flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
+          <div class="space-y-1">
+            <h3 class="text-lg sm:text-xl font-extrabold text-warm-900">連携のご相談はこちら</h3>
+            <p class="text-sm text-warm-700 leading-relaxed">
+              担当ケースのご相談、報告方法のご指定、対応可否の確認はお電話または専用フォームから承ります。
+            </p>
+          </div>
+          <div class="shrink-0 flex flex-wrap items-center gap-3 w-full md:w-auto">
+            <a
+              href={SITE.phoneHref}
+              class="flex-1 md:flex-initial inline-flex items-center justify-center gap-1.5 px-5 py-3.5 rounded-2xl bg-ashista-500 hover:bg-ashista-600 text-white font-extrabold text-sm shadow-sm transition-colors whitespace-nowrap"
+            >
+              <span>📞 電話する（{SITE.phone}）</span>
+            </a>
+            <a
+              href="#care-manager-form"
+              class="flex-1 md:flex-initial inline-flex items-center justify-center gap-1.5 px-5 py-3.5 rounded-2xl bg-warm-900 hover:bg-warm-800 text-white font-extrabold text-sm shadow-sm transition-colors whitespace-nowrap"
+            >
+              <span>専用フォームで相談 →</span>
+            </a>
           </div>
         </div>
-        <div class="md:col-span-5">
-          <img
-            src="/images/legacy/works-img08.png"
-            alt="介護・福祉事業者との連携イメージ"
-            class="w-full rounded-2xl object-cover bg-white"
-            loading="lazy"
-          />
+      </div>
+
+      <!-- 施設・事業所向け人手不足支援（料金目安・対応条件を併記） -->
+      <div class="rounded-3xl bg-warm-100 border border-warm-200 p-6 sm:p-8 space-y-6">
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+          <div class="md:col-span-7 space-y-3">
+            <span class="text-xs font-bold text-ashista-700">FOR FACILITIES</span>
+            <h2 class="text-xl sm:text-2xl font-extrabold text-warm-900">
+              施設・事業所での人手不足にも対応しています
+            </h2>
+            <p class="text-sm sm:text-base text-warm-700 leading-relaxed">
+              在宅支援だけでなく、介護施設や事業所において「人を1人雇うほどではないが手が足りない業務」をアシスタメンバーがサポートします。
+            </p>
+            <p class="text-xs sm:text-sm font-bold text-warm-900 bg-white border border-warm-200 rounded-xl px-4 py-2.5">
+              基本料金目安：定期 1,400円（税込）/30分〜・スポット 1,900円（税込）/30分〜（最低60分〜／18:00〜8:00は＋25%／大垣市内交通費無料）
+            </p>
+          </div>
+          <div class="md:col-span-5">
+            <img
+              src="/images/legacy/works-img08.png"
+              alt="介護・福祉事業者との連携イメージ"
+              class="w-full rounded-2xl object-cover bg-white"
+              loading="lazy"
+            />
+          </div>
+        </div>
+
+        <!-- 施設向け業務の料金目安・対応条件 -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          <div class="bg-white rounded-2xl border border-warm-200 p-4 space-y-1">
+            <div class="font-extrabold text-warm-900 text-sm sm:text-base">宿直</div>
+            <p class="text-xs sm:text-sm text-warm-700 leading-relaxed">
+              18:00〜8:00帯は深夜・早朝割増（＋25%）適用。巡回範囲・緊急連絡体制は事前打合せの上で個別お見積り可能です。
+            </p>
+          </div>
+          <div class="bg-white rounded-2xl border border-warm-200 p-4 space-y-1">
+            <div class="font-extrabold text-warm-900 text-sm sm:text-base">シーツ交換</div>
+            <p class="text-xs sm:text-sm text-warm-700 leading-relaxed">
+              週1回〜の定期契約で1,400円/30分〜（最低60分）。曜日固定・必要枚数に合わせて時間帯を調整できます。
+            </p>
+          </div>
+          <div class="bg-white rounded-2xl border border-warm-200 p-4 space-y-1">
+            <div class="font-extrabold text-warm-900 text-sm sm:text-base">食事配膳補助</div>
+            <p class="text-xs sm:text-sm text-warm-700 leading-relaxed">
+              朝・昼・夕のピーク時間帯のみ（最低60分〜）対応可。配膳・下膳・環境整備まで（※医療行為は対象外）。
+            </p>
+          </div>
+          <div class="bg-white rounded-2xl border border-warm-200 p-4 space-y-1">
+            <div class="font-extrabold text-warm-900 text-sm sm:text-base">清掃</div>
+            <p class="text-xs sm:text-sm text-warm-700 leading-relaxed">
+              居室・共用部・水回りなど。定期 2,800円〜（60分）／スポット 3,800円〜（60分）で必要な箇所だけ依頼可能です。
+            </p>
+          </div>
+          <div class="bg-white rounded-2xl border border-warm-200 p-4 space-y-1 sm:col-span-2 lg:col-span-2">
+            <div class="font-extrabold text-warm-900 text-sm sm:text-base">利用者様の見守り（施設内イベント含む）</div>
+            <p class="text-xs sm:text-sm text-warm-700 leading-relaxed">
+              1名・60分〜対応（定期 2,800円〜／スポット 3,800円〜、18:00〜8:00は＋25%）。行事付き添いや複数名体制は事前にお見積りいたします。
+            </p>
+          </div>
         </div>
       </div>
 
@@ -119,7 +175,7 @@ import { SITE } from '../data/site';
           </p>
           <a
             href={SITE.phoneHref}
-            class="block text-center py-4 px-5 rounded-2xl bg-ashista-500 hover:bg-ashista-600 text-white font-extrabold text-xl shadow"
+            class="block text-center py-4 px-5 rounded-2xl bg-ashista-500 hover:bg-ashista-600 text-white font-extrabold text-xl shadow tabular-nums"
           >
             📞 {SITE.phone}
           </a>

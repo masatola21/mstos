@@ -12,51 +12,70 @@ const latestPosts = await getLatestPosts(3);
   title="アシスタ大垣｜大垣市・西濃エリアの高齢者生活支援・介護保険外サービス"
   description="岐阜県大垣市・西濃全域（2市9町）対応の介護保険外サービス。病院付き添い・買い物代行・家事支援・生前整理・見守りまで、定期・お試し1,400円（税込）/30分〜・最低60分から柔軟にサポートします。"
 >
-  <!-- 1. ヒーロー：1画面1メッセージ＋主CTA（電話・LINE） -->
+  <!-- 1. ヒーロー：1画面1メッセージ＋主CTA（LINE・電話）＋サービス具体例 -->
   <section class="relative bg-gradient-to-br from-ashista-50 via-white to-warm-100 border-b border-warm-200 overflow-hidden">
-    <div class="max-w-6xl mx-auto px-4 py-10 sm:py-16 lg:py-20 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-      <div class="lg:col-span-7 space-y-6">
-        <div class="inline-flex flex-wrap items-center gap-2 bg-white border border-ashista-200 rounded-full px-4 py-1.5 shadow-sm">
-          <span class="w-2.5 h-2.5 rounded-full bg-ashista-500"></span>
-          <span class="text-xs sm:text-sm font-bold text-ashista-800">
-            岐阜県大垣市・西濃エリア（2市9町）対応
-          </span>
-        </div>
+    <div class="max-w-6xl mx-auto px-4 py-8 sm:py-14 lg:py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+      <div class="lg:col-span-7 space-y-5">
+        <p class="text-xs sm:text-sm font-bold text-ashista-700">
+          岐阜県大垣市・西濃エリア（2市9町）対応｜介護保険外サービス
+        </p>
 
-        <h1 class="text-3xl sm:text-4xl lg:text-[2.65rem] font-extrabold text-warm-900 leading-tight tracking-tight">
+        <h1 class="text-3xl sm:text-4xl lg:text-[2.6rem] font-extrabold text-warm-900 leading-tight tracking-tight text-balance">
           介護保険では届かない<br />
           <span class="text-ashista-600">「日常の些細な困りごと」</span>を<br class="hidden sm:inline" />
           大垣・西濃でサポートします
         </h1>
 
         <p class="text-base sm:text-lg text-warm-700 leading-relaxed max-w-2xl">
-          高齢者になることが待ち遠しいと思えるような社会を創り出す――。病院の付き添い、買い物代行、同居家族分の家事、生前整理や見守りまで。要支援・要介護認定がない方や施設入居者の方もご利用いただけます。
+          要支援・要介護認定がない方や施設入居者の方もご利用可能。まずはできることからお気軽にご相談ください。
         </p>
 
-        <!-- 主CTA：電話＋LINE -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2 max-w-xl">
-          <a
-            href={SITE.phoneHref}
-            class="flex flex-col items-center justify-center py-4 px-5 rounded-2xl bg-ashista-500 hover:bg-ashista-600 text-white shadow-md transition-colors"
-          >
-            <span class="text-xs font-medium opacity-95">お電話で相談（{SITE.hours}）</span>
-            <span class="text-xl sm:text-2xl font-extrabold tracking-wide mt-0.5">📞 {SITE.phone}</span>
-          </a>
-          <a
-            href={SITE.line.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            class="flex flex-col items-center justify-center py-4 px-5 rounded-2xl bg-line-500 hover:bg-line-600 text-white shadow-md transition-colors"
-          >
-            <span class="text-xs font-medium opacity-95">24時間受付・ご家族からもOK</span>
-            <span class="text-lg sm:text-xl font-extrabold mt-0.5">LINEで相談する</span>
-          </a>
+        <!-- サービス具体例を最初から見せる（7項目） -->
+        <div class="bg-white/90 border border-warm-200 rounded-2xl p-3.5 sm:p-4 shadow-sm">
+          <p class="text-xs font-bold text-warm-700 mb-2">主なご依頼例（最低60分〜）</p>
+          <div class="flex flex-wrap gap-x-4 gap-y-1.5 text-sm sm:text-base font-bold text-warm-900">
+            <a href="/services/#outing" class="hover:text-ashista-700 underline decoration-ashista-300 underline-offset-4">買い物</a>
+            <a href="/services/#outing" class="hover:text-ashista-700 underline decoration-ashista-300 underline-offset-4">病院付き添い</a>
+            <a href="/services/#housework" class="hover:text-ashista-700 underline decoration-ashista-300 underline-offset-4">家事</a>
+            <a href="/services/#organizing" class="hover:text-ashista-700 underline decoration-ashista-300 underline-offset-4">生前整理</a>
+            <a href="/services/#housework" class="hover:text-ashista-700 underline decoration-ashista-300 underline-offset-4">庭の手入れ</a>
+            <a href="/services/#watching" class="hover:text-ashista-700 underline decoration-ashista-300 underline-offset-4">見守り</a>
+            <a href="/services/#watching" class="hover:text-ashista-700 underline decoration-ashista-300 underline-offset-4">話し相手</a>
+          </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-warm-700 pt-1">
-          <span class="font-bold text-ashista-700">✓ 定期・お試し 60分 2,800円〜（1,400円/30分）</span>
+        <!-- 主CTA：LINEで相談＋電話する（並べて表示・家族向けはLINE推奨） -->
+        <div class="space-y-2.5 pt-1 max-w-xl">
+          <div class="grid grid-cols-2 gap-2.5 sm:gap-3.5">
+            <a
+              href={SITE.line.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="flex flex-col items-center justify-center py-3.5 px-3 sm:py-4 sm:px-5 rounded-2xl bg-line-500 hover:bg-line-600 text-white shadow-md transition-colors"
+            >
+              <span class="text-[11px] sm:text-xs font-medium opacity-95">ご家族向け・24時間受付</span>
+              <span class="text-base sm:text-xl font-extrabold mt-0.5 whitespace-nowrap">LINEで相談</span>
+            </a>
+            <a
+              href={SITE.phoneHref}
+              class="flex flex-col items-center justify-center py-3.5 px-3 sm:py-4 sm:px-5 rounded-2xl bg-ashista-500 hover:bg-ashista-600 text-white shadow-md transition-colors"
+            >
+              <span class="text-[11px] sm:text-xs font-medium opacity-95">{SITE.hours}</span>
+              <span class="text-base sm:text-xl font-extrabold tracking-wide mt-0.5 whitespace-nowrap">📞 電話する</span>
+              <span class="text-xs sm:text-sm font-bold opacity-95 tabular-nums">{SITE.phone}</span>
+            </a>
+          </div>
+          <p class="text-xs sm:text-sm text-warm-700">
+            ケアマネジャー・施設担当者様：
+            <a href={SITE.phoneHref} class="font-bold text-ashista-700 underline underline-offset-2">お電話</a>
+            または
+            <a href="/care-managers/#care-manager-form" class="font-bold text-ashista-700 underline underline-offset-2">ケアマネ専用フォーム →</a>
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm text-warm-700 pt-1">
+          <span class="font-bold text-ashista-700">✓ 定期・お試し 2,800円〜（60分）</span>
           <span class="font-bold text-ashista-700">✓ 大垣市内 交通費無料</span>
-          <span class="font-bold text-ashista-700">✓ 最低60分から利用可能</span>
         </div>
       </div>
 
@@ -65,7 +84,7 @@ const latestPosts = await getLatestPosts(3);
           <img
             src="/images/legacy/kaigoimgl8031_tp_v.jpg"
             alt="アシスタ大垣の高齢者生活支援の様子"
-            class="w-full h-72 sm:h-96 object-cover"
+            class="w-full h-64 sm:h-96 object-cover"
             width="640"
             height="480"
           />
@@ -74,17 +93,38 @@ const latestPosts = await getLatestPosts(3);
     </div>
   </section>
 
-  <!-- 2. 困りごと別4グループ入口（認知負荷最適化） -->
+  <!-- 2. サービス具体例＋困りごと別4グループ入口 -->
   <section class="py-14 sm:py-20 bg-white">
     <div class="max-w-6xl mx-auto px-4">
-      <div class="text-center max-w-2xl mx-auto mb-10 sm:mb-12">
-        <span class="text-xs sm:text-sm font-bold text-ashista-600 tracking-wider uppercase">SERVICES</span>
-        <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900 mt-1 mb-3">
-          どんなお困りごとですか？
+      <div class="text-center max-w-2xl mx-auto mb-8">
+        <span class="text-xs sm:text-sm font-bold text-ashista-600 tracking-wider">SERVICES</span>
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900 mt-1 mb-3 text-balance">
+          こんなお手伝いができます
         </h2>
         <p class="text-base text-warm-700">
-          よくご相談いただく内容を4つのグループにまとめました。当てはまるものをタップしてご覧ください。
+          よくご依頼いただく具体例をはじめ、約55項目以上の日常支援に対応しています。
         </p>
+      </div>
+
+      <!-- 最初から見える7つの具体例 -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 mb-10">
+        {[
+          { name: '買い物', sub: '付き添い・代行', href: '/services/#outing' },
+          { name: '病院付き添い', sub: '受診同行・薬受取', href: '/services/#outing' },
+          { name: '家事', sub: '掃除・料理・洗濯', href: '/services/#housework' },
+          { name: '生前整理', sub: '実家の片付け', href: '/services/#organizing' },
+          { name: '庭の手入れ', sub: '草取り・雪かき', href: '/services/#housework' },
+          { name: '見守り', sub: '安否確認・夜間も可', href: '/services/#watching' },
+          { name: '話し相手', sub: '囲碁・将棋・散歩', href: '/services/#watching' },
+        ].map((item) => (
+          <a
+            href={item.href}
+            class="p-3.5 rounded-2xl bg-ashista-50/70 hover:bg-ashista-100/80 border border-ashista-200 text-center transition-colors"
+          >
+            <div class="text-sm sm:text-base font-extrabold text-warm-900">{item.name}</div>
+            <div class="text-xs text-warm-700 mt-0.5">{item.sub}</div>
+          </a>
+        ))}
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -105,8 +145,8 @@ const latestPosts = await getLatestPosts(3);
               <div class="sm:col-span-7 p-6 flex flex-col justify-between">
                 <div>
                   <div class="flex items-center gap-2 mb-2">
-                    <span class="inline-flex items-center justify-center w-7 h-7 rounded-full bg-ashista-500 text-white text-xs font-extrabold">
-                      {group.number}
+                    <span class="text-xs font-extrabold text-ashista-600 tabular-nums">
+                      {group.number}.
                     </span>
                     <span class="text-xs font-bold text-ashista-700">{group.subtitle}</span>
                   </div>
@@ -147,11 +187,11 @@ const latestPosts = await getLatestPosts(3);
     </div>
   </section>
 
-  <!-- 3. ご本人・ご家族のお悩み＋訪問後報告 -->
+  <!-- 3. ご本人・ご家族のお悩み（代表3項目ずつ表示＋残りは開く形）＋訪問後報告 -->
   <section class="py-14 sm:py-20 bg-warm-100 border-y border-warm-200">
     <div class="max-w-6xl mx-auto px-4">
       <div class="text-center max-w-2xl mx-auto mb-10">
-        <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900 mb-3">
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900 mb-3 text-balance">
           こんなお悩みありませんか？
         </h2>
         <p class="text-base text-warm-700">
@@ -159,7 +199,8 @@ const latestPosts = await getLatestPosts(3);
         </p>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8 items-start">
+        <!-- ご本人様のお悩み：代表3項目＋残り3項目を開閉 -->
         <div class="bg-white rounded-3xl p-6 sm:p-8 border border-warm-200 shadow-sm">
           <div class="flex items-center gap-3 mb-4">
             <img src="/images/legacy/theme-img1.png" alt="" class="w-12 h-12 object-contain" loading="lazy" />
@@ -169,12 +210,21 @@ const latestPosts = await getLatestPosts(3);
             <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>気軽に買い物やゴミ捨てを頼みたい</span></li>
             <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>病院の診察に誰か付き添ってほしい</span></li>
             <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>家族の分の家事までまとめてやってほしい</span></li>
-            <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>草刈り、窓ふき、掃除、雪かきをしてほしい</span></li>
-            <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>スマホの設定や使い方がわからない</span></li>
-            <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>寂しいので話し相手になってほしい</span></li>
           </ul>
+          <details class="group mt-4 pt-3 border-t border-warm-200">
+            <summary class="cursor-pointer list-none inline-flex items-center gap-1.5 text-sm font-bold text-ashista-700 hover:text-ashista-800 select-none">
+              <span class="group-open:hidden">他のお悩み（3件）を見る ＋</span>
+              <span class="hidden group-open:inline">閉じる −</span>
+            </summary>
+            <ul class="mt-3 space-y-3 text-base text-warm-800">
+              <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>草刈り・庭の手入れ、窓ふき、雪かきをしてほしい</span></li>
+              <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>スマホの設定や使い方がわからない</span></li>
+              <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>寂しいので話し相手になってほしい</span></li>
+            </ul>
+          </details>
         </div>
 
+        <!-- ご家族様のお悩み：代表3項目＋残り3項目を開閉 -->
         <div class="bg-white rounded-3xl p-6 sm:p-8 border border-warm-200 shadow-sm">
           <div class="flex items-center gap-3 mb-4">
             <img src="/images/legacy/theme-img2_20250512012701784.png" alt="" class="w-12 h-12 object-contain" loading="lazy" />
@@ -182,18 +232,26 @@ const latestPosts = await getLatestPosts(3);
           </div>
           <ul class="space-y-3 text-base text-warm-800">
             <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>遠方で会えず、普段どう過ごしているか心配</span></li>
-            <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>体調や元気かどうかを定期的に知りたい</span></li>
             <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>買い物・通院を頼まれても仕事を休めない</span></li>
-            <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>介護保険では頼めないことを解決してほしい</span></li>
             <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>実家の片付け・生前整理を少しずつ進めたい</span></li>
-            <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>介護やお世話から少し離れて気分転換したい</span></li>
           </ul>
+          <details class="group mt-4 pt-3 border-t border-warm-200">
+            <summary class="cursor-pointer list-none inline-flex items-center gap-1.5 text-sm font-bold text-ashista-700 hover:text-ashista-800 select-none">
+              <span class="group-open:hidden">他のお悩み（3件）を見る ＋</span>
+              <span class="hidden group-open:inline">閉じる −</span>
+            </summary>
+            <ul class="mt-3 space-y-3 text-base text-warm-800">
+              <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>体調や元気かどうかを定期的に知りたい</span></li>
+              <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>介護保険では頼めないことを解決してほしい</span></li>
+              <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>介護やお世話から少し離れて気分転換したい</span></li>
+            </ul>
+          </details>
         </div>
       </div>
 
       <div class="bg-white rounded-3xl p-6 sm:p-8 border border-warm-200 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-6">
         <div class="space-y-1.5">
-          <span class="inline-block bg-ashista-50 text-ashista-700 border border-ashista-200 px-3 py-0.5 rounded-full text-xs font-bold">ご希望者向けオプション</span>
+          <p class="text-xs font-bold text-ashista-700">ご希望者向けオプション</p>
           <h3 class="text-lg sm:text-xl font-extrabold text-warm-900">ご希望に応じて、訪問後にご家族へメールでご報告します</h3>
           <p class="text-sm sm:text-base text-warm-700 leading-relaxed">
             遠方にお住まいのご家族など、ご希望の方には「今日はお元気でした」「少し気になる点がありました」といった様子を訪問後にメールでお送りすることも可能です。
@@ -201,7 +259,7 @@ const latestPosts = await getLatestPosts(3);
         </div>
         <a
           href="/flow/"
-          class="shrink-0 px-6 py-3.5 rounded-2xl bg-ashista-500 text-white font-extrabold text-sm sm:text-base hover:bg-ashista-600 transition-colors shadow-sm"
+          class="shrink-0 px-6 py-3.5 rounded-2xl bg-ashista-500 text-white font-extrabold text-sm sm:text-base hover:bg-ashista-600 transition-colors shadow-sm whitespace-nowrap"
         >
           ご利用の流れを見る →
         </a>
@@ -209,12 +267,12 @@ const latestPosts = await getLatestPosts(3);
     </div>
   </section>
 
-  <!-- 4. 料金要点 -->
+  <!-- 4. 料金要点（2択表示＋共通注記＋FAQ導線） -->
   <section class="py-14 sm:py-20 bg-white">
     <div class="max-w-5xl mx-auto px-4">
       <div class="text-center max-w-2xl mx-auto mb-10">
-        <span class="text-xs sm:text-sm font-bold text-ashista-600 tracking-wider uppercase">PRICING</span>
-        <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900 mt-1 mb-3">
+        <span class="text-xs sm:text-sm font-bold text-ashista-600 tracking-wider">PRICING</span>
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900 mt-1 mb-3 text-balance">
           わかりやすい安心の料金体系
         </h2>
         <p class="text-base text-warm-700">
@@ -222,53 +280,79 @@ const latestPosts = await getLatestPosts(3);
         </p>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-5 mb-8">
-        <div class="rounded-3xl border-2 border-ashista-400 bg-ashista-50/50 p-6 text-center shadow-sm">
-          <span class="inline-block bg-ashista-500 text-white text-xs font-bold px-3 py-1 rounded-full mb-3">おすすめ</span>
-          <h3 class="text-lg font-extrabold text-warm-900 mb-2">定期サービス</h3>
-          <p class="text-3xl font-extrabold text-ashista-600 mb-1">2,800<span class="text-base font-bold">円〜</span></p>
-          <p class="text-xs font-bold text-warm-800 mb-1">最低60分（1時間）あたり・税込</p>
-          <p class="text-xs text-warm-600 mb-3">※30分あたり 1,400円（以降30分単位）</p>
-          <p class="text-sm text-warm-700">月2回以上の継続利用で適用。優先的にご予約枠を確保します。</p>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl mx-auto mb-6">
+        <!-- 1. 定期・お試し -->
+        <div class="rounded-3xl border-2 border-ashista-400 bg-ashista-50/50 p-6 sm:p-8 text-center shadow-sm flex flex-col justify-between">
+          <div>
+            <p class="text-xs font-extrabold text-ashista-700 mb-1">おすすめ｜月2回以上の継続利用</p>
+            <h3 class="text-xl font-extrabold text-warm-900 mb-3">定期・お試し</h3>
+            <p class="text-4xl font-extrabold text-ashista-600 mb-1 tabular-nums">
+              2,800<span class="text-lg font-bold">円〜</span>
+            </p>
+            <p class="text-xs font-bold text-warm-800 mb-1">最低60分（1時間）あたり・税込</p>
+            <p class="text-xs text-warm-700 mb-4 tabular-nums">※30分あたり 1,400円（以降30分単位）</p>
+            <p class="text-sm text-warm-800 leading-relaxed">
+              定期利用は優先的にご予約枠を確保します。
+            </p>
+          </div>
+          <p class="mt-4 pt-3 border-t border-ashista-200 text-xs text-warm-700 leading-relaxed">
+            ※お試し条件：初回1回・定期検討の方限定。初回後1週間以内の定期申込で継続OK（同じ1,400円/30分で体験できます）。
+          </p>
         </div>
 
-        <div class="rounded-3xl border border-warm-200 bg-warm-50 p-6 text-center shadow-sm">
-          <span class="inline-block bg-warm-200 text-warm-800 text-xs font-bold px-3 py-1 rounded-full mb-3">まずは体験</span>
-          <h3 class="text-lg font-extrabold text-warm-900 mb-2">お試し（初回）</h3>
-          <p class="text-3xl font-extrabold text-ashista-600 mb-1">2,800<span class="text-base font-bold">円〜</span></p>
-          <p class="text-xs font-bold text-warm-800 mb-1">最低60分（1時間）あたり・税込</p>
-          <p class="text-xs text-warm-600 mb-3">※30分あたり 1,400円（以降30分単位）</p>
-          <p class="text-sm text-warm-700">初回1回のみ＋定期検討の方限定。1週間以内の定期申込で継続OK。</p>
-        </div>
-
-        <div class="rounded-3xl border border-warm-200 bg-warm-50 p-6 text-center shadow-sm">
-          <span class="inline-block bg-warm-200 text-warm-800 text-xs font-bold px-3 py-1 rounded-full mb-3">必要な時だけ</span>
-          <h3 class="text-lg font-extrabold text-warm-900 mb-2">スポット（都度）</h3>
-          <p class="text-3xl font-extrabold text-warm-900 mb-1">3,800<span class="text-base font-bold">円〜</span></p>
-          <p class="text-xs font-bold text-warm-800 mb-1">最低60分（1時間）あたり・税込</p>
-          <p class="text-xs text-warm-600 mb-3">※30分あたり 1,900円（以降30分単位）</p>
-          <p class="text-sm text-warm-700">単発で必要な時だけご依頼いただけます（18:00〜8:00は＋25%）。</p>
+        <!-- 2. スポット -->
+        <div class="rounded-3xl border border-warm-200 bg-warm-50 p-6 sm:p-8 text-center shadow-sm flex flex-col justify-between">
+          <div>
+            <p class="text-xs font-extrabold text-warm-700 mb-1">単発利用｜必要な時だけ</p>
+            <h3 class="text-xl font-extrabold text-warm-900 mb-3">スポット（都度）</h3>
+            <p class="text-4xl font-extrabold text-warm-900 mb-1 tabular-nums">
+              3,800<span class="text-lg font-bold">円〜</span>
+            </p>
+            <p class="text-xs font-bold text-warm-800 mb-1">最低60分（1時間）あたり・税込</p>
+            <p class="text-xs text-warm-700 mb-4 tabular-nums">※30分あたり 1,900円（以降30分単位）</p>
+            <p class="text-sm text-warm-800 leading-relaxed">
+              定期契約なしで、急な通院や片付けなど必要な時だけ単発でご依頼いただけます。
+            </p>
+          </div>
+          <p class="mt-4 pt-3 border-t border-warm-200 text-xs text-warm-700 leading-relaxed">
+            ※ご利用後に定期サービスへ切り替えることも可能です。
+          </p>
         </div>
       </div>
 
-      <div class="text-center space-y-4">
-        <p class="text-xs sm:text-sm text-warm-700">
+      <!-- 共通注記（深夜・早朝＋25%は定期・お試し・スポット共通） -->
+      <div class="max-w-4xl mx-auto rounded-2xl bg-warm-50 border border-warm-200 px-5 py-4 text-xs sm:text-sm text-warm-800 space-y-1.5 mb-7">
+        <p class="font-bold text-warm-900">
+          ※深夜・早朝（{SITE.pricing.nightHours}）は、定期・お試し・スポットすべて共通で基本料金＋25%（×1.25）となります。
+        </p>
+        <p>
           ※送迎が発生する場合は料金が異なります（定期 1,900円/30分〜、スポット 2,800円/30分〜）。
         </p>
+      </div>
+
+      <div class="text-center space-y-4">
         <div>
           <a
             href="/pricing/"
             class="inline-flex items-center gap-2 px-7 py-4 rounded-2xl border-2 border-ashista-500 text-ashista-700 hover:bg-ashista-50 font-bold text-base transition-colors"
           >
-            <span>料金表・支払方法・キャンセル規定を詳しく見る</span>
+            <span>料金表を詳しく見る</span>
             <span aria-hidden="true">→</span>
           </a>
         </div>
+        <p class="text-sm">
+          <a
+            href="/flow/#faq-billing"
+            class="font-bold text-ashista-700 hover:text-ashista-800 underline underline-offset-4"
+          >
+            キャンセル料・交通費・支払い方法はこちら →
+          </a>
+        </p>
       </div>
     </div>
   </section>
 
-  <!-- 5. 「始めた理由」1クリック導線（Instagram固定1枠目連動） -->
+  <!-- 5. 「始めた理由」1クリック導線 -->
   <section class="py-12 sm:py-16 bg-warm-100 border-t border-warm-200">
     <div class="max-w-5xl mx-auto px-4">
       <div class="bg-white rounded-3xl p-6 sm:p-10 border border-warm-200 shadow-sm grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
@@ -281,10 +365,8 @@ const latestPosts = await getLatestPosts(3);
           />
         </div>
         <div class="md:col-span-7 space-y-4">
-          <span class="inline-block text-xs font-bold text-ashista-700 bg-ashista-50 border border-ashista-200 px-3 py-1 rounded-full">
-            アシスタ大垣の想い
-          </span>
-          <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900 leading-snug">
+          <p class="text-xs font-bold text-ashista-700">アシスタ大垣の想い</p>
+          <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900 leading-snug text-balance">
             私たちが「アシスタ大垣」を始めた理由
           </h2>
           <p class="text-base text-warm-700 leading-relaxed">
@@ -309,12 +391,12 @@ const latestPosts = await getLatestPosts(3);
     <div class="max-w-6xl mx-auto px-4">
       <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
         <div>
-          <span class="text-xs sm:text-sm font-bold text-ashista-600 tracking-wider uppercase">BLOG</span>
+          <span class="text-xs sm:text-sm font-bold text-ashista-600 tracking-wider">BLOG</span>
           <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900 mt-1">
             お役立ち情報（大垣・西濃の暮らしと介護）
           </h2>
         </div>
-        <a href="/blog/" class="text-sm font-bold text-ashista-700 hover:underline">
+        <a href="/blog/" class="text-sm font-bold text-ashista-700 hover:underline whitespace-nowrap">
           記事一覧を見る →
         </a>
       </div>
@@ -335,11 +417,10 @@ const latestPosts = await getLatestPosts(3);
             </div>
             <div class="p-5 flex-1 flex flex-col justify-between">
               <div>
-                <div class="flex items-center gap-2 text-xs text-warm-600 mb-2">
-                  <span class="px-2.5 py-0.5 rounded-full bg-ashista-100 text-ashista-800 font-bold">
-                    {post.category}
-                  </span>
-                  <time datetime={post.publishedAt}>{post.publishedAt}</time>
+                <div class="flex items-center gap-2 text-xs text-warm-700 mb-2">
+                  <span class="font-bold text-ashista-700">{post.category}</span>
+                  <span aria-hidden="true">·</span>
+                  <time datetime={post.publishedAt} class="tabular-nums">{post.publishedAt}</time>
                 </div>
                 <h3 class="text-base sm:text-lg font-extrabold text-warm-900 leading-snug mb-2 group-hover:text-ashista-700 transition-colors">
                   {post.title}
@@ -393,13 +474,13 @@ const latestPosts = await getLatestPosts(3);
     </div>
   </section>
 
-  <!-- 8. ケアマネ・福祉事業者様向け簡潔案内 -->
+  <!-- 8. ケアマネ・福祉事業者様向け簡潔案内（電話／フォーム導線） -->
   <section class="py-12 bg-white border-t border-warm-200">
-    <div class="max-w-5xl mx-auto px-4 flex flex-col md:flex-row items-center justify-between gap-6">
+    <div class="max-w-5xl mx-auto px-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
       <div class="space-y-2">
-        <span class="text-xs font-bold text-ashista-700 bg-ashista-50 px-3 py-1 rounded-full">
+        <p class="text-xs font-bold text-ashista-700">
           ケアマネジャー・地域包括支援センター・福祉事業者の方へ
-        </span>
+        </p>
         <h2 class="text-xl sm:text-2xl font-extrabold text-warm-900">
           訪問のたびに報告書をPDFでお送りしています
         </h2>
@@ -407,12 +488,20 @@ const latestPosts = await getLatestPosts(3);
           体調・受診内容・自宅の衛生状態・転倒の危険性などを「毎回」または「月1回」でご報告。メール・FAX両対応です。
         </p>
       </div>
-      <a
-        href="/care-managers/"
-        class="shrink-0 px-6 py-4 rounded-2xl bg-warm-900 hover:bg-warm-800 text-white font-bold text-sm sm:text-base transition-colors"
-      >
-        事業者様向けページを見る →
-      </a>
+      <div class="shrink-0 flex flex-wrap items-center gap-2.5">
+        <a
+          href={SITE.phoneHref}
+          class="px-5 py-3.5 rounded-2xl bg-ashista-500 hover:bg-ashista-600 text-white font-bold text-sm transition-colors whitespace-nowrap"
+        >
+          📞 電話で相談する
+        </a>
+        <a
+          href="/care-managers/#care-manager-form"
+          class="px-5 py-3.5 rounded-2xl bg-warm-900 hover:bg-warm-800 text-white font-bold text-sm transition-colors whitespace-nowrap"
+        >
+          ケアマネ専用フォーム →
+        </a>
+      </div>
     </div>
   </section>
 

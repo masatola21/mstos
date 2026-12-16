@@ -7,17 +7,34 @@ import { SITE } from '../../data/site';
 
 export async function getStaticPaths() {
   const posts = await getAllBlogPosts();
-  return posts.map((post) => ({
-    params: { slug: post.slug },
-    props: { post },
-  }));
+  return posts.map((post) => {
+    const relatedPosts = posts
+      .filter((other) => other.slug !== post.slug)
+      .map((other) => {
+        const sameCategory = other.category === post.category ? 3 : 0;
+        const keywordMatches = other.keywords.filter((kw) => post.keywords.includes(kw)).length;
+        return { post: other, score: sameCategory + keywordMatches };
+      })
+      .sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        return b.post.publishedAt.localeCompare(a.post.publishedAt);
+      })
+      .slice(0, 3)
+      .map((item) => item.post);
+
+    return {
+      params: { slug: post.slug },
+      props: { post, relatedPosts },
+    };
+  });
 }
 
 interface Props {
   post: BlogPost;
+  relatedPosts: BlogPost[];
 }
 
-const { post } = Astro.props;
+const { post, relatedPosts } = Astro.props;
 const videoEmbed = post.videoUrl ? parseVideoEmbed(post.videoUrl) : null;
 const isSpecificYoutubeVideo =
   videoEmbed?.provider === 'youtube' && videoEmbed.embedUrl.includes('/embed/');
@@ -66,14 +83,13 @@ const articleSchema = {
         <span class="text-warm-900 font-bold">{post.category}</span>
       </nav>
 
-      <div class="flex items-center gap-3 text-xs sm:text-sm text-warm-600 mb-3">
-        <span class="px-3 py-1 rounded-full bg-ashista-100 text-ashista-800 font-bold">
-          {post.category}
-        </span>
-        <time datetime={post.publishedAt}>{post.publishedAt}</time>
+      <div class="flex items-center gap-2 text-xs sm:text-sm text-warm-600 mb-3">
+        <span class="font-bold text-ashista-700">{post.category}</span>
+        <span aria-hidden="true">·</span>
+        <time datetime={post.publishedAt} class="tabular-nums">{post.publishedAt}</time>
       </div>
 
-      <h1 class="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-warm-900 leading-snug mb-6">
+      <h1 class="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-warm-900 leading-snug mb-6 text-balance">
         {post.title}
       </h1>
 
@@ -129,7 +145,79 @@ const articleSchema = {
 
       <div class="article-body text-base sm:text-[17px] text-warm-800 leading-relaxed space-y-5" set:html={post.bodyHtml} />
 
-      <div class="mt-12 pt-8 border-t border-warm-200 flex items-center justify-between">
+      {/* 記事末：LINE／電話で相談 */}
+      <section class="mt-12 rounded-3xl border-2 border-ashista-200 bg-ashista-50/70 p-6 sm:p-8" aria-label="LINE・電話でのご相談">
+        <div class="text-center max-w-xl mx-auto">
+          <p class="text-xs font-extrabold text-ashista-700 tracking-wider mb-1">CONSULTATION</p>
+          <h2 class="text-xl sm:text-2xl font-extrabold text-warm-900 mb-2">
+            記事の内容でお困りなら、まずはお気軽にご相談ください
+          </h2>
+          <p class="text-sm text-warm-700 leading-relaxed mb-5">
+            ご本人・ご家族様は24時間受付のLINE相談がスムーズです。お急ぎの方はそのままお電話ください。
+          </p>
+          <div class="grid grid-cols-2 gap-3 max-w-lg mx-auto">
+            <a
+              href={SITE.line.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center justify-center gap-1.5 px-4 py-3.5 rounded-2xl bg-[#06C755] hover:bg-[#05b34c] text-white font-extrabold text-sm sm:text-base shadow-sm transition-colors whitespace-nowrap"
+            >
+              <span>LINEで相談</span>
+            </a>
+            <a
+              href={SITE.phoneHref}
+              class="inline-flex items-center justify-center gap-1.5 px-4 py-3.5 rounded-2xl bg-ashista-500 hover:bg-ashista-600 text-white font-extrabold text-sm sm:text-base shadow-sm transition-colors whitespace-nowrap"
+            >
+              <span>📞 電話で相談</span>
+            </a>
+          </div>
+          <p class="text-xs text-warm-600 mt-3 tabular-nums">
+            電話：{SITE.phone}（{SITE.hours}） ／ ケアマネ・施設様は
+            <a href="/care-managers/#care-manager-form" class="font-bold text-ashista-700 underline hover:text-ashista-800">
+              電話・専用フォームへ
+            </a>
+          </p>
+        </div>
+      </section>
+
+      {/* 関連記事 */}
+      {relatedPosts.length > 0 && (
+        <section class="mt-12 pt-8 border-t border-warm-200" aria-label="関連記事">
+          <h2 class="text-xl sm:text-2xl font-extrabold text-warm-900 mb-5">関連記事</h2>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {relatedPosts.map((rel) => (
+              <a
+                href={`/blog/${rel.slug}/`}
+                class="group flex flex-col rounded-2xl border border-warm-200 bg-warm-50 overflow-hidden hover:border-ashista-300 hover:shadow-sm transition-all"
+              >
+                <div class="h-32 overflow-hidden bg-warm-200">
+                  <img
+                    src={rel.eyecatchImage}
+                    alt={rel.title}
+                    class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    loading="lazy"
+                  />
+                </div>
+                <div class="p-4 flex-1 flex flex-col justify-between gap-2">
+                  <div>
+                    <div class="flex items-center gap-1.5 text-[11px] text-warm-600 mb-1.5">
+                      <span class="font-bold text-ashista-700">{rel.category}</span>
+                      <span aria-hidden="true">·</span>
+                      <time datetime={rel.publishedAt} class="tabular-nums">{rel.publishedAt}</time>
+                    </div>
+                    <h3 class="text-sm font-extrabold text-warm-900 leading-snug group-hover:text-ashista-700 transition-colors">
+                      {rel.title}
+                    </h3>
+                  </div>
+                  <div class="text-xs font-bold text-ashista-600">記事を読む →</div>
+                </div>
+              </a>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <div class="mt-10 pt-8 border-t border-warm-200 flex items-center justify-between gap-3">
         <a
           href="/blog/"
           class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-warm-100 hover:bg-warm-200 text-warm-900 font-bold text-sm transition-colors"

@@ -214,6 +214,9 @@ function normalizePublishedDate(raw?: string | null): string {
 export function toAbsoluteImageUrl(imagePath: string, siteUrl = 'https://ashista.mstcorp.info'): string {
   const trimmed = String(imagePath || '').trim();
   if (!trimmed) return `${siteUrl}/images/legacy/kaigoimgl8031_tp_v.jpg`;
+  if (/^http:\/\/ashista\.mstcorp\.info/i.test(trimmed)) {
+    return trimmed.replace(/^http:\/\//i, 'https://');
+  }
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
   return `${siteUrl.replace(/\/$/, '')}${trimmed.startsWith('/') ? trimmed : `/${trimmed}`}`;
 }
