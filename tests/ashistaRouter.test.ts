@@ -7,6 +7,7 @@ import { createAshistaApiRouter, createAshistaWebhookRouter } from '../server/as
 import {
   ASHISTA_ARTICLE_RECORD_TYPE,
   extractForwardedHeaderAddresses,
+  getAshistaEmailBackupSettings,
   ingestAshistaInboundEmail,
   isAshistaAfterHoursJst,
   isAshistaInboundAddress,
@@ -1650,5 +1651,18 @@ describe('Ashista Ogaki OS Router, Webhook, Inquiries & Strict Isolation', () =>
     assert.ok(!sanitizedBlog.includes('display:none'));
     assert.ok(!sanitizedBlog.includes('<!--'));
     assert.ok(sanitizedBlog.endsWith('</a></p>'));
+
+    // Ashista default backup email must be asistaogaki@gmail.com even when MST has mst.shikumikaizen@gmail.com
+    const freshOwner = 'owner-fresh-default-check';
+    const dbWithMstBackup = createInMemorySupabase({
+      email_channel_integrations: [
+        { owner_id: freshOwner, inbound_address: 'contact@mstcorp.info', backup_forward_address: 'mst.shikumikaizen@gmail.com', backup_forward_enabled: true },
+      ],
+      mst_ai_acquisition_records: [],
+      automation_controls: [],
+    });
+    const ashistaDefault = await getAshistaEmailBackupSettings(dbWithMstBackup, freshOwner, {});
+    assert.equal(ashistaDefault.backupForwardAddress, 'asistaogaki@gmail.com');
+    assert.equal(ashistaDefault.backupForwardEnabled, true);
   });
 });

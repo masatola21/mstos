@@ -418,10 +418,10 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
   const [copiedWebhook, setCopiedWebhook] = useState(false);
 
   // Gmail Backup Forward Settings
-  const [backupAddress, setBackupAddress] = useState('mst.shikumikaizen@gmail.com');
+  const [backupAddress, setBackupAddress] = useState('asistaogaki@gmail.com');
   const [backupEnabled, setBackupEnabled] = useState(true);
   const [savedBackupConfig, setSavedBackupConfig] = useState({
-    address: 'mst.shikumikaizen@gmail.com',
+    address: 'asistaogaki@gmail.com',
     enabled: true,
   });
   const [savingBackup, setSavingBackup] = useState(false);
@@ -479,7 +479,7 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
           : typeof diagJson?.diagnostics?.backupForwardAddress === 'string' &&
               diagJson.diagnostics.backupForwardAddress.trim()
             ? diagJson.diagnostics.backupForwardAddress.trim()
-            : 'mst.shikumikaizen@gmail.com';
+            : 'asistaogaki@gmail.com';
       const resolvedBackupEnabled =
         typeof emailsJson.backupForwardEnabled === 'boolean'
           ? emailsJson.backupForwardEnabled
@@ -1475,7 +1475,7 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
                 type="email"
                 value={backupAddress}
                 onChange={(e) => setBackupAddress(e.target.value)}
-                placeholder="mst.shikumikaizen@gmail.com"
+                placeholder="asistaogaki@gmail.com"
                 maxLength={254}
                 disabled={!backupEnabled}
                 className="px-2.5 py-1 text-xs rounded border border-slate-200 bg-white text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 w-52 sm:w-60 disabled:opacity-50"

@@ -39,7 +39,7 @@ export const ASHISTA_EMAIL_BLOCKLIST_RECORD_TYPE = 'ashista_email_blocklist';
 
 export const ASHISTA_SENDER_EMAIL = 'ashista@mstcorp.info';
 export const ASHISTA_SENDER_DISPLAY = 'アシスタ大垣 <ashista@mstcorp.info>';
-export const DEFAULT_ASHISTA_BACKUP_EMAIL = 'mst.shikumikaizen@gmail.com';
+export const DEFAULT_ASHISTA_BACKUP_EMAIL = 'asistaogaki@gmail.com';
 
 export const ASHISTA_BUSINESS_RULES = {
   brandName: 'アシスタ大垣',
@@ -2712,27 +2712,6 @@ export async function getAshistaEmailBackupSettings(
     };
   }
 
-  // 5. Fallback to MST's configured backup address if set (address only; enabled defaults to true so Ashista emails always keep Gmail copy)
-  if (db && ownerIds.length > 0) {
-    try {
-      const { data } = await db
-        .from('email_channel_integrations')
-        .select('backup_forward_address')
-        .in('owner_id', ownerIds)
-        .limit(1);
-      const mstAddr = String(data?.[0]?.backup_forward_address || '').trim().toLowerCase();
-      if (mstAddr && isValidEmailFormat(mstAddr)) {
-        return {
-          backupForwardAddress: mstAddr,
-          backupForwardEnabled: defaultEnabled,
-          source: 'mst_fallback',
-        };
-      }
-    } catch {
-      // ignore
-    }
-  }
-
   return {
     backupForwardAddress: DEFAULT_ASHISTA_BACKUP_EMAIL,
     backupForwardEnabled: defaultEnabled,
@@ -4734,8 +4713,8 @@ export async function getAshistaEmailDiagnostics(params: {
       key: 'ASHISTA_BACKUP_EMAIL',
       required: false,
       configured: Boolean(String(env.ASHISTA_BACKUP_EMAIL || '').trim()),
-      purpose: 'アシスタ受信メールのGmail控え転送先の既定値（画面設定が優先、未指定時は mst.shikumikaizen@gmail.com）',
-      exampleValue: 'mst.shikumikaizen@gmail.com',
+      purpose: 'アシスタ受信メールのGmail控え転送先の既定値（画面設定が優先、未指定時は asistaogaki@gmail.com）',
+      exampleValue: 'asistaogaki@gmail.com',
     },
     {
       key: 'ASHISTA_ADMIN_EMAIL',
