@@ -1,0 +1,6 @@
+name = "oti-techno-site"
+pages_build_output_dir = "./public"
+compatibility_date = "2026-12-16"
+
+[vars]
+# Add secret values in Cloudflare Pages > Settings > Variables and Secrets.
