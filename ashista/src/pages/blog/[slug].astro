@@ -4,6 +4,7 @@ import {
   BLOG_POSTS,
   getAllBlogPosts,
   sanitizeArticleBodyHtml,
+  splitJapaneseTitleSegments,
   toAbsoluteImageUrl,
   type BlogPost,
 } from '../../data/blogPosts';
@@ -50,7 +51,8 @@ interface Props {
 }
 
 const { post, relatedPosts } = Astro.props;
-const videoEmbed = post.videoUrl ? parseVideoEmbed(post.videoUrl) : null;
+const cleanVideoUrl = typeof post.videoUrl === 'string' ? post.videoUrl.trim() : '';
+const videoEmbed = cleanVideoUrl ? parseVideoEmbed(cleanVideoUrl) : null;
 const isSpecificYoutubeVideo =
   videoEmbed?.provider === 'youtube' && videoEmbed.embedUrl.includes('/embed/');
 const isCareManagerPost =
@@ -59,6 +61,7 @@ const isCareManagerPost =
   post.category.includes('事業者');
 
 const safeBodyHtml = sanitizeArticleBodyHtml(post.bodyHtml);
+const titleSegments = splitJapaneseTitleSegments(post.title);
 const absoluteEyecatchUrl = toAbsoluteImageUrl(post.eyecatchImage, SITE.url);
 
 const articleSchema = {
@@ -109,20 +112,19 @@ const articleSchema = {
         <time datetime={post.publishedAt} class="tabular-nums">{post.publishedAt}</time>
       </div>
 
-      <h1 class="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-warm-900 leading-snug mb-6 text-balance">
-        {post.title}
+      <h1 class="article-title text-[22px] sm:text-3xl lg:text-4xl font-extrabold text-warm-900 leading-[1.45] sm:leading-snug mb-6">
+        {titleSegments.length > 0
+          ? titleSegments.map((seg, idx) => (
+              <>
+                {seg}
+                {idx < titleSegments.length - 1 && <wbr />}
+              </>
+            ))
+          : post.title}
       </h1>
 
-      <div class="rounded-3xl overflow-hidden border border-warm-200 mb-8 bg-warm-100">
-        <img
-          src={post.eyecatchImage}
-          alt={post.title}
-          class="w-full max-h-[420px] object-cover"
-        />
-      </div>
-
-      {/* 動画埋め込み（YouTube個別動画IDがある場合はiframe、チャンネルURLの場合はフミばあちゃん導線カード） */}
-      {post.videoUrl && (
+      {/* 記事ページ冒頭：YouTube動画がある場合はYouTubeのみ表示し、YouTubeがない場合のみアイキャッチを表示（アイキャッチは一覧・関連記事・OGP用） */}
+      {cleanVideoUrl ? (
         <div class="mb-8">
           {isSpecificYoutubeVideo && videoEmbed ? (
             <div class="rounded-3xl overflow-hidden border border-warm-200 shadow-sm aspect-video bg-black">
@@ -137,7 +139,7 @@ const articleSchema = {
             </div>
           ) : (
             <a
-              href={post.videoUrl}
+              href={cleanVideoUrl}
               target="_blank"
               rel="noopener noreferrer"
               class="block rounded-3xl border border-ashista-200 bg-ashista-50 p-4 sm:p-5 hover:bg-ashista-100/70 transition-colors"
@@ -160,6 +162,14 @@ const articleSchema = {
               </div>
             </a>
           )}
+        </div>
+      ) : (
+        <div class="rounded-3xl overflow-hidden border border-warm-200 mb-8 bg-warm-100">
+          <img
+            src={post.eyecatchImage}
+            alt={post.title}
+            class="w-full max-h-[420px] object-cover"
+          />
         </div>
       )}
 
@@ -266,6 +276,11 @@ const articleSchema = {
 </Layout>
 
 <style>
+  .article-title {
+    word-break: keep-all;
+    overflow-wrap: break-word;
+    line-break: strict;
+  }
   .article-body {
     display: flow-root;
   }

@@ -211,6 +211,101 @@ function normalizePublishedDate(raw?: string | null): string {
   return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
 }
 
+export function splitJapaneseTitleSegments(rawTitle: string): string[] {
+  const title = String(rawTitle || '').trim();
+  if (!title) return [];
+
+  const isKanjiOrKanaWordChar = (ch: string) =>
+    /[\u4E00-\u9FFF\u30A1-\u30FCa-zA-Z0-9」』】）]/.test(ch);
+  const isWordStartChar = (ch: string) =>
+    /[\u4E00-\u9FFF\u30A1-\u30FCa-zA-Z0-9「『【（]/.test(ch);
+  const afterBreakPunct = new Set(['、', '。', '，', '．', '！', '？', '｜', '|', '：', ':', '／', '/', '・']);
+  const beforeBreakChars = new Set(['〜', '～', '「', '『', '【', '（']);
+  const openBracketToClose: Record<string, string> = {
+    '「': '」',
+    '『': '』',
+    '【': '】',
+    '（': '）',
+  };
+  const twoCharParticles = ['での', 'から', 'まで', 'への', 'との', 'より'];
+  const singleParticles = new Set(['の', 'と', 'が', 'は', 'を', 'に', 'で', 'へ', 'や']);
+
+  const segments: string[] = [];
+  let buf = '';
+  let bracketDepth = 0;
+
+  for (let i = 0; i < title.length; i++) {
+    const ch = title[i];
+    const next = title[i + 1] || '';
+
+    if (ch === '\n' || ch === '\r') {
+      if (buf.trim()) segments.push(buf);
+      buf = '';
+      continue;
+    }
+
+    // Break BEFORE opening wave/bracket if previous buffer has content
+    if (bracketDepth === 0 && beforeBreakChars.has(ch) && buf.length >= 2) {
+      const lastBufChar = buf[buf.length - 1];
+      if (!afterBreakPunct.has(lastBufChar) && !/\s/.test(lastBufChar)) {
+        segments.push(buf);
+        buf = '';
+      }
+    }
+
+    if (openBracketToClose[ch]) {
+      bracketDepth += 1;
+    } else if (Object.values(openBracketToClose).includes(ch) && bracketDepth > 0) {
+      bracketDepth -= 1;
+    }
+
+    buf += ch;
+
+    // Break AFTER spaces
+    if (/\s/.test(ch)) {
+      if (buf.trim()) segments.push(buf);
+      buf = '';
+      continue;
+    }
+
+    // Do not break inside short bracketed spans
+    if (bracketDepth > 0) {
+      continue;
+    }
+
+    // Break AFTER strong punctuation/separators (keeping punctuation at end of preceding phrase)
+    if (afterBreakPunct.has(ch)) {
+      segments.push(buf);
+      buf = '';
+      continue;
+    }
+
+    if (!next || afterBreakPunct.has(next) || Object.values(openBracketToClose).includes(next)) {
+      continue;
+    }
+
+    // Break AFTER multi-char phrase particles (e.g. での, から, まで) when followed by a word start
+    const matchedTwo = twoCharParticles.find((p) => buf.endsWith(p));
+    if (matchedTwo && buf.length >= matchedTwo.length + 2 && isWordStartChar(next)) {
+      segments.push(buf);
+      buf = '';
+      continue;
+    }
+
+    // Break AFTER single Japanese case particle preceded by Kanji/Katakana/Alnum/ClosingBracket
+    if (singleParticles.has(ch) && buf.length >= 3 && isWordStartChar(next)) {
+      const prevChar = buf[buf.length - 2];
+      if (isKanjiOrKanaWordChar(prevChar)) {
+        segments.push(buf);
+        buf = '';
+      }
+    }
+  }
+
+  if (buf) segments.push(buf);
+  return segments;
+}
+
 export function sanitizeArticleBodyHtml(rawHtml: string): string {
   const cleaned = String(rawHtml || '')
     .replace(/<!DOCTYPE[^>]*>/gi, '')

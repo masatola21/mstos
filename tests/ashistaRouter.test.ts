@@ -21,7 +21,7 @@ import {
 import { ensureLeadFromInboundEmail } from '../server/funnelOrchestration';
 import { prepareAshistaEmailPayload } from '../src/utils/ashistaEmailSignature';
 import { createMuseApiRouter } from '../server/museApiRouter';
-import { sanitizeArticleBodyHtml } from '../ashista/src/data/blogPosts';
+import { sanitizeArticleBodyHtml, splitJapaneseTitleSegments } from '../ashista/src/data/blogPosts';
 
 function createInMemorySupabase(initial: Record<string, any[]>) {
   const tables: Record<string, any[]> = {};
@@ -1664,5 +1664,28 @@ describe('Ashista Ogaki OS Router, Webhook, Inquiries & Strict Isolation', () =>
     const ashistaDefault = await getAshistaEmailBackupSettings(dbWithMstBackup, freshOwner, {});
     assert.equal(ashistaDefault.backupForwardAddress, 'asistaogaki@gmail.com');
     assert.equal(ashistaDefault.backupForwardEnabled, true);
+
+    // Japanese article title phrase segmentation breaks cleanly at punctuation & particles without splitting compounds
+    const seg1 = splitJapaneseTitleSegments(
+      '大垣市・西濃エリアでの生前整理・実家の片付け｜親と家族が無理なく進めるコツと支援活用',
+    );
+    assert.deepEqual(seg1, [
+      '大垣市・',
+      '西濃エリアでの',
+      '生前整理・',
+      '実家の',
+      '片付け｜',
+      '親と家族が',
+      '無理なく進めるコツと',
+      '支援活用',
+    ]);
+    assert.deepEqual(
+      splitJapaneseTitleSegments('大垣市で暮らす親の見守り、離れて住む家族ができること'),
+      ['大垣市で', '暮らす親の', '見守り、', '離れて住む家族ができること'],
+    );
+    assert.deepEqual(
+      splitJapaneseTitleSegments('介護保険で「できること」と「できないこと」'),
+      ['介護保険で', '「できること」と', '「できないこと」'],
+    );
   });
 });
