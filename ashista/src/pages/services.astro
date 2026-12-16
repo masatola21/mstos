@@ -41,27 +41,45 @@ import { TROUBLE_GROUPS, DAILY_HIGHLIGHTS, DAILY_SERVICES, PRO_SERVICES } from '
         </p>
       </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {DAILY_HIGHLIGHTS.map((item) => (
           <a
             href={item.anchor.replace('/services/', '')}
-            class="p-5 rounded-2xl bg-ashista-50/70 hover:bg-ashista-100/70 border border-ashista-200 transition-colors flex flex-col justify-between"
+            class="group flex flex-col rounded-3xl bg-warm-50 hover:bg-ashista-50/70 border border-warm-200 hover:border-ashista-300 overflow-hidden shadow-sm hover:shadow-md transition-all"
           >
-            <div>
-              <h3 class="text-base sm:text-lg font-extrabold text-warm-900 mb-2.5 pb-2 border-b border-ashista-200/80">
-                {item.title}
-              </h3>
-              <ul class="space-y-1.5 text-sm text-warm-800">
-                {item.bullets.map((b) => (
-                  <li class="flex items-start gap-2">
-                    <span class="text-ashista-600 font-bold">•</span>
-                    <span>{b}</span>
-                  </li>
-                ))}
-              </ul>
+            <div class="aspect-[4/3] overflow-hidden bg-warm-200">
+              <img
+                src={item.image}
+                alt={item.title}
+                class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                loading="lazy"
+                referrerpolicy="no-referrer"
+              />
             </div>
-            <div class="mt-3 pt-2 text-xs font-bold text-ashista-700">
-              詳細項目を見る →
+            <div class="p-6 flex-1 flex flex-col justify-between">
+              <div>
+                <div class="flex items-center gap-2 mb-1.5">
+                  <span class="text-xs font-extrabold text-ashista-600 tabular-nums">
+                    {item.number}.
+                  </span>
+                  <span class="text-xs font-bold text-ashista-700">{item.subtitle}</span>
+                </div>
+                <h3 class="text-lg sm:text-xl font-extrabold text-warm-900 mb-3 group-hover:text-ashista-700 transition-colors">
+                  {item.title}
+                </h3>
+                <ul class="space-y-1.5 text-sm text-warm-800">
+                  {item.bullets.map((b) => (
+                    <li class="flex items-start gap-2">
+                      <span class="text-ashista-500 font-bold">•</span>
+                      <span>{b}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div class="mt-4 pt-3 border-t border-warm-200 text-sm font-bold text-ashista-600 flex items-center justify-between">
+                <span>詳細項目を見る</span>
+                <span aria-hidden="true">→</span>
+              </div>
             </div>
           </a>
         ))}

@@ -10,47 +10,68 @@ export interface TroubleGroup {
 }
 
 export interface DailyHighlight {
+  number: string;
   title: string;
+  subtitle: string;
   examples: string;
   bullets: string[];
+  image: string;
   anchor: string;
 }
 
 export const DAILY_HIGHLIGHTS: DailyHighlight[] = [
   {
+    number: '01',
     title: '買い物付き添い・代行',
+    subtitle: 'スーパー・ドラッグストアなど',
     examples: 'スーパー・ドラッグストアへの同行、重い荷物の持ち帰り、日用品の買い出し代行',
     bullets: ['スーパー・ドラッグストアへの同行', '重い荷物の持ち帰り補助', '日用品・食料品の買い物代行'],
+    image: '/images/services/shopping.jpg',
     anchor: '/services/#outing',
   },
   {
+    number: '02',
     title: '病院付き添い・薬受取',
+    subtitle: '通院同行・受付・処方薬',
     examples: '通院の同行、待合・受付サポート、診察結果のメモ、処方薬の受け取り代行',
     bullets: ['通院の同行・受付・待合サポート', '診察内容のメモ・ご家族への共有', '薬局での処方薬受け取り代行'],
+    image: '/images/services/hospital.jpg',
     anchor: '/services/#outing',
   },
   {
+    number: '03',
     title: '掃除・料理などの家事',
+    subtitle: '同居家族ありのご家庭も可',
     examples: 'お部屋・水回りの掃除、洗濯、作り置き料理、ゴミ出し、同居ご家族分の家事',
     bullets: ['お部屋・水回りのお掃除代行', 'お料理・作り置き・洗濯サポート', 'ゴミ捨て・同居ご家族分の家事'],
+    image: '/images/services/housework.jpg',
     anchor: '/services/#housework',
   },
   {
+    number: '04',
     title: '庭仕事・ちょっとした作業',
+    subtitle: '草取り・雪かき・スマホ操作',
     examples: '草取り・庭掃除、雪かき、電球交換、高い所の荷物出し、スマホ操作のサポート',
     bullets: ['お庭の草取り・落ち葉掃除・雪かき', '電球交換・高い所の荷物出し', 'スマホ・パソコン操作のサポート'],
+    image: '/images/services/garden.jpg',
     anchor: '/services/#housework',
   },
   {
+    number: '05',
     title: '生前整理・実家の片付け',
+    subtitle: '荷物整理・家具移動・引っ越し',
     examples: '荷物の仕分け・整理、家具の移動・模様替え、不用品整理、施設への引っ越し準備',
     bullets: ['生前整理・思い出の品の仕分け', '家具の移動・模様替え・不用品整理', '施設入所・引っ越し荷造り補助'],
+    image: '/images/services/organizing.jpg',
     anchor: '/services/#organizing',
   },
   {
+    number: '06',
     title: '見守り・話し相手',
+    subtitle: '安否確認・ご家族への報告も対応',
     examples: '定期的な安否確認、お茶や散歩のお話し相手、囲碁・将棋、夜間の見守り',
     bullets: ['定期的なご自宅訪問・安否確認', 'お話し相手・お散歩・囲碁や将棋', '夜間の見守り・入院荷物の受け取り'],
+    image: '/images/services/watching.jpg',
     anchor: '/services/#watching',
   },
 ];
@@ -63,7 +84,7 @@ export const TROUBLE_GROUPS: TroubleGroup[] = [
     subtitle: '買い物・病院・銀行・市役所など',
     description: '「一人での通院が不安」「大きな荷物を持ち帰れない」など、外出時の移動や手続きに寄り添います。',
     examples: ['病院付き添い・院内同行', 'スーパー・ドラッグストア買い物付き添い', '銀行・郵便局・市役所の手続き', 'お散歩・お墓参り'],
-    image: '/images/legacy/pxt00012110726901.jpg',
+    image: '/images/services/shopping.jpg',
     href: '/services/#outing',
   },
   {
@@ -73,7 +94,7 @@ export const TROUBLE_GROUPS: TroubleGroup[] = [
     subtitle: '同居家族ありのご家庭も利用可能',
     description: '介護保険では頼みにくい「ご家族分の家事」や、草刈り・窓拭き・電球交換・雪かきなど日常の困りごともお任せください。',
     examples: ['お掃除・窓拭き・ゴミ捨て代行', 'お料理・作り置き・買い物代行', '草取り・庭掃除・雪かき・電球交換', 'スマホ・パソコン操作のサポート'],
-    image: '/images/legacy/pxt00012240461301.jpg',
+    image: '/images/services/housework.jpg',
     href: '/services/#housework',
   },
   {
@@ -83,7 +104,7 @@ export const TROUBLE_GROUPS: TroubleGroup[] = [
     subtitle: '荷物整理・不用品処理・家具移動',
     description: '「実家の片付けが進まない」「施設入所に向けた荷造りを手伝ってほしい」など、ご家族だけでは大変な整理を支援します。',
     examples: ['生前整理・実家の片付けサポート', '施設入所・退去時の引っ越し準備', '家具の移動・模様替え', '不用品整理の仕分け・搬出補助'],
-    image: '/images/legacy/item-organization-1.jpg',
+    image: '/images/services/organizing.jpg',
     href: '/services/#organizing',
   },
   {
@@ -93,7 +114,7 @@ export const TROUBLE_GROUPS: TroubleGroup[] = [
     subtitle: 'ご家族向け報告（ご希望によりメール等でお知らせ）',
     description: 'ご希望に応じて、訪問後の様子をご家族へメール等でお知らせできます（追加料金なし）。急な入院荷物の受け取りや夜間の見守り、お話し相手にも対応します。',
     examples: ['定期的なご自宅の見守り・安否確認', 'お話し相手・囲碁・将棋・麻雀', '入院時の荷物受け取り・お薬受け取り', '夜間の見守り・ペットのお世話'],
-    image: '/images/legacy/pxt00011413049501.jpg',
+    image: '/images/services/watching.jpg',
     href: '/services/#watching',
   },
 ];
