@@ -26,7 +26,8 @@ form?.addEventListener('submit',async e=>{
     if(!response.ok) throw new Error(data.error||'送信できませんでした。時間をおいて再度お試しください。');
     form.reset();
     if(window.turnstile) turnstile.reset();
-    showStatus('送信が完了しました。お問い合わせありがとうございます。自動返信メールをご確認ください。','success');
+    form.dataset.state='success';
+    showStatus('送信しました。お問い合わせありがとうございます。自動返信メールをご確認ください。','success');
     revealStatus();
   }catch(error){
     showStatus(error.message,'error');
