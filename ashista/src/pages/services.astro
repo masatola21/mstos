@@ -66,47 +66,35 @@ import { TROUBLE_GROUPS, DAILY_HIGHLIGHTS, DAILY_SERVICES, PRO_SERVICES } from '
           </a>
         ))}
       </div>
-
-      <div class="pt-2">
-        <h3 class="text-sm font-extrabold text-warm-700 mb-3">困りごと別 4つのグループへ移動</h3>
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-          {TROUBLE_GROUPS.map((g) => (
-            <a
-              href={`#${g.id}`}
-              class="p-4 rounded-2xl bg-warm-50 hover:bg-ashista-50 border border-warm-200 hover:border-ashista-300 transition-colors flex flex-col justify-between"
-            >
-              <div>
-                <div class="text-xs font-extrabold text-ashista-600 mb-0.5 tabular-nums">{g.number}.</div>
-                <div class="font-extrabold text-warm-900 text-sm sm:text-base">{g.title}</div>
-                <div class="text-xs text-warm-700 mt-0.5 mb-2.5">{g.subtitle}</div>
-                <ul class="space-y-1 text-xs text-warm-800 border-t border-warm-200 pt-2">
-                  {g.examples.slice(0, 3).map((ex) => (
-                    <li class="flex items-start gap-1.5">
-                      <span class="text-ashista-500 font-bold">•</span>
-                      <span>{ex}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <div class="mt-2 text-[11px] font-bold text-ashista-700">この一覧へ ↓</div>
-            </a>
-          ))}
-        </div>
-      </div>
     </div>
   </section>
 
   <!-- 日常生活サポート全項目 -->
   <section class="py-14 bg-white">
     <div class="max-w-6xl mx-auto px-4 space-y-12">
-      <div>
-        <span class="text-xs font-bold text-ashista-600 uppercase tracking-wider">DAILY SUPPORT</span>
-        <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900 mt-1 mb-2">
-          日常生活サポート（全項目）
-        </h2>
-        <p class="text-base text-warm-700">
-          定期・お試し <strong>60分 2,800円〜</strong>（1,400円/30分）、スポット <strong>60分 3,800円〜</strong>（1,900円/30分）※税込・最低60分〜 ／ 深夜・早朝（18:00〜8:00）は全プラン＋25%
-        </p>
+      <div class="space-y-4">
+        <div>
+          <span class="text-xs font-bold text-ashista-600 uppercase tracking-wider">DAILY SUPPORT</span>
+          <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900 mt-1 mb-2">
+            日常生活サポート（全項目）
+          </h2>
+          <p class="text-base text-warm-700">
+            定期・お試し <strong>60分 2,800円〜</strong>（1,400円/30分）、スポット <strong>60分 3,800円〜</strong>（1,900円/30分）※税込・最低60分〜 ／ 深夜・早朝（18:00〜8:00）は全プラン＋25%
+          </p>
+        </div>
+
+        <!-- 1行目次リンク -->
+        <nav aria-label="日常生活サポート目次" class="flex flex-wrap items-center gap-x-5 gap-y-2 pt-3 border-t border-warm-200 text-xs sm:text-sm">
+          <span class="font-bold text-warm-600">目次：</span>
+          {TROUBLE_GROUPS.map((g) => (
+            <a
+              href={`#${g.id}`}
+              class="font-bold text-ashista-700 hover:text-ashista-800 underline underline-offset-4 whitespace-nowrap"
+            >
+              <span class="tabular-nums">{g.number}.</span> {g.title} ↓
+            </a>
+          ))}
+        </nav>
       </div>
 
       {TROUBLE_GROUPS.map((group) => {

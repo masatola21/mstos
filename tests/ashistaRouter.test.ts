@@ -1697,8 +1697,24 @@ describe('Ashista Ogaki OS Router, Webhook, Inquiries & Strict Isolation', () =>
     const troubleIdx = indexAstroSource.indexOf('こんなお悩みありませんか？');
     const servicesIdx = indexAstroSource.indexOf('こんなお手伝いができます');
     assert.ok(troubleIdx > 0 && servicesIdx > 0 && troubleIdx < servicesIdx);
+    const whyStartedIdx = indexAstroSource.indexOf('始めた理由');
     const youtubeIdx = indexAstroSource.indexOf('YouTube公式チャンネル');
     const blogIdx = indexAstroSource.indexOf('お役立ち情報（大垣・西濃の暮らしと介護）');
-    assert.ok(youtubeIdx > 0 && blogIdx > 0 && youtubeIdx < blogIdx);
+    assert.ok(whyStartedIdx > 0 && youtubeIdx > 0 && blogIdx > 0);
+    assert.ok(whyStartedIdx < youtubeIdx && youtubeIdx < blogIdx);
+
+    // Ashista /services/ keeps 2 layers (DAILY_HIGHLIGHTS -> compact TOC + full DAILY_SERVICES) without 4-group duplicate cards
+    const servicesAstroSource = readFileSync(path.resolve(process.cwd(), 'ashista/src/pages/services.astro'), 'utf8');
+    assert.ok(servicesAstroSource.includes('DAILY_HIGHLIGHTS.map'));
+    assert.ok(servicesAstroSource.includes('DAILY_SERVICES.filter'));
+    assert.ok(!servicesAstroSource.includes('g.examples'));
+    assert.ok(servicesAstroSource.includes('aria-label="日常生活サポート目次"'));
+
+    // Ashista pricing & FAQ must never state that 送迎 (pick-up/drop-off) is free
+    const pricingAstroSource = readFileSync(path.resolve(process.cwd(), 'ashista/src/pages/pricing.astro'), 'utf8');
+    const faqTsSource = readFileSync(path.resolve(process.cwd(), 'ashista/src/data/faq.ts'), 'utf8');
+    assert.ok(!pricingAstroSource.includes('訪問・送迎は無料'));
+    assert.ok(!pricingAstroSource.includes('送迎は無料'));
+    assert.ok(!faqTsSource.includes('訪問・送迎は'));
   });
 });
