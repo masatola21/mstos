@@ -50,6 +50,7 @@ const TAB_TO_LOADER: Record<string, () => Promise<unknown>> = {
   ai_knowledge: tabLoaders.KnowledgeHubView,
   ai_tasks: tabLoaders.TasksView,
   ai_projects: tabLoaders.TasksView,
+  ai_approvals: tabLoaders.TasksView,
   automations: tabLoaders.AutomationView,
   muse_integration: tabLoaders.MuseIntegrationView,
   ashista_inbox: tabLoaders.AshistaInboxView,

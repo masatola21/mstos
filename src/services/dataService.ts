@@ -102,51 +102,144 @@ export async function fetchTableCounts(): Promise<{ counts: Record<TableKey, num
   return { counts, error: detectedError };
 }
 
-// 会社マスタ一覧取得（外部キー候補用）
+const LOOKUP_CACHE_TTL_MS = 15_000;
+type LookupCacheKey = 'companies' | 'products' | 'leads';
+const lookupCache = new Map<LookupCacheKey, { data: any[]; expiresAt: number }>();
+const lookupInflight = new Map<LookupCacheKey, Promise<any[]>>();
+
+export function invalidateLookupCache(tableKey?: string) {
+  if (!tableKey) {
+    lookupCache.clear();
+    return;
+  }
+  if (tableKey === 'companies' || tableKey === 'products' || tableKey === 'leads') {
+    lookupCache.delete(tableKey);
+  }
+}
+
+// 会社マスタ一覧取得（外部キー候補用・15秒キャッシュ＋重複リクエスト集約）
 export async function fetchCompaniesList(): Promise<Company[]> {
   const supabase = getSupabase();
   if (!supabase) return [];
-  try {
-    const { data } = await supabase.from('companies').select('*').order('company_name', { ascending: true });
-    return (data as Company[]) || [];
-  } catch {
-    return [];
+  const now = Date.now();
+  const cached = lookupCache.get('companies');
+  if (cached && cached.expiresAt > now) {
+    return cached.data as Company[];
   }
+  const existing = lookupInflight.get('companies');
+  if (existing) {
+    return (await existing) as Company[];
+  }
+
+  const promise = (async () => {
+    try {
+      let { data, error } = await supabase
+        .from('companies')
+        .select('id, company_name, industry, contact_name, website, email, phone, social_account, postal_code, address, created_at, updated_at')
+        .order('company_name', { ascending: true });
+      if (error) {
+        const fallback = await supabase.from('companies').select('*').order('company_name', { ascending: true });
+        data = fallback.data;
+      }
+      const list = (data as Company[]) || [];
+      lookupCache.set('companies', { data: list, expiresAt: Date.now() + LOOKUP_CACHE_TTL_MS });
+      return list;
+    } catch {
+      return [];
+    } finally {
+      lookupInflight.delete('companies');
+    }
+  })();
+
+  lookupInflight.set('companies', promise);
+  return (await promise) as Company[];
 }
 
-// 商品マスタ一覧取得（外部キー候補用）
+// 商品マスタ一覧取得（外部キー候補用・15秒キャッシュ＋重複リクエスト集約）
 export async function fetchProductsList(): Promise<Product[]> {
   const supabase = getSupabase();
   if (!supabase) return [];
-  try {
-    const { data } = await supabase.from('products').select('*').order('product_name', { ascending: true });
-    if (!data) return [];
-    const localProducts = matrixService.loadProducts();
-    const localMap = new Map(localProducts.map(p => [p.id, p]));
-    return (data as Product[]).map(item => {
-      const local = localMap.get(String(item.id));
-      return {
-        ...item,
-        pricing_model: item.pricing_model || local?.pricingModel || 'fixed',
-        price_range_max: item.price_range_max ?? local?.priceRangeMax ?? null,
-        price_note: item.price_note || local?.priceNote || null,
-      };
-    });
-  } catch {
-    return [];
+  const now = Date.now();
+  const cached = lookupCache.get('products');
+  if (cached && cached.expiresAt > now) {
+    return cached.data as Product[];
   }
+  const existing = lookupInflight.get('products');
+  if (existing) {
+    return (await existing) as Product[];
+  }
+
+  const promise = (async () => {
+    try {
+      let { data, error } = await supabase
+        .from('products')
+        .select('id, product_name, product_type, phase, pricing_model, price_range_max, price_note, initial_fee, monthly_fee, description, status, created_at, updated_at')
+        .order('product_name', { ascending: true });
+      if (error) {
+        const fallback = await supabase.from('products').select('*').order('product_name', { ascending: true });
+        data = fallback.data;
+      }
+      if (!data) return [];
+      const localProducts = matrixService.loadProducts();
+      const localMap = new Map(localProducts.map(p => [p.id, p]));
+      const list = (data as Product[]).map(item => {
+        const local = localMap.get(String(item.id));
+        return {
+          ...item,
+          pricing_model: item.pricing_model || local?.pricingModel || 'fixed',
+          price_range_max: item.price_range_max ?? local?.priceRangeMax ?? null,
+          price_note: item.price_note || local?.priceNote || null,
+        };
+      });
+      lookupCache.set('products', { data: list, expiresAt: Date.now() + LOOKUP_CACHE_TTL_MS });
+      return list;
+    } catch {
+      return [];
+    } finally {
+      lookupInflight.delete('products');
+    }
+  })();
+
+  lookupInflight.set('products', promise);
+  return (await promise) as Product[];
 }
 
-// リード一覧取得（外部キー候補用）
+// リード一覧取得（外部キー候補用・15秒キャッシュ＋重複リクエスト集約）
 export async function fetchLeadsList(): Promise<Lead[]> {
   const supabase = getSupabase();
   if (!supabase) return [];
-  try {
-    const { data } = await supabase.from('leads').select('*').order('created_at', { ascending: false });
-    return (data as Lead[]) || [];
-  } catch {
-    return [];
+  const now = Date.now();
+  const cached = lookupCache.get('leads');
+  if (cached && cached.expiresAt > now) {
+    return cached.data as Lead[];
   }
+  const existing = lookupInflight.get('leads');
+  if (existing) {
+    return (await existing) as Lead[];
+  }
+
+  const promise = (async () => {
+    try {
+      let { data, error } = await supabase
+        .from('leads')
+        .select('id, company_id, contact_id, line_user_id, source, service_type, inquiry_type, interested_product_id, status, priority_channel, first_registered_at, last_contacted_at, next_action_at, meeting_date, meeting_start_time, report_url, email_step, notes, created_at, updated_at')
+        .order('created_at', { ascending: false });
+      if (error) {
+        const fallback = await supabase.from('leads').select('*').order('created_at', { ascending: false });
+        data = fallback.data;
+      }
+      const list = (data as Lead[]) || [];
+      lookupCache.set('leads', { data: list, expiresAt: Date.now() + LOOKUP_CACHE_TTL_MS });
+      return list;
+    } catch {
+      return [];
+    } finally {
+      lookupInflight.delete('leads');
+    }
+  })();
+
+  lookupInflight.set('leads', promise);
+  return (await promise) as Lead[];
 }
 
 // 会社IDから既存顧客レコードを取得（重複チェック用）
@@ -353,6 +446,7 @@ function emitCrmDataChanged(detail: {
   deletedInvoiceIds?: string[];
   clearedAllOps?: boolean;
 }) {
+  invalidateLookupCache(detail.clearedAllOps ? undefined : detail.tableKey);
   if (typeof window === 'undefined') return;
   try {
     window.dispatchEvent(new CustomEvent('mst:crm-data-changed', { detail }));
@@ -1279,6 +1373,7 @@ export async function insertRecord(
       });
     }
 
+    invalidateLookupCache(tableKey);
     return mergedAfterInsert ? { data, mergedExisting: true } : { data };
   } catch (err: any) {
     return { error: parseSupabaseError(err) };
@@ -1475,6 +1570,7 @@ export async function updateRecord(
       }
     }
 
+    invalidateLookupCache(tableKey);
     return { data };
   } catch (err: any) {
     return { error: parseSupabaseError(err) };

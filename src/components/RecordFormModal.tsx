@@ -10,25 +10,31 @@ import {
 import { ProposalPlanTemplatePicker } from './ProposalPlanTemplatePicker';
 import type { ProposalPlanTemplate } from './ProposalPlanTemplatePicker';
 import { todayJst } from '../utils/date';
+import { formatHumanError } from '../utils/humanErrorMessage';
+import { 
+  X, 
+  Check, 
+  AlertCircle, 
+  Loader2, 
+  PlusCircle, 
+  Edit3,
+  ChevronDown,
+} from 'lucide-react';
 
 const CORE_FORM_FIELDS: Record<TableKey, string[]> = {
-  companies: ['company_name', 'industry', 'contact_name', 'email', 'phone', 'website'],
-  contacts: ['full_name', 'company_id', 'email', 'phone', 'preferred_channel'],
-  prospects: ['company_id', 'status', 'source', 'approach_method', 'recommended_product_id', 'target_flag'],
-  leads: ['company_id', 'status', 'source', 'inquiry_type', 'priority_channel', 'meeting_date', 'notes'],
+  companies: ['company_name', 'contact_name', 'email', 'phone'],
+  contacts: ['full_name', 'company_id', 'email', 'phone'],
+  prospects: ['company_id', 'status', 'approach_method'],
+  leads: ['company_id', 'service_type', 'inquiry_type', 'status'],
   products: [
     'product_name',
     'product_type',
     'pricing_model',
     'initial_fee',
     'monthly_fee',
-    'price_range_max',
-    'price_note',
-    'phase',
     'status',
-    'description',
   ],
-  deals: ['company_id', 'proposal_plan_name', 'proposal_status', 'product_id', 'lead_id', 'total_amount', 'monthly_fee', 'initial_fee'],
+  deals: ['company_id', 'proposal_plan_name', 'proposal_status', 'product_id', 'total_amount'],
   customers: ['company_id', 'contract_status', 'contract_start_date'],
 };
 
@@ -38,16 +44,6 @@ const buildSharedProposalDescription = (product: Product): string => [
   `【価格】初期費用 ¥${Number(product.initial_fee || 0).toLocaleString('ja-JP')} / 月額費用 ¥${Number(product.monthly_fee || 0).toLocaleString('ja-JP')}`,
   `【フェーズ】${product.phase?.trim() || '未設定（商品マスタで設定してください）'}`,
 ].join('\\n');
-import { 
-  X, 
-  Check, 
-  AlertCircle, 
-  Loader2, 
-  PlusCircle, 
-  Edit3, 
-  HelpCircle,
-  Building2
-} from 'lucide-react';
 
 interface RecordFormModalProps {
   isOpen: boolean;
@@ -139,14 +135,16 @@ export const RecordFormModal: React.FC<RecordFormModalProps> = ({
     } else {
       setLeadProductChoice('');
       setProposalPlanTemplateId('');
-      // 新規登録時: デフォルト値
+      // 新規登録時: よく使う初期値を自動セット
       const initial: Record<string, any> = {};
       setCustomFieldValues({});
       config.fields.forEach((f) => {
         if (f.type === 'select' && f.options && f.options.length > 0) {
           initial[f.key] = f.options[0].value;
-        } else if (['registered_at', 'first_registered_at'].includes(f.key)) {
+        } else if (['registered_at', 'first_registered_at', 'contract_start_date'].includes(f.key)) {
           initial[f.key] = todayJst();
+        } else if (f.key === 'pricing_model') {
+          initial[f.key] = 'fixed';
         } else {
           initial[f.key] = '';
         }
@@ -341,31 +339,44 @@ export const RecordFormModal: React.FC<RecordFormModalProps> = ({
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="flex-1 flex flex-col overflow-hidden">
           <div className="p-6 overflow-y-auto space-y-5 text-sm text-slate-700">
-            {submitError && (
-              <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2.5 animate-fade-in">
-                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 mt-0.5" />
-                <span className="leading-relaxed">{submitError}</span>
-              </div>
-            )}
-
-            {config.fields.some((field) => !CORE_FORM_FIELDS[tableKey].includes(field.key)) && (
-              <button
-                type="button"
-                onClick={() => setShowAdvancedFields((show) => !show)}
-                className="flex items-center gap-2 text-xs font-semibold text-purple-700 hover:text-purple-800"
-              >
-                <span>{showAdvancedFields ? '詳細項目を隠す' : '詳細項目を表示'}</span>
-                {!showAdvancedFields && (
-                  <span className="rounded-full bg-purple-50 border border-purple-200 px-2 py-0.5 text-[10px] text-purple-700">
-                    {config.fields.filter((field) => !CORE_FORM_FIELDS[tableKey].includes(field.key)).length}項目
-                  </span>
-                )}
-              </button>
-            )}
+            {submitError && (() => {
+              const formatted = formatHumanError(submitError, '入力内容を保存できませんでした。内容をご確認のうえもう一度お試しください。');
+              return (
+                <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start justify-between gap-2.5">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 mt-0.5" />
+                    <div className="space-y-1 min-w-0">
+                      <p className="font-medium leading-relaxed">{formatted.summary}</p>
+                      {formatted.technicalDetail && formatted.technicalDetail !== formatted.summary && (
+                        <details className="text-[11px] text-rose-700/80">
+                          <summary className="cursor-pointer hover:underline">技術的な詳細を表示</summary>
+                          <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[10px] bg-white/70 p-2 rounded border border-rose-200">
+                            {formatted.technicalDetail}
+                          </pre>
+                        </details>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSubmitError(null)}
+                    aria-label="エラーを閉じる"
+                    className="p-1 text-rose-500 hover:text-rose-800 cursor-pointer shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              );
+            })()}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {config.fields
-                .filter((field) => showAdvancedFields || CORE_FORM_FIELDS[tableKey].includes(field.key))
+                .filter((field) => CORE_FORM_FIELDS[tableKey].includes(field.key))
+                .concat(
+                  showAdvancedFields
+                    ? config.fields.filter((field) => !CORE_FORM_FIELDS[tableKey].includes(field.key))
+                    : []
+                )
                 .map((field) => {
                 const value = formData[field.key] ?? '';
                 const error = formErrors[field.key];
@@ -702,6 +713,23 @@ export const RecordFormModal: React.FC<RecordFormModalProps> = ({
                 );
               })}
             </div>
+
+            {config.fields.some((field) => !CORE_FORM_FIELDS[tableKey].includes(field.key)) && (
+              <div className="pt-1 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowAdvancedFields((show) => !show)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer transition-colors"
+                >
+                  <ChevronDown className={`w-3.5 h-3.5 text-slate-500 transition-transform ${showAdvancedFields ? 'rotate-180' : ''}`} />
+                  <span>
+                    {showAdvancedFields
+                      ? '詳細設定を閉じる'
+                      : `詳細設定を開く（他 ${config.fields.filter((field) => !CORE_FORM_FIELDS[tableKey].includes(field.key)).length} 項目）`}
+                  </span>
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Footer Actions */}

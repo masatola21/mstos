@@ -45,7 +45,8 @@ import {
 } from '../types';
 import { ApprovalsView } from './ApprovalsView';
 import { AI_WORK_MODES, RoleAIOverrides, resolveWorkMode } from '../../data/aiWorkModes';
-import { todayJst } from '../../utils/date';
+import { dateAfterDaysJst, todayJst } from '../../utils/date';
+import { formatHumanError } from '../../utils/humanErrorMessage';
 import { deduplicateSystemTasks, deduplicateWorkspaceTasks, hasDuplicateOpenWorkspaceTask } from '../../utils/taskDeduplication';
 import {
   MANUAL_COMMAND_OPTIONS,
@@ -166,7 +167,10 @@ export const TasksView: React.FC<TasksViewProps> = ({
     onSectionChange?.(section);
   };
 
-  const pendingApprovalsCount = approvals.filter((item) => item.status === 'pending').length;
+  const pendingApprovalsCount = useMemo(
+    () => approvals.filter((item) => item.status === 'pending').length,
+    [approvals],
+  );
   const [showAllMenus, setShowAllMenus] = useState<boolean>(() => {
     try {
       return localStorage.getItem('mst_show_all_menus') === 'true';
@@ -187,12 +191,13 @@ export const TasksView: React.FC<TasksViewProps> = ({
 
   const uniqueTasks = useMemo(() => deduplicateWorkspaceTasks(tasks), [tasks]);
 
-  const showApprovalsTab = showAllMenus || pendingApprovalsCount > 0;
-  const showLogsTab = showAllMenus;
+  const showApprovalsTab =
+    showAllMenus || pendingApprovalsCount > 0 || activeSection === 'approvals' || initialSection === 'approvals';
+  const showLogsTab = showAllMenus || activeSection === 'logs' || initialSection === 'logs';
 
   const visibleSections = [
     { id: 'tasks' as const, label: `タスク (${uniqueTasks.length})` },
-    ...(showApprovalsTab ? [{ id: 'approvals' as const, label: `承認待ち・判断 (${pendingApprovalsCount})` }] : []),
+    ...(showApprovalsTab ? [{ id: 'approvals' as const, label: `承認 (${pendingApprovalsCount})` }] : []),
     ...(showLogsTab ? [{ id: 'logs' as const, label: `活動履歴 (${activityLogs.length})` }] : []),
   ];
 
@@ -226,6 +231,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
+  const [isAdvancedTaskFormOpen, setIsAdvancedTaskFormOpen] = useState(false);
 
   // Batch delete tasks state
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
@@ -261,11 +267,18 @@ export const TasksView: React.FC<TasksViewProps> = ({
   const [runningTaskIds, setRunningTaskIds] = useState<Set<string>>(() => new Set());
   const taskRunControllersRef = useRef<Map<string, AbortController>>(new Map());
   const [taskActionNotice, setTaskActionNotice] = useState<string | null>(null);
+  const [taskActionError, setTaskActionError] = useState<string | null>(null);
   const [expandedDraftTaskIds, setExpandedDraftTaskIds] = useState<Set<string>>(() => new Set());
   const [copiedDraftTaskId, setCopiedDraftTaskId] = useState<string | null>(null);
   const [isUploadingAttachment, setIsUploadingAttachment] = useState(false);
   const [attachmentError, setAttachmentError] = useState('');
   const [taskFormError, setTaskFormError] = useState('');
+
+  useEffect(() => {
+    if (!taskActionNotice) return;
+    const timer = window.setTimeout(() => setTaskActionNotice(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [taskActionNotice]);
 
   // Approval Request Modal State
   const [approvalModalTask, setApprovalModalTask] = useState<TaskItem | null>(null);
@@ -603,7 +616,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
     setProjectId(filterProject !== 'all' && filterProject !== 'none' ? filterProject : projects[0]?.id || '');
     setWorkArea('project');
     setSourceCategory('ai_president');
-    setDueDate('');
+    setDueDate(dateAfterDaysJst(3));
     setTaskKind('response');
     setRelatedRecordType('none');
     setRelatedRecordId('');
@@ -616,6 +629,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
     setArtifactUrl('');
     setAttachmentError('');
     setTaskFormError('');
+    setIsAdvancedTaskFormOpen(false);
     setIsModalOpen(true);
   };
 
@@ -638,6 +652,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
     setArtifactUrl(task.artifactUrl || '');
     setAttachmentError('');
     setTaskFormError('');
+    setIsAdvancedTaskFormOpen(false);
 
     if (task.assignee.type === 'human') setAssigneeType('human');
     else if (task.assignee.type === 'external_ai') setAssigneeType('external_ai');
@@ -675,6 +690,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
   };
 
   const downloadTaskFile = async (attachment: WorkspaceAttachment) => {
+    setAttachmentError('');
     try {
       const blob = await onDownloadAttachment(attachment);
       const url = URL.createObjectURL(blob);
@@ -686,12 +702,15 @@ export const TasksView: React.FC<TasksViewProps> = ({
       a.remove();
       URL.revokeObjectURL(url);
     } catch (e: any) {
-      alert(e?.message || 'ファイルのダウンロードに失敗しました。');
+      const msg = e?.message || 'ファイルのダウンロードに失敗しました。';
+      setAttachmentError(msg);
+      setTaskActionError(msg);
     }
   };
 
   const removeTaskFile = async (attachment: WorkspaceAttachment) => {
     if (!editingTask) return;
+    setAttachmentError('');
     try {
       await onDeleteAttachment(attachment);
       const nextTask: TaskItem = {
@@ -702,7 +721,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
       setEditingTask(nextTask);
       onUpdateTask(nextTask);
     } catch (e: any) {
-      alert(e?.message || '添付ファイルの削除に失敗しました。');
+      setAttachmentError(e?.message || '添付ファイルの削除に失敗しました。');
     }
   };
 
@@ -834,11 +853,12 @@ export const TasksView: React.FC<TasksViewProps> = ({
       task.description && `依頼内容:\n${task.description}`,
       task.completionCriteria && `完了条件:\n${task.completionCriteria}`,
     ].filter(Boolean).join('\n\n');
+    setTaskActionError(null);
     try {
       await navigator.clipboard.writeText(request);
-      alert('外部AIへの依頼文をコピーしました。');
+      setTaskActionNotice('外部AIへの依頼文をコピーしました。');
     } catch {
-      alert('依頼文をコピーできませんでした。タスク内容を手動でコピーしてください。');
+      setTaskActionError('依頼文をコピーできませんでした。タスク内容を手動でコピーしてください。');
     }
   };
 
@@ -867,6 +887,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
     const controller = new AbortController();
     taskRunControllersRef.current.set(task.id, controller);
     setTaskActionNotice(null);
+    setTaskActionError(null);
     setRunningTaskIds((current) => new Set(current).add(task.id));
     try {
       await onRunTask(task, { signal: controller.signal });
@@ -877,7 +898,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
         setTaskActionNotice(`タスク「${task.title}」のAI実行を停止しました。`);
         return;
       }
-      alert(error instanceof Error ? error.message : 'AIの実行に失敗しました。');
+      setTaskActionError(error instanceof Error ? error.message : 'AIの実行に失敗しました。');
     } finally {
       taskRunControllersRef.current.delete(task.id);
       setRunningTaskIds((current) => {
@@ -947,37 +968,55 @@ export const TasksView: React.FC<TasksViewProps> = ({
     });
   }, [activeSystemTasks, taskFocusMode, manualCommandFilter, searchQuery]);
 
-  const filteredTasks = uniqueTasks.filter((t) => {
-    if (taskFocusMode === 'important_manual' && !isImportantManualWorkspaceTask(t)) return false;
-    if (manualCommandFilter !== 'all') {
-      const cmd = classifyWorkspaceTaskCommand(t);
-      if (cmd !== manualCommandFilter) return false;
-    }
-    if (filterProject === 'none' && t.projectId && projects.some((project) => project.id === t.projectId)) return false;
-    if (filterProject !== 'all' && filterProject !== 'none' && t.projectId !== filterProject) return false;
-    if (filterWorkArea !== 'all' && (t.workArea || 'project') !== filterWorkArea) return false;
-    if (filterTaskKind !== 'all' && (t.taskKind || 'response') !== filterTaskKind) return false;
-    if (filterStatus === 'incomplete' && t.status === 'completed') return false;
-    if (filterStatus === 'completed' && t.status !== 'completed') return false;
-    if (filterStatus !== 'all' && filterStatus !== 'incomplete' && filterStatus !== 'completed' && t.status !== filterStatus) return false;
-    if (filterAssignee !== 'all') {
-      if (filterAssignee === 'human' && t.assignee.type !== 'human') return false;
-      if (filterAssignee === 'external_ai' && t.assignee.type !== 'external_ai') return false;
-      if (filterAssignee === 'ai_ceo' && t.assignee.type !== 'ai_ceo') return false;
-      if (filterAssignee === 'role_ai' && t.assignee.type !== 'role_ai') return false;
-      if (filterAssignee === 'dev_agent' && t.assignee.type !== 'dev_agent') return false;
-      if (filterAssignee === 'custom_ai' && t.assignee.type !== 'custom_ai') return false;
-    }
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      const matchTitle = t.title.toLowerCase().includes(q);
-      const matchDesc = (t.description || '').toLowerCase().includes(q);
-      const matchNotes = (t.resultNotes || '').toLowerCase().includes(q);
-      const matchAssignee = (t.assignee.name || '').toLowerCase().includes(q);
-      if (!matchTitle && !matchDesc && !matchNotes && !matchAssignee) return false;
-    }
-    return true;
-  });
+  const projectsById = useMemo(
+    () => new Map(projects.map((project) => [project.id, project])),
+    [projects],
+  );
+
+  const filteredTasks = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return uniqueTasks.filter((t) => {
+      if (taskFocusMode === 'important_manual' && !isImportantManualWorkspaceTask(t)) return false;
+      if (manualCommandFilter !== 'all') {
+        const cmd = classifyWorkspaceTaskCommand(t);
+        if (cmd !== manualCommandFilter) return false;
+      }
+      if (filterProject === 'none' && t.projectId && projectsById.has(t.projectId)) return false;
+      if (filterProject !== 'all' && filterProject !== 'none' && t.projectId !== filterProject) return false;
+      if (filterWorkArea !== 'all' && (t.workArea || 'project') !== filterWorkArea) return false;
+      if (filterTaskKind !== 'all' && (t.taskKind || 'response') !== filterTaskKind) return false;
+      if (filterStatus === 'incomplete' && t.status === 'completed') return false;
+      if (filterStatus === 'completed' && t.status !== 'completed') return false;
+      if (filterStatus !== 'all' && filterStatus !== 'incomplete' && filterStatus !== 'completed' && t.status !== filterStatus) return false;
+      if (filterAssignee !== 'all') {
+        if (filterAssignee === 'human' && t.assignee.type !== 'human') return false;
+        if (filterAssignee === 'external_ai' && t.assignee.type !== 'external_ai') return false;
+        if (filterAssignee === 'ai_ceo' && t.assignee.type !== 'ai_ceo') return false;
+        if (filterAssignee === 'role_ai' && t.assignee.type !== 'role_ai') return false;
+        if (filterAssignee === 'dev_agent' && t.assignee.type !== 'dev_agent') return false;
+        if (filterAssignee === 'custom_ai' && t.assignee.type !== 'custom_ai') return false;
+      }
+      if (q) {
+        const matchTitle = t.title.toLowerCase().includes(q);
+        const matchDesc = (t.description || '').toLowerCase().includes(q);
+        const matchNotes = (t.resultNotes || '').toLowerCase().includes(q);
+        const matchAssignee = (t.assignee.name || '').toLowerCase().includes(q);
+        if (!matchTitle && !matchDesc && !matchNotes && !matchAssignee) return false;
+      }
+      return true;
+    });
+  }, [
+    uniqueTasks,
+    taskFocusMode,
+    manualCommandFilter,
+    filterProject,
+    projectsById,
+    filterWorkArea,
+    filterTaskKind,
+    filterStatus,
+    filterAssignee,
+    searchQuery,
+  ]);
 
   const renderCommandIcon = (cmd: SpecificManualTaskCommandId, className = 'w-3.5 h-3.5') => {
     switch (cmd) {
@@ -1876,6 +1915,33 @@ export const TasksView: React.FC<TasksViewProps> = ({
             </div>
           )}
 
+          {taskActionError && (() => {
+            const formatted = formatHumanError(taskActionError, '操作を完了できませんでした。少し待ってから再度お試しください。');
+            return (
+              <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 flex items-start justify-between gap-2">
+                <div className="space-y-1 min-w-0">
+                  <p className="font-medium">{formatted.summary}</p>
+                  {formatted.technicalDetail && formatted.technicalDetail !== formatted.summary && (
+                    <details className="text-[11px] text-rose-700/80">
+                      <summary className="cursor-pointer hover:underline">技術的な詳細を表示</summary>
+                      <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[10px] bg-white/70 p-2 rounded border border-rose-200">
+                        {formatted.technicalDetail}
+                      </pre>
+                    </details>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTaskActionError(null)}
+                  className="p-1 text-rose-500 hover:text-rose-800 cursor-pointer shrink-0"
+                  aria-label="エラーを閉じる"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            );
+          })()}
+
           {taskActionNotice && (
             <div className="rounded-xl border border-purple-200 bg-purple-50 px-3.5 py-2.5 text-xs text-purple-900 flex items-center justify-between gap-2">
               <span className="font-medium">{taskActionNotice}</span>
@@ -1916,7 +1982,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
           ) : (
             <div className="space-y-3">
               {filteredTasks.map((task) => {
-                const project = projects.find((p) => p.id === task.projectId);
+                const project = task.projectId ? projectsById.get(task.projectId) : undefined;
                 const isTaskSelected = selectedTaskIds.includes(task.id);
                 const wsCommand = classifyWorkspaceTaskCommand(task);
                 const wsCmdMeta = getManualCommandOption(wsCommand);
@@ -2253,6 +2319,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                 </div>
 
                 <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-5 py-4 sm:px-6 text-xs text-slate-700">
+                  {/* 必須・よく使う基本項目 */}
                   <div>
                     <label className="block text-xs font-semibold text-slate-800 mb-1">
                       タスク名 <span className="text-rose-600">*</span>
@@ -2274,72 +2341,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                     )}
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-800 mb-1">
-                      関連プロジェクト <span className="text-slate-400">任意</span>
-                    </label>
-                    <select
-                      value={projectId}
-                      onChange={(e) => setProjectId(e.target.value)}
-                      className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-purple-500 cursor-pointer shadow-2xs"
-                    >
-                      <option value="">プロジェクトに紐付けない</option>
-                      {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                    </select>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <label className="block text-xs font-semibold text-slate-800">発生カテゴリー
-                      <select value={sourceCategory} onChange={(e) => setSourceCategory(e.target.value as TaskSourceCategory)} className="mt-1 w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-purple-500 shadow-2xs">
-                        {TASK_SOURCE_CATEGORIES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-                      </select>
-                    </label>
-                    <label className="block text-xs font-semibold text-slate-800">期限
-                      <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="mt-1 w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-purple-500 shadow-2xs" />
-                    </label>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <label className="block text-xs font-semibold text-slate-800">仕事の領域
-                      <select value={workArea} onChange={(e) => setWorkArea(e.target.value as TaskWorkArea)} className="mt-1 w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-purple-500 shadow-2xs">
-                        {TASK_WORK_AREAS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-                      </select>
-                    </label>
-                    <label className="block text-xs font-semibold text-slate-800">作業の種類
-                      <select value={taskKind} onChange={(e) => setTaskKind(e.target.value as TaskKind)} className="mt-1 w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-purple-500 shadow-2xs">
-                        {TASK_KINDS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-                      </select>
-                    </label>
-                  </div>
-
-                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
-                    <label className="block text-xs font-semibold text-slate-800">関連するCRMレコード／商品
-                      <select value={relatedRecordType} onChange={(e) => setRelatedRecordType(e.target.value as TaskRelatedRecordType | 'none')} className="mt-1 w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-purple-500 shadow-2xs">
-                        {RELATED_RECORD_TYPES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-                      </select>
-                    </label>
-                    {relatedRecordType !== 'none' && (
-                      <div className="grid grid-cols-2 gap-2">
-                        <input value={relatedRecordLabel} onChange={(e) => setRelatedRecordLabel(e.target.value)} placeholder="関連先の名前" className="w-full rounded-lg bg-white border border-slate-200 px-3 py-2 text-xs text-slate-800 shadow-2xs" />
-                        <input value={relatedRecordId} onChange={(e) => setRelatedRecordId(e.target.value)} placeholder="レコードID（自動連携用）" className="w-full rounded-lg bg-white border border-slate-200 px-3 py-2 text-xs text-slate-800 shadow-2xs" />
-                      </div>
-                    )}
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-800 mb-1">
-                      説明・実施目的
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={description}
-                      onChange={(e) => setDescription(e.target.value)}
-                      placeholder={assigneeType === 'external_ai' ? '外部AIへ依頼する内容を記載（機密情報は含めない）' : 'タスクの具体的な背景や目的を記載'}
-                      className="w-full rounded-xl bg-white border border-slate-200 p-2.5 text-xs text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <label className="block text-xs font-semibold text-slate-800 mb-1">
                         担当の割り当て
@@ -2370,6 +2372,33 @@ export const TasksView: React.FC<TasksViewProps> = ({
                       </select>
                     </div>
 
+                    <label className="block text-xs font-semibold text-slate-800">
+                      期限
+                      <input
+                        type="date"
+                        value={dueDate}
+                        onChange={(e) => setDueDate(e.target.value)}
+                        className="mt-1 w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-purple-500 shadow-2xs"
+                      />
+                    </label>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-800 mb-1">
+                        優先度
+                      </label>
+                      <select
+                        value={priority}
+                        onChange={(e) => setPriority(e.target.value as Priority)}
+                        className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-purple-500 cursor-pointer shadow-2xs"
+                      >
+                        <option value="high">高</option>
+                        <option value="medium">中</option>
+                        <option value="low">低</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {editingTask && (
                     <div>
                       <label className="block text-xs font-semibold text-slate-800 mb-1">
                         状態
@@ -2383,89 +2412,150 @@ export const TasksView: React.FC<TasksViewProps> = ({
                         <option value="completed">完了</option>
                       </select>
                     </div>
+                  )}
+
+                  <div className="pt-1 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => setIsAdvancedTaskFormOpen((open) => !open)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer transition-colors"
+                    >
+                      <ChevronDown className={`w-3.5 h-3.5 text-slate-500 transition-transform ${isAdvancedTaskFormOpen ? 'rotate-180' : ''}`} />
+                      <span>
+                        {isAdvancedTaskFormOpen
+                          ? '詳細設定を閉じる'
+                          : '詳細設定を開く（プロジェクト・分類・CRM紐付け・メモ・添付）'}
+                      </span>
+                    </button>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-800 mb-1">
-                        優先度
-                      </label>
-                      <select
-                        value={priority}
-                        onChange={(e) => setPriority(e.target.value as Priority)}
-                        className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-purple-500 cursor-pointer shadow-2xs"
-                      >
-                        <option value="high">高 (High)</option>
-                        <option value="medium">中 (Medium)</option>
-                        <option value="low">低 (Low)</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-800 mb-1">
-                        完了条件
-                      </label>
-                      <input
-                        type="text"
-                        value={completionCriteria}
-                        onChange={(e) => setCompletionCriteria(e.target.value)}
-                        placeholder="何ができたら完了か"
-                        className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-purple-500 shadow-2xs"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-800 mb-1">
-                      成果・メモ
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={resultNotes}
-                      onChange={(e) => setResultNotes(e.target.value)}
-                      placeholder="実行結果、成果物へのリンク、留意点など"
-                      className="w-full rounded-xl bg-white border border-slate-200 p-2 text-xs text-slate-900 focus:outline-none focus:border-purple-500 shadow-2xs"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-800 mb-1">外部成果物URL（Drive等）</label>
-                    <input
-                      type="url"
-                      value={artifactUrl}
-                      onChange={(e) => setArtifactUrl(e.target.value)}
-                      placeholder="https://..."
-                      className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-purple-500 shadow-2xs"
-                    />
-                  </div>
-
-                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
+                  {isAdvancedTaskFormOpen && (
+                    <div className="space-y-3.5 pt-1">
                       <div>
-                        <label className="block text-xs font-semibold text-slate-800">タスク添付ファイル</label>
-                        <p className="mt-1 text-[11px] text-slate-500">Supabaseに非公開保存。1ファイル20MBまで。</p>
-                      </div>
-                      {editingTask ? (
-                        <label className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 shadow-2xs ${isUploadingAttachment ? 'pointer-events-none opacity-50' : ''}`}>
-                          {isUploadingAttachment ? <Loader2 className="h-4 w-4 animate-spin text-purple-600" /> : <Paperclip className="h-4 w-4 text-purple-600" />}
-                          {isUploadingAttachment ? 'アップロード中…' : 'ファイルを添付'}
-                          <input type="file" multiple className="hidden" disabled={isUploadingAttachment} onChange={(event) => { void uploadTaskFiles(event.target.files); event.currentTarget.value = ''; }} />
+                        <label className="block text-xs font-semibold text-slate-800 mb-1">
+                          関連プロジェクト <span className="text-slate-400">任意</span>
                         </label>
-                      ) : (
-                        <span className="text-[11px] text-slate-400">タスク作成後、編集画面から添付できます。</span>
-                      )}
-                    </div>
-                    {(editingTask?.attachments || []).map((attachment) => (
-                      <div key={attachment.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-2xs">
-                        <span className="min-w-0 truncate text-xs text-slate-700">{attachment.fileName} <span className="text-slate-400">({(attachment.size / 1024 / 1024).toFixed(2)} MB)</span></span>
-                        <div className="flex gap-3">
-                          <button type="button" onClick={() => void downloadTaskFile(attachment)} className="inline-flex items-center gap-1 text-xs text-purple-600 hover:text-purple-700 font-medium"><Download className="h-3.5 w-3.5" />保存</button>
-                          <button type="button" onClick={() => void removeTaskFile(attachment)} className="text-xs text-rose-600 hover:text-rose-700 font-medium">削除</button>
-                        </div>
+                        <select
+                          value={projectId}
+                          onChange={(e) => setProjectId(e.target.value)}
+                          className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-purple-500 cursor-pointer shadow-2xs"
+                        >
+                          <option value="">プロジェクトに紐付けない</option>
+                          {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                        </select>
                       </div>
-                    ))}
-                    {attachmentError && <p role="alert" className="text-xs text-rose-600">{attachmentError}</p>}
-                  </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <label className="block text-xs font-semibold text-slate-800">発生カテゴリー
+                          <select value={sourceCategory} onChange={(e) => setSourceCategory(e.target.value as TaskSourceCategory)} className="mt-1 w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-purple-500 shadow-2xs">
+                            {TASK_SOURCE_CATEGORIES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                          </select>
+                        </label>
+                        <label className="block text-xs font-semibold text-slate-800">仕事の領域
+                          <select value={workArea} onChange={(e) => setWorkArea(e.target.value as TaskWorkArea)} className="mt-1 w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-purple-500 shadow-2xs">
+                            {TASK_WORK_AREAS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                          </select>
+                        </label>
+                        <label className="block text-xs font-semibold text-slate-800">作業の種類
+                          <select value={taskKind} onChange={(e) => setTaskKind(e.target.value as TaskKind)} className="mt-1 w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-purple-500 shadow-2xs">
+                            {TASK_KINDS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                          </select>
+                        </label>
+                      </div>
+
+                      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                        <label className="block text-xs font-semibold text-slate-800">関連するCRMレコード／商品
+                          <select value={relatedRecordType} onChange={(e) => setRelatedRecordType(e.target.value as TaskRelatedRecordType | 'none')} className="mt-1 w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-purple-500 shadow-2xs">
+                            {RELATED_RECORD_TYPES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                          </select>
+                        </label>
+                        {relatedRecordType !== 'none' && (
+                          <div className="grid grid-cols-2 gap-2">
+                            <input value={relatedRecordLabel} onChange={(e) => setRelatedRecordLabel(e.target.value)} placeholder="関連先の名前" className="w-full rounded-lg bg-white border border-slate-200 px-3 py-2 text-xs text-slate-800 shadow-2xs" />
+                            <input value={relatedRecordId} onChange={(e) => setRelatedRecordId(e.target.value)} placeholder="レコードID（自動連携用）" className="w-full rounded-lg bg-white border border-slate-200 px-3 py-2 text-xs text-slate-800 shadow-2xs" />
+                          </div>
+                        )}
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-800 mb-1">
+                          説明・実施目的
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={description}
+                          onChange={(e) => setDescription(e.target.value)}
+                          placeholder={assigneeType === 'external_ai' ? '外部AIへ依頼する内容を記載（機密情報は含めない）' : 'タスクの具体的な背景や目的を記載'}
+                          className="w-full rounded-xl bg-white border border-slate-200 p-2.5 text-xs text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-800 mb-1">
+                          完了条件
+                        </label>
+                        <input
+                          type="text"
+                          value={completionCriteria}
+                          onChange={(e) => setCompletionCriteria(e.target.value)}
+                          placeholder="何ができたら完了か"
+                          className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-purple-500 shadow-2xs"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-800 mb-1">
+                          成果・メモ
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={resultNotes}
+                          onChange={(e) => setResultNotes(e.target.value)}
+                          placeholder="実行結果、成果物へのリンク、留意点など"
+                          className="w-full rounded-xl bg-white border border-slate-200 p-2 text-xs text-slate-900 focus:outline-none focus:border-purple-500 shadow-2xs"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-800 mb-1">外部成果物URL（Drive等）</label>
+                        <input
+                          type="url"
+                          value={artifactUrl}
+                          onChange={(e) => setArtifactUrl(e.target.value)}
+                          placeholder="https://..."
+                          className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-purple-500 shadow-2xs"
+                        />
+                      </div>
+
+                      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-800">タスク添付ファイル</label>
+                            <p className="mt-1 text-[11px] text-slate-500">Supabaseに非公開保存。1ファイル20MBまで。</p>
+                          </div>
+                          {editingTask ? (
+                            <label className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 shadow-2xs ${isUploadingAttachment ? 'pointer-events-none opacity-50' : ''}`}>
+                              {isUploadingAttachment ? <Loader2 className="h-4 w-4 animate-spin text-purple-600" /> : <Paperclip className="h-4 w-4 text-purple-600" />}
+                              {isUploadingAttachment ? 'アップロード中…' : 'ファイルを添付'}
+                              <input type="file" multiple className="hidden" disabled={isUploadingAttachment} onChange={(event) => { void uploadTaskFiles(event.target.files); event.currentTarget.value = ''; }} />
+                            </label>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">タスク作成後、編集画面から添付できます。</span>
+                          )}
+                        </div>
+                        {(editingTask?.attachments || []).map((attachment) => (
+                          <div key={attachment.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-2xs">
+                            <span className="min-w-0 truncate text-xs text-slate-700">{attachment.fileName} <span className="text-slate-400">({(attachment.size / 1024 / 1024).toFixed(2)} MB)</span></span>
+                            <div className="flex gap-3">
+                              <button type="button" onClick={() => void downloadTaskFile(attachment)} className="inline-flex items-center gap-1 text-xs text-purple-600 hover:text-purple-700 font-medium"><Download className="h-3.5 w-3.5" />保存</button>
+                              <button type="button" onClick={() => void removeTaskFile(attachment)} className="text-xs text-rose-600 hover:text-rose-700 font-medium">削除</button>
+                            </div>
+                          </div>
+                        ))}
+                        {attachmentError && <p role="alert" className="text-xs text-rose-600">{attachmentError}</p>}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex shrink-0 items-center justify-between border-t border-slate-100 px-5 py-4 sm:px-6">

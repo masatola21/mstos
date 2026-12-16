@@ -153,7 +153,7 @@ export interface TaskItem {
   updatedAt: number;
 }
 
-export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'failed';
 
 export interface ApprovalItem {
   id: string;
@@ -164,6 +164,9 @@ export interface ApprovalItem {
   reason: string; // 理由・目的
   status: ApprovalStatus;
   requestedBy: string; // 申請者 (例: "AI社長", "人間")
+  targetLabel?: string; // 実行対象・送信先
+  scheduledAt?: string | number; // 実行予定日時・タイミング
+  errorMessage?: string; // 実行失敗時のエラー内容
   resolvedAt?: number;
   resolutionNote?: string;
   sourceAutomationId?: string;

@@ -54,8 +54,11 @@ const AshistaBlogManagerView = React.lazy(() => tabLoaders.AshistaBlogManagerVie
 const AshistaLineManagerView = React.lazy(() => tabLoaders.AshistaLineManagerView().then((m) => ({ default: m.AshistaLineManagerView })));
 const QuickPresidentDrawer = React.lazy(() => import('./components/matrix/QuickPresidentDrawer').then((m) => ({ default: m.QuickPresidentDrawer })));
 const GlobalSearchModal = React.lazy(() => import('./components/common/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal })));
+const AdminSettingsView = React.lazy(() => import('./components/admin/AdminSettingsView').then((m) => ({ default: m.AdminSettingsView })));
+const KillSwitchModal = React.lazy(() => import('./components/admin/KillSwitchModal').then((m) => ({ default: m.KillSwitchModal })));
 import { SendDrawerProvider, useSendDrawer } from './context/SendDrawerContext';
 import { getPageAssistantProfile } from './utils/pageAssistantProfiles';
+import { formatHumanError } from './utils/humanErrorMessage';
 import {
   resolveInitialWorkspaceRoute,
   persistWorkspaceRoute,
@@ -410,6 +413,7 @@ function AppContent() {
       setCustomerWorkspaceContext(nextContext);
     }
     if (targetTab === 'ai_tasks') setSelectedTaskWorkspaceSection('tasks');
+    if (targetTab === 'ai_approvals') setSelectedTaskWorkspaceSection('approvals');
     if (targetTab === 'marketing_automation') setLineInboxContact(undefined);
 
     if (isAshistaWorkspaceTab(targetTab)) {
@@ -459,9 +463,12 @@ function AppContent() {
   const [workspaceSyncStatus, setWorkspaceSyncStatus] = useState<'loading' | 'saving' | 'saved' | 'error' | 'conflict'>('loading');
   const [workspaceSaveError, setWorkspaceSaveError] = useState('');
   const [workspaceSyncErrorCount, setWorkspaceSyncErrorCount] = useState(0);
+  const [lastSuccessfulSyncAt, setLastSuccessfulSyncAt] = useState<number | null>(null);
   const [isSyncErrorModalOpen, setIsSyncErrorModalOpen] = useState(false);
   const [isSyncErrorDetailOpen, setIsSyncErrorDetailOpen] = useState(false);
   const [isSyncRecovering, setIsSyncRecovering] = useState(false);
+  const [isKillSwitchModalOpen, setIsKillSwitchModalOpen] = useState(false);
+  const [killSwitchRefreshKey, setKillSwitchRefreshKey] = useState(0);
 
   const refreshInboxSummary = async () => {
     if (!user) return;
@@ -560,6 +567,9 @@ function AppContent() {
         }
         if (status === 'saved' || status === 'loading') {
           setWorkspaceSyncErrorCount(0);
+          if (status === 'saved') {
+            setLastSuccessfulSyncAt(Date.now());
+          }
         } else if (status === 'error') {
           setWorkspaceSyncErrorCount(Math.max(1, errorCount ?? 1));
         }
@@ -642,7 +652,9 @@ function AppContent() {
   const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false);
   const [activePlanForModal, setActivePlanForModal] = useState<ProposedPlan | null>(null);
   const [selectedProjectIdForTasks, setSelectedProjectIdForTasks] = useState<string | null>(null);
-  const [selectedTaskWorkspaceSection, setSelectedTaskWorkspaceSection] = useState<'tasks' | 'approvals' | 'logs'>('tasks');
+  const [selectedTaskWorkspaceSection, setSelectedTaskWorkspaceSection] = useState<'tasks' | 'approvals' | 'logs'>(
+    initialRoute.tab === 'ai_approvals' ? 'approvals' : 'tasks'
+  );
 
   useEffect(() => {
     if (!user) return;
@@ -885,6 +897,7 @@ function AppContent() {
         workspaceSaveCoordinator.setInitialSavedSnapshot(data);
         workspaceSyncEnabledRef.current = true;
         setWorkspaceSyncStatus('saved');
+        setLastSuccessfulSyncAt(Date.now());
         setWorkspaceReady(true);
       })
       .catch((error) => {
@@ -938,6 +951,7 @@ function AppContent() {
     workspaceSaveCoordinator.setInitialSavedSnapshot(data);
     workspaceSyncEnabledRef.current = true;
     setWorkspaceSyncStatus('saved');
+    setLastSuccessfulSyncAt(Date.now());
     setWorkspaceSaveError('');
     setWorkspaceSyncErrorCount(0);
     setWorkspaceReady(true);
@@ -1334,7 +1348,7 @@ function AppContent() {
         await Promise.all((target?.attachments || []).map((attachment) => deleteWorkspaceAttachment(attachment)));
       } catch (error) {
         console.error('Knowledge attachment cleanup failed:', error);
-        window.alert(error instanceof Error ? error.message : '添付ファイルを削除できませんでした。');
+        showToast(error instanceof Error ? error.message : '添付ファイルを削除できませんでした。', 'error');
         return;
       }
       const next = knowledgeItems.filter((item) => item.id !== id);
@@ -2459,6 +2473,19 @@ function AppContent() {
       }
 
       let buffer = '';
+      let streamRafId: number | null = null;
+      const scheduleMessageFlush = () => {
+        if (streamRafId !== null) return;
+        streamRafId = window.requestAnimationFrame(() => {
+          streamRafId = null;
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantMsgId ? { ...m, content: accumulatedContent } : m
+            )
+          );
+        });
+      };
+
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -2484,18 +2511,10 @@ function AppContent() {
                 }
               } else if (parsed.text) {
                 accumulatedContent += parsed.text;
-                setMessages((prev) =>
-                  prev.map((m) =>
-                    m.id === assistantMsgId ? { ...m, content: accumulatedContent } : m
-                  )
-                );
+                scheduleMessageFlush();
               } else if (parsed.error) {
                 accumulatedContent += `\n⚠️ [エラー]: ${parsed.error}`;
-                setMessages((prev) =>
-                  prev.map((m) =>
-                    m.id === assistantMsgId ? { ...m, content: accumulatedContent } : m
-                  )
-                );
+                scheduleMessageFlush();
               }
             } catch {
               // ignore partial json
@@ -2503,6 +2522,15 @@ function AppContent() {
           }
         }
       }
+      if (streamRafId !== null) {
+        window.cancelAnimationFrame(streamRafId);
+        streamRafId = null;
+      }
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === assistantMsgId ? { ...m, content: accumulatedContent } : m
+        )
+      );
 
       handleRecordUsage({
         endpoint: 'chat',
@@ -3149,14 +3177,10 @@ function AppContent() {
       workspaceSyncStatus={workspaceSyncStatus}
       workspaceSaveError={workspaceSaveError}
       workspaceSyncErrorCount={workspaceSyncErrorCount}
+      lastSuccessfulSyncAt={lastSuccessfulSyncAt}
       pageAssistantEmoji={pageAssistantMode.avatarEmoji}
       onOpenQuickAiDrawer={() => openModalWithHistory('quick_drawer')}
-      onOpenConfig={() => openModalWithHistory('config')}
-      onOpenRls={() => openModalWithHistory('rls')}
-      onOpenPricing={() => openModalWithHistory('pricing')}
-      onOpenBackup={() => openModalWithHistory('backup')}
       onOpenProfile={() => openModalWithHistory('profile')}
-      onOpenModelSettings={() => openModalWithHistory('model_settings')}
       onOpenGlobalSearch={() => setIsGlobalSearchOpen(true)}
       onRetrySync={handleRetrySync}
       onOpenSyncErrorModal={() => {
@@ -3180,6 +3204,9 @@ function AppContent() {
             onUpdateTask={handleUpdateTask}
             contracts={contracts}
             invoices={invoices}
+            pendingApprovalsCount={approvals.filter((a) => a.status === 'pending').length}
+            inboxAttentionCount={inboxAlertSummary.totalAttentionCount}
+            onOpenSendCenter={(params) => openSendDrawer(params)}
           />
         )}
 
@@ -3308,6 +3335,17 @@ function AppContent() {
             onTableChange={(tab) => handleNavigateWorkspaceTab(tab)}
             onOpenRls={() => openModalWithHistory('rls')}
             onOpenCustomerWorkspace={(companyId, destination, recordContext) => {
+              if (destination === 'send_history') {
+                handleNavigateWorkspaceTab('communication_send', {
+                  context: {
+                    companyId: companyId || undefined,
+                    dealId: recordContext?.tableKey === 'deals' ? recordContext.recordId : undefined,
+                    contactId: recordContext?.contactId,
+                    leadId: recordContext?.tableKey === 'leads' ? recordContext.recordId : recordContext?.leadId,
+                  },
+                });
+                return;
+              }
               if (destination === 'send') {
                 openSendDrawer({
                   kind: recordContext?.tableKey === 'deals' ? 'deal' : recordContext?.tableKey === 'customers' ? 'customer_meeting' : recordContext?.tableKey === 'prospects' || recordContext?.tableKey === 'leads' ? 'announcement' : 'form',
@@ -3366,6 +3404,17 @@ function AppContent() {
             onTabChange={(tab) => handleNavigateWorkspaceTab(tab)}
             onOpenRls={() => openModalWithHistory('rls')}
             onOpenCustomerWorkspace={(companyId, destination, recordContext) => {
+              if (destination === 'send_history') {
+                handleNavigateWorkspaceTab('communication_send', {
+                  context: {
+                    companyId: companyId || undefined,
+                    dealId: recordContext?.tableKey === 'deals' ? recordContext.recordId : undefined,
+                    contactId: recordContext?.contactId,
+                    leadId: recordContext?.tableKey === 'leads' ? recordContext.recordId : recordContext?.leadId,
+                  },
+                });
+                return;
+              }
               if (destination === 'send') {
                 openSendDrawer({
                   kind: recordContext?.tableKey === 'deals' ? 'deal' : recordContext?.tableKey === 'customers' ? 'customer_meeting' : recordContext?.tableKey === 'prospects' || recordContext?.tableKey === 'leads' ? 'announcement' : 'form',
@@ -3519,6 +3568,9 @@ function AppContent() {
                 documentId,
               });
             }}
+            onNavigateTab={(tab, contextOverride) =>
+              handleNavigateWorkspaceTab(tab, contextOverride ? { context: contextOverride } : undefined)
+            }
           />
         )}
 
@@ -3680,6 +3732,17 @@ function AppContent() {
               });
             }}
             onOpenCustomerWorkspace={(companyId, destination, recordContext) => {
+              if (destination === 'send_history') {
+                handleNavigateWorkspaceTab('communication_send', {
+                  context: {
+                    companyId: companyId || undefined,
+                    dealId: recordContext?.tableKey === 'deals' ? recordContext.recordId : undefined,
+                    contactId: recordContext?.contactId,
+                    leadId: recordContext?.tableKey === 'leads' ? recordContext.recordId : recordContext?.leadId,
+                  },
+                });
+                return;
+              }
               if (destination === 'send') {
                 openSendDrawer({
                   kind: recordContext?.tableKey === 'deals' ? 'deal' : recordContext?.tableKey === 'customers' ? 'customer_meeting' : recordContext?.tableKey === 'prospects' || recordContext?.tableKey === 'leads' ? 'announcement' : 'form',
@@ -3785,7 +3848,7 @@ function AppContent() {
           />
         )}
 
-        {(currentTab === 'ai_tasks' || currentTab === 'ai_projects') && (
+        {(currentTab === 'ai_tasks' || currentTab === 'ai_projects' || currentTab === 'ai_approvals') && (
           <TasksView
             tasks={tasks}
             projects={projects}
@@ -3816,9 +3879,34 @@ function AppContent() {
             onDeleteActivityLog={handleDeleteActivityLog}
             onBatchDeleteActivityLogs={handleBatchDeleteActivityLogs}
             onClearActivityLogs={handleClearActivityLogs}
-            initialSection={selectedTaskWorkspaceSection}
+            initialSection={currentTab === 'ai_approvals' ? 'approvals' : selectedTaskWorkspaceSection}
             onSectionChange={setSelectedTaskWorkspaceSection}
             onNavigateTab={(tab, options) => handleNavigateWorkspaceTab(tab, options)}
+          />
+        )}
+
+        {currentTab === 'admin_settings' && (
+          <AdminSettingsView
+            characters={characters}
+            roleOverrides={aiModelSettings.roleOverrides}
+            defaultModelSetting={aiModelSettings.defaultSetting}
+            onEditRole={(roleId) => {
+              setEditingRoleId(roleId);
+              openModalWithHistory('role_editor');
+            }}
+            onEditCharacter={(charId) => {
+              setEditingCharacterId(charId);
+              openModalWithHistory('character_editor');
+            }}
+            onCreateCharacter={handleCreateNewCharacter}
+            onOpenModelSettings={() => openModalWithHistory('model_settings')}
+            onOpenPricing={() => openModalWithHistory('pricing')}
+            onOpenKillSwitch={() => setIsKillSwitchModalOpen(true)}
+            onOpenBackup={() => openModalWithHistory('backup')}
+            onOpenConfig={() => openModalWithHistory('config')}
+            onOpenRls={() => openModalWithHistory('rls')}
+            onOpenProfile={() => openModalWithHistory('profile')}
+            killSwitchRefreshKey={killSwitchRefreshKey}
           />
         )}
 
@@ -3872,78 +3960,98 @@ function AppContent() {
           />
         </Suspense>
       )}
-      {isSyncErrorModalOpen && (
-        <ModalShell
-          title="クラウド同期エラーの確認と復旧"
-          onClose={() => {
-            setIsSyncErrorDetailOpen(false);
-            setIsSyncErrorModalOpen(false);
-          }}
-          maxWidthClass="max-w-lg"
-        >
-          <div className="p-6 space-y-4">
-            <div className="flex items-start gap-3">
-              <div className="p-2 rounded-xl bg-rose-100 text-rose-600 shrink-0">
-                <AlertCircle className="w-5 h-5" />
+      {isKillSwitchModalOpen && (
+        <KillSwitchModal
+          isOpen={isKillSwitchModalOpen}
+          onClose={() => setIsKillSwitchModalOpen(false)}
+          onControlsUpdated={() => setKillSwitchRefreshKey((k) => k + 1)}
+        />
+      )}
+      {isSyncErrorModalOpen && (() => {
+        const formattedSyncError = formatHumanError(
+          workspaceSaveError,
+          'データの同期中に問題が起きました。通信状態をご確認のうえ再試行してください。',
+        );
+        return (
+          <ModalShell
+            title="接続・同期エラーの確認"
+            onClose={() => {
+              setIsSyncErrorDetailOpen(false);
+              setIsSyncErrorModalOpen(false);
+            }}
+            maxWidthClass="max-w-lg"
+          >
+            <div className="p-6 space-y-4">
+              <div className="flex items-start gap-3">
+                <div className="p-2 rounded-xl bg-rose-100 text-rose-600 shrink-0">
+                  <AlertCircle className="w-5 h-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-base font-bold text-slate-900">
+                    同期エラー（{Math.max(1, workspaceSyncErrorCount)}件）
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-700 leading-relaxed">
+                    {formattedSyncError.summary}
+                  </p>
+                  {lastSuccessfulSyncAt && (
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      最後に成功した日時: {new Date(lastSuccessfulSyncAt).toLocaleString('ja-JP')}
+                    </p>
+                  )}
+                </div>
               </div>
-              <div className="min-w-0 flex-1">
-                <h3 className="text-base font-bold text-slate-900">
-                  同期エラー（{Math.max(1, workspaceSyncErrorCount)}件）
-                </h3>
-                <p className="mt-1 text-xs text-slate-500">
-                  クラウドとの同期でエラーが発生しています。再試行するか、必要に応じて詳細を確認してください。
-                </p>
-              </div>
-            </div>
 
-            <div>
-              <button
-                type="button"
-                onClick={() => setIsSyncErrorDetailOpen((prev) => !prev)}
-                className="text-xs font-semibold text-purple-700 hover:text-purple-800 underline cursor-pointer"
-              >
-                {isSyncErrorDetailOpen ? '詳細を閉じる' : '詳細を表示'}
-              </button>
-              {isSyncErrorDetailOpen && (
-                <div className="mt-2 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-800 whitespace-pre-wrap break-words font-mono">
-                  {workspaceSaveError || '原因不明の同期エラーが発生しました。'}
+              {formattedSyncError.technicalDetail && (
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setIsSyncErrorDetailOpen((prev) => !prev)}
+                    className="text-xs font-semibold text-indigo-700 hover:text-indigo-800 underline cursor-pointer"
+                  >
+                    {isSyncErrorDetailOpen ? '技術詳細を閉じる' : '技術詳細を表示'}
+                  </button>
+                  {isSyncErrorDetailOpen && (
+                    <div className="mt-2 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-800 whitespace-pre-wrap break-words font-mono">
+                      {formattedSyncError.technicalDetail}
+                    </div>
+                  )}
                 </div>
               )}
-            </div>
 
-            <div className="flex flex-col gap-2 pt-1">
-              <button
-                type="button"
-                disabled={isSyncRecovering}
-                onClick={handleRetrySync}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-purple-600 hover:bg-purple-700 disabled:opacity-50 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition cursor-pointer"
-              >
-                <RefreshCw className={`w-4 h-4 ${isSyncRecovering ? 'animate-spin' : ''}`} />
-                <span>{isSyncRecovering ? '同期を実行中...' : 'このまま再同期を試行する'}</span>
-              </button>
-              <button
-                type="button"
-                disabled={isSyncRecovering}
-                onClick={handleForceReloadFromCloud}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 disabled:opacity-50 px-4 py-2.5 text-xs font-bold text-amber-900 transition cursor-pointer"
-              >
-                <RotateCcw className="w-4 h-4" />
-                <span>ローカルキャッシュを破棄してクラウドから再取得</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsSyncErrorDetailOpen(false);
-                  setIsSyncErrorModalOpen(false);
-                }}
-                className="w-full rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-600 transition cursor-pointer"
-              >
-                閉じる
-              </button>
+              <div className="flex flex-col gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={isSyncRecovering}
+                  onClick={handleRetrySync}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition cursor-pointer"
+                >
+                  <RefreshCw className={`w-4 h-4 ${isSyncRecovering ? 'animate-spin' : ''}`} />
+                  <span>{isSyncRecovering ? '同期を実行中...' : 'もう一度同期を試す'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isSyncRecovering}
+                  onClick={handleForceReloadFromCloud}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 disabled:opacity-50 px-4 py-2.5 text-xs font-bold text-amber-900 transition cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>最新データを再取得する</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsSyncErrorDetailOpen(false);
+                    setIsSyncErrorModalOpen(false);
+                  }}
+                  className="w-full rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-600 transition cursor-pointer"
+                >
+                  閉じる
+                </button>
+              </div>
             </div>
-          </div>
-        </ModalShell>
-      )}
+          </ModalShell>
+        );
+      })()}
 
       <ConfigGuideModal
         isOpen={isConfigOpen}

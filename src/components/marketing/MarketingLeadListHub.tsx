@@ -11,7 +11,7 @@ interface MarketingLeadListHubProps {
   onOpenEmailSend?: (contactId: string, companyId?: string) => void;
   onOpenCustomerWorkspace?: (
     companyId: string,
-    destination: 'documents' | 'operations' | 'support_meetings' | 'diagnoses' | 'forms' | 'send',
+    destination: 'documents' | 'operations' | 'support_meetings' | 'diagnoses' | 'forms' | 'send' | 'send_history',
     recordContext?: { tableKey: TableKey; recordId: string; leadId?: string; contactId?: string }
   ) => void;
   onOpenRls: () => void;

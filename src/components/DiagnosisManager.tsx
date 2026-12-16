@@ -27,8 +27,6 @@ import {
   FileText, 
   AlertTriangle, 
   ShieldCheck, 
-  Building2, 
-  Layers, 
   ChevronRight, 
   Lock, 
 Save, 
@@ -321,17 +319,15 @@ const DiagnosisRecordsView: React.FC<DiagnosisManagerProps> = ({ onOpenRls, init
               <tr>
                 <th className="py-3.5 px-4 font-semibold">ステータス</th>
                 <th className="py-3.5 px-4 font-semibold">対象会社</th>
-                <th className="py-3.5 px-4 font-semibold">紐づくリード</th>
-                <th className="py-3.5 px-4 font-semibold">診断種別 / 設問版</th>
+                <th className="py-3.5 px-4 font-semibold">診断種別</th>
                 <th className="py-3.5 px-4 font-semibold">回答状況 / スコア</th>
                 <th className="py-3.5 px-4 font-semibold">実施 / 起票日</th>
-                <th className="py-3.5 px-4 font-semibold text-right">操作</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-500">
+                  <td colSpan={5} className="py-12 text-center text-slate-500">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <RefreshCw className="w-6 h-6 animate-spin text-purple-600" />
                       <span>診断データを読み込み中...</span>
@@ -340,24 +336,20 @@ const DiagnosisRecordsView: React.FC<DiagnosisManagerProps> = ({ onOpenRls, init
                 </tr>
               ) : filteredDiagnoses.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-500">
-                    <div className="flex flex-col items-center justify-center gap-2">
-                      <ClipboardList className="w-8 h-8 text-slate-400" />
-                      <p className="font-medium text-slate-600">該当する診断レコードがありません</p>
-                      <button
-                        onClick={() => setIsCreateOpen(true)}
-                        className="mt-2 text-xs text-purple-600 hover:text-purple-700 font-semibold inline-flex items-center gap-1"
-                      >
-                        <Plus className="w-3.5 h-3.5" /> 新しい診断を作成する
-                      </button>
-                    </div>
+                  <td colSpan={5} className="py-8 px-4 text-center text-xs text-slate-500">
+                    <span>診断レコードはまだありません。</span>
+                    <button
+                      onClick={() => setIsCreateOpen(true)}
+                      className="ml-2 text-purple-600 hover:text-purple-700 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> 新しい診断を作成
+                    </button>
                   </td>
                 </tr>
               ) : (
                 filteredDiagnoses.map((diag) => {
                   const statusInfo = STATUS_LABELS[diag.status] || STATUS_LABELS.received;
                   const answersCount = Object.keys(diag.answers || {}).filter((key) => key !== '_intake').length;
-                  const { totalQuestions } = calculateScores(diag.answers || {});
 
                   return (
                     <tr
@@ -367,7 +359,7 @@ const DiagnosisRecordsView: React.FC<DiagnosisManagerProps> = ({ onOpenRls, init
                     >
                       {/* ステータス */}
                       <td className="py-3.5 px-4 whitespace-nowrap">
-                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${statusInfo.bg} ${statusInfo.border} ${statusInfo.color}`}>
+                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border ${statusInfo.bg} ${statusInfo.border} ${statusInfo.color}`}>
                           {statusInfo.icon}
                           <span>{statusInfo.label}</span>
                         </span>
@@ -378,41 +370,25 @@ const DiagnosisRecordsView: React.FC<DiagnosisManagerProps> = ({ onOpenRls, init
                         <div className="font-semibold text-slate-900 group-hover:text-purple-600 transition-colors">
                           {diag.company?.company_name || diag.company_id}
                         </div>
-                        <div className="text-[11px] text-slate-400 flex items-center gap-1 font-mono">
-                          <Building2 className="w-3 h-3" />
-                          <span>{diag.company_id}</span>
-                        </div>
-                      </td>
-
-                      {/* 紐づくリード */}
-                      <td className="py-3.5 px-4">
-                        {diag.lead ? (
-                          <div className="space-y-0.5">
-                            <span className="inline-flex items-center gap-1 text-xs text-purple-700 font-medium">
-                              <Layers className="w-3 h-3 text-purple-500" />
-                              <span>{diag.lead.service_type || 'リードあり'}</span>
-                            </span>
-                            <div className="text-[10px] text-slate-400 font-mono truncate max-w-[120px]">
-                              {diag.lead_id}
-                            </div>
+                        {diag.lead?.service_type && (
+                          <div className="text-[11px] text-purple-700 mt-0.5 truncate max-w-[200px]">
+                            {diag.lead.service_type}
                           </div>
-                        ) : (
-                          <span className="text-slate-400 text-xs">-</span>
                         )}
                       </td>
 
-                      {/* 診断種別 / 設問版 */}
+                      {/* 診断種別 */}
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         <div className="font-medium text-slate-800">
                           {DIAGNOSIS_TYPE_LABELS[diag.diagnosis_type] || diag.diagnosis_type}
                         </div>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 font-mono">
+                        <span className="text-[10px] text-slate-400 font-mono">
                           {diag.questionnaire_version}
                         </span>
                       </td>
 
                       {/* 回答状況 / スコア */}
-                      <td className="py-3.5 px-4 whitespace-nowrap">
+                      <td className="py-3.5 px-4 whitespace-nowrap tabular-nums">
                         <div className="flex items-center gap-2">
                           {diag.score !== null && diag.score !== undefined ? (
                             <span className="font-bold text-emerald-600 text-sm">
@@ -422,32 +398,26 @@ const DiagnosisRecordsView: React.FC<DiagnosisManagerProps> = ({ onOpenRls, init
                             <span className="text-slate-400 text-xs">未算出</span>
                           )}
                           <span className="text-[11px] text-slate-500">
-                            ({answersCount}問 回答済)
+                            ({answersCount}問)
                           </span>
                         </div>
                       </td>
 
                       {/* 実施 / 起票日 */}
-                      <td className="py-3.5 px-4 whitespace-nowrap text-xs text-slate-500">
-                        <div>
-                          {diag.conducted_at 
-                            ? new Date(diag.conducted_at).toLocaleDateString('ja-JP') 
-                            : '未実施'}
+                      <td className="py-3.5 px-4 whitespace-nowrap text-xs text-slate-500 tabular-nums">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <div>
+                              {diag.conducted_at
+                                ? new Date(diag.conducted_at).toLocaleDateString('ja-JP')
+                                : '未実施'}
+                            </div>
+                            <div className="text-[10px] text-slate-400">
+                              起票: {diag.created_at ? new Date(diag.created_at).toLocaleDateString('ja-JP') : '-'}
+                            </div>
+                          </div>
+                          <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-purple-600 transition-colors shrink-0" />
                         </div>
-                        <div className="text-[10px] text-slate-400">
-                          起票: {diag.created_at ? new Date(diag.created_at).toLocaleDateString('ja-JP') : '-'}
-                        </div>
-                      </td>
-
-                      {/* 操作 */}
-                      <td className="py-3.5 px-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                        <button
-                          onClick={() => handleOpenDetail(diag.id)}
-                          className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium border border-slate-200 shadow-2xs transition-colors inline-flex items-center gap-1 group-hover:border-purple-300"
-                        >
-                          <span>回答・詳細</span>
-                          <ChevronRight className="w-3 h-3 text-slate-400" />
-                        </button>
                       </td>
                     </tr>
                   );

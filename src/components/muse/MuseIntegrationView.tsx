@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Copy,
   ExternalLink,
@@ -16,6 +19,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { getAuthHeaders } from '../../lib/supabaseClient';
+import { formatHumanError } from '../../utils/humanErrorMessage';
 
 export interface MuseIntegrationViewProps {
   onKnowledgeOrRuleApplied?: (actionType: string) => void;
@@ -138,9 +142,10 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
   const [loading, setLoading] = useState(true);
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [activeSubTab, setActiveSubTab] = useState<'approvals' | 'articles' | 'api_keys' | 'endpoints'>('approvals');
-  const [statusFilter, setStatusFilter] = useState<'pending' | 'all' | 'approved' | 'rejected'>('pending');
+  const [statusFilter, setStatusFilter] = useState<'pending' | 'approved' | 'failed' | 'rejected'>('pending');
+  const [expandedActionIds, setExpandedActionIds] = useState<Set<string>>(() => new Set());
   const [notes, setNotes] = useState<Record<string, string>>({});
-  const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string; url?: string } | null>(null);
+  const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string; technicalDetail?: string; url?: string } | null>(null);
 
   const [issuingScope, setIssuingScope] = useState<'read' | 'write' | null>(null);
   const [issuedTokens, setIssuedTokens] = useState<{ read?: string; write?: string }>({});
@@ -259,15 +264,42 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
     void loadAll();
   }, [loadAll]);
 
-  const pendingCount = useMemo(
-    () => actions.filter((a) => a.status === 'pending').length,
-    [actions],
-  );
+  useEffect(() => {
+    if (!notice || notice.type !== 'success') return;
+    const timer = window.setTimeout(() => setNotice(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
-  const filteredActions = useMemo(() => {
-    if (statusFilter === 'all') return actions;
-    return actions.filter((a) => a.status === statusFilter);
+  const { pendingCount, approvedCount, failedCount, rejectedCount, filteredActions } = useMemo(() => {
+    let pending = 0;
+    let approved = 0;
+    let failed = 0;
+    let rejected = 0;
+    const filtered: MuseActionItem[] = [];
+    for (const a of actions) {
+      if (a.status === 'pending') pending += 1;
+      else if (a.status === 'approved') approved += 1;
+      else if (a.status === 'failed') failed += 1;
+      else if (a.status === 'rejected') rejected += 1;
+      if (a.status === statusFilter) filtered.push(a);
+    }
+    return {
+      pendingCount: pending,
+      approvedCount: approved,
+      failedCount: failed,
+      rejectedCount: rejected,
+      filteredActions: filtered,
+    };
   }, [actions, statusFilter]);
+
+  const toggleActionDetail = (id: string) => {
+    setExpandedActionIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const handleApprove = async (item: MuseActionItem) => {
     setProcessingId(item.id);
@@ -299,9 +331,11 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
       await loadAll();
       onKnowledgeOrRuleApplied?.(actionType);
     } catch (err: any) {
+      const formatted = formatHumanError(err, '承認の実行に失敗しました。設定を確認してもう一度お試しください。');
       setNotice({
         type: 'error',
-        text: err?.message || '承認処理に失敗しました。',
+        text: formatted.summary,
+        technicalDetail: formatted.technicalDetail,
       });
     } finally {
       setProcessingId(null);
@@ -331,9 +365,11 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
       });
       await loadAll();
     } catch (err: any) {
+      const formatted = formatHumanError(err, '却下の反映に失敗しました。時間をおいて再度お試しください。');
       setNotice({
         type: 'error',
-        text: err?.message || '却下処理に失敗しました。',
+        text: formatted.summary,
+        technicalDetail: formatted.technicalDetail,
       });
     } finally {
       setProcessingId(null);
@@ -592,14 +628,20 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                       : '待機中（未発行）'}
               </p>
               <p className="mt-1 text-[11px] leading-relaxed text-slate-600">
-                {statusError
-                  ? statusError
-                  : status?.enabled
-                    ? `読み取り用: ${readConfigured ? '設定済' : '未発行'} / 書き込み用: ${writeConfigured ? '設定済' : '未発行'}${status?.hasEnvToken ? ' / 環境変数あり' : ''}`
-                    : '「APIキー管理（読み取り／書き込み）」タブからAPIキーを発行してください。'}
+                {statusError ? (
+                  <>
+                    <span>{formatHumanError(statusError, '連携先の状態を取得できませんでした。').summary}</span>
+                    <details className="mt-1 text-[10px] text-rose-700">
+                      <summary className="cursor-pointer font-medium">技術詳細を見る</summary>
+                      <span className="mt-1 block font-mono break-all">{statusError}</span>
+                    </details>
+                  </>
+                ) : status?.enabled
+                  ? `読み取り用: ${readConfigured ? '設定済' : '未発行'} / 書き込み用: ${writeConfigured ? '設定済' : '未発行'}${status?.hasEnvToken ? ' / 環境変数あり' : ''}`
+                  : '「APIキー管理（読み取り／書き込み）」タブからAPIキーを発行してください。'}
               </p>
-              <p className="mt-1.5 text-[11px] font-medium text-slate-600">
-                最後に使われた日時: <span className="font-semibold text-slate-800">{formatMuseDateTime(effectiveLastUsedAt)}</span>
+              <p className="mt-1.5 text-[11px] font-medium text-slate-600 tabular-nums">
+                最後に成功した日時: <span className="font-semibold text-slate-800">{formatMuseDateTime(effectiveLastUsedAt)}</span>
               </p>
             </div>
 
@@ -663,24 +705,44 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
 
       {notice && (
         <div
-          className={`rounded-xl border px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-2 ${
+          className={`rounded-xl border px-4 py-3 text-xs flex flex-wrap items-start justify-between gap-2 ${
             notice.type === 'success'
               ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
               : 'bg-rose-50 border-rose-200 text-rose-900'
           }`}
         >
-          <span className="font-semibold">{notice.text}</span>
-          {notice.url && (
-            <a
-              href={notice.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 font-bold underline text-emerald-700 hover:text-emerald-900"
+          <div className="space-y-1 flex-1 min-w-0">
+            <span className="font-semibold block">{notice.text}</span>
+            {notice.technicalDetail && (
+              <details className="text-[11px] opacity-85">
+                <summary className="cursor-pointer">技術詳細を見る</summary>
+                <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[10px]">
+                  {notice.technicalDetail}
+                </pre>
+              </details>
+            )}
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {notice.url && (
+              <a
+                href={notice.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-bold underline text-emerald-700 hover:text-emerald-900"
+              >
+                <span>公開ページを開く</span>
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              aria-label="通知を閉じる"
+              className="p-1 rounded hover:bg-black/5 cursor-pointer"
             >
-              <span>公開ページを開く</span>
-              <ExternalLink className="h-3.5 w-3.5" />
-            </a>
-          )}
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -734,20 +796,22 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
         </div>
 
         {activeSubTab === 'approvals' && (
-          <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="flex items-center gap-1.5 flex-wrap" role="tablist" aria-label="Muse承認ステータス">
             {(
               [
                 ['pending', `承認待ち (${pendingCount})`],
-                ['all', `すべて (${actions.length})`],
-                ['approved', '承認済み'],
-                ['rejected', '却下'],
+                ['approved', `実行済み (${approvedCount})`],
+                ['failed', `失敗 (${failedCount})`],
+                ['rejected', `却下 (${rejectedCount})`],
               ] as const
             ).map(([key, label]) => (
               <button
                 key={key}
                 type="button"
+                role="tab"
+                aria-selected={statusFilter === key}
                 onClick={() => setStatusFilter(key)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer whitespace-nowrap tabular-nums ${
                   statusFilter === key
                     ? 'bg-purple-600 text-white border-purple-600'
                     : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
@@ -764,103 +828,155 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
       {activeSubTab === 'approvals' && (
         <div className="space-y-3">
           {filteredActions.length === 0 ? (
-            <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center space-y-2">
-              <ShieldCheck className="h-8 w-8 text-slate-400 mx-auto" />
-              <h3 className="text-sm font-bold text-slate-800">表示できるMuse承認リクエストはありません</h3>
-              <p className="text-xs text-slate-500">
-                Museから <code className="font-mono">POST /api/muse/drafts/article</code> 等で下書きが送信されると、ここに承認待ちとして表示されます。
-              </p>
+            <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600 flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-slate-400 shrink-0" />
+              <span>
+                {statusFilter === 'pending' && '承認待ちのリクエストはまだありません。'}
+                {statusFilter === 'approved' && '実行済みのリクエストはまだありません。'}
+                {statusFilter === 'failed' && '失敗したリクエストはありません。'}
+                {statusFilter === 'rejected' && '却下したリクエストはまだありません。'}
+              </span>
             </div>
           ) : (
             filteredActions.map((item) => {
               const isBusy = processingId === item.id;
+              const isExpanded = expandedActionIds.has(item.id);
+              const whoTarget =
+                item.draftSummary?.relatedServiceName ||
+                (item.actionType === 'article_publish' ? '公式HP記事' : item.requestedBy);
+              const whenTiming =
+                item.status === 'pending'
+                  ? item.actionType === 'article_publish'
+                    ? '承認後に公式HPへ即時公開'
+                    : '承認後に即時反映'
+                  : formatMuseDateTime(item.resolvedAt || item.createdAt);
+
               return (
                 <div
                   key={item.id}
-                  className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3 shadow-2xs"
+                  className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3 shadow-2xs"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 flex-wrap">
                       {item.status === 'pending' && (
-                        <span className="inline-flex items-center gap-1 rounded-lg bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-bold text-amber-800">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-bold text-amber-800">
                           <Clock className="h-3 w-3" /> 承認待ち
                         </span>
                       )}
                       {item.status === 'approved' && (
-                        <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
-                          <CheckCircle2 className="h-3 w-3" /> 承認・反映済み
+                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+                          <CheckCircle2 className="h-3 w-3" /> 実行済み
+                        </span>
+                      )}
+                      {item.status === 'failed' && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-rose-50 border border-rose-200 px-2 py-0.5 text-[11px] font-bold text-rose-700">
+                          <AlertTriangle className="h-3 w-3" /> 失敗
                         </span>
                       )}
                       {item.status === 'rejected' && (
-                        <span className="inline-flex items-center gap-1 rounded-lg bg-rose-50 border border-rose-200 px-2 py-0.5 text-[11px] font-bold text-rose-700">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 text-[11px] font-bold text-slate-700">
                           <XCircle className="h-3 w-3" /> 却下
                         </span>
                       )}
-                      <span className="text-sm font-bold text-slate-900">{item.actionTitle}</span>
+                      <span className="text-[11px] text-slate-500">申請元: {item.requestedBy}</span>
                     </div>
-                    <div className="text-[11px] text-slate-400">
-                      {item.requestedBy} ・ {new Date(item.createdAt).toLocaleString('ja-JP')}
+                    <div className="text-[11px] text-slate-400 tabular-nums">
+                      申請: {new Date(item.createdAt).toLocaleString('ja-JP')}
                     </div>
                   </div>
 
-                  {item.reason && (
-                    <p className="text-xs text-slate-600">{item.reason}</p>
-                  )}
-
-                  {item.draftSummary && (
-                    <div className="grid gap-2 sm:grid-cols-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
-                      <div>
-                        <span className="text-[11px] text-slate-400 block">カテゴリ / サービス</span>
-                        <span className="font-semibold text-slate-800">
-                          {item.draftSummary.category || '未分類'}
-                        </span>
-                        {item.draftSummary.relatedServiceName && (
-                          <span className="block text-[11px] text-purple-700 mt-0.5">
-                            → {item.draftSummary.relatedServiceName}
-                          </span>
-                        )}
-                      </div>
-                      <div>
-                        <span className="text-[11px] text-slate-400 block">スラッグ / キーワード</span>
-                        <span className="font-mono text-[11px] text-slate-800">
-                          {item.draftSummary.slug || '-'}
-                        </span>
-                        {item.draftSummary.keyword && (
-                          <span className="block text-[11px] text-slate-600 mt-0.5">
-                            {item.draftSummary.keyword}
-                          </span>
-                        )}
-                      </div>
-                      <div>
-                        <span className="text-[11px] text-slate-400 block">公開先URL</span>
-                        {item.publishedUrl ? (
-                          <a
-                            href={item.publishedUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 font-semibold text-emerald-700 underline break-all"
-                          >
-                            <span>{item.publishedUrl}</span>
-                            <ExternalLink className="h-3 w-3 shrink-0" />
-                          </a>
-                        ) : (
-                          <span className="text-[11px] text-slate-500 break-all">
-                            {item.draftSummary.previewUrl || '承認後に公開URL確定'}
-                          </span>
-                        )}
-                      </div>
+                  {/* Top Summary: 何を・誰に・いつ実行するか */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-xs">
+                    <div className="min-w-0">
+                      <span className="text-[11px] font-semibold text-slate-500 block">何を</span>
+                      <span className="font-bold text-slate-900 break-words">{item.actionTitle}</span>
                     </div>
-                  )}
+                    <div className="min-w-0">
+                      <span className="text-[11px] font-semibold text-slate-500 block">誰に・対象</span>
+                      <span className="font-semibold text-slate-800 break-words">{whoTarget}</span>
+                    </div>
+                    <div className="min-w-0">
+                      <span className="text-[11px] font-semibold text-slate-500 block">いつ実行するか</span>
+                      <span className="font-semibold text-slate-800 tabular-nums">{whenTiming}</span>
+                    </div>
+                  </div>
 
-                  {item.reviewArtifact?.content && (
-                    <div className="rounded-xl border border-purple-200 bg-purple-50/40 p-3.5 space-y-2">
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-purple-900">
-                        <FileText className="h-3.5 w-3.5 text-purple-600" />
-                        <span>下書きプレビュー: {item.reviewArtifact.title}</span>
-                      </div>
-                      <div className="max-h-48 overflow-y-auto rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-700 whitespace-pre-wrap leading-relaxed">
-                        {item.reviewArtifact.content}
-                      </div>
+                  {(item.reason || item.draftSummary || item.reviewArtifact?.content) && (
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => toggleActionDetail(item.id)}
+                        aria-expanded={isExpanded}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-purple-700 hover:text-purple-800 cursor-pointer"
+                      >
+                        {isExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                        <span>{isExpanded ? '本文・詳細を閉じる' : '本文・詳細を開く'}</span>
+                      </button>
+
+                      {isExpanded && (
+                        <div className="mt-2.5 space-y-2.5">
+                          {item.reason && (
+                            <p className="text-xs text-slate-600">{item.reason}</p>
+                          )}
+
+                          {item.draftSummary && (
+                            <div className="grid gap-2 sm:grid-cols-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+                              <div>
+                                <span className="text-[11px] text-slate-400 block">カテゴリ / サービス</span>
+                                <span className="font-semibold text-slate-800">
+                                  {item.draftSummary.category || '未分類'}
+                                </span>
+                                {item.draftSummary.relatedServiceName && (
+                                  <span className="block text-[11px] text-purple-700 mt-0.5">
+                                    → {item.draftSummary.relatedServiceName}
+                                  </span>
+                                )}
+                              </div>
+                              <div>
+                                <span className="text-[11px] text-slate-400 block">スラッグ / キーワード</span>
+                                <span className="font-mono text-[11px] text-slate-800">
+                                  {item.draftSummary.slug || '-'}
+                                </span>
+                                {item.draftSummary.keyword && (
+                                  <span className="block text-[11px] text-slate-600 mt-0.5">
+                                    {item.draftSummary.keyword}
+                                  </span>
+                                )}
+                              </div>
+                              <div>
+                                <span className="text-[11px] text-slate-400 block">公開先URL</span>
+                                {item.publishedUrl ? (
+                                  <a
+                                    href={item.publishedUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 font-semibold text-emerald-700 underline break-all"
+                                  >
+                                    <span>{item.publishedUrl}</span>
+                                    <ExternalLink className="h-3 w-3 shrink-0" />
+                                  </a>
+                                ) : (
+                                  <span className="text-[11px] text-slate-500 break-all">
+                                    {item.draftSummary.previewUrl || '承認後に公開URL確定'}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {item.reviewArtifact?.content && (
+                            <div className="rounded-xl border border-purple-200 bg-purple-50/40 p-3.5 space-y-2">
+                              <div className="flex items-center gap-1.5 text-xs font-bold text-purple-900">
+                                <FileText className="h-3.5 w-3.5 text-purple-600" />
+                                <span>本文プレビュー: {item.reviewArtifact.title}</span>
+                              </div>
+                              <div className="max-h-56 overflow-y-auto rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-700 whitespace-pre-wrap leading-relaxed">
+                                {item.reviewArtifact.content}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -878,7 +994,7 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                           type="button"
                           disabled={isBusy}
                           onClick={() => void handleApprove(item)}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-1.5 text-xs font-bold text-white shadow-2xs transition cursor-pointer disabled:opacity-50"
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-1.5 text-xs font-bold text-white shadow-2xs transition cursor-pointer disabled:opacity-50 whitespace-nowrap"
                         >
                           <Check className="h-3.5 w-3.5" />
                           <span>
@@ -893,7 +1009,7 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                           type="button"
                           disabled={isBusy}
                           onClick={() => void handleReject(item)}
-                          className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 px-3.5 py-1.5 text-xs font-semibold text-rose-700 transition cursor-pointer disabled:opacity-50"
+                          className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 px-3.5 py-1.5 text-xs font-semibold text-rose-700 transition cursor-pointer disabled:opacity-50 whitespace-nowrap"
                         >
                           <X className="h-3.5 w-3.5" />
                           <span>却下</span>

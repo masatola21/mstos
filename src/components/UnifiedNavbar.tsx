@@ -51,6 +51,7 @@ export type UnifiedNavTab =
   | 'ai_approvals'
   | 'ai_knowledge'
   | 'muse_integration'
+  | 'admin_settings'
   // アシスタ大垣 OS（MST本体と完全分離）
   | 'ashista_inbox'
   | 'ashista_blog'

@@ -12,6 +12,7 @@ import { Customer } from '../types/database';
 import { formatJapaneseDate, formatJapaneseDateTime } from '../utils/date';
 import { getViewCache, setViewCache } from '../utils/viewDataCache';
 import { summarizeSalesCatalogProducts } from '../utils/productSyncHelpers';
+import { formatHumanError } from '../utils/humanErrorMessage';
 import { 
   Search, 
   Plus, 
@@ -53,7 +54,7 @@ interface TableManagerProps {
   onOpenRls: () => void;
   onOpenCreateTrigger?: boolean;
   onStageTransitionTask?: (event: { transitionType: TransitionType; sourceRecord: any; targetTable: 'leads' | 'deals' | 'customers'; targetRecordId?: string | number }) => void;
-  onOpenCustomerWorkspace?: (companyId: string, destination: 'documents' | 'operations' | 'support_meetings' | 'diagnoses' | 'forms' | 'send', recordContext?: { tableKey: TableKey; recordId: string; leadId?: string; contactId?: string }) => void;
+  onOpenCustomerWorkspace?: (companyId: string, destination: 'documents' | 'operations' | 'support_meetings' | 'diagnoses' | 'forms' | 'send' | 'send_history', recordContext?: { tableKey: TableKey; recordId: string; leadId?: string; contactId?: string }) => void;
   onOpenProductHub?: () => void;
   onProductsCatalogChanged?: () => void;
 }
@@ -135,6 +136,8 @@ export const TableManager: React.FC<TableManagerProps> = ({
   const [dragOverProductId, setDragOverProductId] = useState<string | null>(null);
   const [reorderNotice, setReorderNotice] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
+  const [currentPage, setCurrentPage] = useState(1);
+  const PAGE_SIZE = 50;
 
   // Modals state
   const [selectedRecord, setSelectedRecord] = useState<any | null>(null);
@@ -371,45 +374,69 @@ export const TableManager: React.FC<TableManagerProps> = ({
     }
   }, [currentTable]);
 
-  // フィルタリング & 検索
-  const filteredData = data.filter((item) => {
-    // ステータス絞り込み (該当テーブルにステータス列がある場合)
-    if (statusFilter !== 'ALL') {
-      const itemStatus = item.status || item.proposal_status || item.contract_status;
-      if (itemStatus !== statusFilter) return false;
-    }
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [currentTable, searchQuery, statusFilter]);
 
-    if (!searchQuery.trim()) return true;
+  // フィルタリング & 検索（メモ化）
+  const filteredData = React.useMemo(() => {
     const query = searchQuery.toLowerCase().trim();
+    return data.filter((item) => {
+      // ステータス絞り込み (該当テーブルにステータス列がある場合)
+      if (statusFilter !== 'ALL') {
+        const itemStatus = item.status || item.proposal_status || item.contract_status;
+        if (itemStatus !== statusFilter) return false;
+      }
 
-    // 複数カラムにわたる検索
-    const searchableValues = [
-      String(item.id || ''),
-      String(item.company_name || ''),
-      String(item.company?.company_name || ''),
-      String(item.contact_name || ''),
-      String(item.email || ''),
-      String(item.phone || ''),
-      String(item.social_account || ''),
-      String(item.proposal_plan_name || ''),
-      String(item.proposal_type || ''),
-      String(item.proposal_status || ''),
-      String(item.product_name || ''),
-      String(item.product?.product_name || ''),
-      String(item.industry || ''),
-      String(item.status || ''),
-      String(item.source || ''),
-      String(item.approach_method || ''),
-      String(item.service_type || ''),
-      String(item.priority_channel || ''),
-      String(item.contract_status || ''),
-      String(item.notes || ''),
-      String(item.memo || ''),
-      String(item.ai_reason || ''),
-    ];
+      if (!query) return true;
 
-    return searchableValues.some((v) => v.toLowerCase().includes(query));
-  });
+      // 複数カラムにわたる検索
+      const searchableValues = [
+        String(item.id || ''),
+        String(item.company_name || ''),
+        String(item.company?.company_name || ''),
+        String(item.contact_name || ''),
+        String(item.email || ''),
+        String(item.phone || ''),
+        String(item.social_account || ''),
+        String(item.proposal_plan_name || ''),
+        String(item.proposal_type || ''),
+        String(item.proposal_status || ''),
+        String(item.product_name || ''),
+        String(item.product?.product_name || ''),
+        String(item.industry || ''),
+        String(item.status || ''),
+        String(item.source || ''),
+        String(item.approach_method || ''),
+        String(item.service_type || ''),
+        String(item.priority_channel || ''),
+        String(item.contract_status || ''),
+        String(item.notes || ''),
+        String(item.memo || ''),
+        String(item.ai_reason || ''),
+      ];
+
+      return searchableValues.some((v) => v.toLowerCase().includes(query));
+    });
+  }, [data, statusFilter, searchQuery]);
+
+  const statusCounts = React.useMemo(() => {
+    const map = new Map<string, number>();
+    for (const d of data) {
+      const st = d.status || d.proposal_status || d.contract_status;
+      if (st) {
+        map.set(st, (map.get(st) || 0) + 1);
+      }
+    }
+    return map;
+  }, [data]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredData.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedData = React.useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredData.slice(start, start + PAGE_SIZE);
+  }, [filteredData, safePage]);
 
   const handleOpenDetail = (record: any) => {
     setSelectedRecord(record);
@@ -757,20 +784,35 @@ export const TableManager: React.FC<TableManagerProps> = ({
           </div>
         </div>
       )}
-      {rowActionError && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-rose-900 flex items-center justify-between gap-3 animate-fade-in shadow-xs">
-          <div className="flex items-center gap-2 text-xs">
-            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-            <span className="font-semibold">{rowActionError}</span>
+      {rowActionError && (() => {
+        const formatted = formatHumanError(rowActionError, '操作を完了できませんでした。入力内容や接続を確認してください。');
+        return (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-rose-900 flex items-start justify-between gap-3 shadow-xs">
+            <div className="flex items-start gap-2 text-xs min-w-0">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <div className="space-y-1 min-w-0">
+                <span className="font-semibold block">{formatted.summary}</span>
+                {formatted.technicalDetail && (
+                  <details className="text-[11px] text-rose-700">
+                    <summary className="cursor-pointer font-medium">技術詳細を見る</summary>
+                    <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[10px] bg-white/80 p-2 rounded border border-rose-200">
+                      {formatted.technicalDetail}
+                    </pre>
+                  </details>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setRowActionError(null)}
+              aria-label="エラーを閉じる"
+              className="p-1 text-rose-700 hover:text-rose-900 cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
-          <button
-            onClick={() => setRowActionError(null)}
-            className="text-xs font-semibold text-rose-700 hover:text-rose-900 cursor-pointer"
-          >
-            閉じる
-          </button>
-        </div>
-      )}
+        );
+      })()}
       {/* 会社・商品マスタ切り替えタブ */}
       {(currentTable === 'companies' || currentTable === 'products') && (
         <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-200/80 w-fit mb-1">
@@ -970,7 +1012,7 @@ export const TableManager: React.FC<TableManagerProps> = ({
               すべて ({data.length})
             </button>
             {statusOptions.map((st) => {
-              const count = data.filter((d) => (d.status || d.proposal_status || d.contract_status) === st).length;
+              const count = statusCounts.get(st) || 0;
               const isActive = statusFilter === st;
               return (
                 <button
@@ -1138,30 +1180,41 @@ export const TableManager: React.FC<TableManagerProps> = ({
       )}
 
       {/* 3. Error State: 接続エラー / スキーマ不一致 */}
-      {!loading && error && error.type !== 'PERMISSION_DENIED' && (
-        <div className="bg-rose-50 border border-rose-200 rounded-2xl p-8 text-center space-y-4 max-w-2xl mx-auto shadow-xs text-rose-900">
-          <div className="w-12 h-12 rounded-xl bg-rose-100 border border-rose-200 text-rose-600 flex items-center justify-center mx-auto">
-            <AlertCircle className="w-6 h-6" />
+      {!loading && error && error.type !== 'PERMISSION_DENIED' && (() => {
+        const formatted = formatHumanError(error.message, 'データを読み込めませんでした。通信状態をご確認ください。');
+        return (
+          <div className="bg-rose-50 border border-rose-200 rounded-2xl p-8 text-center space-y-4 max-w-2xl mx-auto shadow-xs text-rose-900">
+            <div className="w-12 h-12 rounded-xl bg-rose-100 border border-rose-200 text-rose-600 flex items-center justify-center mx-auto">
+              <AlertCircle className="w-6 h-6" />
+            </div>
+            <div className="space-y-1.5">
+              <h3 className="text-base font-bold text-rose-900">
+                {error.type === 'CONNECTION_ERROR' ? '接続できませんでした' : 'データの取得に失敗しました'}
+              </h3>
+              <p className="text-xs text-rose-800 leading-relaxed">
+                {formatted.summary}
+              </p>
+              {formatted.technicalDetail && (
+                <details className="text-[11px] text-rose-700 text-left max-w-md mx-auto">
+                  <summary className="cursor-pointer font-medium text-center">技術詳細を見る</summary>
+                  <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[10px] bg-white/80 p-2 rounded border border-rose-200">
+                    {formatted.technicalDetail}
+                  </pre>
+                </details>
+              )}
+            </div>
+            <div className="pt-2 flex justify-center gap-3">
+              <button
+                onClick={loadData}
+                className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>再試行する</span>
+              </button>
+            </div>
           </div>
-          <div className="space-y-1">
-            <h3 className="text-base font-bold text-rose-900">
-              {error.type === 'CONNECTION_ERROR' ? '接続エラー' : 'データ取得エラー'}
-            </h3>
-            <p className="text-xs text-rose-800 leading-relaxed font-mono">
-              {error.message}
-            </p>
-          </div>
-          <div className="pt-2 flex justify-center gap-3">
-            <button
-              onClick={loadData}
-              className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs flex items-center gap-1.5 transition-colors shadow-xs"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>再試行する</span>
-            </button>
-          </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* 4. Empty State (0件) */}
       {!loading && !error && filteredData.length === 0 && (
@@ -1495,7 +1548,7 @@ export const TableManager: React.FC<TableManagerProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-slate-700">
-                  {filteredData.map((item) => (
+                  {paginatedData.map((item) => (
                     <tr
                       key={item.id}
                       draggable={currentTable === 'products'}
@@ -1964,7 +2017,7 @@ export const TableManager: React.FC<TableManagerProps> = ({
                 </button>
               )}
             </div>
-            {filteredData.map((item) => (
+            {paginatedData.map((item) => (
               <div
                 key={item.id}
                 draggable={currentTable === 'products'}
@@ -2164,6 +2217,32 @@ export const TableManager: React.FC<TableManagerProps> = ({
               </div>
             ))}
           </div>
+
+          {totalPages > 1 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs text-slate-600 tabular-nums">
+              <span>
+                全 {filteredData.length} 件中 {(safePage - 1) * PAGE_SIZE + 1}〜{Math.min(safePage * PAGE_SIZE, filteredData.length)} 件を表示（{safePage} / {totalPages} ページ）
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="px-3 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 font-semibold disabled:opacity-40 cursor-pointer"
+                >
+                  前へ
+                </button>
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  className="px-3 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 font-semibold disabled:opacity-40 cursor-pointer"
+                >
+                  次へ
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

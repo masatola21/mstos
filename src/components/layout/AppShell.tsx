@@ -17,15 +17,11 @@ interface AppShellProps {
   workspaceSyncStatus: 'loading' | 'saving' | 'saved' | 'error' | 'conflict';
   workspaceSaveError?: string;
   workspaceSyncErrorCount?: number;
+  lastSuccessfulSyncAt?: number | null;
   pageAssistantEmoji: string;
   onOpenQuickAiDrawer: () => void;
   onOpenGlobalSearch: () => void;
-  onOpenConfig: () => void;
-  onOpenRls: () => void;
-  onOpenPricing: () => void;
-  onOpenBackup: () => void;
   onOpenProfile: () => void;
-  onOpenModelSettings: () => void;
   onRetrySync?: () => void;
   onOpenSyncErrorModal?: () => void;
   children: React.ReactNode;
@@ -43,15 +39,11 @@ export const AppShell: React.FC<AppShellProps> = ({
   workspaceSyncStatus,
   workspaceSaveError,
   workspaceSyncErrorCount,
+  lastSuccessfulSyncAt,
   pageAssistantEmoji,
   onOpenQuickAiDrawer,
   onOpenGlobalSearch,
-  onOpenConfig,
-  onOpenRls,
-  onOpenPricing,
-  onOpenBackup,
   onOpenProfile,
-  onOpenModelSettings,
   onRetrySync,
   onOpenSyncErrorModal,
   children,
@@ -59,7 +51,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [isOpenMobile, setIsOpenMobile] = useState(false);
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] text-slate-800 flex flex-col font-sans selection:bg-purple-500 selection:text-white">
+    <div className="min-h-screen bg-[#f8fafc] text-slate-800 flex flex-col font-sans selection:bg-indigo-500 selection:text-white">
       {/* Left Sidebar */}
       <AppSidebar
         currentTab={currentTab}
@@ -71,12 +63,6 @@ export const AppShell: React.FC<AppShellProps> = ({
         ashistaAttentionCount={ashistaAttentionCount}
         isOpenMobile={isOpenMobile}
         onCloseMobile={() => setIsOpenMobile(false)}
-        onOpenConfig={onOpenConfig}
-        onOpenRls={onOpenRls}
-        onOpenPricing={onOpenPricing}
-        onOpenBackup={onOpenBackup}
-        onOpenProfile={onOpenProfile}
-        onOpenModelSettings={onOpenModelSettings}
       />
 
       {/* Main Body Area shifted by sidebar width on desktop */}
@@ -93,6 +79,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           workspaceSyncStatus={workspaceSyncStatus}
           workspaceSaveError={workspaceSaveError}
           workspaceSyncErrorCount={workspaceSyncErrorCount}
+          lastSuccessfulSyncAt={lastSuccessfulSyncAt}
           onOpenQuickAiDrawer={onOpenQuickAiDrawer}
           onOpenGlobalSearch={onOpenGlobalSearch}
           pageAssistantEmoji={pageAssistantEmoji}
@@ -101,72 +88,22 @@ export const AppShell: React.FC<AppShellProps> = ({
           onOpenSyncErrorModal={onOpenSyncErrorModal}
         />
 
-        {/* 指摘4対応: 競合停止通知バナー（未保存警告 ＆ 再同期・再読み込み導線） */}
-        {workspaceSyncStatus === 'conflict' && (
-          <div className="bg-rose-50 border-b border-rose-200 px-4 py-3 text-xs text-rose-800 flex flex-wrap items-center justify-between gap-3 shadow-sm">
-            <div className="flex items-center gap-2">
-              <span className="text-base">⚠️</span>
-              <div>
-                <span className="font-bold">同期停止中（未保存）:</span>{' '}
-                他の端末で更新されました。再読み込みしてください。現在の画面の編集内容はクラウドに保存されていません。
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  window.location.reload();
-                }}
-                className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-md font-bold text-xs transition cursor-pointer shadow-sm"
-              >
-                再読み込み
-              </button>
-            </div>
-          </div>
-        )}
-
         {/* Dynamic Workspace Content */}
         <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
           {children}
         </main>
 
         {/* Minimal Footer */}
-        <footer className="border-t border-slate-200 bg-white py-4 px-6 text-xs text-slate-500">
-          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
-            <span>MST AI経営OS × 統合経営基盤</span>
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={onOpenModelSettings}
-                className="hover:text-purple-600 transition-colors cursor-pointer"
-              >
-                AIモデル設定
-              </button>
-              <span>•</span>
-              <button
-                type="button"
-                onClick={onOpenPricing}
-                className="hover:text-purple-600 transition-colors cursor-pointer"
-              >
-                トークン料金
-              </button>
-              <span>•</span>
-              <button
-                type="button"
-                onClick={onOpenConfig}
-                className="hover:text-purple-600 transition-colors cursor-pointer"
-              >
-                接続設定
-              </button>
-              <span>•</span>
-              <button
-                type="button"
-                onClick={onOpenRls}
-                className="hover:text-purple-600 transition-colors cursor-pointer"
-              >
-                セキュリティ
-              </button>
-            </div>
+        <footer className="border-t border-slate-200 bg-white py-3 px-6 text-xs text-slate-400">
+          <div className="max-w-7xl mx-auto flex items-center justify-between">
+            <span>{workspaceMode === 'ashista' ? 'アシスタ大垣 OS' : 'MST AI経営OS'}</span>
+            <button
+              type="button"
+              onClick={() => onSelectTab('admin_settings')}
+              className="hover:text-slate-700 transition-colors cursor-pointer"
+            >
+              管理画面を開く
+            </button>
           </div>
         </footer>
       </div>

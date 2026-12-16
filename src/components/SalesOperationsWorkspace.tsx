@@ -6,6 +6,7 @@ import { ManagedContract, ManagedInvoice } from '../types/matrix';
 import { FileText, Plus, RefreshCw, Receipt, Wrench, Trash2, Calendar, Sparkles, CheckCircle2, AlertCircle, X, ChevronRight, ChevronDown, Send, Search, Download, History, Mail, MessageSquare, Building2, User, ExternalLink, Eye, Pencil } from 'lucide-react';
 import { CustomerSupportWorkspace } from './CustomerSupportWorkspace';
 import type { TaskItem } from '../types';
+import { formatHumanError } from '../utils/humanErrorMessage';
 import {
   fetchRecurringCandidates,
   generateRecurringInvoices,
@@ -121,7 +122,7 @@ const localDateString = (date = new Date()) => {
 };
 const defaultInvoiceDueDate = (date = new Date()) => getEndOfNextMonthDate(date);
 
-interface Props { tab: WorkspaceTab; initialOpsTab?: (typeof opsTabs)[number]['key']; initialSupportSection?: 'overview' | 'meetings' | 'tasks' | 'delivery'; companyId?: string; leadId?: string; dealId?: string; onClearCompanyFilter?: () => void; onOperationalRecordsChange?: (contracts: ManagedContract[], invoices: ManagedInvoice[]) => void; onMilestoneReached?: (event: { engagementId: string; milestoneId: string; milestoneTitle: string; companyId?: string; companyName?: string }) => void; onContractSigned?: (event: { id: string; title: string; companyId?: string; companyName?: string; amount?: number }) => void; onInvoiceOverdue?: (event: { id: string; title: string; invoiceNumber?: string; companyId?: string; companyName?: string; amount?: number; dueDate?: string }) => void; onDeleteContract?: (id: string) => Promise<void>; onDeleteInvoice?: (id: string) => Promise<void>; invoices?: ManagedInvoice[]; tasks?: TaskItem[]; onCreateTask?: (task: Omit<TaskItem, 'id' | 'createdAt' | 'updatedAt'>) => void; onUpdateTask?: (task: TaskItem) => void; onDeleteTask?: (id: string) => Promise<void> | void; onOpenInvoiceDocuments?: (companyId: string, documentId?: string) => void; onNavigateTab?: (tab: string) => void; onEditDocument?: (doc: RecordRow) => void; onCreateNewDocument?: () => void; }
+interface Props { tab: WorkspaceTab; initialOpsTab?: (typeof opsTabs)[number]['key']; initialSupportSection?: 'overview' | 'meetings' | 'tasks' | 'delivery'; companyId?: string; leadId?: string; dealId?: string; onClearCompanyFilter?: () => void; onOperationalRecordsChange?: (contracts: ManagedContract[], invoices: ManagedInvoice[]) => void; onMilestoneReached?: (event: { engagementId: string; milestoneId: string; milestoneTitle: string; companyId?: string; companyName?: string }) => void; onContractSigned?: (event: { id: string; title: string; companyId?: string; companyName?: string; amount?: number }) => void; onInvoiceOverdue?: (event: { id: string; title: string; invoiceNumber?: string; companyId?: string; companyName?: string; amount?: number; dueDate?: string }) => void; onDeleteContract?: (id: string) => Promise<void>; onDeleteInvoice?: (id: string) => Promise<void>; invoices?: ManagedInvoice[]; tasks?: TaskItem[]; onCreateTask?: (task: Omit<TaskItem, 'id' | 'createdAt' | 'updatedAt'>) => void; onUpdateTask?: (task: TaskItem) => void; onDeleteTask?: (id: string) => Promise<void> | void; onOpenInvoiceDocuments?: (companyId: string, documentId?: string) => void; onNavigateTab?: (tab: string, context?: { companyId?: string; documentId?: string; dealId?: string; sendKind?: 'form' | 'deal' | 'customer_meeting' | 'document' | 'announcement' }) => void; onEditDocument?: (doc: RecordRow) => void; onCreateNewDocument?: () => void; }
 
 interface SalesOpsCacheSnapshot {
   segments?: Segment[];
@@ -165,6 +166,17 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, initialOpsTab, 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [selectedOpsRecordId, setSelectedOpsRecordId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSelectedOpsRecordId(null);
+  }, [activeOpsTab, tab]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(''), 5000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
   const [segmentName, setSegmentName] = useState('');
   const [entityType, setEntityType] = useState<string>('contacts');
   const [filterField, setFilterField] = useState('source');
@@ -1037,8 +1049,45 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, initialOpsTab, 
       <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">{title}</h1>
       <button onClick={() => void load()} className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition cursor-pointer"><RefreshCw className="h-3.5 w-3.5" />更新</button>
     </div>
-    {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 shadow-2xs">{error}</div>}
-    {notice && <div role="status" className="rounded-xl border border-purple-200 bg-purple-50 p-3 text-xs text-purple-800 shadow-2xs">{notice}</div>}
+    {error && (() => {
+      const formatted = formatHumanError(error, '処理中にエラーが発生しました。入力内容や接続をご確認ください。');
+      return (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 shadow-2xs flex items-start justify-between gap-2">
+          <div className="space-y-1 min-w-0">
+            <div className="font-semibold">{formatted.summary}</div>
+            {formatted.technicalDetail && (
+              <details className="text-[11px] text-rose-700">
+                <summary className="cursor-pointer font-medium">技術詳細を見る</summary>
+                <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[10px] bg-white/80 p-2 rounded border border-rose-200">
+                  {formatted.technicalDetail}
+                </pre>
+              </details>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setError('')}
+            aria-label="エラーを閉じる"
+            className="p-1 text-rose-700 hover:text-rose-900 cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      );
+    })()}
+    {notice && (
+      <div role="status" className="rounded-xl border border-purple-200 bg-purple-50 p-3 text-xs text-purple-800 shadow-2xs flex items-center justify-between gap-2">
+        <span>{notice}</span>
+        <button
+          type="button"
+          onClick={() => setNotice('')}
+          aria-label="通知を閉じる"
+          className="p-1 text-purple-700 hover:text-purple-900 cursor-pointer shrink-0"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    )}
 
     {tab === 'segments' && <div className="grid gap-5 lg:grid-cols-[minmax(280px,0.85fr)_minmax(0,1.15fr)]">
       <form onSubmit={createSegment} className="space-y-3.5 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
@@ -2105,26 +2154,15 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, initialOpsTab, 
               <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700">
                 <th className="p-3">名称 / 区分</th>
                 <th className="p-3">顧客会社</th>
-                <th className="p-3">関連商談・契約</th>
                 <th className="p-3">ステータス</th>
-                <th className="p-3">書類送付状況</th>
                 <th className="p-3">金額（税抜 / 税込）</th>
-                <th className="p-3">{activeOpsTab === 'contracts' ? '開始日' : '支払期日 / 入金日'}</th>
-                <th className="p-3">書類・操作</th>
+                <th className="p-3">{activeOpsTab === 'contracts' ? '開始日' : '支払期日'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
               {displayedRecords.map((record) => {
                 const linkedCompany = companies.find((c) => c.id === record.company_id);
                 const linkedProduct = catalogProducts.find((p) => p.id === record.product_id);
-                const linkedDeal = deals.find((d) => d.id === record.deal_id) || (record.company_id ? deals.find((d) => d.company_id === record.company_id) : undefined);
-                const linkedContract = savedContracts.find((c) => c.id === record.contract_id);
-
-                // 紐づく書類レコードの検索（ID一致、または会社IDかつ種別一致）
-                const linkedDoc = documents.find((d) => d.id === record.document_id) ||
-                  documents.find((d) => d.company_id === record.company_id && (
-                    activeOpsTab === 'invoices' ? d.document_type === 'invoice' : d.document_type === 'contract'
-                  ));
 
                 // 請求種別の判定
                 const rawBillingType = record.payload?.billing_type;
@@ -2136,14 +2174,20 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, initialOpsTab, 
                 // 契約種別の判定
                 const contractTypeLabel = record.contract_type === 'retainer' ? '顧問契約' : record.contract_type === 'nda' ? '秘密保持' : '構築支援契約';
                 const contractBadgeClass = record.contract_type === 'retainer' ? 'bg-purple-50 text-purple-800 border-purple-200' : 'bg-slate-100 text-slate-700 border-slate-200';
-                const uiInvoiceStatus = activeOpsTab === 'invoices' ? normalizeInvoiceUiStatus(record.status) : '';
+                const isSelected = selectedOpsRecordId === String(record.id);
 
                 return (
-                  <tr key={record.id} className="text-slate-800 hover:bg-slate-50/60 transition-colors">
+                  <tr
+                    key={record.id}
+                    onClick={() => setSelectedOpsRecordId(String(record.id))}
+                    className={`cursor-pointer transition-colors group ${
+                      isSelected ? 'bg-purple-50/70 text-slate-900' : 'text-slate-800 hover:bg-slate-50/80'
+                    }`}
+                  >
                     {/* 名称 / 区分 */}
                     <td className="p-3">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-bold text-slate-900 text-xs">
+                        <span className="font-bold text-slate-900 text-xs group-hover:text-purple-700 transition-colors">
                           {record.title || record.invoice_number}
                         </span>
                         {activeOpsTab === 'invoices' ? (
@@ -2169,46 +2213,14 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, initialOpsTab, 
                         {linkedCompany?.company_name || record.counterparty_name || record.recipient_name || '会社未設定'}
                       </div>
                       {linkedProduct && (
-                        <div className="text-[10px] text-slate-500 mt-0.5 truncate max-w-[140px]">
+                        <div className="text-[10px] text-slate-500 mt-0.5 truncate max-w-[160px]">
                           {linkedProduct.product_name}
                         </div>
                       )}
                     </td>
 
-                    {/* 関連商談・契約 */}
-                    <td className="p-3 text-xs text-slate-500">
-                      <div className="space-y-1">
-                        {linkedDeal && (
-                          <div className="flex items-center gap-1">
-                            <span className="text-[10px] text-slate-600 font-medium">商談:</span>
-                            <span className="truncate max-w-[120px] font-semibold text-slate-800" title={linkedDeal.proposal_plan_name}>
-                              {linkedDeal.proposal_plan_name || '商談'}
-                            </span>
-                            <span className={`text-[9px] px-1 py-0.2 rounded font-bold ${
-                              linkedDeal.proposal_status === '成約'
-                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                                : 'bg-slate-100 text-slate-600'
-                            }`}>
-                              {linkedDeal.proposal_status || '進行中'}
-                            </span>
-                          </div>
-                        )}
-                        {activeOpsTab === 'invoices' && linkedContract && (
-                          <div className="flex items-center gap-1">
-                            <span className="text-[10px] text-slate-600 font-medium">契約:</span>
-                            <span className="truncate max-w-[120px] font-semibold text-slate-800" title={linkedContract.title}>
-                              {linkedContract.title}
-                            </span>
-                          </div>
-                        )}
-                        {!linkedDeal && !linkedContract && (
-                          <span className="text-[10px] text-slate-400">—</span>
-                        )}
-                      </div>
-                    </td>
-
                     {/* ステータス */}
-                    <td className="p-3">
+                    <td className="p-3" onClick={(e) => e.stopPropagation()}>
                       {(() => {
                         const uiStatus = activeOpsTab === 'contracts'
                           ? normalizeContractUiStatus(record.status)
@@ -2243,47 +2255,6 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, initialOpsTab, 
                       })()}
                     </td>
 
-                    {/* 書類送付状況 */}
-                    <td className="p-3">
-                      {linkedDoc ? (
-                        <div className="space-y-0.5">
-                          {linkedDoc.status === 'sent' ? (
-                            <span className="inline-flex items-center gap-1 rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
-                              <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                              送付済み
-                            </span>
-                          ) : linkedDoc.status === 'approved' ? (
-                            <span className="inline-flex items-center gap-1 rounded bg-purple-50 border border-purple-200 px-1.5 py-0.5 text-[10px] font-bold text-purple-800">
-                              承認済・未送付
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 rounded bg-slate-100 border border-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-700">
-                              下書き作成中
-                            </span>
-                          )}
-                          <div className="text-[9px] text-slate-400">
-                            {new Date(linkedDoc.updated_at || linkedDoc.created_at).toLocaleDateString('ja-JP')}
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="space-y-1">
-                          <span className="inline-flex items-center gap-1 rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
-                            書類未起票
-                          </span>
-                          {activeOpsTab === 'invoices' && (
-                            <button
-                              type="button"
-                              disabled={creatingDocumentId === record.id}
-                              onClick={() => void createInvoiceDocumentForRecord(record)}
-                              className="block text-[10px] text-purple-700 hover:text-purple-900 font-bold hover:underline cursor-pointer disabled:opacity-50"
-                            >
-                              {creatingDocumentId === record.id ? '起票中…' : '＋書類を起票'}
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </td>
-
                     {/* 金額 */}
                     <td className="p-3 whitespace-nowrap tabular-nums">
                       {record.amount == null ? (
@@ -2302,49 +2273,15 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, initialOpsTab, 
                       )}
                     </td>
 
-                    {/* 日付（請求の場合は支払期日＋入金日編集） */}
+                    {/* 日付 + 右パネル導線 */}
                     <td className="p-3 text-slate-700 font-mono whitespace-nowrap text-xs">
-                      <div>
-                        {record.due_date || record.start_date
-                          ? formatJapaneseDate(record.due_date || record.start_date)
-                          : '—'}
-                      </div>
-                      {activeOpsTab === 'invoices' && uiInvoiceStatus === 'paid' && (
-                        <div className="mt-1 flex items-center gap-1 font-sans">
-                          <span className="text-[10px] font-semibold text-emerald-700">入金日:</span>
-                          <input
-                            type="date"
-                            aria-label={`${record.title || record.invoice_number}の入金日`}
-                            value={record.paid_at ? String(record.paid_at).slice(0, 10) : ''}
-                            disabled={updatingPaidDateId === String(record.id)}
-                            onChange={(e) => void updateInvoicePaidDate(record, e.target.value)}
-                            className="rounded border border-emerald-200 bg-emerald-50/70 px-1.5 py-0.5 text-[11px] font-mono text-emerald-900 focus:bg-white focus:border-emerald-600 focus:outline-none"
-                          />
-                        </div>
-                      )}
-                    </td>
-
-                    {/* 書類・操作 */}
-                    <td className="p-3 whitespace-nowrap">
-                      <div className="flex items-center gap-1.5">
-                        {record.company_id && onOpenInvoiceDocuments && (
-                          <button
-                            type="button"
-                            onClick={() => onOpenInvoiceDocuments(record.company_id, record.document_id || linkedDoc?.id)}
-                            className="flex items-center gap-1 rounded-lg border border-purple-200 bg-purple-50 px-2 py-1 text-xs font-semibold text-purple-700 hover:bg-purple-100 cursor-pointer shadow-2xs transition"
-                            title="書類の確認・プレビュー・送信ドロワーを開く"
-                          >
-                            <Send className="h-3 w-3" />
-                            <span>{linkedDoc?.status === 'sent' ? '書類確認' : '送る'}</span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => void deleteOperationRecord(record)}
-                          className="rounded-lg border border-rose-200 px-2 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-50 cursor-pointer shadow-2xs transition"
-                        >
-                          削除
-                        </button>
+                      <div className="flex items-center justify-between gap-2">
+                        <span>
+                          {record.due_date || record.start_date
+                            ? formatJapaneseDate(record.due_date || record.start_date)
+                            : '—'}
+                        </span>
+                        <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-purple-600 transition-colors shrink-0" />
                       </div>
                     </td>
                   </tr>
@@ -2463,6 +2400,238 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, initialOpsTab, 
               </div>
             </div>
           </div>
+        </div>
+      );
+    })()}
+
+    {/* Right Slide-Over Detail Drawer for Contracts / Invoices */}
+    {selectedOpsRecordId && (() => {
+      const record = records.find((r) => String(r.id) === selectedOpsRecordId);
+      if (!record) return null;
+      const linkedCompany = companies.find((c) => c.id === record.company_id);
+      const linkedProduct = catalogProducts.find((p) => p.id === record.product_id);
+      const linkedDeal = deals.find((d) => d.id === record.deal_id) || (record.company_id ? deals.find((d) => d.company_id === record.company_id) : undefined);
+      const linkedContract = savedContracts.find((c) => c.id === record.contract_id);
+      const linkedDoc = documents.find((d) => d.id === record.document_id) ||
+        documents.find((d) => d.company_id === record.company_id && (
+          activeOpsTab === 'invoices' ? d.document_type === 'invoice' : d.document_type === 'contract'
+        ));
+      const uiStatus = activeOpsTab === 'contracts'
+        ? normalizeContractUiStatus(record.status)
+        : normalizeInvoiceUiStatus(record.status);
+      const statusChoices = activeOpsTab === 'contracts'
+        ? (['draft', 'signed', 'canceled'] as const)
+        : (uiStatus === 'overdue'
+            ? (['draft', 'issued', 'overdue', 'paid', 'canceled'] as const)
+            : (['draft', 'issued', 'paid', 'canceled'] as const));
+
+      return (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-[1px]"
+          onClick={() => setSelectedOpsRecordId(null)}
+        >
+          <aside
+            className="w-full max-w-md bg-white h-full shadow-2xl border-l border-slate-200 flex flex-col"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${record.title || record.invoice_number}の詳細`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-slate-200 bg-slate-50/70">
+              <div className="min-w-0">
+                <span className="text-[11px] font-semibold text-purple-700">
+                  {activeOpsTab === 'contracts' ? '契約詳細' : '請求詳細'}
+                </span>
+                <h3 className="text-base font-bold text-slate-900 break-words mt-0.5">
+                  {record.title || record.invoice_number}
+                </h3>
+                {record.invoice_number && record.title !== record.invoice_number && (
+                  <div className="text-[11px] font-mono text-slate-500 mt-0.5">{record.invoice_number}</div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedOpsRecordId(null)}
+                aria-label="詳細を閉じる"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+              <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
+                <div>
+                  <span className="text-[11px] text-slate-500 block">顧客会社</span>
+                  <span className="font-bold text-slate-900">
+                    {linkedCompany?.company_name || record.counterparty_name || record.recipient_name || '会社未設定'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-slate-500 block">関連商品</span>
+                  <span className="font-semibold text-slate-800">{linkedProduct?.product_name || '—'}</span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-slate-500 block">金額（税抜 / 税込）</span>
+                  {record.amount == null ? (
+                    <span className="text-slate-400">—</span>
+                  ) : (
+                    <div className="tabular-nums">
+                      <span className="font-bold text-slate-900">¥{Number(record.amount).toLocaleString('ja-JP')}</span>
+                      <span className="block text-[11px] text-purple-700 font-semibold">
+                        税込 ¥{(record.tax_amount != null ? Number(record.amount) + Number(record.tax_amount) : Math.floor(Number(record.amount) * 1.1)).toLocaleString('ja-JP')}
+                      </span>
+                    </div>
+                  )}
+                </div>
+                <div>
+                  <span className="text-[11px] text-slate-500 block">
+                    {activeOpsTab === 'contracts' ? '開始日' : '支払期日'}
+                  </span>
+                  <span className="font-mono font-semibold text-slate-800">
+                    {record.due_date || record.start_date
+                      ? formatJapaneseDate(record.due_date || record.start_date)
+                      : '—'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-2 rounded-xl border border-slate-200 p-3.5">
+                <label className="block text-[11px] font-semibold text-slate-600">ステータス</label>
+                <select
+                  aria-label="詳細ステータス変更"
+                  value={uiStatus}
+                  onChange={(e) => void updateOperationStatus(record, e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-purple-600 focus:outline-none cursor-pointer"
+                >
+                  {statusChoices.map((status) => (
+                    <option key={status} value={status}>
+                      {(activeOpsTab === 'contracts' ? contractStatusLabels : invoiceStatusLabels)[status] || status}
+                    </option>
+                  ))}
+                </select>
+
+                {activeOpsTab === 'invoices' && uiStatus === 'paid' && (
+                  <div className="pt-2">
+                    <label className="block text-[11px] font-semibold text-emerald-700 mb-1">入金日</label>
+                    <input
+                      type="date"
+                      aria-label="入金日"
+                      value={record.paid_at ? String(record.paid_at).slice(0, 10) : ''}
+                      disabled={updatingPaidDateId === String(record.id)}
+                      onChange={(e) => void updateInvoicePaidDate(record, e.target.value)}
+                      className="w-full rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-1.5 text-xs font-mono text-emerald-900 focus:bg-white focus:border-emerald-600 focus:outline-none"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2 rounded-xl border border-slate-200 p-3.5">
+                <span className="text-[11px] font-semibold text-slate-600 block">関連商談・契約</span>
+                {linkedDeal ? (
+                  <div className="text-xs text-slate-800">
+                    商談: <span className="font-semibold">{linkedDeal.proposal_plan_name || '商談'}</span>
+                    <span className="ml-1.5 text-[11px] text-slate-500">({linkedDeal.proposal_status || '進行中'})</span>
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-slate-400">紐づく商談はありません</div>
+                )}
+                {activeOpsTab === 'invoices' && linkedContract && (
+                  <div className="text-xs text-slate-800">
+                    契約: <span className="font-semibold">{linkedContract.title}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2 rounded-xl border border-slate-200 p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-slate-600">書類・送付状況</span>
+                  {onNavigateTab && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cid = record.company_id ? String(record.company_id) : undefined;
+                        const docId = record.document_id ? String(record.document_id) : linkedDoc?.id ? String(linkedDoc.id) : undefined;
+                        const did = linkedDeal?.id ? String(linkedDeal.id) : record.deal_id ? String(record.deal_id) : undefined;
+                        setSelectedOpsRecordId(null);
+                        onNavigateTab('communication_send', {
+                          companyId: cid,
+                          documentId: docId,
+                          dealId: did,
+                          sendKind: docId ? 'document' : undefined,
+                        });
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-purple-700 hover:underline cursor-pointer"
+                    >
+                      <span>送信履歴を見る</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+                {linkedDoc ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-800">
+                      {linkedDoc.status === 'sent' ? '送付済み' : linkedDoc.status === 'approved' ? '承認済・未送付' : '下書き作成中'}
+                    </span>
+                    <span className="text-[11px] text-slate-400 tabular-nums">
+                      更新: {new Date(linkedDoc.updated_at || linkedDoc.created_at).toLocaleDateString('ja-JP')}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-amber-800 font-semibold">書類未起票</span>
+                    {activeOpsTab === 'invoices' && (
+                      <button
+                        type="button"
+                        disabled={creatingDocumentId === record.id}
+                        onClick={() => void createInvoiceDocumentForRecord(record)}
+                        className="rounded-lg border border-purple-200 bg-purple-50 hover:bg-purple-100 px-2.5 py-1 text-[11px] font-bold text-purple-700 cursor-pointer disabled:opacity-50"
+                      >
+                        {creatingDocumentId === record.id ? '起票中…' : '＋書類を起票'}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 px-5 py-3.5 border-t border-slate-200 bg-white">
+              <button
+                type="button"
+                onClick={async () => {
+                  await deleteOperationRecord(record);
+                  setSelectedOpsRecordId(null);
+                }}
+                className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 cursor-pointer"
+              >
+                削除
+              </button>
+              <div className="flex items-center gap-2">
+                {record.company_id && onOpenInvoiceDocuments && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const cid = record.company_id;
+                      const docId = record.document_id || linkedDoc?.id;
+                      setSelectedOpsRecordId(null);
+                      onOpenInvoiceDocuments(cid, docId);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span>{linkedDoc?.status === 'sent' ? '書類確認' : '送る'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSelectedOpsRecordId(null)}
+                  className="rounded-lg border border-slate-200 px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  閉じる
+                </button>
+              </div>
+            </div>
+          </aside>
         </div>
       );
     })()}

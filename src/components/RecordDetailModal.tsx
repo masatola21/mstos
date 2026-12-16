@@ -37,7 +37,7 @@ interface RecordDetailModalProps {
   onClose: () => void;
   onEdit: (record: any) => void;
   onTransitionStage?: (type: TransitionType, record: any) => void;
-  onOpenCustomerWorkspace?: (companyId: string, destination: 'documents' | 'operations' | 'support_meetings' | 'diagnoses' | 'forms' | 'send', recordContext?: { tableKey: TableKey; recordId: string; leadId?: string; contactId?: string }) => void;
+  onOpenCustomerWorkspace?: (companyId: string, destination: 'documents' | 'operations' | 'support_meetings' | 'diagnoses' | 'forms' | 'send' | 'send_history', recordContext?: { tableKey: TableKey; recordId: string; leadId?: string; contactId?: string }) => void;
 }
 
 export const RecordDetailModal: React.FC<RecordDetailModalProps> = ({
@@ -554,6 +554,29 @@ export const RecordDetailModal: React.FC<RecordDetailModalProps> = ({
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${loadingComm ? 'animate-spin text-purple-600' : ''}`} />
                   </button>
+                  {onOpenCustomerWorkspace && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenCustomerWorkspace(
+                          record.company_id ? String(record.company_id) : '',
+                          'send_history',
+                          {
+                            tableKey,
+                            recordId: String(record.id),
+                            leadId: record.lead_id ? String(record.lead_id) : undefined,
+                            contactId: record.contact_id ? String(record.contact_id) : undefined,
+                          }
+                        );
+                      }}
+                      className="inline-flex items-center gap-1 px-1.5 py-1 rounded text-[11px] font-semibold text-purple-700 hover:underline cursor-pointer"
+                      title="送信管理・履歴画面で絞り込んで確認"
+                    >
+                      <span>全体履歴</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </button>
+                  )}
                   {onOpenCustomerWorkspace && record.company_id && (
                     <button
                       type="button"

@@ -1,20 +1,20 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ShieldAlert,
   ShieldCheck,
   CheckCircle2,
   XCircle,
   Activity,
   Clock,
-  User,
-  Filter,
   Check,
   X,
   FileText,
   Trash2,
   AlertTriangle,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { ApprovalItem, ActivityLog, TaskItem } from '../types';
+import { formatHumanError } from '../../utils/humanErrorMessage';
 
 interface ApprovalsViewProps {
   tasks: TaskItem[];
@@ -30,6 +30,8 @@ interface ApprovalsViewProps {
   initialTab?: 'approvals' | 'logs';
   embedded?: boolean;
 }
+
+type ApprovalStatusTab = 'pending' | 'approved' | 'failed' | 'rejected';
 
 export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   tasks,
@@ -47,8 +49,9 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'approvals' | 'logs'>(initialTab);
   useEffect(() => setActiveTab(initialTab), [initialTab]);
-  const [approvalFilter, setApprovalFilter] = useState<string>('all');
+  const [approvalFilter, setApprovalFilter] = useState<ApprovalStatusTab>('pending');
   const [resolutionNote, setResolutionNote] = useState<Record<string, string>>({});
+  const [expandedDetailIds, setExpandedDetailIds] = useState<Set<string>>(() => new Set());
 
   // Selection states
   const [selectedApprovalIds, setSelectedApprovalIds] = useState<string[]>([]);
@@ -69,14 +72,44 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
     setSelectedLogIds((prev) => prev.filter((id) => activityLogs.some((l) => l.id === id)));
   }, [activityLogs]);
 
-  const pendingApprovalsCount = approvals.filter((a) => a.status === 'pending').length;
-  const approvedApprovalsCount = approvals.filter((a) => a.status === 'approved').length;
-  const rejectedApprovalsCount = approvals.filter((a) => a.status === 'rejected').length;
+  const tasksById = useMemo(() => {
+    const map = new Map<string, TaskItem>();
+    for (const t of tasks) {
+      map.set(t.id, t);
+    }
+    return map;
+  }, [tasks]);
 
-  const filteredApprovals = approvals.filter((a) => {
-    if (approvalFilter === 'all') return true;
-    return a.status === approvalFilter;
-  });
+  const { pendingCount, approvedCount, failedCount, rejectedCount, filteredApprovals } = useMemo(() => {
+    let pending = 0;
+    let approved = 0;
+    let failed = 0;
+    let rejected = 0;
+    const filtered: ApprovalItem[] = [];
+    for (const item of approvals) {
+      if (item.status === 'pending') pending += 1;
+      else if (item.status === 'approved') approved += 1;
+      else if (item.status === 'failed') failed += 1;
+      else if (item.status === 'rejected') rejected += 1;
+      if (item.status === approvalFilter) filtered.push(item);
+    }
+    return {
+      pendingCount: pending,
+      approvedCount: approved,
+      failedCount: failed,
+      rejectedCount: rejected,
+      filteredApprovals: filtered,
+    };
+  }, [approvals, approvalFilter]);
+
+  const toggleDetail = (id: string) => {
+    setExpandedDetailIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const handleResolve = (id: string, status: 'approved' | 'rejected') => {
     const note = resolutionNote[id] || '';
@@ -132,34 +165,56 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   const allLogsSelected =
     activityLogs.length > 0 && activityLogs.every((l) => selectedLogIds.includes(l.id));
 
+  const formatExecutionTiming = (item: ApprovalItem) => {
+    if (item.scheduledAt) {
+      const parsed = typeof item.scheduledAt === 'number' ? item.scheduledAt : Date.parse(item.scheduledAt);
+      if (Number.isFinite(parsed)) {
+        return new Date(parsed).toLocaleString('ja-JP', {
+          month: 'numeric',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+      }
+      return String(item.scheduledAt);
+    }
+    if (item.status === 'pending') return '承認後すぐ実行';
+    return new Date(item.resolvedAt || item.createdAt).toLocaleString('ja-JP', {
+      month: 'numeric',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  };
+
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-5">
       {!embedded && (
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-2">
-          <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">承認・活動履歴</h1>
+          <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">承認</h1>
 
           <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
             <button
               type="button"
               onClick={() => setActiveTab('approvals')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap tabular-nums ${
                 activeTab === 'approvals'
                   ? 'bg-purple-600 text-white shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              承認管理 ({pendingApprovalsCount}件待ち)
+              承認 ({pendingCount}件待ち)
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('logs')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap tabular-nums ${
                 activeTab === 'logs'
                   ? 'bg-purple-600 text-white shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              活動・監査ログ ({activityLogs.length}件)
+              活動履歴 ({activityLogs.length})
             </button>
           </div>
         </div>
@@ -168,73 +223,44 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
       {/* Tab: Approvals */}
       {activeTab === 'approvals' && (
         <div className="space-y-4">
-          {/* Sub filter & Batch Delete Bar */}
+          {/* Status Tabs: 承認待ち (default) / 実行済み / 失敗 / 却下 */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {[
-                { id: 'all', label: `すべて (${approvals.length})` },
-                { id: 'pending', label: `確認待ち (${pendingApprovalsCount})` },
-                { id: 'approved', label: `承認済み (${approvedApprovalsCount})` },
-                { id: 'rejected', label: `却下 (${rejectedApprovalsCount})` },
-              ].map((f) => (
+            <div className="flex items-center gap-1.5 flex-wrap" role="tablist" aria-label="承認ステータス">
+              {(
+                [
+                  { id: 'pending', label: `承認待ち (${pendingCount})` },
+                  { id: 'approved', label: `実行済み (${approvedCount})` },
+                  { id: 'failed', label: `失敗 (${failedCount})` },
+                  { id: 'rejected', label: `却下 (${rejectedCount})` },
+                ] as const
+              ).map((tab) => (
                 <button
-                  key={f.id}
+                  key={tab.id}
                   type="button"
-                  onClick={() => setApprovalFilter(f.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                    approvalFilter === f.id
+                  role="tab"
+                  aria-selected={approvalFilter === tab.id}
+                  onClick={() => setApprovalFilter(tab.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap tabular-nums ${
+                    approvalFilter === tab.id
                       ? 'bg-purple-600 text-white shadow-2xs'
                       : 'bg-white text-slate-600 hover:bg-slate-50 border border-slate-200'
                   }`}
                 >
-                  {f.label}
+                  {tab.label}
                 </button>
               ))}
             </div>
 
-            {onClearApprovals && approvals.length > 0 && (
+            {onClearApprovals && filteredApprovals.length > 0 && approvalFilter !== 'failed' && (
               <div className="flex items-center gap-2 flex-wrap self-end sm:self-auto">
-                {pendingApprovalsCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setBatchDeleteType('pending')}
-                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition-all cursor-pointer shadow-2xs"
-                    title="確認待ちの承認申請を一括削除"
-                  >
-                    <Trash2 className="w-3 h-3 text-amber-600" />
-                    <span>確認待ちを一括削除 ({pendingApprovalsCount})</span>
-                  </button>
-                )}
-                {rejectedApprovalsCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setBatchDeleteType('rejected')}
-                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition-all cursor-pointer shadow-2xs"
-                    title="却下された承認履歴を一括削除"
-                  >
-                    <Trash2 className="w-3 h-3 text-rose-600" />
-                    <span>却下済みを全削除 ({rejectedApprovalsCount})</span>
-                  </button>
-                )}
-                {approvedApprovalsCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setBatchDeleteType('approved')}
-                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 transition-all cursor-pointer shadow-2xs"
-                    title="承認済みの履歴を一括削除"
-                  >
-                    <Trash2 className="w-3 h-3 text-slate-400" />
-                    <span>承認済みを全削除 ({approvedApprovalsCount})</span>
-                  </button>
-                )}
                 <button
                   type="button"
-                  onClick={() => setBatchDeleteType(approvalFilter === 'all' ? 'all' : (approvalFilter as any))}
-                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-700 border border-slate-200 hover:border-rose-300 transition-all cursor-pointer shadow-2xs"
-                  title="表示中の承認項目を一括削除"
+                  onClick={() => setBatchDeleteType(approvalFilter)}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-700 border border-slate-200 hover:border-rose-300 transition-all cursor-pointer shadow-2xs whitespace-nowrap"
+                  title="表示中の項目をまとめて削除"
                 >
                   <Trash2 className="w-3 h-3" />
-                  <span>{approvalFilter === 'all' ? '承認全件クリア' : '表示中を一括削除'}</span>
+                  <span>このタブを一括削除</span>
                 </button>
               </div>
             )}
@@ -259,7 +285,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
               </label>
               {selectedApprovalIds.length > 0 && (
                 <div className="flex items-center gap-2">
-                  <span className="font-bold text-purple-700">{selectedApprovalIds.length}件選択中</span>
+                  <span className="font-bold text-purple-700 tabular-nums">{selectedApprovalIds.length}件選択中</span>
                   <button
                     type="button"
                     onClick={() => setIsDeleteSelectedApprovalsModalOpen(true)}
@@ -274,26 +300,40 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
           )}
 
           {filteredApprovals.length === 0 ? (
-            <div className="p-10 rounded-2xl bg-white border border-slate-200 text-center space-y-2 shadow-xs">
-              <ShieldCheck className="w-8 h-8 text-slate-400 mx-auto" />
-              <h3 className="text-sm font-bold text-slate-800">表示できる承認項目がありません</h3>
-              <p className="text-xs text-slate-500">
-                タスク管理画面から承認待ちへ遷移したタスクや、承認申請がここに表示されます。
-              </p>
+            <div className="rounded-xl bg-white border border-slate-200 px-4 py-3 text-xs text-slate-600 flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-slate-400 shrink-0" />
+              <span>
+                {approvalFilter === 'pending' && '承認待ちの項目はまだありません。'}
+                {approvalFilter === 'approved' && '実行済みの項目はまだありません。'}
+                {approvalFilter === 'failed' && '失敗した項目はありません。'}
+                {approvalFilter === 'rejected' && '却下した項目はまだありません。'}
+              </span>
             </div>
           ) : (
             <div className="space-y-3">
               {filteredApprovals.map((item) => {
-                const relatedTask = item.taskId ? tasks.find((task) => task.id === item.taskId) : undefined;
+                const relatedTask = item.taskId ? tasksById.get(item.taskId) : undefined;
                 const reviewArtifact = item.reviewArtifact || relatedTask?.draftArtifact;
                 const isSelected = selectedApprovalIds.includes(item.id);
+                const isExpanded = expandedDetailIds.has(item.id);
+                const whoLabel =
+                  item.targetLabel ||
+                  relatedTask?.relatedRecord?.label ||
+                  item.taskTitle ||
+                  item.requestedBy;
+                const whenLabel = formatExecutionTiming(item);
+                const humanFailError = item.errorMessage
+                  ? formatHumanError(item.errorMessage, '実行に失敗しました。内容を確認して再度お試しください。')
+                  : null;
+
                 return (
                   <div
                     key={item.id}
-                    className={`p-5 rounded-2xl bg-white border space-y-3 shadow-xs group transition-all ${
+                    className={`p-4 sm:p-5 rounded-2xl bg-white border space-y-3 shadow-2xs transition-colors ${
                       isSelected ? 'border-purple-400 bg-purple-50/20' : 'border-slate-200 hover:border-purple-300'
                     }`}
                   >
+                    {/* Header row */}
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div className="flex items-center gap-2 flex-wrap">
                         {(onBatchDeleteApprovals || onDeleteApproval) && (
@@ -312,33 +352,37 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                           />
                         )}
                         {item.status === 'pending' && (
-                          <span className="flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 animate-pulse">
-                            <Clock className="w-3 h-3" /> 確認待ち
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                            <Clock className="w-3 h-3" /> 承認待ち
                           </span>
                         )}
                         {item.status === 'approved' && (
-                          <span className="flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            <CheckCircle2 className="w-3 h-3" /> 承認済み
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            <CheckCircle2 className="w-3 h-3" /> 実行済み
+                          </span>
+                        )}
+                        {item.status === 'failed' && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                            <AlertTriangle className="w-3 h-3" /> 失敗
                           </span>
                         )}
                         {item.status === 'rejected' && (
-                          <span className="flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
                             <XCircle className="w-3 h-3" /> 却下
                           </span>
                         )}
-
-                        <span className="text-xs font-bold text-slate-900">{item.actionTitle}</span>
+                        <span className="text-[11px] text-slate-500">申請者: {item.requestedBy}</span>
                       </div>
 
                       <div className="flex items-center gap-2 self-end sm:self-auto">
-                        <div className="text-[11px] text-slate-400">
-                          申請日時: {new Date(item.createdAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                        </div>
+                        <span className="text-[11px] text-slate-400 tabular-nums">
+                          申請: {new Date(item.createdAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                        </span>
                         {onDeleteApproval && (
                           <button
                             type="button"
                             onClick={() => setApprovalToDelete(item)}
-                            title="この承認履歴を削除"
+                            title="この承認項目を削除"
                             className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-slate-100 transition-colors cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -347,34 +391,84 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs bg-slate-50/70 p-3.5 rounded-xl border border-slate-200">
-                      <div>
-                        <span className="text-slate-400 block text-[11px]">対象タスク</span>
-                        <span className="font-semibold text-slate-800">{item.taskTitle}</span>
-                        <div className="text-[11px] text-slate-500 mt-0.5">申請者: {item.requestedBy}</div>
+                    {/* Top Summary: 何を・誰に・いつ実行するか */}
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-xs">
+                      <div className="min-w-0">
+                        <span className="text-[11px] font-semibold text-slate-500 block">何を</span>
+                        <span className="font-bold text-slate-900 break-words">{item.actionTitle}</span>
                       </div>
-                      <div>
-                        <span className="text-slate-400 block text-[11px]">申請理由・背景</span>
-                        <p className="text-slate-700 mt-0.5">{item.reason}</p>
+                      <div className="min-w-0">
+                        <span className="text-[11px] font-semibold text-slate-500 block">誰に・対象</span>
+                        <span className="font-semibold text-slate-800 break-words">{whoLabel}</span>
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-[11px] font-semibold text-slate-500 block">いつ実行するか</span>
+                        <span className="font-semibold text-slate-800 tabular-nums">{whenLabel}</span>
                       </div>
                     </div>
 
-                    {/* Review Artifact / Draft */}
-                    {reviewArtifact && (
-                      <div className="p-3.5 rounded-xl bg-purple-50/40 border border-purple-200 space-y-2">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-bold text-purple-900 flex items-center gap-1.5">
-                            <FileText className="w-3.5 h-3.5 text-purple-600" />
-                            AI作成ドラフト / 成果物確認
-                          </span>
-                          <span className="text-[10px] px-2 py-0.5 rounded bg-purple-100 text-purple-800 font-semibold">
-                            {reviewArtifact.category}
-                          </span>
-                        </div>
-                        <h4 className="text-xs font-bold text-slate-900">{reviewArtifact.title}</h4>
-                        <div className="max-h-40 overflow-y-auto p-2.5 rounded-lg bg-white border border-slate-200 text-xs font-mono text-slate-700 whitespace-pre-wrap">
-                          {reviewArtifact.content}
-                        </div>
+                    {/* Human error summary if failed */}
+                    {humanFailError && (
+                      <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 space-y-1.5">
+                        <div className="font-semibold">{humanFailError.summary}</div>
+                        {humanFailError.technicalDetail && (
+                          <details className="text-[11px] text-rose-700">
+                            <summary className="cursor-pointer font-medium">技術詳細を見る</summary>
+                            <pre className="mt-1 whitespace-pre-wrap break-all rounded bg-white/80 p-2 font-mono text-[10px] border border-rose-200">
+                              {humanFailError.technicalDetail}
+                            </pre>
+                          </details>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Collapsible Body & Details */}
+                    {(item.reason || reviewArtifact || item.taskTitle) && (
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => toggleDetail(item.id)}
+                          aria-expanded={isExpanded}
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-purple-700 hover:text-purple-800 cursor-pointer"
+                        >
+                          {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                          <span>{isExpanded ? '本文・詳細を閉じる' : '本文・詳細を開く'}</span>
+                        </button>
+
+                        {isExpanded && (
+                          <div className="mt-2.5 space-y-2.5">
+                            {(item.taskTitle || item.reason) && (
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs bg-slate-50 p-3 rounded-xl border border-slate-200">
+                                <div>
+                                  <span className="text-slate-400 block text-[11px]">元タスク</span>
+                                  <span className="font-semibold text-slate-800">{item.taskTitle || '-'}</span>
+                                </div>
+                                <div>
+                                  <span className="text-slate-400 block text-[11px]">理由・背景</span>
+                                  <p className="text-slate-700 mt-0.5 whitespace-pre-wrap">{item.reason || '-'}</p>
+                                </div>
+                              </div>
+                            )}
+
+                            {reviewArtifact && (
+                              <div className="p-3.5 rounded-xl bg-purple-50/40 border border-purple-200 space-y-2">
+                                <div className="flex items-center justify-between text-xs">
+                                  <span className="font-bold text-purple-900 flex items-center gap-1.5">
+                                    <FileText className="w-3.5 h-3.5 text-purple-600" />
+                                    本文・下書き内容
+                                  </span>
+                                  <span className="text-[10px] px-2 py-0.5 rounded bg-purple-100 text-purple-800 font-semibold">
+                                    {reviewArtifact.category}
+                                  </span>
+                                </div>
+                                <h4 className="text-xs font-bold text-slate-900">{reviewArtifact.title}</h4>
+                                <div className="max-h-56 overflow-y-auto p-2.5 rounded-lg bg-white border border-slate-200 text-xs font-mono text-slate-700 whitespace-pre-wrap">
+                                  {reviewArtifact.content}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                     )}
 
@@ -383,7 +477,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                       <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 border-t border-slate-100">
                         <input
                           type="text"
-                          placeholder="承認・却下時の判断メモ（任意）"
+                          placeholder="判断メモ（任意）"
                           value={resolutionNote[item.id] || ''}
                           onChange={(e) =>
                             setResolutionNote({ ...resolutionNote, [item.id]: e.target.value })
@@ -394,7 +488,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                           <button
                             type="button"
                             onClick={() => handleResolve(item.id, 'approved')}
-                            className="flex items-center gap-1 px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-2xs cursor-pointer"
+                            className="flex items-center gap-1 px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-2xs cursor-pointer whitespace-nowrap"
                           >
                             <Check className="w-3.5 h-3.5" />
                             <span>承認する</span>
@@ -402,7 +496,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                           <button
                             type="button"
                             onClick={() => handleResolve(item.id, 'rejected')}
-                            className="flex items-center gap-1 px-4 py-1.5 rounded-xl bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold transition-all cursor-pointer shadow-2xs"
+                            className="flex items-center gap-1 px-4 py-1.5 rounded-xl bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold transition-all cursor-pointer shadow-2xs whitespace-nowrap"
                           >
                             <X className="w-3.5 h-3.5" />
                             <span>却下する</span>
@@ -410,9 +504,9 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                         </div>
                       </div>
                     ) : (
-                      <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+                      <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500 tabular-nums">
                         <div>
-                          判断日時: {new Date(item.resolvedAt || item.createdAt).toLocaleString('ja-JP')}
+                          確定日時: {new Date(item.resolvedAt || item.createdAt).toLocaleString('ja-JP')}
                           {item.resolutionNote && (
                             <span className="ml-2 font-medium text-slate-700">「{item.resolutionNote}」</span>
                           )}
@@ -651,9 +745,9 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
               </h3>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
-              {batchDeleteType === 'rejected' && `却下済みの承認項目（全${rejectedApprovalsCount}件）を一括削除します。`}
-              {batchDeleteType === 'approved' && `承認済みの項目（全${approvedApprovalsCount}件）を一括削除します。`}
-              {batchDeleteType === 'pending' && `確認待ちの項目（全${pendingApprovalsCount}件）を一括削除します。関連するタスクは「進行中」に戻ります。`}
+              {batchDeleteType === 'rejected' && `却下済みの承認項目（全${rejectedCount}件）を一括削除します。`}
+              {batchDeleteType === 'approved' && `承認済みの項目（全${approvedCount}件）を一括削除します。`}
+              {batchDeleteType === 'pending' && `確認待ちの項目（全${pendingCount}件）を一括削除します。関連するタスクは「進行中」に戻ります。`}
               {batchDeleteType === 'all' && `記録されているすべての承認項目（全${approvals.length}件）を削除します。確認待ちタスクは「進行中」に戻ります。`}
               <br />
               この操作は取り消せません。実行しますか？

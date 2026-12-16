@@ -435,7 +435,7 @@ export interface KnowledgeItemLike {
 export interface ApprovalItemLike {
   id: string;
   taskId?: string;
-  status: 'pending' | 'approved' | 'rejected';
+  status: 'pending' | 'approved' | 'rejected' | 'failed';
   resolutionNote?: string;
   resolvedAt?: number;
 }
