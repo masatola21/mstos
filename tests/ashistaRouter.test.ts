@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import express from 'express';
 import http from 'node:http';
 import { createAshistaApiRouter, createAshistaWebhookRouter } from '../server/ashistaRouter';
@@ -1687,5 +1689,13 @@ describe('Ashista Ogaki OS Router, Webhook, Inquiries & Strict Isolation', () =>
       splitJapaneseTitleSegments('介護保険で「できること」と「できないこと」'),
       ['介護保険で', '「できること」と', '「できないこと」'],
     );
+
+    // Ashista HP top page places troubles before services and omits duplicated DAILY_HIGHLIGHTS cards
+    const indexAstroSource = readFileSync(path.resolve(process.cwd(), 'ashista/src/pages/index.astro'), 'utf8');
+    assert.ok(!indexAstroSource.includes('DAILY_HIGHLIGHTS'));
+    assert.ok(indexAstroSource.includes('TROUBLE_GROUPS.map'));
+    const troubleIdx = indexAstroSource.indexOf('こんなお悩みありませんか？');
+    const servicesIdx = indexAstroSource.indexOf('こんなお手伝いができます');
+    assert.ok(troubleIdx > 0 && servicesIdx > 0 && troubleIdx < servicesIdx);
   });
 });

@@ -2,7 +2,7 @@
 import Layout from '../layouts/Layout.astro';
 import CtaBanner from '../components/CtaBanner.astro';
 import { SITE } from '../data/site';
-import { TROUBLE_GROUPS, DAILY_HIGHLIGHTS } from '../data/services';
+import { TROUBLE_GROUPS } from '../data/services';
 import { getLatestPosts } from '../data/blogPosts';
 
 const latestPosts = await getLatestPosts(3);
@@ -67,108 +67,8 @@ const latestPosts = await getLatestPosts(3);
     </div>
   </section>
 
-  <!-- 2. サービス具体例＋困りごと別4グループ入口 -->
-  <section class="py-14 sm:py-20 bg-white">
-    <div class="max-w-6xl mx-auto px-4">
-      <div class="text-center max-w-2xl mx-auto mb-8">
-        <span class="text-xs sm:text-sm font-bold text-ashista-600 tracking-wider">SERVICES</span>
-        <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900 mt-1 mb-3 text-balance">
-          こんなお手伝いができます
-        </h2>
-        <p class="text-base text-warm-700">
-          買い物・病院付き添い・家事などの日常生活サポートを中心に、約55項目以上に対応しています。
-        </p>
-      </div>
-
-      <!-- 最初から見える日常生活サポートの具体例（見出し＋項目リストを常時表示） -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-10">
-        {DAILY_HIGHLIGHTS.map((item) => (
-          <a
-            href={item.anchor}
-            class="p-5 rounded-2xl bg-ashista-50/70 hover:bg-ashista-100/80 border border-ashista-200 transition-colors text-left flex flex-col justify-between"
-          >
-            <div>
-              <h3 class="text-base sm:text-lg font-extrabold text-warm-900 mb-2.5 pb-2 border-b border-ashista-200/80">
-                {item.title}
-              </h3>
-              <ul class="space-y-1.5 text-sm text-warm-800">
-                {item.bullets.map((b) => (
-                  <li class="flex items-start gap-2">
-                    <span class="text-ashista-600 font-bold">•</span>
-                    <span>{b}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <div class="mt-3 pt-2 text-xs font-bold text-ashista-700">
-              詳しい項目を見る →
-            </div>
-          </a>
-        ))}
-      </div>
-
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {TROUBLE_GROUPS.map((group) => (
-          <a
-            href={group.href}
-            class="group flex flex-col bg-warm-50 hover:bg-ashista-50/70 rounded-3xl border border-warm-200 hover:border-ashista-300 overflow-hidden shadow-sm hover:shadow-md transition-all"
-          >
-            <div class="grid grid-cols-1 sm:grid-cols-12 h-full">
-              <div class="sm:col-span-5 h-48 sm:h-full overflow-hidden bg-warm-200">
-                <img
-                  src={group.image}
-                  alt={group.title}
-                  class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                  loading="lazy"
-                />
-              </div>
-              <div class="sm:col-span-7 p-6 flex flex-col justify-between">
-                <div>
-                  <div class="flex items-center gap-2 mb-2">
-                    <span class="text-xs font-extrabold text-ashista-600 tabular-nums">
-                      {group.number}.
-                    </span>
-                    <span class="text-xs font-bold text-ashista-700">{group.subtitle}</span>
-                  </div>
-                  <h3 class="text-xl font-extrabold text-warm-900 mb-2 group-hover:text-ashista-700 transition-colors">
-                    {group.title}
-                  </h3>
-                  <p class="text-sm text-warm-700 leading-relaxed mb-3">
-                    {group.description}
-                  </p>
-                  <ul class="space-y-1 text-xs sm:text-sm text-warm-800">
-                    {group.examples.map((ex) => (
-                      <li class="flex items-start gap-1.5">
-                        <span class="text-ashista-500 font-bold">•</span>
-                        <span>{ex}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-                <div class="mt-4 pt-3 border-t border-warm-200 text-sm font-bold text-ashista-600 flex items-center justify-between">
-                  <span>詳しい依頼内容を見る</span>
-                  <span aria-hidden="true">→</span>
-                </div>
-              </div>
-            </div>
-          </a>
-        ))}
-      </div>
-
-      <div class="text-center mt-8">
-        <a
-          href="/services/"
-          class="inline-flex items-center gap-2 px-7 py-4 rounded-2xl bg-warm-900 hover:bg-warm-800 text-white font-bold text-base shadow-sm transition-colors"
-        >
-          <span>依頼一覧（約55項目）をすべて見る</span>
-          <span aria-hidden="true">→</span>
-        </a>
-      </div>
-    </div>
-  </section>
-
-  <!-- 3. ご本人・ご家族のお悩み（全項目常時表示）＋訪問後報告 -->
-  <section class="py-14 sm:py-20 bg-warm-100 border-y border-warm-200">
+  <!-- 2. ご本人・ご家族のお悩み（全項目常時表示）＋訪問後報告 -->
+  <section class="py-14 sm:py-20 bg-warm-100 border-b border-warm-200">
     <div class="max-w-6xl mx-auto px-4">
       <div class="text-center max-w-2xl mx-auto mb-10">
         <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900 mb-3 text-balance">
@@ -226,6 +126,79 @@ const latestPosts = await getLatestPosts(3);
           class="shrink-0 px-6 py-3.5 rounded-2xl bg-ashista-500 text-white font-extrabold text-sm sm:text-base hover:bg-ashista-600 transition-colors shadow-sm whitespace-nowrap"
         >
           ご利用の流れを見る →
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. 困りごと別・写真付きサポート紹介（4グループ） -->
+  <section class="py-14 sm:py-20 bg-white border-b border-warm-200">
+    <div class="max-w-6xl mx-auto px-4">
+      <div class="text-center max-w-2xl mx-auto mb-10">
+        <span class="text-xs sm:text-sm font-bold text-ashista-600 tracking-wider">SERVICES</span>
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900 mt-1 mb-3 text-balance">
+          こんなお手伝いができます
+        </h2>
+        <p class="text-base text-warm-700">
+          買い物・病院付き添い・家事などの日常生活サポートを中心に、約55項目以上に対応しています。
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {TROUBLE_GROUPS.map((group) => (
+          <a
+            href={group.href}
+            class="group flex flex-col bg-warm-50 hover:bg-ashista-50/70 rounded-3xl border border-warm-200 hover:border-ashista-300 overflow-hidden shadow-sm hover:shadow-md transition-all"
+          >
+            <div class="grid grid-cols-1 sm:grid-cols-12 h-full">
+              <div class="sm:col-span-5 h-48 sm:h-full overflow-hidden bg-warm-200">
+                <img
+                  src={group.image}
+                  alt={group.title}
+                  class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  loading="lazy"
+                />
+              </div>
+              <div class="sm:col-span-7 p-6 flex flex-col justify-between">
+                <div>
+                  <div class="flex items-center gap-2 mb-2">
+                    <span class="text-xs font-extrabold text-ashista-600 tabular-nums">
+                      {group.number}.
+                    </span>
+                    <span class="text-xs font-bold text-ashista-700">{group.subtitle}</span>
+                  </div>
+                  <h3 class="text-xl font-extrabold text-warm-900 mb-2 group-hover:text-ashista-700 transition-colors">
+                    {group.title}
+                  </h3>
+                  <p class="text-sm text-warm-700 leading-relaxed mb-3">
+                    {group.description}
+                  </p>
+                  <ul class="space-y-1 text-xs sm:text-sm text-warm-800">
+                    {group.examples.map((ex) => (
+                      <li class="flex items-start gap-1.5">
+                        <span class="text-ashista-500 font-bold">•</span>
+                        <span>{ex}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <div class="mt-4 pt-3 border-t border-warm-200 text-sm font-bold text-ashista-600 flex items-center justify-between">
+                  <span>詳しい依頼内容を見る</span>
+                  <span aria-hidden="true">→</span>
+                </div>
+              </div>
+            </div>
+          </a>
+        ))}
+      </div>
+
+      <div class="text-center mt-8">
+        <a
+          href="/services/"
+          class="inline-flex items-center gap-2 px-7 py-4 rounded-2xl bg-warm-900 hover:bg-warm-800 text-white font-bold text-base shadow-sm transition-colors"
+        >
+          <span>依頼一覧（約55項目）をすべて見る</span>
+          <span aria-hidden="true">→</span>
         </a>
       </div>
     </div>
