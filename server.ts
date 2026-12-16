@@ -13467,6 +13467,7 @@ app.get('/api/inbox/summary', requireAuth, async (req, res) => {
     );
 
     let emailUnread = 0;
+    const emailUnreadCandidates: Array<{ id: string; is_read: boolean | null }> = [];
     let latestEmailUnread: {
       id: string;
       fromEmail: string;
@@ -13478,6 +13479,10 @@ app.get('/api/inbox/summary', requireAuth, async (req, res) => {
       for (const em of emailRes.data as any[]) {
         if (em.is_read !== true) {
           emailUnread += 1;
+          emailUnreadCandidates.push({
+            id: String(em.id),
+            is_read: typeof em.is_read === 'boolean' ? em.is_read : null,
+          });
           if (!latestEmailUnread) {
             latestEmailUnread = {
               id: String(em.id),
@@ -13503,6 +13508,7 @@ app.get('/api/inbox/summary', requireAuth, async (req, res) => {
       lineUnread,
       lineAwaitingReply,
       emailUnread,
+      emailUnreadCandidates,
       formsTotal,
       formsReceived,
       totalUnreadCount,

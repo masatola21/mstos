@@ -3,6 +3,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { UnifiedNavbar, UnifiedNavTab } from './components/UnifiedNavbar';
 import { AppShell } from './components/layout/AppShell';
 import type { InboxAlertSummary } from './components/layout/AppHeader';
+import { loadLocalReadEmailIds, resolveEmailUnreadCountFromSummary } from './utils/inboxReadState';
 import { useVisiblePolling } from './hooks/useInboxRealtime';
 const Dashboard = React.lazy(() => tabLoaders.Dashboard().then((m) => ({ default: m.Dashboard })));
 const TableManager = React.lazy(() => tabLoaders.TableManager().then((m) => ({ default: m.TableManager })));
@@ -442,13 +443,17 @@ function AppContent() {
       const res = await fetch('/api/inbox/summary', { headers });
       if (!res.ok) return;
       const data = await res.json();
+      const lineUnread = Number(data.lineUnread || 0);
+      const lineAwaitingReply = Number(data.lineAwaitingReply || 0);
+      const emailUnread = resolveEmailUnreadCountFromSummary(data, loadLocalReadEmailIds());
+      const formsReceived = Number(data.formsReceived || 0);
       const next: InboxAlertSummary = {
-        lineUnread: Number(data.lineUnread || 0),
-        lineAwaitingReply: Number(data.lineAwaitingReply || 0),
-        emailUnread: Number(data.emailUnread || 0),
-        formsReceived: Number(data.formsReceived || 0),
-        totalUnreadCount: Number(data.totalUnreadCount ?? (Number(data.lineUnread || 0) + Number(data.emailUnread || 0))),
-        totalAttentionCount: Number(data.totalAttentionCount || 0),
+        lineUnread,
+        lineAwaitingReply,
+        emailUnread,
+        formsReceived,
+        totalUnreadCount: lineUnread + emailUnread,
+        totalAttentionCount: lineAwaitingReply + emailUnread + formsReceived,
       };
       setInboxAlertSummary((prev) =>
         prev.lineUnread === next.lineUnread &&

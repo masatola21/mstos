@@ -35,7 +35,11 @@ import { useSendDrawer } from '../../context/SendDrawerContext';
 import { useInboxRealtime, useVisiblePolling } from '../../hooks/useInboxRealtime';
 import { MeetingSessionView } from '../meeting/MeetingSessionView';
 import { LinkifiedText } from '../common/LinkifiedText';
-import { countUnreadEmails, loadLocalReadEmailIds } from '../../utils/inboxReadState';
+import {
+  countUnreadEmails,
+  loadLocalReadEmailIds,
+  resolveEmailUnreadCountFromSummary,
+} from '../../utils/inboxReadState';
 import {
   buildEntityFilterOptions,
   matchesEntityFilter,
@@ -253,8 +257,8 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
           if (typeof summaryData.lineUnread === 'number' && summaryData.lineUnread > lineUnreadCount) {
             lineUnreadCount = summaryData.lineUnread;
           }
-          if (typeof summaryData.emailUnread === 'number') {
-            summaryEmailUnread = summaryData.emailUnread;
+          if (typeof summaryData.emailUnread === 'number' || Array.isArray(summaryData.emailUnreadCandidates)) {
+            summaryEmailUnread = resolveEmailUnreadCountFromSummary(summaryData, loadLocalReadEmailIds());
           }
           if (typeof summaryData.formsTotal === 'number' && summaryData.formsTotal > formsTotal) {
             formsTotal = summaryData.formsTotal;

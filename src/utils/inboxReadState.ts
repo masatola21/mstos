@@ -361,3 +361,17 @@ export function getInboxUnreadBadgeCount(summary?: {
   return lineUnread + emailUnread;
 }
 
+export function resolveEmailUnreadCountFromSummary(
+  summaryData: {
+    emailUnread?: number | null;
+    emailUnreadCandidates?: Array<{ id: string; is_read?: boolean | null }> | null;
+  } | null | undefined,
+  localReadIds: ReadonlySet<string>,
+): number {
+  if (!summaryData) return 0;
+  if (Array.isArray(summaryData.emailUnreadCandidates)) {
+    return countUnreadEmails(summaryData.emailUnreadCandidates, localReadIds);
+  }
+  return Math.max(0, Number(summaryData.emailUnread || 0));
+}
+
