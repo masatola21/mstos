@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
 import { parseIcalendar } from './server/icalParser.js';
 import { createMuseApiRouter } from './server/museApiRouter.js';
+import { createAshistaApiRouter, createAshistaWebhookRouter } from './server/ashistaRouter.js';
 import {
   EMAIL_ATTACHMENTS_BUCKET,
   downloadResendAttachmentBytes,
@@ -4564,6 +4565,14 @@ app.post('/api/line/webhook', express.raw({ type: 'application/json', limit: '1m
   }
 });
 
+// アシスタ大垣専用 LINE Webhook（MST本体LINEと完全分離・express.json前にマウントして生Buffer検証）
+app.use(
+  createAshistaWebhookRouter({
+    supabase: lineSupabase,
+    resolveSystemOwnerId,
+  }),
+);
+
 
 app.get('/api/line/account', async (req, res) => {
   if (!lineSupabase) return res.status(503).json({ error: 'LINE連携サーバーのSupabase設定がありません。' });
@@ -5082,6 +5091,14 @@ app.use(
       if (!lineSupabase || !contactId) return;
       await enqueueScenariosForContact(contactId, 'contract_signed', ownerId || undefined);
     },
+  }),
+);
+app.use(
+  createAshistaApiRouter({
+    supabase: lineSupabase,
+    requireAuth,
+    resolveSystemOwnerId,
+    isSafePublicHttpsUrl,
   }),
 );
 

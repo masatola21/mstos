@@ -18,6 +18,9 @@ export const tabLoaders = {
   IntegratedCalendarWorkspace: () => import('../components/calendar/IntegratedCalendarWorkspace'),
   UnifiedInboxView: () => import('../components/inbox/UnifiedInboxView'),
   MuseIntegrationView: () => import('../components/muse/MuseIntegrationView'),
+  AshistaBlogManagerView: () => import('../components/ashista/AshistaBlogManagerView'),
+  AshistaLineManagerView: () => import('../components/ashista/AshistaLineManagerView'),
+  AshistaInquiriesView: () => import('../components/ashista/AshistaInquiriesView'),
 };
 
 const TAB_TO_LOADER: Record<string, () => Promise<unknown>> = {
@@ -49,6 +52,9 @@ const TAB_TO_LOADER: Record<string, () => Promise<unknown>> = {
   ai_projects: tabLoaders.TasksView,
   automations: tabLoaders.AutomationView,
   muse_integration: tabLoaders.MuseIntegrationView,
+  ashista_blog: tabLoaders.AshistaBlogManagerView,
+  ashista_line: tabLoaders.AshistaLineManagerView,
+  ashista_inquiries: tabLoaders.AshistaInquiriesView,
 };
 
 const preloadedTabs = new Set<string>();

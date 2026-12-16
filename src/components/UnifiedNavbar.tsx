@@ -50,7 +50,11 @@ export type UnifiedNavTab =
   | 'ai_tasks'
   | 'ai_approvals'
   | 'ai_knowledge'
-  | 'muse_integration';
+  | 'muse_integration'
+  // アシスタ大垣 OS（MST本体と完全分離）
+  | 'ashista_blog'
+  | 'ashista_line'
+  | 'ashista_inquiries';
 
 export type NavSection = 'mst' | 'matrix' | 'ai_president';
 

@@ -11,5 +11,6 @@ export const getPageAssistantProfile = (pageId: string): PageAssistantProfile =>
   if (['invoices', 'contracts', 'customer_invoices', 'customer_contracts'].includes(pageId)) return { label: '契約・請求管理', mode: 'billing_operations' };
   if (pageId === 'customer_operations' || ['contacts', 'companies', 'leads', 'deals', 'customers', 'prospects', 'deal_invitations'].includes(pageId)) return { label: '営業・顧客管理', mode: 'sales_operations' };
   if (pageId === 'ai_projects' || pageId === 'ai_tasks' || pageId === 'automations' || pageId === 'muse_integration') return { label: 'プロジェクト・業務改善', mode: 'operations_management' };
+  if (pageId === 'ashista_blog' || pageId === 'ashista_line' || pageId === 'ashista_inquiries') return { label: 'アシスタ大垣 運営', mode: 'operations_management' };
   return { label: '経営OS全体', mode: 'president' };
 };

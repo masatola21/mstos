@@ -4,9 +4,22 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { buildReadableArticleSlug } from '../src/utils/articleSlug.js';
 import { syncArticleKeywordsPayload, splitKeywordList } from '../src/utils/articleSeoPolicy.js';
 import { resolveArticleRelatedServicePayload } from '../src/utils/articleRelatedService.js';
+import {
+  ASHISTA_ARTICLE_CATEGORIES,
+  ASHISTA_ARTICLE_RECORD_TYPE,
+  ASHISTA_BUSINESS_RULES,
+  ASHISTA_SITE_URL,
+  getAshistaLineSettings,
+  listAshistaArticles,
+  listAshistaInquiries,
+  saveAndDeployAshistaRichMenu,
+  saveAshistaLineAutoReplySettings,
+  upsertAshistaArticle,
+} from './ashistaService.js';
 
 export type MuseActionType =
   | 'article_publish'
+  | 'ashista_article_publish'
   | 'knowledge_create'
   | 'knowledge_update'
   | 'task_upsert'
@@ -716,6 +729,13 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         { method: 'POST', path: '/api/muse/knowledge', description: 'ナレッジ提案・登録・下書き→承認→実行（書き込み用キー）' },
         { method: 'POST', path: '/api/muse/drafts/article', description: '公式HP記事の下書き作成＆公開承認リクエスト起票（書き込み用キー）' },
         { method: 'GET', path: '/api/muse/articles', description: '登録済み記事一覧（下書き・公開）の取得（読み取り用キー）' },
+        { method: 'GET', path: '/api/muse/ashista/summary', description: 'アシスタ大垣の事業ルール・ブログ・LINE・問い合わせサマリー取得（読み取り用キー）' },
+        { method: 'GET', path: '/api/muse/ashista/articles', description: 'アシスタブログ記事一覧の取得（読み取り用キー）' },
+        { method: 'POST', path: '/api/muse/ashista/drafts/article', description: 'アシスタブログ下書き作成＆公開承認リクエスト起票（書き込み用キー）' },
+        { method: 'GET', path: '/api/muse/ashista/line', description: 'アシスタ公式LINE（@436zbvpf）のリッチメニュー・自動返信ルール取得（読み取り用キー）' },
+        { method: 'PUT', path: '/api/muse/ashista/line/auto-reply', description: 'アシスタ公式LINEの挨拶・時間外・キーワード自動返信ルール更新（書き込み用キー）' },
+        { method: 'POST', path: '/api/muse/ashista/line/rich-menu', description: 'アシスタ公式LINEの4枠リッチメニュー更新・反映（書き込み用キー）' },
+        { method: 'GET', path: '/api/muse/ashista/inquiries', description: 'アシスタ問い合わせ・応募一覧の取得（読み取り用キー）' },
       ],
     });
   });
@@ -1534,6 +1554,43 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
           publishedUrl: published.publishedUrl,
           deployTriggered: published.deployTriggered,
         };
+      } else if (actionType === 'ashista_article_publish' && payload.articleId) {
+        const { data: existingAshista } = await db
+          .from('mst_ai_acquisition_records')
+          .select('id, title, payload')
+          .eq('user_id', userId)
+          .eq('record_type', ASHISTA_ARTICLE_RECORD_TYPE)
+          .eq('id', String(payload.articleId))
+          .maybeSingle();
+        if (!existingAshista) {
+          throw new Error('公開対象のアシスタ記事が見つかりません。');
+        }
+        const ap = existingAshista.payload && typeof existingAshista.payload === 'object' ? existingAshista.payload : {};
+        const published = await upsertAshistaArticle({
+          db,
+          ownerId: userId,
+          input: {
+            id: existingAshista.id,
+            title: existingAshista.title,
+            slug: ap.slug,
+            category: ap.category,
+            keyword: ap.keyword,
+            keywords: ap.keywords,
+            description: ap.metaDescription || ap.description,
+            bodyHtml: ap.bodyHtml || ap.body || ap.content,
+            eyecatchImage: ap.eyecatchImage || ap.thumbnailUrl,
+            videoUrl: ap.videoUrl,
+            status: '公開',
+          },
+          isSafeHttpsChecker: safeHttpsChecker,
+          env,
+          triggerDeployOnPublish: true,
+        });
+        resultExtra = {
+          articleId: published.article.id,
+          publishedUrl: published.article.publishedUrl,
+          deployTriggered: Boolean(published.deploy?.triggered),
+        };
       } else if ((actionType === 'knowledge_create' || actionType === 'knowledge_update') && payload.knowledgeDraft) {
         const kd = payload.knowledgeDraft;
         const kid = String(kd.id || payload.knowledgeId || `muse-know-${nowMs}`);
@@ -2285,6 +2342,297 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
 
   router.post('/api/muse/test', handleConnectionTest);
   router.get('/api/muse/test', handleConnectionTest);
+
+  // =========================================================================
+  // 13b. Ashista Ogaki Dedicated Muse Endpoints (Strictly isolated from MST data)
+  // =========================================================================
+
+  router.get('/api/muse/ashista/summary', requireMuseAuth('read'), async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
+    try {
+      const requestedOwnerId =
+        typeof req.query.ownerId === 'string'
+          ? req.query.ownerId
+          : (req as any).museResolvedOwnerId || undefined;
+      const ownerId = await resolveOwnerId(requestedOwnerId);
+      if (!ownerId) return res.status(404).json({ success: false, error: '対象オーナーが見つかりません。' });
+
+      const [articles, lineSettings, inquiries] = await Promise.all([
+        listAshistaArticles(db, ownerId),
+        getAshistaLineSettings(db, ownerId),
+        listAshistaInquiries(db, ownerId).catch(() => []),
+      ]);
+
+      return res.json({
+        success: true,
+        generatedAt: new Date().toISOString(),
+        brand: ASHISTA_BUSINESS_RULES,
+        siteUrl: ASHISTA_SITE_URL,
+        blog: {
+          total: articles.length,
+          publishedCount: articles.filter((a) => a.status === '公開').length,
+          draftCount: articles.filter((a) => a.status !== '公開').length,
+          categories: ASHISTA_ARTICLE_CATEGORIES,
+          recentArticles: articles.slice(0, 15).map((a) => ({
+            id: a.id,
+            title: a.title,
+            slug: a.slug,
+            category: a.category,
+            status: a.status,
+            publishedAt: a.publishedAt,
+            publishedUrl: a.publishedUrl,
+          })),
+        },
+        line: {
+          lineId: ASHISTA_BUSINESS_RULES.lineId,
+          richMenuId: lineSettings.richMenuId,
+          greetingEnabled: lineSettings.greetingEnabled,
+          afterHoursEnabled: lineSettings.afterHoursEnabled,
+          keywordRulesCount: lineSettings.keywordRules.length,
+        },
+        inquiries: {
+          total: inquiries.length,
+          newCount: inquiries.filter((i) => i.status === 'new').length,
+          inProgressCount: inquiries.filter((i) => i.status === 'in_progress').length,
+          doneCount: inquiries.filter((i) => i.status === 'done').length,
+        },
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'アシスタサマリーの取得に失敗しました。' });
+    }
+  });
+
+  router.get('/api/muse/ashista/articles', requireMuseAuth('read'), async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
+    try {
+      const requestedOwnerId =
+        typeof req.query.ownerId === 'string'
+          ? req.query.ownerId
+          : (req as any).museResolvedOwnerId || undefined;
+      const ownerId = await resolveOwnerId(requestedOwnerId);
+      if (!ownerId) return res.status(404).json({ success: false, error: '対象オーナーが見つかりません。' });
+      const items = await listAshistaArticles(db, ownerId);
+      return res.json({ success: true, count: items.length, items });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'アシスタ記事一覧の取得に失敗しました。' });
+    }
+  });
+
+  async function handleCreateAshistaArticleDraft(req: express.Request, res: express.Response) {
+    const db = getDb();
+    if (!db) return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
+    try {
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const title = String(body.title || body.articleTitle || '').trim();
+      const rawBody = String(body.bodyHtml || body.body || body.content || body.html || '').trim();
+      if (!title || !rawBody) {
+        return res.status(400).json({ success: false, error: 'title と bodyHtml（または body / content）は必須です。' });
+      }
+      const requestedOwnerId =
+        typeof body.ownerId === 'string'
+          ? body.ownerId
+          : (req as any).museResolvedOwnerId || undefined;
+      const ownerId = await resolveOwnerId(requestedOwnerId);
+      if (!ownerId) return res.status(404).json({ success: false, error: '対象オーナーが見つかりません。' });
+
+      const articleId = String(body.id || `ashista-muse-${Date.now()}-${randomUUID().slice(0, 6)}`).trim();
+      const result = await upsertAshistaArticle({
+        db,
+        ownerId,
+        input: {
+          id: articleId,
+          title,
+          slug: body.slug,
+          category: body.category || ASHISTA_ARTICLE_CATEGORIES[0],
+          keyword: body.keyword,
+          keywords: body.keywords,
+          description: body.description || body.metaDescription || body.excerpt || '',
+          bodyHtml: rawBody,
+          eyecatchImage: body.eyecatchImage || body.thumbnailUrl || '',
+          videoUrl: body.videoUrl || '',
+          status: '下書き',
+        },
+        isSafeHttpsChecker: safeHttpsChecker,
+        env,
+        triggerDeployOnPublish: false,
+      });
+
+      const approvalId = `muse-appr-ashista-${Date.now()}-${randomUUID().slice(0, 6)}`;
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const approvalPayload = {
+        id: approvalId,
+        source: 'muse',
+        brand: 'ashista',
+        actionType: 'ashista_article_publish' as MuseActionType,
+        articleId: result.article.id,
+        taskTitle: `アシスタブログ下書き: ${result.article.title}`,
+        actionTitle: `アシスタブログ公開承認: ${result.article.title}`,
+        reason: String(body.reason || 'Museからアシスタ大垣ブログ記事の下書きが作成されました。承認すると公開＆Cloudflareビルドが実行されます。'),
+        status: 'pending',
+        requestedBy: String(body.requestedBy || 'Muse AI'),
+        sourceAutomationId: 'muse_api',
+        createdAt: nowMs,
+        reviewArtifact: {
+          title: result.article.title,
+          category: 'deliverable',
+          content: result.article.bodyHtml,
+          tags: result.article.keywords,
+          createdAt: nowMs,
+        },
+        draftSummary: {
+          articleId: result.article.id,
+          slug: result.article.slug,
+          category: result.article.category,
+          keyword: result.article.keyword,
+          metaDescription: result.article.description,
+          previewUrl: result.article.publishedUrl,
+        },
+      };
+
+      await db.from('mst_ai_approvals').upsert(
+        {
+          user_id: ownerId,
+          id: approvalId,
+          task_id: null,
+          status: 'pending',
+          action_title: approvalPayload.actionTitle,
+          requested_by: approvalPayload.requestedBy,
+          source_automation_id: 'muse_api',
+          created_at: nowIso,
+          payload: approvalPayload,
+        },
+        { onConflict: 'user_id,id' },
+      );
+
+      await appendActivityLog(db, ownerId, {
+        actionType: 'approval_requested',
+        actor: 'Muse API',
+        summary: `Museからアシスタ記事下書き「${result.article.title}」を受信しました`,
+        details: `slug: ${result.article.slug}`,
+      });
+
+      return res.status(201).json({
+        success: true,
+        article: result.article,
+        approvalId,
+        approvalStatus: 'pending',
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'アシスタ記事下書きの作成に失敗しました。' });
+    }
+  }
+
+  router.post('/api/muse/ashista/drafts/article', requireMuseAuth('write'), handleCreateAshistaArticleDraft);
+  router.post('/api/muse/ashista/articles', requireMuseAuth('write'), handleCreateAshistaArticleDraft);
+
+  router.get('/api/muse/ashista/line', requireMuseAuth('read'), async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
+    try {
+      const requestedOwnerId =
+        typeof req.query.ownerId === 'string'
+          ? req.query.ownerId
+          : (req as any).museResolvedOwnerId || undefined;
+      const ownerId = await resolveOwnerId(requestedOwnerId);
+      if (!ownerId) return res.status(404).json({ success: false, error: '対象オーナーが見つかりません。' });
+      const settings = await getAshistaLineSettings(db, ownerId);
+      return res.json({
+        success: true,
+        lineId: ASHISTA_BUSINESS_RULES.lineId,
+        businessRules: ASHISTA_BUSINESS_RULES,
+        settings,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'アシスタLINE設定の取得に失敗しました。' });
+    }
+  });
+
+  router.put('/api/muse/ashista/line/auto-reply', requireMuseAuth('write'), async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
+    try {
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const requestedOwnerId =
+        typeof body.ownerId === 'string'
+          ? body.ownerId
+          : (req as any).museResolvedOwnerId || undefined;
+      const ownerId = await resolveOwnerId(requestedOwnerId);
+      if (!ownerId) return res.status(404).json({ success: false, error: '対象オーナーが見つかりません。' });
+
+      const settings = await saveAshistaLineAutoReplySettings(db, ownerId, {
+        greetingEnabled: body.greetingEnabled,
+        greetingMessage: body.greetingMessage,
+        afterHoursEnabled: body.afterHoursEnabled,
+        afterHoursMessage: body.afterHoursMessage,
+        keywordRules: body.keywordRules,
+      });
+      await appendActivityLog(db, ownerId, {
+        actionType: 'task_updated',
+        actor: 'Muse API',
+        summary: 'Muse連携によりアシスタ公式LINE自動返信ルールを更新しました',
+      });
+      return res.json({ success: true, settings });
+    } catch (err: any) {
+      return res.status(400).json({ success: false, error: err?.message || 'アシスタLINE自動返信の更新に失敗しました。' });
+    }
+  });
+
+  router.post('/api/muse/ashista/line/rich-menu', requireMuseAuth('write'), async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
+    try {
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const requestedOwnerId =
+        typeof body.ownerId === 'string'
+          ? body.ownerId
+          : (req as any).museResolvedOwnerId || undefined;
+      const ownerId = await resolveOwnerId(requestedOwnerId);
+      if (!ownerId) return res.status(404).json({ success: false, error: '対象オーナーが見つかりません。' });
+
+      const accessToken = String(env.ASHISTA_LINE_CHANNEL_ACCESS_TOKEN || '').trim();
+      const result = await saveAndDeployAshistaRichMenu({
+        db,
+        ownerId,
+        accessToken,
+        title: String(body.title || ''),
+        chatBarText: String(body.chatBarText || ''),
+        actions: Array.isArray(body.actions) ? body.actions : [],
+        imageBase64: typeof body.imageBase64 === 'string' ? body.imageBase64 : '',
+        imageMimeType:
+          body.imageMimeType === 'image/jpeg'
+            ? 'image/jpeg'
+            : body.imageMimeType === 'image/png'
+              ? 'image/png'
+              : '',
+        deployToLineApi: body.deployToLineApi !== false,
+      });
+      return res.json({ success: true, ...result });
+    } catch (err: any) {
+      return res.status(400).json({ success: false, error: err?.message || 'アシスタリッチメニュー更新に失敗しました。' });
+    }
+  });
+
+  router.get('/api/muse/ashista/inquiries', requireMuseAuth('read'), async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
+    try {
+      const requestedOwnerId =
+        typeof req.query.ownerId === 'string'
+          ? req.query.ownerId
+          : (req as any).museResolvedOwnerId || undefined;
+      const ownerId = await resolveOwnerId(requestedOwnerId);
+      if (!ownerId) return res.status(404).json({ success: false, error: '対象オーナーが見つかりません。' });
+      const kind = typeof req.query.kind === 'string' ? req.query.kind : undefined;
+      const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+      const inquiries = await listAshistaInquiries(db, ownerId, { kind, status });
+      return res.json({ success: true, count: inquiries.length, inquiries });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'アシスタ問い合わせ一覧の取得に失敗しました。' });
+    }
+  });
 
   // 14. Explicit JSON 404 for unknown /api/muse/* routes so they never fall through to SPA HTML
   router.use('/api/muse', (_req, res) => {

@@ -1,12 +1,13 @@
 ---
 import Layout from '../../layouts/Layout.astro';
 import CtaBanner from '../../components/CtaBanner.astro';
-import { BLOG_POSTS, type BlogPost } from '../../data/blogPosts';
+import { getAllBlogPosts, toAbsoluteImageUrl, type BlogPost } from '../../data/blogPosts';
 import { parseVideoEmbed } from '../../lib/videoEmbed';
 import { SITE } from '../../data/site';
 
-export function getStaticPaths() {
-  return BLOG_POSTS.map((post) => ({
+export async function getStaticPaths() {
+  const posts = await getAllBlogPosts();
+  return posts.map((post) => ({
     params: { slug: post.slug },
     props: { post },
   }));
@@ -21,6 +22,8 @@ const videoEmbed = post.videoUrl ? parseVideoEmbed(post.videoUrl) : null;
 const isSpecificYoutubeVideo =
   videoEmbed?.provider === 'youtube' && videoEmbed.embedUrl.includes('/embed/');
 
+const absoluteEyecatchUrl = toAbsoluteImageUrl(post.eyecatchImage, SITE.url);
+
 const articleSchema = {
   '@context': 'https://schema.org',
   '@type': 'Article',
@@ -28,7 +31,7 @@ const articleSchema = {
   description: post.description,
   datePublished: post.publishedAt,
   dateModified: post.updatedAt || post.publishedAt,
-  image: `${SITE.url}${post.eyecatchImage}`,
+  image: absoluteEyecatchUrl,
   author: {
     '@type': 'Organization',
     name: SITE.name,
@@ -45,7 +48,7 @@ const articleSchema = {
   description={post.description}
   keywords={post.keywords.join(',')}
   ogType="article"
-  ogImage={`${SITE.url}${post.eyecatchImage}`}
+  ogImage={absoluteEyecatchUrl}
   breadcrumbs={[
     { name: 'トップ', url: '/' },
     { name: 'お役立ち情報', url: '/blog/' },

@@ -18,6 +18,7 @@ import { useAuth } from '../../context/AuthContext';
 import { UnifiedNavTab } from '../UnifiedNavbar';
 import { preloadTabChunk } from '../../utils/tabPreloader';
 import { getInboxUnreadBadgeCount } from '../../utils/inboxReadState';
+import type { WorkspaceMode } from '../../utils/workspaceRoutePersistence';
 
 export interface InboxAlertSummary {
   lineUnread: number;
@@ -31,6 +32,7 @@ export interface InboxAlertSummary {
 interface AppHeaderProps {
   currentTab: UnifiedNavTab;
   onSelectTab: (tab: UnifiedNavTab) => void;
+  workspaceMode: WorkspaceMode;
   onOpenMobileSidebar: () => void;
   pendingApprovalsCount: number;
   inboxAlertSummary?: InboxAlertSummary;
@@ -49,6 +51,7 @@ interface AppHeaderProps {
 export const AppHeader: React.FC<AppHeaderProps> = ({
   currentTab,
   onSelectTab,
+  workspaceMode,
   onOpenMobileSidebar,
   pendingApprovalsCount,
   inboxAlertSummary,
@@ -120,6 +123,12 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         return { category: '管理・その他', page: 'AI自動化ルール' };
       case 'custom_lists':
         return { category: '管理・その他', page: '配信対象セグメント' };
+      case 'ashista_blog':
+        return { category: 'アシスタ大垣 OS', page: 'アシスタブログ管理' };
+      case 'ashista_line':
+        return { category: 'アシスタ大垣 OS', page: 'アシスタ公式LINE（リッチメニュー・自動返信）' };
+      case 'ashista_inquiries':
+        return { category: 'アシスタ大垣 OS', page: 'アシスタ問い合わせ・応募一覧' };
       default:
         return { category: 'MST AI経営OS', page: '営業Dashboard' };
     }
@@ -148,34 +157,38 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         </div>
       </div>
 
-      {/* Center: Global Search Bar */}
-      <div className="hidden md:flex items-center flex-1 max-w-md mx-6">
-        <button
-          type="button"
-          onClick={onOpenGlobalSearch}
-          className="relative w-full text-left pl-9 pr-14 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-400 hover:bg-white hover:border-purple-400 focus:outline-none focus:border-purple-500 transition-colors cursor-pointer truncate"
-          aria-label="全体検索・画面移動を開く"
-        >
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-          <span className="truncate block">全体検索・移動（顧客、商談、書類、タスク...）</span>
-          <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px] font-semibold text-slate-400 bg-white border border-slate-200 rounded shadow-2xs">
-            ⌘K
-          </kbd>
-        </button>
-      </div>
+      {/* Center: Global Search Bar (MST mode only) */}
+      {workspaceMode === 'mst' && (
+        <div className="hidden md:flex items-center flex-1 max-w-md mx-6">
+          <button
+            type="button"
+            onClick={onOpenGlobalSearch}
+            className="relative w-full text-left pl-9 pr-14 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-400 hover:bg-white hover:border-purple-400 focus:outline-none focus:border-purple-500 transition-colors cursor-pointer truncate"
+            aria-label="全体検索・画面移動を開く"
+          >
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <span className="truncate block">全体検索・移動（顧客、商談、書類、タスク...）</span>
+            <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px] font-semibold text-slate-400 bg-white border border-slate-200 rounded shadow-2xs">
+              ⌘K
+            </kbd>
+          </button>
+        </div>
+      )}
 
       {/* Right Controls */}
       <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-        {/* Mobile Search Button */}
-        <button
-          type="button"
-          onClick={onOpenGlobalSearch}
-          className="md:hidden p-1.5 rounded-lg bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 transition-colors cursor-pointer"
-          title="全体検索・画面移動"
-          aria-label="全体検索・画面移動"
-        >
-          <Search className="w-4 h-4" />
-        </button>
+        {workspaceMode === 'mst' && (
+          <>
+            {/* Mobile Search Button */}
+            <button
+              type="button"
+              onClick={onOpenGlobalSearch}
+              className="md:hidden p-1.5 rounded-lg bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 transition-colors cursor-pointer"
+              title="全体検索・画面移動"
+              aria-label="全体検索・画面移動"
+            >
+              <Search className="w-4 h-4" />
+            </button>
         {/* Quick Inbox Jump */}
         <button
           type="button"
@@ -259,6 +272,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           <Calendar className="w-3.5 h-3.5 text-indigo-500" />
           <span className="hidden sm:inline">予定カレンダー</span>
         </button>
+          </>
+        )}
 
         {/* Cloud Sync Status Indicator */}
         <div className="hidden sm:flex items-center gap-1 text-[11px] px-2 py-1 rounded bg-slate-50 border border-slate-200">
@@ -304,8 +319,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           )}
         </div>
 
-        {/* Approvals / Notifications Alert */}
-        {pendingApprovalsCount > 0 && (
+        {/* Approvals / Notifications Alert (MST mode only) */}
+        {workspaceMode === 'mst' && pendingApprovalsCount > 0 && (
           <button
             type="button"
             onClick={() => onSelectTab('ai_tasks')}
@@ -317,16 +332,18 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           </button>
         )}
 
-        {/* Page AI Quick Assistant Button */}
-        <button
-          type="button"
-          onClick={onOpenQuickAiDrawer}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-purple-600 hover:bg-purple-700 text-white shadow-xs transition-colors cursor-pointer"
-          title="この画面についてAIに相談・タスク依頼"
-        >
-          <span className="text-sm">{pageAssistantEmoji}</span>
-          <span className="hidden md:inline">AIに相談</span>
-        </button>
+        {/* Page AI Quick Assistant Button (MST mode only) */}
+        {workspaceMode === 'mst' && (
+          <button
+            type="button"
+            onClick={onOpenQuickAiDrawer}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-purple-600 hover:bg-purple-700 text-white shadow-xs transition-colors cursor-pointer"
+            title="この画面についてAIに相談・タスク依頼"
+          >
+            <span className="text-sm">{pageAssistantEmoji}</span>
+            <span className="hidden md:inline">AIに相談</span>
+          </button>
+        )}
 
         {/* User Profile / Logout */}
         <div className="flex items-center gap-1 pl-1 border-l border-slate-200">

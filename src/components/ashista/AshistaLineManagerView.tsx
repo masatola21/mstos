@@ -1,0 +1,659 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Copy,
+  ExternalLink,
+  Image as ImageIcon,
+  MessageSquareText,
+  Plus,
+  RefreshCw,
+  Save,
+  Trash2,
+} from 'lucide-react';
+import { getAuthHeaders } from '../../lib/supabaseClient';
+import {
+  getRichMenuCellStylePercent,
+  getRichMenuLayoutAreas,
+  type RichMenuActionItem,
+} from '../../utils/lineRichMenuLayouts';
+
+interface KeywordRule {
+  id: string;
+  keywords: string[];
+  matchType: 'contains' | 'exact';
+  replyMessage: string;
+  enabled: boolean;
+}
+
+interface AshistaLineSettings {
+  botUserId: string | null;
+  richMenuId: string | null;
+  richMenuConfig: {
+    title: string;
+    chatBarText: string;
+    layout: 'grid-2x2';
+    actions: RichMenuActionItem[];
+  };
+  greetingEnabled: boolean;
+  greetingMessage: string;
+  afterHoursEnabled: boolean;
+  afterHoursMessage: string;
+  keywordRules: KeywordRule[];
+  updatedAt: string | null;
+}
+
+interface AshistaLineStatusResponse {
+  lineId: string;
+  lineUrl: string;
+  webhookPath: string;
+  secretConfigured: boolean;
+  tokenConfigured: boolean;
+  connected: boolean;
+  botProfile: { userId?: string; displayName?: string; basicId?: string } | null;
+  settings: AshistaLineSettings;
+}
+
+const GRID_2X2_BOUNDS = getRichMenuLayoutAreas('grid-2x2');
+
+export const AshistaLineManagerView: React.FC = () => {
+  const [statusData, setStatusData] = useState<AshistaLineStatusResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState<'rich_menu' | 'auto_reply'>('rich_menu');
+  const [savingAutoReply, setSavingAutoReply] = useState(false);
+  const [savingRichMenu, setSavingRichMenu] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  // Rich Menu Form
+  const [menuTitle, setMenuTitle] = useState('アシスタ大垣 公式メニュー');
+  const [chatBarText, setChatBarText] = useState('メニューを開く');
+  const [actions, setActions] = useState<RichMenuActionItem[]>([
+    { type: 'uri', label: '依頼一覧を見る', value: 'https://ashista.mstcorp.info/services/' },
+    { type: 'uri', label: '料金・支払方法', value: 'https://ashista.mstcorp.info/pricing/' },
+    { type: 'message', label: '利用相談・予約', value: '利用の相談をしたいです' },
+    { type: 'uri', label: 'お問い合わせ', value: 'https://ashista.mstcorp.info/contact/' },
+  ]);
+  const [imageBase64, setImageBase64] = useState('');
+  const [imageMimeType, setImageMimeType] = useState<'image/png' | 'image/jpeg' | ''>('');
+  const [imagePreviewUrl, setImagePreviewUrl] = useState('');
+
+  // Auto-reply Form
+  const [greetingEnabled, setGreetingEnabled] = useState(true);
+  const [greetingMessage, setGreetingMessage] = useState('');
+  const [afterHoursEnabled, setAfterHoursEnabled] = useState(true);
+  const [afterHoursMessage, setAfterHoursMessage] = useState('');
+  const [keywordRules, setKeywordRules] = useState<KeywordRule[]>([]);
+
+  const loadStatus = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/ashista/line/status', { headers });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      setStatusData(data);
+      const s: AshistaLineSettings | undefined = data.settings;
+      if (s) {
+        setMenuTitle(s.richMenuConfig?.title || 'アシスタ大垣 公式メニュー');
+        setChatBarText(s.richMenuConfig?.chatBarText || 'メニューを開く');
+        if (Array.isArray(s.richMenuConfig?.actions) && s.richMenuConfig.actions.length === 4) {
+          setActions(s.richMenuConfig.actions);
+        }
+        setGreetingEnabled(s.greetingEnabled);
+        setGreetingMessage(s.greetingMessage || '');
+        setAfterHoursEnabled(s.afterHoursEnabled);
+        setAfterHoursMessage(s.afterHoursMessage || '');
+        setKeywordRules(Array.isArray(s.keywordRules) ? s.keywordRules : []);
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'アシスタ公式LINE設定の読み込みに失敗しました。');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadStatus();
+  }, [loadStatus]);
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    window.setTimeout(() => setToastMsg(null), 4500);
+  };
+
+  const handleMenuImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 1024 * 1024) {
+      setErrorMsg('リッチメニュー画像は 1MB 以下の PNG または JPEG を選択してください。');
+      return;
+    }
+    const mime = file.type === 'image/jpeg' ? 'image/jpeg' : file.type === 'image/png' ? 'image/png' : '';
+    if (!mime) {
+      setErrorMsg('対応形式は PNG または JPEG のみです。');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      const base64 = result.split(',')[1] || '';
+      setImageBase64(base64);
+      setImageMimeType(mime);
+      setImagePreviewUrl(result);
+      setErrorMsg(null);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSaveRichMenu = async (deployToLineApi: boolean) => {
+    setSavingRichMenu(true);
+    setErrorMsg(null);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/ashista/line/rich-menu', {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: menuTitle,
+          chatBarText,
+          actions,
+          imageBase64,
+          imageMimeType,
+          deployToLineApi,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'リッチメニュー保存に失敗しました。');
+      showToast(
+        data.deployedToLine
+          ? `4枠リッチメニューをLINE公式アカウント（@436zbvpf）へ反映しました（ID: ${data.richMenuId}）。`
+          : data.warning || 'リッチメニュー設定を保存しました。',
+      );
+      await loadStatus();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'リッチメニュー保存に失敗しました。');
+    } finally {
+      setSavingRichMenu(false);
+    }
+  };
+
+  const handleSaveAutoReply = async () => {
+    setSavingAutoReply(true);
+    setErrorMsg(null);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/ashista/line/auto-reply', {
+        method: 'PUT',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          greetingEnabled,
+          greetingMessage,
+          afterHoursEnabled,
+          afterHoursMessage,
+          keywordRules,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || '自動返信ルールの保存に失敗しました。');
+      showToast('あいさつ・時間外・キーワード自動返信ルールを保存しました。');
+      await loadStatus();
+    } catch (err: any) {
+      setErrorMsg(err?.message || '自動返信ルールの保存に失敗しました。');
+    } finally {
+      setSavingAutoReply(false);
+    }
+  };
+
+  const handleAddKeywordRule = () => {
+    setKeywordRules((prev) => [
+      ...prev,
+      {
+        id: `rule-${Date.now()}`,
+        keywords: ['営業時間'],
+        matchType: 'contains',
+        replyMessage: 'アシスタ大垣の営業時間は平日 9:00〜18:00 です（お電話：090-6807-3419）。',
+        enabled: true,
+      },
+    ]);
+  };
+
+  const webhookFullUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/api/ashista/line/webhook`
+      : '/api/ashista/line/webhook';
+
+  return (
+    <div className="space-y-5">
+      {/* Header & Connection Status */}
+      <div className="bg-white border border-slate-200 rounded-xl px-5 py-4 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2 text-xs text-slate-500 font-medium">
+              <span>アシスタ大垣 OS</span>
+              <span>/</span>
+              <span className="text-emerald-700 font-semibold">公式LINE {statusData?.lineId || '@436zbvpf'}（MST本体CRM非接続）</span>
+            </div>
+            <h1 className="text-xl font-bold text-slate-900 mt-0.5">アシスタ公式LINE管理</h1>
+            <p className="text-xs text-slate-500 mt-1">
+              4枠リッチメニューと自動返信（友だち追加あいさつ・時間外応答・キーワード応答）を管理します。
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void loadStatus()}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>再読込</span>
+            </button>
+            <a
+              href={statusData?.lineUrl || 'https://line.me/R/ti/p/%40436zbvpf'}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#06C755] hover:bg-[#05b24c] text-white text-xs font-semibold whitespace-nowrap shrink-0"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>友だち追加リンク</span>
+            </a>
+          </div>
+        </div>
+
+        {/* Inline Status Summary */}
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-3 border-t border-slate-100 text-xs text-slate-600">
+          <span>
+            接続状態：
+            <strong className={statusData?.connected ? 'text-emerald-700' : 'text-amber-700'}>
+              {statusData?.connected ? '接続有効（環境変数設定済み）' : '環境変数未設定（設定値のみDB保存可）'}
+            </strong>
+          </span>
+          <span>
+            Channel Secret：
+            <strong>{statusData?.secretConfigured ? '設定済' : '未設定 (ASHISTA_LINE_CHANNEL_SECRET)'}</strong>
+          </span>
+          <span>
+            Access Token：
+            <strong>{statusData?.tokenConfigured ? '設定済' : '未設定 (ASHISTA_LINE_CHANNEL_ACCESS_TOKEN)'}</strong>
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              void navigator.clipboard?.writeText(webhookFullUrl);
+              showToast('Webhook URLをコピーしました。');
+            }}
+            className="inline-flex items-center gap-1 text-slate-700 hover:text-orange-700 font-medium cursor-pointer"
+          >
+            <Copy className="w-3 h-3" />
+            <span>Webhook: {webhookFullUrl}</span>
+          </button>
+        </div>
+      </div>
+
+      {errorMsg && (
+        <div className="flex items-center gap-2 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl px-4 py-3 text-xs font-medium">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+      {toastMsg && (
+        <div className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl px-4 py-3 text-xs font-medium">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{toastMsg}</span>
+        </div>
+      )}
+
+      {/* Sub Tabs */}
+      <div className="flex items-center gap-2 border-b border-slate-200">
+        <button
+          type="button"
+          onClick={() => setActiveTab('rich_menu')}
+          className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-colors cursor-pointer ${
+            activeTab === 'rich_menu'
+              ? 'border-orange-600 text-orange-700'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          4枠リッチメニュー設定
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('auto_reply')}
+          className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-colors cursor-pointer ${
+            activeTab === 'auto_reply'
+              ? 'border-orange-600 text-orange-700'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          自動返信ルール（あいさつ・時間外・キーワード）
+        </button>
+      </div>
+
+      {/* Tab 1: 4-slot Rich Menu */}
+      {activeTab === 'rich_menu' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* Left: Preview */}
+          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold text-slate-900">4分割（2×2）プレビュー</h2>
+              <span className="text-[11px] text-slate-500 tabular-nums">2500 × 1686 px</span>
+            </div>
+
+            <div className="relative w-full aspect-[2500/1686] rounded-lg overflow-hidden border border-slate-300 bg-slate-100">
+              {imagePreviewUrl ? (
+                <img src={imagePreviewUrl} alt="リッチメニュー画像" className="w-full h-full object-cover" />
+              ) : (
+                <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 text-xs gap-1">
+                  <ImageIcon className="w-6 h-6" />
+                  <span>画像未選択（LINE反映時にアップロード）</span>
+                </div>
+              )}
+
+              {GRID_2X2_BOUNDS.map((bounds, idx) => {
+                const style = getRichMenuCellStylePercent(bounds);
+                const act = actions[idx];
+                return (
+                  <div
+                    key={idx}
+                    style={style}
+                    className="absolute border border-orange-400/80 bg-white/70 backdrop-blur-[1px] flex flex-col items-center justify-center p-2 text-center"
+                  >
+                    <span className="text-[11px] font-bold text-slate-900 line-clamp-1">
+                      {idx + 1}. {act?.label || '未設定'}
+                    </span>
+                    <span className="text-[10px] text-slate-600 line-clamp-1 mt-0.5">
+                      {act?.type === 'uri' ? 'URLリンク' : 'メッセージ送信'}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer">
+                <ImageIcon className="w-3.5 h-3.5" />
+                <span>画像を選択（PNG/JPEG · 1MB以下）</span>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg"
+                  onChange={handleMenuImageChange}
+                  className="hidden"
+                />
+              </label>
+              {statusData?.settings?.richMenuId && (
+                <span className="text-[11px] text-slate-500 font-mono truncate">
+                  適用中: {statusData.settings.richMenuId}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Right: 4 Slot Fields */}
+          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">メニュー管理名</label>
+                <input
+                  type="text"
+                  value={menuTitle}
+                  onChange={(e) => setMenuTitle(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:border-orange-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">下部バー表示（最大14文字）</label>
+                <input
+                  type="text"
+                  maxLength={14}
+                  value={chatBarText}
+                  onChange={(e) => setChatBarText(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:border-orange-500"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {actions.map((act, idx) => (
+                <div key={idx} className="rounded-lg border border-slate-200 bg-slate-50/50 p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-800">枠 {idx + 1}（{idx < 2 ? '上段' : '下段'}{idx % 2 === 0 ? '左' : '右'}）</span>
+                    <select
+                      value={act.type}
+                      onChange={(e) => {
+                        const nextType = e.target.value === 'message' ? 'message' : 'uri';
+                        setActions((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, type: nextType } : item)),
+                        );
+                      }}
+                      className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px]"
+                    >
+                      <option value="uri">URLを開く</option>
+                      <option value="message">テキスト送信</option>
+                    </select>
+                  </div>
+                  <input
+                    type="text"
+                    maxLength={20}
+                    value={act.label}
+                    onChange={(e) =>
+                      setActions((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, label: e.target.value } : item)),
+                      )
+                    }
+                    placeholder="ボタンラベル（20文字以内）"
+                    className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={act.value}
+                    onChange={(e) =>
+                      setActions((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, value: e.target.value } : item)),
+                      )
+                    }
+                    placeholder={act.type === 'uri' ? 'https://ashista.mstcorp.info/...' : '送信メッセージ'}
+                    className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => void handleSaveRichMenu(false)}
+                disabled={savingRichMenu}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>設定だけ保存</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSaveRichMenu(true)}
+                disabled={savingRichMenu || !statusData?.tokenConfigured}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <MessageSquareText className="w-3.5 h-3.5" />
+                <span>{savingRichMenu ? '反映中...' : '保存してLINEへ反映'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Tab 2: Auto-Reply Rules */}
+      {activeTab === 'auto_reply' && (
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            {/* Greeting */}
+            <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">友だち追加時のあいさつメッセージ</h2>
+                  <p className="text-[11px] text-slate-500">LINEフォロー（follow）イベント受信時に自動送信</p>
+                </div>
+                <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={greetingEnabled}
+                    onChange={(e) => setGreetingEnabled(e.target.checked)}
+                    className="rounded text-orange-600"
+                  />
+                  <span>有効</span>
+                </label>
+              </div>
+              <textarea
+                rows={9}
+                value={greetingMessage}
+                onChange={(e) => setGreetingMessage(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs leading-relaxed focus:outline-none focus:border-orange-500"
+              />
+            </div>
+
+            {/* After-hours */}
+            <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">営業時間外の自動応答</h2>
+                  <p className="text-[11px] text-slate-500">
+                    平日 18:00〜翌9:00・土曜・日曜・日本の祝日にキーワード一致外の連絡へ返信
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={afterHoursEnabled}
+                    onChange={(e) => setAfterHoursEnabled(e.target.checked)}
+                    className="rounded text-orange-600"
+                  />
+                  <span>有効</span>
+                </label>
+              </div>
+              <textarea
+                rows={9}
+                value={afterHoursMessage}
+                onChange={(e) => setAfterHoursMessage(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs leading-relaxed focus:outline-none focus:border-orange-500"
+              />
+            </div>
+          </div>
+
+          {/* Keyword Rules */}
+          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">キーワード自動応答ルール</h2>
+                <p className="text-[11px] text-slate-500">
+                  料金・対応エリア・キャンセル規定など、よくある質問への即時回答（営業時間外より優先）
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleAddKeywordRule}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>ルール追加</span>
+              </button>
+            </div>
+
+            <div className="divide-y divide-slate-200 border border-slate-200 rounded-lg">
+              {keywordRules.map((rule, idx) => (
+                <div key={rule.id} className="p-4 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-3">
+                      <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={rule.enabled}
+                          onChange={(e) =>
+                            setKeywordRules((prev) =>
+                              prev.map((r, i) => (i === idx ? { ...r, enabled: e.target.checked } : r)),
+                            )
+                          }
+                          className="rounded text-orange-600"
+                        />
+                        <span>有効</span>
+                      </label>
+                      <select
+                        value={rule.matchType}
+                        onChange={(e) =>
+                          setKeywordRules((prev) =>
+                            prev.map((r, i) =>
+                              i === idx
+                                ? { ...r, matchType: e.target.value === 'exact' ? 'exact' : 'contains' }
+                                : r,
+                            ),
+                          )
+                        }
+                        className="rounded border border-slate-300 px-2 py-1 text-xs bg-white"
+                      >
+                        <option value="contains">部分一致</option>
+                        <option value="exact">完全一致</option>
+                      </select>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setKeywordRules((prev) => prev.filter((_, i) => i !== idx))}
+                      className="inline-flex items-center gap-1 text-xs text-rose-600 hover:underline cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>削除</span>
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    value={rule.keywords.join(', ')}
+                    onChange={(e) => {
+                      const kws = e.target.value
+                        .split(/[,、]/)
+                        .map((k) => k.trim())
+                        .filter(Boolean);
+                      setKeywordRules((prev) =>
+                        prev.map((r, i) => (i === idx ? { ...r, keywords: kws } : r)),
+                      );
+                    }}
+                    placeholder="キーワード（カンマ区切り：料金, 費用, いくら）"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                  />
+                  <textarea
+                    rows={4}
+                    value={rule.replyMessage}
+                    onChange={(e) =>
+                      setKeywordRules((prev) =>
+                        prev.map((r, i) => (i === idx ? { ...r, replyMessage: e.target.value } : r)),
+                      )
+                    }
+                    placeholder="自動返信メッセージ"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs leading-relaxed"
+                  />
+                </div>
+              ))}
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                onClick={handleSaveAutoReply}
+                disabled={savingAutoReply}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{savingAutoReply ? '保存中...' : '自動返信ルールを保存'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmed Ashista Rules Reference */}
+      <div className="bg-slate-50 border border-slate-200 rounded-xl px-5 py-3.5 text-xs text-slate-600 leading-relaxed">
+        <strong className="text-slate-800">確定ルール基準：</strong>
+        電話 090-6807-3419（平日9:00〜18:00） · 西濃全域2市9町 · 定期・お試し 1,400円/30分（最低60分 2,800円〜、送迎時 1,900円/30分） · スポット 1,900円/30分（最低60分 3,800円〜、送迎時 2,800円/30分） · 18:00〜翌8:00 ×1.25 · 銀行振込（翌月20日まで）または自宅集金600円 · キャンセル 72h前無料 / 72〜24h 50% / 24h以内・無連絡 100%
+      </div>
+    </div>
+  );
+};

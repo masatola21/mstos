@@ -204,12 +204,159 @@ export const BLOG_POSTS: BlogPost[] = [
   },
 ];
 
+function normalizePublishedDate(raw?: string | null): string {
+  const target = String(raw || '').trim();
+  const m = target.match(/^(\d{4})[./-](\d{1,2})[./-](\d{1,2})/);
+  if (!m) return '2026-12-15';
+  return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+}
+
+export function toAbsoluteImageUrl(imagePath: string, siteUrl = 'https://ashista.mstcorp.info'): string {
+  const trimmed = String(imagePath || '').trim();
+  if (!trimmed) return `${siteUrl}/images/legacy/kaigoimgl8031_tp_v.jpg`;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `${siteUrl.replace(/\/$/, '')}${trimmed.startsWith('/') ? trimmed : `/${trimmed}`}`;
+}
+
+function isRowPublished(status?: unknown, publishStatus?: unknown): boolean {
+  const s1 = String(status || '').trim();
+  const s2 = String(publishStatus || '').trim();
+  return ['公開', 'published', '公開済み'].includes(s1) || ['公開', 'published', '公開済み'].includes(s2);
+}
+
+function mapSupabaseRowToBlogPost(row: any): BlogPost | null {
+  const payload = row?.payload && typeof row.payload === 'object' ? row.payload : {};
+  if (!isRowPublished(row?.status, payload.publishStatus)) {
+    return null;
+  }
+  const slug = String(payload.slug || row?.id || '').trim();
+  const title = String(row?.title || payload.metaTitle || '').trim();
+  const bodyHtml = String(payload.bodyHtml || payload.body || payload.content || '').trim();
+  if (!slug || !title || !bodyHtml) return null;
+
+  const keywords: string[] = Array.isArray(payload.keywords)
+    ? payload.keywords.map((k: any) => String(k || '').trim()).filter(Boolean)
+    : typeof payload.keyword === 'string' && payload.keyword.trim()
+      ? payload.keyword.split(/[,、]/).map((k: string) => k.trim()).filter(Boolean)
+      : [];
+
+  const eyecatch = String(
+    payload.eyecatchImage || payload.thumbnailUrl || payload.heroImage || payload.image || '',
+  ).trim();
+
+  return {
+    slug,
+    title,
+    description: String(payload.metaDescription || payload.description || payload.excerpt || '').trim(),
+    category: String(payload.category || '大垣・西濃の暮らし情報').trim(),
+    publishedAt: normalizePublishedDate(payload.publishedDate || payload.publishedAt || row?.created_at),
+    updatedAt: typeof row?.updated_at === 'string' ? row.updated_at.slice(0, 10) : undefined,
+    eyecatchImage: eyecatch || '/images/legacy/kaigoimgl8031_tp_v.jpg',
+    videoUrl: typeof payload.videoUrl === 'string' && payload.videoUrl.trim() ? payload.videoUrl.trim() : undefined,
+    keywords,
+    bodyHtml,
+  };
+}
+
+async function fetchRemoteAshistaPosts(): Promise<BlogPost[]> {
+  const env = (typeof import.meta !== 'undefined' ? (import.meta as any).env : undefined) || {};
+  const procEnv = typeof process !== 'undefined' ? process.env : {};
+
+  const supabaseUrl = String(
+    env.PUBLIC_SUPABASE_URL ||
+      env.NEXT_PUBLIC_SUPABASE_URL ||
+      procEnv.PUBLIC_SUPABASE_URL ||
+      procEnv.SUPABASE_URL ||
+      '',
+  )
+    .trim()
+    .replace(/\/+$/, '');
+
+  const supabaseAnonKey = String(
+    env.PUBLIC_SUPABASE_ANON_KEY ||
+      env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+      env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+      procEnv.PUBLIC_SUPABASE_ANON_KEY ||
+      procEnv.SUPABASE_ANON_KEY ||
+      '',
+  ).trim();
+
+  if (supabaseUrl && supabaseAnonKey) {
+    try {
+      const endpoint =
+        `${supabaseUrl}/rest/v1/mst_ai_acquisition_records` +
+        `?record_type=eq.ashista_article&select=id,title,status,payload,created_at,updated_at&order=updated_at.desc&limit=200`;
+      const resp = await fetch(endpoint, {
+        headers: {
+          apikey: supabaseAnonKey,
+          Authorization: `Bearer ${supabaseAnonKey}`,
+          Accept: 'application/json',
+        },
+      });
+      if (resp.ok) {
+        const rows = await resp.json().catch(() => []);
+        if (Array.isArray(rows)) {
+          return rows.map(mapSupabaseRowToBlogPost).filter((p): p is BlogPost => Boolean(p));
+        }
+      }
+    } catch {
+      // Fallback gracefully when build environment is offline
+    }
+  }
+
+  const apiBase = String(env.PUBLIC_ASHISTA_API_BASE || procEnv.PUBLIC_ASHISTA_API_BASE || '')
+    .trim()
+    .replace(/\/+$/, '');
+  if (apiBase) {
+    try {
+      const resp = await fetch(`${apiBase}/api/ashista/articles/public`, {
+        headers: { Accept: 'application/json' },
+      });
+      if (resp.ok) {
+        const data = (await resp.json().catch(() => ({}))) as { articles?: any[] };
+        if (Array.isArray(data.articles)) {
+          return data.articles
+            .filter((a) => a && a.slug && a.title && a.bodyHtml)
+            .map((a) => ({
+              slug: String(a.slug),
+              title: String(a.title),
+              description: String(a.description || ''),
+              category: String(a.category || '大垣・西濃の暮らし情報'),
+              publishedAt: normalizePublishedDate(a.publishedAt),
+              updatedAt: typeof a.updatedAt === 'string' ? a.updatedAt.slice(0, 10) : undefined,
+              eyecatchImage: String(a.eyecatchImage || '/images/legacy/kaigoimgl8031_tp_v.jpg'),
+              videoUrl: a.videoUrl ? String(a.videoUrl) : undefined,
+              keywords: Array.isArray(a.keywords) ? a.keywords.map(String) : [],
+              bodyHtml: String(a.bodyHtml),
+            }));
+        }
+      }
+    } catch {
+      // Fallback gracefully
+    }
+  }
+
+  return [];
+}
+
+export async function getAllBlogPosts(): Promise<BlogPost[]> {
+  const remotePosts = await fetchRemoteAshistaPosts();
+  const bySlug = new Map<string, BlogPost>();
+  for (const post of BLOG_POSTS) {
+    bySlug.set(post.slug, post);
+  }
+  for (const remote of remotePosts) {
+    const existing = bySlug.get(remote.slug);
+    bySlug.set(remote.slug, existing ? { ...existing, ...remote } : remote);
+  }
+  return Array.from(bySlug.values()).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+}
+
 export function getPostBySlug(slug: string): BlogPost | undefined {
   return BLOG_POSTS.find((p) => p.slug === slug);
 }
 
-export function getLatestPosts(count = 3): BlogPost[] {
-  return [...BLOG_POSTS]
-    .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
-    .slice(0, count);
+export async function getLatestPosts(count = 3): Promise<BlogPost[]> {
+  const all = await getAllBlogPosts();
+  return all.slice(0, count);
 }

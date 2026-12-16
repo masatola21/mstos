@@ -5,7 +5,7 @@ import { SITE } from '../data/site';
 import { TROUBLE_GROUPS } from '../data/services';
 import { getLatestPosts } from '../data/blogPosts';
 
-const latestPosts = getLatestPosts(3);
+const latestPosts = await getLatestPosts(3);
 ---
 
 <Layout

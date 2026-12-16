@@ -56,7 +56,36 @@ const VALID_TABS = new Set<string>([
   'ai_tasks',
   'automations',
   'muse_integration',
+  'ashista_blog',
+  'ashista_line',
+  'ashista_inquiries',
 ]);
+
+export type WorkspaceMode = 'mst' | 'ashista';
+const WORKSPACE_MODE_STORAGE_KEY = 'mst_workspace_mode';
+
+export function isAshistaWorkspaceTab(tab?: string | null): boolean {
+  return tab === 'ashista_blog' || tab === 'ashista_line' || tab === 'ashista_inquiries';
+}
+
+export function getSavedWorkspaceMode(initialTab?: string | null): WorkspaceMode {
+  if (isAshistaWorkspaceTab(initialTab)) return 'ashista';
+  if (typeof window === 'undefined') return 'mst';
+  try {
+    return localStorage.getItem(WORKSPACE_MODE_STORAGE_KEY) === 'ashista' ? 'ashista' : 'mst';
+  } catch {
+    return 'mst';
+  }
+}
+
+export function persistWorkspaceMode(mode: WorkspaceMode): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(WORKSPACE_MODE_STORAGE_KEY, mode);
+  } catch {
+    // ignore
+  }
+}
 
 export function normalizeWorkspaceTab(raw?: string | null): UnifiedNavTab | null {
   const key = String(raw || '').trim();
@@ -86,8 +115,10 @@ export function resolveInitialWorkspaceRoute(): PersistedWorkspaceRoute {
     const rawSaved = localStorage.getItem(ROUTE_STORAGE_KEY);
     const saved = rawSaved ? (JSON.parse(rawSaved) as Partial<PersistedWorkspaceRoute>) : {};
     const savedTab = normalizeWorkspaceTab(saved.tab);
+    const savedMode = localStorage.getItem(WORKSPACE_MODE_STORAGE_KEY) === 'ashista' ? 'ashista' : 'mst';
+    const resolved = paramTab || savedTab || (savedMode === 'ashista' ? 'ashista_blog' : 'mst_dashboard');
     return {
-      tab: paramTab || savedTab || 'mst_dashboard',
+      tab: resolved,
       inboxTargetChannel: saved.inboxTargetChannel ?? saved.inboxChannel,
       acquisitionTargetTab: saved.acquisitionTargetTab ?? saved.acquisitionTab,
       customerWorkspaceContext: saved.customerWorkspaceContext ?? saved.context,

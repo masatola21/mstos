@@ -49,6 +49,9 @@ const ContactsLineHub = React.lazy(() => import('./components/ContactsLineHub').
 const IntegratedCalendarWorkspace = React.lazy(() => tabLoaders.IntegratedCalendarWorkspace().then((m) => ({ default: m.IntegratedCalendarWorkspace })));
 const UnifiedInboxView = React.lazy(() => tabLoaders.UnifiedInboxView().then((m) => ({ default: m.UnifiedInboxView })));
 const MuseIntegrationView = React.lazy(() => tabLoaders.MuseIntegrationView().then((m) => ({ default: m.MuseIntegrationView })));
+const AshistaBlogManagerView = React.lazy(() => tabLoaders.AshistaBlogManagerView().then((m) => ({ default: m.AshistaBlogManagerView })));
+const AshistaLineManagerView = React.lazy(() => tabLoaders.AshistaLineManagerView().then((m) => ({ default: m.AshistaLineManagerView })));
+const AshistaInquiriesView = React.lazy(() => tabLoaders.AshistaInquiriesView().then((m) => ({ default: m.AshistaInquiriesView })));
 const QuickPresidentDrawer = React.lazy(() => import('./components/matrix/QuickPresidentDrawer').then((m) => ({ default: m.QuickPresidentDrawer })));
 const GlobalSearchModal = React.lazy(() => import('./components/common/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal })));
 import { SendDrawerProvider, useSendDrawer } from './context/SendDrawerContext';
@@ -58,6 +61,10 @@ import {
   persistWorkspaceRoute,
   buildWorkspaceUrlWithTab,
   normalizeWorkspaceTab,
+  getSavedWorkspaceMode,
+  persistWorkspaceMode,
+  isAshistaWorkspaceTab,
+  type WorkspaceMode,
 } from './utils/workspaceRoutePersistence';
 
 // Storage and Types
@@ -277,6 +284,9 @@ function AppContent() {
   }
   const initialRoute = initialRouteRef.current;
   const [currentTab, setCurrentTab] = useState<UnifiedNavTab>(initialRoute.tab);
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>(() =>
+    getSavedWorkspaceMode(initialRoute.tab),
+  );
   const [sendOriginContext, setSendOriginContext] = useState<{
     tab: UnifiedNavTab;
     tabLabel: string;
@@ -313,6 +323,9 @@ function AppContent() {
       case 'ai_knowledge': return '社内ナレッジ保管庫';
       case 'automations': return 'AI自動化ルール';
       case 'muse_integration': return 'Muse連携API・承認';
+      case 'ashista_blog': return 'アシスタブログ管理';
+      case 'ashista_line': return 'アシスタ公式LINE';
+      case 'ashista_inquiries': return 'アシスタ問い合わせ・応募一覧';
       case 'communication_send':
       case 'deal_invitations':
       case 'customer_meeting_invitations':
@@ -395,6 +408,14 @@ function AppContent() {
     }
     if (targetTab === 'ai_tasks') setSelectedTaskWorkspaceSection('tasks');
     if (targetTab === 'marketing_automation') setLineInboxContact(undefined);
+
+    if (isAshistaWorkspaceTab(targetTab)) {
+      setWorkspaceMode('ashista');
+      persistWorkspaceMode('ashista');
+    } else if (workspaceMode === 'ashista') {
+      setWorkspaceMode('mst');
+      persistWorkspaceMode('mst');
+    }
 
     setCurrentTab(targetTab);
     persistWorkspaceRoute({
@@ -3082,12 +3103,26 @@ function AppContent() {
     );
   }
 
+  const handleSwitchWorkspaceMode = (nextMode: WorkspaceMode) => {
+    setWorkspaceMode(nextMode);
+    persistWorkspaceMode(nextMode);
+    if (nextMode === 'ashista') {
+      if (!isAshistaWorkspaceTab(currentTab)) {
+        handleNavigateWorkspaceTab('ashista_blog');
+      }
+    } else if (isAshistaWorkspaceTab(currentTab)) {
+      handleNavigateWorkspaceTab('mst_dashboard');
+    }
+  };
+
   return (
     <AppShell
       currentTab={currentTab}
       onSelectTab={(tab) => {
         handleNavigateWorkspaceTab(tab);
       }}
+      workspaceMode={workspaceMode}
+      onSwitchWorkspaceMode={handleSwitchWorkspaceMode}
       pendingApprovalsCount={approvals.filter((a) => a.status === 'pending').length}
       inboxAlertSummary={inboxAlertSummary}
       onOpenInboxChannel={(channel) => handleNavigateWorkspaceTab('inbox_hub', { inboxChannel: channel })}
@@ -3795,6 +3830,10 @@ function AppContent() {
             }}
           />
         )}
+
+        {currentTab === 'ashista_blog' && <AshistaBlogManagerView />}
+        {currentTab === 'ashista_line' && <AshistaLineManagerView />}
+        {currentTab === 'ashista_inquiries' && <AshistaInquiriesView />}
 
 
       {/* Global Modals */}

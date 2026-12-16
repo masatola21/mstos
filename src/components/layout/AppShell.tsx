@@ -3,10 +3,13 @@ import { AppSidebar } from './AppSidebar';
 import { AppHeader, type InboxAlertSummary } from './AppHeader';
 import { UnifiedNavTab } from '../UnifiedNavbar';
 import { getInboxUnreadBadgeCount } from '../../utils/inboxReadState';
+import type { WorkspaceMode } from '../../utils/workspaceRoutePersistence';
 
 interface AppShellProps {
   currentTab: UnifiedNavTab;
   onSelectTab: (tab: UnifiedNavTab) => void;
+  workspaceMode: WorkspaceMode;
+  onSwitchWorkspaceMode: (mode: WorkspaceMode) => void;
   pendingApprovalsCount: number;
   inboxAlertSummary?: InboxAlertSummary;
   onOpenInboxChannel?: (channel: 'line' | 'email' | 'forms') => void;
@@ -30,6 +33,8 @@ interface AppShellProps {
 export const AppShell: React.FC<AppShellProps> = ({
   currentTab,
   onSelectTab,
+  workspaceMode,
+  onSwitchWorkspaceMode,
   pendingApprovalsCount,
   inboxAlertSummary,
   onOpenInboxChannel,
@@ -57,6 +62,8 @@ export const AppShell: React.FC<AppShellProps> = ({
       <AppSidebar
         currentTab={currentTab}
         onSelectTab={onSelectTab}
+        workspaceMode={workspaceMode}
+        onSwitchWorkspaceMode={onSwitchWorkspaceMode}
         pendingApprovalsCount={pendingApprovalsCount}
         inboxAttentionCount={getInboxUnreadBadgeCount(inboxAlertSummary)}
         isOpenMobile={isOpenMobile}
@@ -75,6 +82,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         <AppHeader
           currentTab={currentTab}
           onSelectTab={onSelectTab}
+          workspaceMode={workspaceMode}
           onOpenMobileSidebar={() => setIsOpenMobile(true)}
           pendingApprovalsCount={pendingApprovalsCount}
           inboxAlertSummary={inboxAlertSummary}

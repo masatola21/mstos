@@ -1,9 +1,9 @@
 ---
 import Layout from '../../layouts/Layout.astro';
 import CtaBanner from '../../components/CtaBanner.astro';
-import { BLOG_POSTS } from '../../data/blogPosts';
+import { getAllBlogPosts } from '../../data/blogPosts';
 
-const posts = [...BLOG_POSTS].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+const posts = await getAllBlogPosts();
 ---
 
 <Layout
