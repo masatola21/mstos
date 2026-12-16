@@ -27,7 +27,7 @@ export async function onRequestPost({ request, env }) {
   try {
     const safeName = esc(name), safeEmail = esc(email), safePhone = esc(phone || "未記入"), safeCategory = esc(category), safeMessage = esc(message).replace(/\r?\n/g, "<br>");
     await send({ from: env.FROM_EMAIL, to: [env.INBOX_EMAIL], reply_to: email, subject: `【O.T.Iテクノ】お問い合わせ：${category}`, text: `お名前：${name}\nメール：${email}\n電話：${phone || "未記入"}\n相談内容：${category}\n\n${message}`, html: `<h2>ホームページからのお問い合わせ</h2><p>お名前：${safeName}<br>メール：${safeEmail}<br>電話：${safePhone}<br>相談内容：${safeCategory}</p><p>${safeMessage}</p>` });
-    await send({ from: env.FROM_EMAIL, to: [email], subject: "【O.T.Iテクノ】お問い合わせを受け付けました", text: `${name} 様\n\nお問い合わせありがとうございます。以下の内容で受け付けました。担当者より折り返しご連絡いたします。\n\n相談内容：${category}\n\n${message}\n\nO.T.Iテクノ\n電話：090-6807-3419`, html: `<p>${safeName} 様</p><p>お問い合わせありがとうございます。以下の内容で受け付けました。担当者より折り返しご連絡いたします。</p><p><b>相談内容：</b>${safeCategory}</p><p>${safeMessage}</p><p>O.T.Iテクノ<br>電話：090-6807-3419</p>` });
+    await send({ from: env.FROM_EMAIL, to: [email], reply_to: env.INBOX_EMAIL, subject: "【O.T.Iテクノ】お問い合わせを受け付けました", text: `${name} 様\n\nお問い合わせありがとうございます。以下の内容で受け付けました。担当者より折り返しご連絡いたします。\n\n相談内容：${category}\n\n${message}\n\nO.T.Iテクノ\n電話：090-6807-3419`, html: `<p>${safeName} 様</p><p>お問い合わせありがとうございます。以下の内容で受け付けました。担当者より折り返しご連絡いたします。</p><p><b>相談内容：</b>${safeCategory}</p><p>${safeMessage}</p><p>O.T.Iテクノ<br>電話：090-6807-3419</p>` });
     return json({ ok: true });
   } catch { return json({ error: "送信に失敗しました。電話またはLINEでご連絡ください。" }, 502); }
 }
