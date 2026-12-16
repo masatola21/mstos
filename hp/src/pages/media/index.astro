@@ -1,6 +1,7 @@
 ---
 import Layout from '../../layouts/Layout.astro';
 import { getLiveArticles } from '../../data/articles';
+import { parseVideoEmbed } from '../../lib/videoEmbed';
 
 const categories = [
   { name: 'すべて', slug: 'all' },
@@ -56,34 +57,58 @@ const articles = await getLiveArticles();
         ))}
       </div>
 
-      <!-- 記事グリッド（カード全体をリンク化、タイトル＋カテゴリ1つ＋日付のみ） -->
+      <!-- 記事グリッド（カード全体をリンク化、動画連携記事は動画サムネイル＋動画表示） -->
       <div
         id="live-media-grid"
-        data-initial-signature={JSON.stringify(articles.map((a) => [a.slug, a.title, a.category, a.heroImage, a.publishedAt]))}
+        data-initial-signature={JSON.stringify(articles.map((a) => {
+          const vm = parseVideoEmbed(a.videoUrl);
+          return [a.slug, a.title, a.category, vm?.thumbnailUrl || a.heroImage || '/images/hero-consulting.jpg', a.publishedAt, Boolean(vm)];
+        }))}
         class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8"
       >
-        {articles.map((article) => (
+        {articles.map((article) => {
+          const videoMeta = parseVideoEmbed(article.videoUrl);
+          const hasVideo = Boolean(videoMeta);
+          const fallbackImg = article.heroImage || '/images/hero-consulting.jpg';
+          const cardImg = videoMeta?.thumbnailUrl || fallbackImg;
+          return (
           <a
             href={`/media/${article.slug}/`}
             data-category={article.categorySlug}
             class="bg-white rounded-2xl border border-sand-300 overflow-hidden flex flex-col justify-between hover:border-brand-500 transition-colors group"
           >
-            <div class="h-44 overflow-hidden border-b border-sand-200 bg-sand-100">
+            <div class="aspect-video overflow-hidden border-b border-sand-200 bg-slate-900 relative">
               <img
-                src={article.heroImage || '/images/hero-consulting.jpg'}
+                src={cardImg}
                 alt={article.title}
-                class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 block"
                 loading="lazy"
                 decoding="async"
-                onerror="this.onerror=null; this.src='/images/hero-consulting.jpg';"
+                referrerpolicy="no-referrer"
+                onerror={`this.onerror=null; this.src='${fallbackImg}';`}
               />
+              {hasVideo && (
+                <div class="absolute bottom-2.5 right-2.5 pointer-events-none">
+                  <span class="w-9 h-9 rounded-full bg-slate-950/85 border border-white/50 text-white flex items-center justify-center shadow-md group-hover:bg-red-600 group-hover:border-red-400 transition-colors">
+                    <svg class="w-4 h-4 ml-0.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <path d="M8 5v14l11-7z" />
+                    </svg>
+                  </span>
+                </div>
+              )}
             </div>
 
             <div class="p-5 sm:p-6 space-y-2.5 flex-grow flex flex-col">
-              <div class="flex items-center gap-2 text-xs text-slate-500">
+              <div class="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                 <span class="font-semibold text-brand-800">{article.category}</span>
                 <span aria-hidden="true">·</span>
                 <time class="tabular-nums">{article.publishedAt}</time>
+                {hasVideo && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span class="font-semibold text-red-700">記事＋動画</span>
+                  </>
+                )}
               </div>
 
               <h2 class="text-base sm:text-lg font-bold font-serif text-slate-900 group-hover:text-brand-800 transition-colors leading-snug">
@@ -91,7 +116,8 @@ const articles = await getLiveArticles();
               </h2>
             </div>
           </a>
-        ))}
+          );
+        })}
       </div>
 
       <p id="media-empty-filter" class="hidden text-center text-sm text-slate-500 py-12">
@@ -123,6 +149,7 @@ const articles = await getLiveArticles();
 
 <script>
   import { getLiveArticles, type Article } from '../../data/articles';
+  import { parseVideoEmbed } from '../../lib/videoEmbed';
 
   function safeUrl(raw: string | undefined, fallback: string): string {
     const t = (raw || '').trim();
@@ -137,30 +164,54 @@ const articles = await getLiveArticles();
   }
 
   function buildMediaCard(article: Article): HTMLElement {
+    const videoMeta = parseVideoEmbed(article.videoUrl);
+    const hasVideo = Boolean(videoMeta);
+    const fallbackImg = safeUrl(article.heroImage, '/images/hero-consulting.jpg');
+    const cardImg = videoMeta?.thumbnailUrl ? safeUrl(videoMeta.thumbnailUrl, fallbackImg) : fallbackImg;
+
     const link = document.createElement('a');
     link.href = `/media/${encodeURIComponent(article.slug)}/`;
     link.setAttribute('data-category', article.categorySlug || 'management');
     link.className = 'bg-white rounded-2xl border border-sand-300 overflow-hidden flex flex-col justify-between hover:border-brand-500 transition-colors group';
 
     const thumb = document.createElement('div');
-    thumb.className = 'h-44 overflow-hidden border-b border-sand-200 bg-sand-100';
+    thumb.className = 'aspect-video overflow-hidden border-b border-sand-200 bg-slate-900 relative';
 
     const img = document.createElement('img');
-    img.src = safeUrl(article.heroImage, '/images/hero-consulting.jpg');
+    img.src = cardImg;
     img.alt = article.title;
-    img.className = 'w-full h-full object-cover group-hover:scale-105 transition-transform duration-300';
+    img.className = 'w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 block';
     img.loading = 'lazy';
     img.decoding = 'async';
+    img.referrerPolicy = 'no-referrer';
     img.addEventListener('error', () => {
-      img.src = '/images/hero-consulting.jpg';
+      img.src = fallbackImg;
     }, { once: true });
     thumb.appendChild(img);
+
+    if (hasVideo) {
+      const playWrap = document.createElement('div');
+      playWrap.className = 'absolute bottom-2.5 right-2.5 pointer-events-none';
+      const playCircle = document.createElement('span');
+      playCircle.className = 'w-9 h-9 rounded-full bg-slate-950/85 border border-white/50 text-white flex items-center justify-center shadow-md group-hover:bg-red-600 group-hover:border-red-400 transition-colors';
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('class', 'w-4 h-4 ml-0.5');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('fill', 'currentColor');
+      svg.setAttribute('aria-hidden', 'true');
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', 'M8 5v14l11-7z');
+      svg.appendChild(path);
+      playCircle.appendChild(svg);
+      playWrap.appendChild(playCircle);
+      thumb.appendChild(playWrap);
+    }
 
     const body = document.createElement('div');
     body.className = 'p-5 sm:p-6 space-y-2.5 flex-grow flex flex-col';
 
     const metaRow = document.createElement('div');
-    metaRow.className = 'flex items-center gap-2 text-xs text-slate-500';
+    metaRow.className = 'flex flex-wrap items-center gap-2 text-xs text-slate-500';
     const metaCat = document.createElement('span');
     metaCat.className = 'font-semibold text-brand-800';
     metaCat.textContent = article.category;
@@ -171,6 +222,16 @@ const articles = await getLiveArticles();
     timeEl.className = 'tabular-nums';
     timeEl.textContent = article.publishedAt;
     metaRow.append(metaCat, sep, timeEl);
+
+    if (hasVideo) {
+      const sep2 = document.createElement('span');
+      sep2.setAttribute('aria-hidden', 'true');
+      sep2.textContent = '·';
+      const vidLabel = document.createElement('span');
+      vidLabel.className = 'font-semibold text-red-700';
+      vidLabel.textContent = '記事＋動画';
+      metaRow.append(sep2, vidLabel);
+    }
 
     const h2 = document.createElement('h2');
     h2.className = 'text-base sm:text-lg font-bold font-serif text-slate-900 group-hover:text-brand-800 transition-colors leading-snug';
@@ -238,7 +299,10 @@ const articles = await getLiveArticles();
     try {
       const live = await getLiveArticles({ includeBody: false });
       const initialRaw = grid.getAttribute('data-initial-signature') || '[]';
-      const nextSignature = JSON.stringify(live.map((a) => [a.slug, a.title, a.category, a.heroImage, a.publishedAt]));
+      const nextSignature = JSON.stringify(live.map((a) => {
+        const vm = parseVideoEmbed(a.videoUrl);
+        return [a.slug, a.title, a.category, vm?.thumbnailUrl || a.heroImage || '/images/hero-consulting.jpg', a.publishedAt, Boolean(vm)];
+      }));
       if (initialRaw === nextSignature) return;
       grid.replaceChildren(...live.map(buildMediaCard));
       grid.setAttribute('data-initial-signature', nextSignature);

@@ -936,7 +936,12 @@ export const OwnMediaWorkspace: React.FC<{
     }
 
     const rawPayload = customPayload || payload;
-    const cleanThumbnail = tab === 'articles' ? String(rawPayload.thumbnailUrl || rawPayload.heroImage || '').trim() : '';
+    const rawVideoMeta = tab === 'articles' ? parseVideoEmbed(rawPayload.videoUrl) : null;
+    const autoYoutubeThumb = rawVideoMeta?.provider === 'youtube' ? String(rawVideoMeta.thumbnailUrl || '').trim() : '';
+    const cleanThumbnail =
+      tab === 'articles'
+        ? String(rawPayload.thumbnailUrl || rawPayload.heroImage || autoYoutubeThumb || '').trim()
+        : '';
     const cleanBody = tab === 'articles' ? getArticleBodyText(rawPayload) : '';
     const cleanMetaDesc = tab === 'articles' ? getArticleMetaDescription(rawPayload) : '';
     const resolvedRelated =
@@ -1444,10 +1449,19 @@ export const OwnMediaWorkspace: React.FC<{
       await persistSnsAccountsRegistry(nextList);
 
       if (account.platform === 'youtube' && latestPost?.url) {
-        setPayload((p) => ({
-          ...p,
-          videoUrl: !p.videoUrl?.trim() ? latestPost.url : p.videoUrl,
-        }));
+        const parsedLatest = parseVideoEmbed(latestPost.url);
+        const latestYtThumb = parsedLatest?.provider === 'youtube' ? String(parsedLatest.thumbnailUrl || '').trim() : '';
+        setPayload((p) => {
+          const nextVideoUrl = !p.videoUrl?.trim() ? latestPost.url : p.videoUrl;
+          const currentThumb = String(p.thumbnailUrl || '').trim();
+          const isAutoYt = /^https:\/\/img\.youtube\.com\/vi\/[^/]+\/(hq|mq|sd|maxres)?default\.jpg$/i.test(currentThumb);
+          const shouldSetThumb = Boolean(latestYtThumb) && (!p.videoUrl?.trim() && (!currentThumb || isAutoYt));
+          return {
+            ...p,
+            videoUrl: nextVideoUrl,
+            ...(shouldSetThumb ? { thumbnailUrl: latestYtThumb, heroImage: latestYtThumb } : {}),
+          };
+        });
       }
     } catch (err) {
       console.warn('SNS account refresh failed:', err);
@@ -1644,7 +1658,17 @@ export const OwnMediaWorkspace: React.FC<{
       const hpUrl = `${baseMediaUrl}/${cleanSlug}/`;
       const resolvedProductId = articleRow ? (articleRow.product_id || null) : (productId || null);
 
-      const cleanThumbnail = (articlePayload.thumbnailUrl || articlePayload.heroImage || articlePayload.eyecatchImage || articlePayload.thumbnail || articlePayload.image || '').trim();
+      const publishVideoMeta = parseVideoEmbed(articlePayload.videoUrl);
+      const autoYoutubeThumb = publishVideoMeta?.provider === 'youtube' ? String(publishVideoMeta.thumbnailUrl || '').trim() : '';
+      const cleanThumbnail = (
+        articlePayload.thumbnailUrl ||
+        articlePayload.heroImage ||
+        articlePayload.eyecatchImage ||
+        articlePayload.thumbnail ||
+        articlePayload.image ||
+        autoYoutubeThumb ||
+        ''
+      ).trim();
       const syncedBody = getArticleBodyText(articlePayload);
       const syncedMetaDesc = getArticleMetaDescription(articlePayload);
       const resolvedRelated = resolveArticleRelatedServicePayload({
@@ -2263,30 +2287,43 @@ export const OwnMediaWorkspace: React.FC<{
                     </div>
                   </div>
 
-                  {/* アイキャッチ画像（直接アップロード / HP標準プリセット / カテゴリ自動割り当て） */}
+                  {/* アイキャッチ画像（直接アップロード / YouTubeサムネイル / HP標準プリセット / カテゴリ自動割り当て） */}
                   {(() => {
                     const customThumb = (payload.thumbnailUrl || '').trim();
+                    const parsedVideoForThumb = parseVideoEmbed(payload.videoUrl);
+                    const youtubeThumbUrl =
+                      parsedVideoForThumb?.provider === 'youtube'
+                        ? String(parsedVideoForThumb.thumbnailUrl || '').trim()
+                        : '';
                     const categoryDefaultPath = ARTICLE_CATEGORY_DEFAULT_IMAGE[payload.category || '経営改善・利益改善'] || '/images/hero-consulting.jpg';
-                    const activeImgPath = customThumb || categoryDefaultPath;
+                    const activeImgPath = customThumb || youtubeThumbUrl || categoryDefaultPath;
                     const siteBase = (customSiteUrl || 'https://corp.mstcorp.info').replace(/\/+$/, '');
                     const previewSrc = activeImgPath.startsWith('/') ? `${siteBase}${activeImgPath}` : activeImgPath;
                     const matchedPreset = HP_ARTICLE_PRESET_IMAGES.some((item) => item.value === customThumb) ? customThumb : '';
                     const isUploadedStorageImage = Boolean(customThumb && !matchedPreset && customThumb.includes('/storage/v1/object/public/'));
+                    const isYoutubeThumbSelected = Boolean(youtubeThumbUrl && customThumb === youtubeThumbUrl);
+                    const isYoutubeThumbAuto = Boolean(youtubeThumbUrl && !customThumb);
 
                     return (
                       <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                             <ImageIcon className="h-4 w-4 text-purple-600" />
-                            アイキャッチ画像（任意・未指定時はカテゴリ別の画像を自動使用）
+                            アイキャッチ画像（任意・YouTube連携時は動画サムネイルを自動取得）
                           </label>
                           <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
-                            customThumb
+                            isYoutubeThumbSelected || isYoutubeThumbAuto
+                              ? 'bg-rose-50 border-rose-200 text-rose-700'
+                              : customThumb
                               ? 'bg-purple-50 border-purple-200 text-purple-700'
                               : 'bg-white border-slate-200 text-slate-600'
                           }`}>
                             {isUploadedStorageImage
                               ? 'アップロード画像を設定中'
+                              : isYoutubeThumbSelected
+                              ? 'YouTubeサムネイルを設定中'
+                              : isYoutubeThumbAuto
+                              ? 'YouTubeサムネイルを自動候補中'
                               : customThumb
                               ? '個別画像を指定中'
                               : `自動割り当て: ${payload.category || '経営改善・利益改善'}`}
@@ -2298,6 +2335,7 @@ export const OwnMediaWorkspace: React.FC<{
                             <img
                               src={previewSrc}
                               alt="アイキャッチ画像プレビュー"
+                              referrerPolicy="no-referrer"
                               className="h-full w-full object-cover"
                             />
                           </div>
@@ -2319,6 +2357,19 @@ export const OwnMediaWorkspace: React.FC<{
                                 <Upload className="h-3.5 w-3.5" />
                                 {uploadingImage ? '画像をアップロード中…' : '画像をアップロード（JPG / PNG / WebP）'}
                               </button>
+                              {youtubeThumbUrl && !isYoutubeThumbSelected && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPayload((p) => ({ ...p, thumbnailUrl: youtubeThumbUrl, heroImage: youtubeThumbUrl }));
+                                    setImageUploadError('');
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 px-3 py-2 text-xs font-bold text-rose-700 cursor-pointer"
+                                >
+                                  <Film className="h-3.5 w-3.5" />
+                                  YouTubeサムネイルを使う
+                                </button>
+                              )}
                               {customThumb && (
                                 <button
                                   type="button"
@@ -2327,7 +2378,7 @@ export const OwnMediaWorkspace: React.FC<{
                                     setImageUploadError('');
                                   }}
                                   className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-600 cursor-pointer"
-                                  title="個別指定をクリアしてカテゴリ自動画像に戻す"
+                                  title="個別指定をクリアして自動候補に戻す"
                                 >
                                   自動画像に戻す
                                 </button>
@@ -2410,7 +2461,24 @@ export const OwnMediaWorkspace: React.FC<{
                         <input
                           type="url"
                           value={payload.videoUrl || ''}
-                          onChange={(e) => setPayload((p) => ({ ...p, videoUrl: e.target.value }))}
+                          onChange={(e) => {
+                            const nextVideoUrl = e.target.value;
+                            const nextParsed = parseVideoEmbed(nextVideoUrl);
+                            const nextYoutubeThumb =
+                              nextParsed?.provider === 'youtube' ? String(nextParsed.thumbnailUrl || '').trim() : '';
+                            setPayload((p) => {
+                              const currentThumb = String(p.thumbnailUrl || '').trim();
+                              const isAutoYt = /^https:\/\/img\.youtube\.com\/vi\/[^/]+\/(hq|mq|sd|maxres)?default\.jpg$/i.test(
+                                currentThumb,
+                              );
+                              const shouldSetThumb = Boolean(nextYoutubeThumb) && (!currentThumb || isAutoYt);
+                              return {
+                                ...p,
+                                videoUrl: nextVideoUrl,
+                                ...(shouldSetThumb ? { thumbnailUrl: nextYoutubeThumb, heroImage: nextYoutubeThumb } : {}),
+                              };
+                            });
+                          }}
                           placeholder="例: https://www.youtube.com/watch?v=... または https://youtu.be/..."
                           className={cls}
                         />
@@ -2574,7 +2642,23 @@ export const OwnMediaWorkspace: React.FC<{
                                       matched.latestPostUrl &&
                                       !payload.videoUrl?.trim()
                                     ) {
-                                      setPayload((p) => ({ ...p, videoUrl: matched.latestPostUrl }));
+                                      const parsedMatched = parseVideoEmbed(matched.latestPostUrl);
+                                      const matchedYtThumb =
+                                        parsedMatched?.provider === 'youtube'
+                                          ? String(parsedMatched.thumbnailUrl || '').trim()
+                                          : '';
+                                      setPayload((p) => {
+                                        const currentThumb = String(p.thumbnailUrl || '').trim();
+                                        const isAutoYt = /^https:\/\/img\.youtube\.com\/vi\/[^/]+\/(hq|mq|sd|maxres)?default\.jpg$/i.test(
+                                          currentThumb,
+                                        );
+                                        const shouldSetThumb = Boolean(matchedYtThumb) && (!currentThumb || isAutoYt);
+                                        return {
+                                          ...p,
+                                          videoUrl: matched.latestPostUrl,
+                                          ...(shouldSetThumb ? { thumbnailUrl: matchedYtThumb, heroImage: matchedYtThumb } : {}),
+                                        };
+                                      });
                                     }
                                     if (
                                       isAutoFetchableSnsPlatform(matched.platform) &&

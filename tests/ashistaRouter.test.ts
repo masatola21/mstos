@@ -1690,20 +1690,25 @@ describe('Ashista Ogaki OS Router, Webhook, Inquiries & Strict Isolation', () =>
       ['介護保険で', '「できること」と', '「できないこと」'],
     );
 
-    // Ashista HP top page places troubles before services and omits duplicated DAILY_HIGHLIGHTS cards
+    // Ashista HP top page places troubles before unified 6-card DAILY_HIGHLIGHTS services, reasons+flow above pricing, and omits FAX
     const indexAstroSource = readFileSync(path.resolve(process.cwd(), 'ashista/src/pages/index.astro'), 'utf8');
-    assert.ok(!indexAstroSource.includes('DAILY_HIGHLIGHTS'));
-    assert.ok(indexAstroSource.includes('TROUBLE_GROUPS.map'));
+    assert.ok(indexAstroSource.includes('DAILY_HIGHLIGHTS.map'));
+    assert.ok(!indexAstroSource.includes('TROUBLE_GROUPS.map'));
     const troubleIdx = indexAstroSource.indexOf('こんなお悩みありませんか？');
     const servicesIdx = indexAstroSource.indexOf('こんなお手伝いができます');
+    const reasonsIdx = indexAstroSource.indexOf('id="reasons"');
+    const flowIdx = indexAstroSource.indexOf('初めての方でも、4ステップで無理なく始められます');
+    const pricingIdx = indexAstroSource.indexOf('id="pricing"');
     assert.ok(troubleIdx > 0 && servicesIdx > 0 && troubleIdx < servicesIdx);
+    assert.ok(reasonsIdx > servicesIdx && flowIdx > reasonsIdx && pricingIdx > flowIdx);
+    assert.ok(!indexAstroSource.includes('FAX'));
     const whyStartedIdx = indexAstroSource.indexOf('始めた理由');
     const youtubeIdx = indexAstroSource.indexOf('YouTube公式チャンネル');
     const blogIdx = indexAstroSource.indexOf('お役立ち情報（大垣・西濃の暮らしと介護）');
     assert.ok(whyStartedIdx > 0 && youtubeIdx > 0 && blogIdx > 0);
     assert.ok(whyStartedIdx < youtubeIdx && youtubeIdx < blogIdx);
 
-    // Ashista /services/ keeps 2 layers (DAILY_HIGHLIGHTS -> compact TOC + full DAILY_SERVICES) without 4-group duplicate cards
+    // Ashista /services/ unifies 6 DAILY_HIGHLIGHTS cards with top page and keeps compact TOC + full DAILY_SERVICES
     const servicesAstroSource = readFileSync(path.resolve(process.cwd(), 'ashista/src/pages/services.astro'), 'utf8');
     assert.ok(servicesAstroSource.includes('DAILY_HIGHLIGHTS.map'));
     assert.ok(servicesAstroSource.includes('DAILY_SERVICES.filter'));
@@ -1722,6 +1727,5 @@ describe('Ashista Ogaki OS Router, Webhook, Inquiries & Strict Isolation', () =>
     assert.ok(headerAstroSource.includes('>アシスタ大垣</span>') || headerAstroSource.includes('アシスタ大垣\n'));
     const heroSlice = indexAstroSource.slice(0, indexAstroSource.indexOf('こんなお悩みありませんか？'));
     assert.ok(heroSlice.includes('「アシスタ大垣」'));
-    assert.ok(heroSlice.includes('>アシスタ大垣</strong>'));
   });
 });

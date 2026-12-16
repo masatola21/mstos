@@ -67,10 +67,10 @@ export const DAILY_HIGHLIGHTS: DailyHighlight[] = [
   },
   {
     number: '06',
-    title: '見守り・話し相手',
+    title: '見守り・お話相手',
     subtitle: '安否確認・ご家族への報告も対応',
-    examples: '定期的な安否確認、お茶や散歩のお話し相手、囲碁・将棋、夜間の見守り',
-    bullets: ['定期的なご自宅訪問・安否確認', 'お話し相手・お散歩・囲碁や将棋', '夜間の見守り・入院荷物の受け取り'],
+    examples: '定期的な安否確認、お茶や散歩のお話相手、囲碁・将棋、夜間の見守り',
+    bullets: ['定期的なご自宅訪問・安否確認', 'お話相手・お散歩・囲碁や将棋', '夜間の見守り・入院荷物の受け取り'],
     image: '/images/services/watching.jpg',
     anchor: '/services/#watching',
   },
@@ -110,10 +110,10 @@ export const TROUBLE_GROUPS: TroubleGroup[] = [
   {
     id: 'watching',
     number: '04',
-    title: '見守り・話し相手・急な用事',
+    title: '見守り・お話相手・急な用事',
     subtitle: 'ご家族向け報告（ご希望によりメール等でお知らせ）',
-    description: 'ご希望に応じて、訪問後の様子をご家族へメール等でお知らせできます（追加料金なし）。急な入院荷物の受け取りや夜間の見守り、お話し相手にも対応します。',
-    examples: ['定期的なご自宅の見守り・安否確認', 'お話し相手・囲碁・将棋・麻雀', '入院時の荷物受け取り・お薬受け取り', '夜間の見守り・ペットのお世話'],
+    description: 'ご希望に応じて、訪問後の様子をご家族へメール等でお知らせできます（追加料金なし）。急な入院荷物の受け取りや夜間の見守り、お話相手にも対応します。',
+    examples: ['定期的なご自宅の見守り・安否確認', 'お話相手・囲碁・将棋・麻雀', '入院時の荷物受け取り・お薬受け取り', '夜間の見守り・ペットのお世話'],
     image: '/images/services/watching.jpg',
     href: '/services/#watching',
   },
@@ -136,8 +136,8 @@ export const DAILY_SERVICES: ServiceCategory[] = [
   {
     id: 'cat-hobby',
     groupAnchor: 'watching',
-    name: '娯楽相手・お話し相手',
-    items: ['お話し相手', '囲碁・将棋の相手', '麻雀の相手'],
+    name: '娯楽相手・お話相手',
+    items: ['お話相手', '囲碁・将棋の相手', '麻雀の相手'],
   },
   {
     id: 'cat-housework',

@@ -4,6 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { buildReadableArticleSlug } from '../src/utils/articleSlug.js';
 import { syncArticleKeywordsPayload, splitKeywordList } from '../src/utils/articleSeoPolicy.js';
 import { resolveArticleRelatedServicePayload } from '../src/utils/articleRelatedService.js';
+import { parseVideoEmbed } from '../src/utils/mediaVideoEmbed.js';
 import {
   ASHISTA_ARTICLE_CATEGORIES,
   ASHISTA_ARTICLE_RECORD_TYPE,
@@ -627,10 +628,13 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
     });
 
     const publishedDate = String(basePayload.publishedDate || new Date().toISOString().slice(0, 10).replace(/-/g, '.'));
-    const cleanThumbnail = sanitizeMediaUrl(
-      basePayload.thumbnailUrl || basePayload.heroImage || basePayload.eyecatchImage || basePayload.image,
-    );
     const cleanVideo = sanitizeMediaUrl(basePayload.videoUrl);
+    const videoMeta = parseVideoEmbed(cleanVideo);
+    const autoYoutubeThumb = videoMeta?.provider === 'youtube' ? sanitizeMediaUrl(videoMeta.thumbnailUrl) : '';
+    const cleanThumbnail =
+      sanitizeMediaUrl(
+        basePayload.thumbnailUrl || basePayload.heroImage || basePayload.eyecatchImage || basePayload.image,
+      ) || autoYoutubeThumb;
 
     const updatedPayload = {
       ...basePayload,
@@ -1132,8 +1136,11 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       const metaDescription = String(body.metaDescription || body.excerpt || body.description || '').trim();
       const metaTitle = String(body.metaTitle || title).trim();
       const productId = body.productId ? String(body.productId).trim() : null;
-      const thumbnailUrl = sanitizeMediaUrl(body.thumbnailUrl || body.heroImage || body.eyecatchImage || body.image);
       const videoUrl = sanitizeMediaUrl(body.videoUrl);
+      const videoMeta = parseVideoEmbed(videoUrl);
+      const autoYoutubeThumb = videoMeta?.provider === 'youtube' ? sanitizeMediaUrl(videoMeta.thumbnailUrl) : '';
+      const thumbnailUrl =
+        sanitizeMediaUrl(body.thumbnailUrl || body.heroImage || body.eyecatchImage || body.image) || autoYoutubeThumb;
 
       const cleanSlug = buildReadableArticleSlug({
         title,
