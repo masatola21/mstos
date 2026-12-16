@@ -4,8 +4,17 @@ import CtaBanner from '../components/CtaBanner.astro';
 import { SITE } from '../data/site';
 import { TROUBLE_GROUPS } from '../data/services';
 import { getLatestPosts } from '../data/blogPosts';
+import { parseVideoEmbed } from '../lib/videoEmbed';
 
-const latestPosts = await getLatestPosts(3);
+const latestPosts = (await getLatestPosts(3)).map((post) => {
+  const videoEmbed = post.videoUrl ? parseVideoEmbed(post.videoUrl) : null;
+  const isYoutubeVideo = videoEmbed?.provider === 'youtube' && Boolean(videoEmbed.thumbnailUrl);
+  return {
+    post,
+    isYoutubeVideo,
+    cardImage: isYoutubeVideo && videoEmbed?.thumbnailUrl ? videoEmbed.thumbnailUrl : post.eyecatchImage,
+  };
+});
 ---
 
 <Layout
@@ -67,7 +76,7 @@ const latestPosts = await getLatestPosts(3);
     </div>
   </section>
 
-  <!-- 2. ご本人・ご家族のお悩み（全項目常時表示）＋訪問後報告 -->
+  <!-- 2. ご本人・ご家族のお悩み（全項目常時表示） -->
   <section class="py-14 sm:py-20 bg-warm-100 border-b border-warm-200">
     <div class="max-w-6xl mx-auto px-4">
       <div class="text-center max-w-2xl mx-auto mb-10">
@@ -79,7 +88,7 @@ const latestPosts = await getLatestPosts(3);
         </p>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8 items-stretch">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
         <!-- ご本人様のお悩み（全6項目を常時表示） -->
         <div class="bg-white rounded-3xl p-6 sm:p-8 border border-warm-200 shadow-sm">
           <div class="flex items-center gap-3 mb-4">
@@ -111,22 +120,6 @@ const latestPosts = await getLatestPosts(3);
             <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>介護やお世話から少し離れて気分転換したい</span></li>
           </ul>
         </div>
-      </div>
-
-      <div class="bg-white rounded-3xl p-6 sm:p-8 border border-warm-200 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-6">
-        <div class="space-y-1.5">
-          <p class="text-xs font-bold text-ashista-700">訪問後のご報告（ご家族向け／追加料金なし）</p>
-          <h3 class="text-lg sm:text-xl font-extrabold text-warm-900">ご希望のご家族へ、訪問後の様子をメール等でお知らせします</h3>
-          <p class="text-sm sm:text-base text-warm-700 leading-relaxed">
-            遠方にお住まいのご家族など、ご希望の方には「今日はお元気でした」「少し気になる点がありました」といった様子を訪問後にメール等でお送りします（※ケアマネジャー様向けのPDF報告書とは別に、ご家族向けに分かりやすくご報告する対応です）。
-          </p>
-        </div>
-        <a
-          href="/flow/"
-          class="shrink-0 px-6 py-3.5 rounded-2xl bg-ashista-500 text-white font-extrabold text-sm sm:text-base hover:bg-ashista-600 transition-colors shadow-sm whitespace-nowrap"
-        >
-          ご利用の流れを見る →
-        </a>
       </div>
     </div>
   </section>
@@ -582,25 +575,50 @@ const latestPosts = await getLatestPosts(3);
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {latestPosts.map((post) => (
+        {latestPosts.map(({ post, isYoutubeVideo, cardImage }) => (
           <a
             href={`/blog/${post.slug}/`}
             class="group flex flex-col bg-white rounded-3xl border border-warm-200 overflow-hidden shadow-sm hover:shadow-md transition-all"
           >
-            <div class="h-48 overflow-hidden bg-warm-200">
+            <div class="relative aspect-video overflow-hidden bg-warm-200">
               <img
-                src={post.eyecatchImage}
-                alt={post.title}
+                src={cardImage}
+                alt={isYoutubeVideo ? `${post.title}（YouTube動画解説あり）` : post.title}
                 class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                 loading="lazy"
+                referrerpolicy="no-referrer"
+                onerror={`this.onerror=null;this.src='${post.eyecatchImage}';`}
               />
+              {isYoutubeVideo && (
+                <>
+                  <div class="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent pointer-events-none" />
+                  <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    <span class="w-12 h-12 rounded-full bg-red-600/95 group-hover:bg-red-600 text-white shadow-lg flex items-center justify-center transition-transform duration-200 group-hover:scale-105">
+                      <svg class="w-5 h-5 ml-0.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M8 5v14l11-7z" />
+                      </svg>
+                    </span>
+                  </div>
+                  <div class="absolute inset-x-0 bottom-0 px-4 py-2.5 flex items-center gap-2 text-xs font-bold text-white pointer-events-none">
+                    <span>YouTube動画と連動</span>
+                    <span aria-hidden="true">·</span>
+                    <span class="opacity-95">記事内で視聴できます</span>
+                  </div>
+                </>
+              )}
             </div>
             <div class="p-5 flex-1 flex flex-col justify-between">
               <div>
-                <div class="flex items-center gap-2 text-xs text-warm-700 mb-2">
+                <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-warm-700 mb-2">
                   <span class="font-bold text-ashista-700">{post.category}</span>
                   <span aria-hidden="true">·</span>
                   <time datetime={post.publishedAt} class="tabular-nums">{post.publishedAt}</time>
+                  {isYoutubeVideo && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span class="font-bold text-red-700">動画あり</span>
+                    </>
+                  )}
                 </div>
                 <h3 class="text-base sm:text-lg font-extrabold text-warm-900 leading-snug mb-2 group-hover:text-ashista-700 transition-colors">
                   {post.title}
@@ -609,8 +627,9 @@ const latestPosts = await getLatestPosts(3);
                   {post.description}
                 </p>
               </div>
-              <div class="mt-4 pt-3 border-t border-warm-200 text-sm font-bold text-ashista-600">
-                記事を読む →
+              <div class="mt-4 pt-3 border-t border-warm-200 text-sm font-bold text-ashista-600 flex items-center justify-between">
+                <span>{isYoutubeVideo ? '動画と記事を見る' : '記事を読む'}</span>
+                <span aria-hidden="true">→</span>
               </div>
             </div>
           </a>
@@ -630,7 +649,7 @@ const latestPosts = await getLatestPosts(3);
           訪問報告書をPDFでお送りします（毎回／月1回を選択可）
         </h2>
         <p class="text-sm sm:text-base text-warm-700">
-          ケアマネジャー・事業所様向けには、体調・受診内容・自宅の衛生状態・転倒の危険性などをまとめたPDF報告書をご希望の頻度（「毎回」または「月1回まとめて」）でメール・FAXにてお送りします。（※ご家族様向けには、ご希望に応じて訪問後の様子をメール等でお知らせしています。）
+          ケアマネジャー・事業所様向けには、体調・受診内容・自宅の衛生状態・転倒の危険性などをまとめたPDF報告書をご希望の頻度（「毎回」または「月1回まとめて」）でメールにてお送りします。（※ご家族様向けには、ご希望に応じて訪問後の様子をメール等でお知らせしています。）
         </p>
       </div>
       <div class="shrink-0 flex flex-wrap items-center gap-2.5">
