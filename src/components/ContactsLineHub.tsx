@@ -6,18 +6,13 @@ import {
   RefreshCw,
   Search,
   Tag,
-  Users,
   UserRound,
-  Wifi,
   WifiOff,
   Pencil,
   MessageCircle,
   Mail,
   Trash2,
-  Zap,
   BookOpen,
-  HelpCircle,
-  Filter,
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
@@ -26,6 +21,9 @@ import { fetchTableData, deleteTableRecord } from '../services/dataService';
 import { getAuthHeaders, getSupabase } from '../lib/supabaseClient';
 import { RecordFormModal } from './RecordFormModal';
 import { InlineDeleteButton } from './InlineDeleteButton';
+import { OverflowMenu } from './common/OverflowMenu';
+import { HelpTip } from './common/HelpTip';
+import { ListSkeleton } from './common/LoadingSkeleton';
 import { UNIFIED_TAG_MASTER, TAG_CATEGORIES, MasterTag } from '../constants/tagMaster';
 import { getViewCache, setViewCache } from '../utils/viewDataCache';
 import { computeLineFriendStats, deduplicateLineFriends } from '../utils/lineFriendStats';
@@ -127,6 +125,7 @@ export const ContactsLineHub: React.FC<Props> = ({
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [activeTagPickerFriendId, setActiveTagPickerFriendId] = useState<string | null>(null);
   const [deletingTagId, setDeletingTagId] = useState<string | null>(null);
+  const [isTagDictionaryOpen, setIsTagDictionaryOpen] = useState(false);
 
   useEffect(() => {
     if (initialFilter) {
@@ -137,7 +136,7 @@ export const ContactsLineHub: React.FC<Props> = ({
   const executeLoad = useCallback(async (silent = false) => {
     const supabase = getSupabase();
     if (!supabase) {
-      if (!silent) setError('Supabaseに接続できません。接続設定を確認してください。');
+      if (!silent) setError('データベースに接続できません。接続設定を確認してください。');
       setLoading(false);
       return;
     }
@@ -493,8 +492,8 @@ export const ContactsLineHub: React.FC<Props> = ({
       }
       setNotice(
         payload.canSendLine
-          ? `「${payload.displayName || payload.fullName || lineUserId}」を連絡先に紐付け、LINE配信可能として確認しました。`
-          : `「${payload.displayName || payload.fullName || lineUserId}」を連絡先に紐付けました。`,
+          ? `「${payload.displayName || payload.fullName || 'LINE友だち'}」を連絡先に紐付け、LINE配信可能として確認しました。`
+          : `「${payload.displayName || payload.fullName || 'LINE友だち'}」を連絡先に紐付けました。`,
       );
       await load();
     } catch (err: any) {
@@ -768,32 +767,14 @@ export const ContactsLineHub: React.FC<Props> = ({
       <section className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">連絡先・LINE友だち台帳</h1>
-            <span className="rounded-md bg-purple-50 border border-purple-200 px-2 py-0.5 text-[11px] font-semibold text-purple-700">
-              タグ辞書連動
-            </span>
+            <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">見込み企業・友だち</h1>
+            <HelpTip title="見込み企業・友だちについて" align="left">
+              <p>CRM連絡先とLINE公式アカウント友だちを一元管理します。</p>
+              <p>診断回答・相談受付・友だち追加時にタグが自動付与され、ステップ配信や商談進捗と連動します。</p>
+            </HelpTip>
           </div>
-          <p className="mt-1 text-xs text-slate-500">
-            CRM連絡先とLINE公式アカウント友だちを一元管理。タグ付与で自動配信と商談進捗が連動します。
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={() => void syncMasterTags()}
-            disabled={saving}
-            title={`マーケティング配信共通タグ辞書（全${UNIFIED_TAG_MASTER.length}種）を一括同期します${tagSyncStatus.customTagCount > 0 ? `（独自タグ ${tagSyncStatus.customTagCount}種を含む登録総数: ${tags.length}種）` : `（登録総数: ${tags.length}種）`}`}
-            className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition cursor-pointer disabled:opacity-40 shadow-2xs ${
-              syncedMasterTagsCount >= UNIFIED_TAG_MASTER.length
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                : 'border-purple-200 bg-purple-50 text-purple-700 hover:bg-purple-100'
-            }`}
-          >
-            <BookOpen className="h-3.5 w-3.5" />
-            <span>
-              タグ辞書{syncedMasterTagsCount >= UNIFIED_TAG_MASTER.length ? '同期済' : '全同期'} ({syncedMasterTagsCount}/{UNIFIED_TAG_MASTER.length})
-              {tagSyncStatus.customTagCount > 0 ? ` · 独自${tagSyncStatus.customTagCount}種` : ''}
-            </span>
-          </button>
           <button
             onClick={() => setIsCreateOpen(true)}
             className="flex items-center gap-1.5 rounded-lg bg-purple-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-purple-700 transition cursor-pointer shadow-xs"
@@ -809,6 +790,23 @@ export const ContactsLineHub: React.FC<Props> = ({
           >
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
+          <OverflowMenu
+            items={[
+              {
+                id: 'sync-tags',
+                label: `共通タグ辞書を同期 (${syncedMasterTagsCount}/${UNIFIED_TAG_MASTER.length})`,
+                icon: <BookOpen className="w-3.5 h-3.5 text-slate-500" />,
+                disabled: saving,
+                onClick: () => void syncMasterTags(),
+              },
+              {
+                id: 'toggle-tag-dict',
+                label: isTagDictionaryOpen ? 'タグ辞書・ルールを閉じる' : 'タグ辞書・ルールを開く',
+                icon: <Tag className="w-3.5 h-3.5 text-slate-500" />,
+                onClick: () => setIsTagDictionaryOpen((prev) => !prev),
+              },
+            ]}
+          />
         </div>
       </section>
 
@@ -816,28 +814,33 @@ export const ContactsLineHub: React.FC<Props> = ({
       <section className="rounded-2xl border border-slate-200 bg-white shadow-xs">
         {/* 検索・基本フィルター */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 p-4 rounded-t-2xl">
-          <div className="relative min-w-48 flex-1 sm:max-w-xs">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="氏名・会社・メール・電話・タグで検索"
-              className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs text-slate-800 outline-none focus:border-purple-500 shadow-2xs placeholder:text-slate-400"
-            />
-          </div>
+          {(people.length >= 5 || search.trim() !== '') && (
+            <div className="relative min-w-48 flex-1 sm:max-w-xs">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="氏名・会社・メール・電話・タグで検索"
+                className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs text-slate-800 outline-none focus:border-purple-500 shadow-2xs placeholder:text-slate-400"
+              />
+            </div>
+          )}
           <div className="flex gap-1 rounded-lg bg-slate-100 p-1 border border-slate-200">
             {(() => {
               const lineFriendStats = computeLineFriendStats(people.flatMap((p) => p.lineFriends));
+              const hideZeroWhileLoading = loading && people.length === 0;
               return (
                 [
-                  ['all', `すべて (${people.length})`],
+                  ['all', hideZeroWhileLoading ? 'すべて' : `すべて (${people.length})`],
                   [
                     'line',
-                    `LINE友だちのみ (${lineFriendStats.total})`,
+                    hideZeroWhileLoading ? 'LINE友だちのみ' : `LINE友だちのみ (${lineFriendStats.total})`,
                   ],
                   [
                     'no-line',
-                    `LINE未連携 (${people.filter((p) => p.lineFriends.length === 0).length})`,
+                    hideZeroWhileLoading
+                      ? 'LINE未連携'
+                      : `LINE未連携 (${people.filter((p) => p.lineFriends.length === 0).length})`,
                   ],
                 ] as [FilterMode, string][]
               );
@@ -846,9 +849,9 @@ export const ContactsLineHub: React.FC<Props> = ({
                 key={value}
                 onClick={() => setFilter(value)}
                 className={
-                  'rounded-md px-2.5 py-1.5 text-xs font-medium transition-all cursor-pointer ' +
+                  'rounded-md px-2.5 py-1.5 text-xs font-medium transition-all cursor-pointer tabular-nums ' +
                   (filter === value
-                    ? 'bg-white font-bold text-purple-700 shadow-2xs'
+                    ? 'bg-white font-bold text-slate-900 shadow-2xs'
                     : 'text-slate-600 hover:text-slate-900')
                 }
               >
@@ -858,18 +861,19 @@ export const ContactsLineHub: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* 🏷️ タグ辞書絞り込みバー（必要な時だけ開閉できるコンパクトアコーディオン） */}
+        {/* タグ絞り込みバー（5件以上またはタグ絞り込み選択時のみ表示） */}
+        {(people.length >= 5 || selectedTagFilter !== null) && (
         <div className="border-b border-slate-200 bg-white px-4 py-2 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setIsTagFilterOpen((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-purple-50 hover:border-purple-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:text-purple-700 transition cursor-pointer"
-                title="タグ辞書による絞り込みパネルを開閉します"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 transition cursor-pointer"
+                title="タグによる絞り込みパネルを開閉します"
               >
-                <Tag className="h-3.5 w-3.5 text-purple-600" />
-                <span>タグ辞書絞り込み</span>
+                <Tag className="h-3.5 w-3.5 text-slate-500" />
+                <span>タグ絞り込み</span>
                 {isTagFilterOpen ? (
                   <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
                 ) : (
@@ -877,14 +881,13 @@ export const ContactsLineHub: React.FC<Props> = ({
                 )}
               </button>
 
-              {/* 絞り込み中のタグがあればコンパクトに常時表示 */}
               {selectedTagFilter && (
-                <div className="inline-flex items-center gap-1 rounded-full bg-purple-50 border border-purple-200 px-2.5 py-0.5 text-xs text-purple-800 font-bold">
-                  <span>🏷️ 絞り込み中: {tags.find((t) => t.id === selectedTagFilter)?.name || '選択タグ'}</span>
+                <div className="inline-flex items-center gap-1 rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-xs text-slate-800 font-semibold">
+                  <span>絞り込み: {tags.find((t) => t.id === selectedTagFilter)?.name || '選択タグ'}</span>
                   <button
                     type="button"
                     onClick={() => setSelectedTagFilter(null)}
-                    className="ml-1 text-purple-400 hover:text-purple-900 cursor-pointer font-bold"
+                    className="ml-1 text-slate-400 hover:text-slate-800 cursor-pointer font-bold"
                     title="絞り込みを解除"
                   >
                     ×
@@ -896,10 +899,10 @@ export const ContactsLineHub: React.FC<Props> = ({
               <div className="flex flex-wrap items-center gap-1">
                 {[
                   { key: 'all', label: 'すべて' },
-                  { key: 'inflow', label: '📌 流入・選択' },
-                  { key: 'action', label: '🚀 行動・進捗' },
-                  { key: 'crm_status', label: '💼 CRM・停止条件' },
-                  { key: 'custom', label: '🏷️ 独自タグ' },
+                  { key: 'inflow', label: '流入・選択' },
+                  { key: 'action', label: '行動・進捗' },
+                  { key: 'crm_status', label: 'CRM・停止条件' },
+                  { key: 'custom', label: '独自タグ' },
                 ].map((cat) => (
                   <button
                     key={cat.key}
@@ -907,7 +910,7 @@ export const ContactsLineHub: React.FC<Props> = ({
                     onClick={() => setTagCategoryFilter(cat.key)}
                     className={`px-2 py-0.5 rounded-md text-[11px] font-medium transition cursor-pointer ${
                       tagCategoryFilter === cat.key
-                        ? 'bg-purple-50 text-purple-700 border border-purple-200 font-bold'
+                        ? 'bg-slate-800 text-white font-semibold'
                         : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
                     }`}
                   >
@@ -918,16 +921,15 @@ export const ContactsLineHub: React.FC<Props> = ({
             )}
           </div>
 
-          {/* 開いている時だけタグ一覧ピルを表示 */}
           {isTagFilterOpen && (
             <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 mt-2">
               <button
                 type="button"
                 onClick={() => setSelectedTagFilter(null)}
-                className={`rounded-full px-3 py-1 text-xs font-medium transition cursor-pointer ${
+                className={`rounded-full px-3 py-1 text-xs font-medium transition cursor-pointer border ${
                   selectedTagFilter === null
-                    ? 'bg-purple-600 text-white font-bold shadow-xs'
-                    : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    ? 'border-slate-800 bg-slate-800 text-white font-semibold'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                 }`}
               >
                 全タグ表示 ({people.length})
@@ -1011,7 +1013,7 @@ export const ContactsLineHub: React.FC<Props> = ({
               <button
                 type="submit"
                 disabled={saving || !topNewTagName.trim()}
-                className="rounded-lg bg-purple-600 hover:bg-purple-700 px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-40 cursor-pointer transition flex items-center gap-1 shadow-2xs"
+                className="rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 disabled:opacity-40 cursor-pointer transition flex items-center gap-1 shadow-2xs"
               >
                 <Plus className="h-3 w-3" />
                 <span>作成</span>
@@ -1020,6 +1022,7 @@ export const ContactsLineHub: React.FC<Props> = ({
           </div>
         )}
       </div>
+        )}
 
         {selectedTagFilter && (
           <div className="flex items-center justify-between border-b border-purple-200 bg-purple-50/70 px-4 py-2 text-xs text-purple-900">
@@ -1065,7 +1068,7 @@ export const ContactsLineHub: React.FC<Props> = ({
               <button
                 onClick={() => void assignSelectedTags()}
                 disabled={saving || !selectedTags.length}
-                className="rounded-lg bg-purple-600 hover:bg-purple-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40 cursor-pointer shadow-xs"
+                className="rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 disabled:opacity-40 cursor-pointer shadow-2xs"
               >
                 {saving ? '処理中…' : '選択したLINEにタグ付与'}
               </button>
@@ -1086,9 +1089,8 @@ export const ContactsLineHub: React.FC<Props> = ({
 
         {/* 顧客リスト */}
         {loading ? (
-          <div className="flex items-center justify-center gap-2 p-12 text-sm text-slate-500">
-            <Loader2 className="h-5 w-5 animate-spin text-purple-600" />
-            <span>連絡先・LINE友だちデータを読み込み中…</span>
+          <div className="p-4">
+            <ListSkeleton rows={4} />
           </div>
         ) : visiblePeople.length === 0 ? (
           <div className="p-12 text-center space-y-3">
@@ -1201,11 +1203,8 @@ export const ContactsLineHub: React.FC<Props> = ({
                             <UserRound className="h-3.5 w-3.5 text-emerald-600" />
                             LINE {statusLabel[friend.status] || friend.status}
                           </span>
-                          <span className="text-xs text-slate-900 font-semibold truncate max-w-[120px]" title={friend.line_user_id}>
+                          <span className="text-xs text-slate-900 font-semibold truncate max-w-[140px]">
                             {friend.display_name || '名前未取得'}
-                          </span>
-                          <span className="font-mono text-[9px] text-slate-400 truncate max-w-[90px]" title={friend.line_user_id}>
-                            {friend.line_user_id.slice(0, 8)}…
                           </span>
                           <span
                             className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-semibold border ${
@@ -1255,7 +1254,7 @@ export const ContactsLineHub: React.FC<Props> = ({
                               setSaving(false);
                             }
                           }}
-                          warning={`「${friend.display_name || friend.line_user_id}」のLINE友だち連携を解除しますか？`}
+                          warning={`「${friend.display_name || 'このLINE友だち'}」のLINE友だち連携を解除しますか？`}
                           confirmLabel="削除確定"
                           className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-500 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 transition cursor-pointer"
                           ariaLabel="LINE友だち連携を解除"
@@ -1374,7 +1373,7 @@ export const ContactsLineHub: React.FC<Props> = ({
                                       onClick={() => setPickerCategory(cat.key)}
                                       className={`px-1.5 py-0.5 rounded text-[10px] font-medium cursor-pointer transition ${
                                         pickerCategory === cat.key
-                                          ? 'bg-purple-600 text-white font-bold shadow-xs'
+                                          ? 'bg-slate-800 text-white font-semibold'
                                           : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                                       }`}
                                     >
@@ -1470,7 +1469,7 @@ export const ContactsLineHub: React.FC<Props> = ({
                                     await createTagDirect(pickerCustomTagName.trim());
                                     setPickerCustomTagName('');
                                   }}
-                                  className="rounded-lg bg-purple-600 hover:bg-purple-700 px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-40 cursor-pointer shadow-2xs"
+                                  className="rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 disabled:opacity-40 cursor-pointer shadow-2xs"
                                 >
                                   作成
                                 </button>
@@ -1503,9 +1502,9 @@ export const ContactsLineHub: React.FC<Props> = ({
                       person.contact!.company_id || undefined
                     )
                   }
-                  className="flex items-center gap-1 rounded-lg bg-purple-50 border border-purple-200 px-2.5 py-1 text-xs font-semibold text-purple-700 hover:bg-purple-100 cursor-pointer transition shadow-2xs"
+                  className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer transition shadow-2xs"
                 >
-                  <Mail className="h-3.5 w-3.5" />
+                  <Mail className="h-3.5 w-3.5 text-slate-500" />
                   <span>メール</span>
                 </button>
               )}
@@ -1516,9 +1515,9 @@ export const ContactsLineHub: React.FC<Props> = ({
                     onClick={() =>
                       onOpenLineInbox?.(person.contact!.id, friend.line_user_id)
                     }
-                    className="flex items-center gap-1 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 cursor-pointer transition shadow-2xs"
+                    className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer transition shadow-2xs"
                   >
-                    <MessageCircle className="h-3.5 w-3.5" />
+                    <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />
                     <span>LINEチャット</span>
                   </button>
                 ))}
@@ -1550,144 +1549,127 @@ export const ContactsLineHub: React.FC<Props> = ({
         )}
       </section>
 
-      {/* 下部：配信・CRM共通タグ辞書 ＆ マスタ一覧セクション */}
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-              <Tag className="h-4 w-4 text-purple-600" />
-              <span>配信・CRM共通タグ辞書（UNIFIED_TAG_MASTER）</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => void syncMasterTags()}
-              disabled={saving}
-              className="flex items-center gap-1.5 rounded-lg border border-purple-200 bg-purple-50 px-3 py-1.5 text-xs font-semibold text-purple-700 hover:bg-purple-100 transition cursor-pointer disabled:opacity-40 shadow-2xs"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${saving ? 'animate-spin' : ''}`} />
-              <span>辞書全{UNIFIED_TAG_MASTER.length}種を一括同期</span>
-            </button>
-          </div>
-
-          <p className="text-xs leading-5 text-slate-500">
-            マーケティング配信（ステップ配信・自動返信・診断フォーム）と連絡先台帳で同じ辞書を共有します。
-            下の各タグをクリックして選択し、上の「選択したLINEにタグ付与」で一括反映できます。
-          </p>
-
-          {/* カテゴリ別タグ一覧カード */}
-          <div className="space-y-3">
-            {[
-              {
-                category: 'inflow',
-                label: '📌 流入・選択タグ（友だち追加・選択肢・UTM）',
-                desc: '友だち登録、Flex選択肢タップ、フォーム送信（正規化UTM・認知経路回答）で自動付与',
-              },
-              {
-                category: 'action',
-                label: '🚀 行動・進捗タグ（診断・面談予約）',
-                desc: '診断・資料請求フォーム回答完了時に自動付与。個別相談予約（TimeRex等）や面談実施はスタッフが手動付与（リマインド停止条件と連動）',
-              },
-              {
-                category: 'crm_status',
-                label: '💼 CRMステータス・停止条件タグ',
-                desc: '成約・顧問契約・Hot見込み客など、スタッフが商談状況に応じて手動で付与（全追客停止と連動）',
-              },
-            ].map((section) => {
-              const sectionTags = tags.filter((t) => t.category === section.category);
-              return (
-                <div key={section.category} className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-800">{section.label}</span>
-                    <span className="text-[10px] text-slate-400 font-medium">{section.desc}</span>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {sectionTags.map((tag) => (
-                      <button
-                        key={tag.id}
-                        type="button"
-                        onClick={() => toggleTag(tag.id)}
-                        className={`rounded-full border px-2.5 py-1 text-xs transition cursor-pointer flex items-center gap-1.5 ${
-                          selectedTags.includes(tag.id)
-                            ? 'border-purple-300 bg-purple-100 text-purple-800 font-bold'
-                            : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
-                        }`}
-                        title={tag.description || ''}
-                      >
-                        <span
-                          className="w-1.5 h-1.5 rounded-full"
-                          style={{ backgroundColor: tag.color || '#6b46c1' }}
-                        />
-                        <span>{tag.name}</span>
-                        {tag.isExitConditionDefault && (
-                          <span className="text-[9px] px-1 rounded bg-amber-100 text-amber-800 border border-amber-200 font-semibold">
-                            停止条件
-                          </span>
-                        )}
-                      </button>
-                    ))}
-                    {!sectionTags.length && (
-                      <span className="text-xs text-slate-400 italic">
-                        {`未同期（「辞書全${UNIFIED_TAG_MASTER.length}種を一括同期」を押すと登録されます）`}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          <form onSubmit={createTag} className="flex gap-2 pt-2">
-            <input
-              value={newTagName}
-              onChange={(event) => setNewTagName(event.target.value)}
-              maxLength={40}
-              placeholder="新しい独自タグ名を入力"
-              className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-purple-500 shadow-2xs placeholder:text-slate-400"
+      {/* 下部：配信・CRM共通タグ辞書 ＆ ルール（折りたたみ式） */}
+      <section className="rounded-2xl border border-slate-200 bg-white shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
+          <button
+            type="button"
+            onClick={() => setIsTagDictionaryOpen((prev) => !prev)}
+            className="flex items-center gap-2 text-left text-xs font-bold text-slate-800 hover:text-slate-950 cursor-pointer"
+          >
+            <Tag className="h-4 w-4 text-slate-500" />
+            <span>配信・CRM共通タグ辞書・自動付与ルール（全{UNIFIED_TAG_MASTER.length}種）</span>
+            <ChevronDown
+              className={`h-4 w-4 text-slate-400 transition-transform ${isTagDictionaryOpen ? 'rotate-180' : ''}`}
             />
-            <button
-              disabled={saving || !newTagName.trim()}
-              className="rounded-lg bg-purple-600 hover:bg-purple-700 px-3 text-xs font-semibold text-white disabled:opacity-40 cursor-pointer shadow-2xs transition"
-            >
-              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
-            </button>
-          </form>
-        </section>
-
-        {/* 右サイド：接続状態＆仕様まとめ */}
-        <aside className="rounded-2xl border border-purple-200 bg-purple-50/30 p-5 space-y-4 shadow-xs">
+          </button>
           <div className="flex items-center gap-2">
-            <h3 className="text-xs font-bold text-purple-900">タグ辞書と自動配信の仕様</h3>
+            <HelpTip title="タグ辞書と自動配信のルール">
+              <p><strong>自動付与:</strong> LINE登録・診断回答・選択肢タップ時に自動付与され、完了条件タグでリマインド配信を自動停止します。</p>
+              <p><strong>手動付与:</strong> 面談予約や成約・契約締結時など、例外や商談進捗は手動でタグ付けできます。</p>
+              <p><strong>共通辞書:</strong> 配信設定と連絡先台帳で共通のタグ定義を使い、表記揺れを防ぎます。</p>
+            </HelpTip>
+            {isTagDictionaryOpen && (
+              <button
+                type="button"
+                onClick={() => void syncMasterTags()}
+                disabled={saving}
+                className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer disabled:opacity-40 shadow-2xs"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${saving ? 'animate-spin' : ''}`} />
+                <span>共通タグを一括同期 ({syncedMasterTagsCount}/{UNIFIED_TAG_MASTER.length})</span>
+              </button>
+            )}
           </div>
-          <div className="space-y-3 text-xs text-slate-600 leading-relaxed">
-            <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-1 shadow-2xs">
-              <div className="font-bold text-amber-700 flex items-center gap-1">
-                <span>⚡</span> 自動付与の役割
-              </div>
-              <p className="text-[11px] text-slate-500">
-                LINE登録時、診断フォーム・資料請求フォーム送信時、Flex選択肢クリック時にタグを自動付与。
-                「診断受検済み」等の条件タグが付いた場合は、ステップ配信や未受検リマインドを自動で終了（Exit）させます。
-              </p>
+        </div>
+
+        {isTagDictionaryOpen && (
+          <div className="border-t border-slate-100 p-5 space-y-4">
+            <p className="text-xs leading-5 text-slate-500">
+              配信設定（ステップ配信・自動返信・診断フォーム）と連絡先台帳で同じタグ辞書を共有します。
+              下の各タグをクリックして選択し、台帳の連絡先を選択して一括反映できます。
+            </p>
+
+            {/* カテゴリ別タグ一覧カード */}
+            <div className="space-y-3">
+              {[
+                {
+                  category: 'inflow',
+                  label: '流入・選択タグ（友だち追加・選択肢・流入元）',
+                  desc: '友だち登録、メニュー選択、フォーム送信時に自動付与',
+                },
+                {
+                  category: 'action',
+                  label: '行動・進捗タグ（診断・面談予約）',
+                  desc: '診断・資料請求の回答時に自動付与。面談予約・実施は手動付与（停止条件連動）',
+                },
+                {
+                  category: 'crm_status',
+                  label: '顧客ステータス・停止条件タグ',
+                  desc: '成約・顧問契約・有力見込みなど、商談状況に応じて手動付与（追客停止連動）',
+                },
+              ].map((section) => {
+                const sectionTags = tags.filter((t) => t.category === section.category);
+                return (
+                  <div key={section.category} className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-800">{section.label}</span>
+                      <span className="text-[10px] text-slate-400 font-medium">{section.desc}</span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {sectionTags.map((tag) => (
+                        <button
+                          key={tag.id}
+                          type="button"
+                          onClick={() => toggleTag(tag.id)}
+                          className={`rounded-full border px-2.5 py-1 text-xs transition cursor-pointer flex items-center gap-1.5 ${
+                            selectedTags.includes(tag.id)
+                              ? 'border-slate-800 bg-slate-800 text-white font-semibold'
+                              : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+                          }`}
+                          title={tag.description || ''}
+                        >
+                          <span
+                            className="w-1.5 h-1.5 rounded-full"
+                            style={{ backgroundColor: tag.color || '#6b46c1' }}
+                          />
+                          <span>{tag.name}</span>
+                          {tag.isExitConditionDefault && (
+                            <span className="text-[9px] px-1 rounded bg-amber-100 text-amber-800 border border-amber-200 font-semibold">
+                              停止条件
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                      {!sectionTags.length && (
+                        <span className="text-xs text-slate-400 italic">
+                          {`未同期（「共通タグを一括同期」を押すと登録されます）`}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-1 shadow-2xs">
-              <div className="font-bold text-emerald-700 flex items-center gap-1">
-                <span>👤</span> 手動付与の役割（例外・商談進捗）
-              </div>
-              <p className="text-[11px] text-slate-500">
-                外部カレンダー（TimeRex等）での面談確定時（個別相談予約済み）、面談実施完了、成約・契約締結時はスタッフが手動でタグ付け。
-                手動付与したタグも自動配信の停止条件に即座に反映されます。
-              </p>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-1 shadow-2xs">
-              <div className="font-bold text-purple-700 flex items-center gap-1">
-                <span>📖</span> 共通辞書の役割
-              </div>
-              <p className="text-[11px] text-slate-500">
-                配信側と台帳側で同じタグ名・カラー・分類を共有することで、表記揺れを防ぎ、誰でも迷わず正確な顧客管理・配信ターゲティングを行えます。
-              </p>
-            </div>
+
+            <form onSubmit={createTag} className="flex gap-2 pt-2">
+              <input
+                value={newTagName}
+                onChange={(event) => setNewTagName(event.target.value)}
+                maxLength={40}
+                placeholder="新しい独自タグ名を入力"
+                className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-purple-500 shadow-2xs placeholder:text-slate-400"
+              />
+              <button
+                disabled={saving || !newTagName.trim()}
+                className="rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-3 text-xs font-semibold text-slate-700 disabled:opacity-40 cursor-pointer shadow-2xs transition"
+              >
+                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : '追加'}
+              </button>
+            </form>
           </div>
-        </aside>
-      </div>
+        )}
+      </section>
 
       {(isCreateOpen || editingContact) && (
         <RecordFormModal

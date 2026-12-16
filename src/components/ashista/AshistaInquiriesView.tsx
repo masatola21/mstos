@@ -307,7 +307,7 @@ export const AshistaInquiriesView: React.FC<AshistaInquiriesViewProps> = ({
       {!resendConfigured && (
         <div className="flex items-center gap-2 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl px-4 py-3 text-xs font-medium">
           <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>RESEND_API_KEY が未設定のため、フォーム受信・管理機能のみ動作します（メール送信時はAPIキー設定が必要です）。</span>
+          <span>メール送信設定が未完了のため、受付一覧の確認のみ利用できます。</span>
         </div>
       )}
 

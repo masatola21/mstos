@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Mail, MailOpen, Reply, Send, RefreshCw, Settings, Trash2, CheckCircle2, AlertTriangle, AlertCircle, Copy, ShieldCheck, Activity, Sparkles, Globe, HelpCircle, Info, X, FileText, Maximize2, Minimize2, Ban, ShieldAlert, CalendarCheck, ExternalLink, Video, Filter, Search, Paperclip, Download, Image as ImageIcon, AlignLeft } from 'lucide-react';
+import { Mail, MailOpen, Reply, Send, RefreshCw, Settings, Trash2, CheckCircle2, AlertTriangle, AlertCircle, ShieldCheck, Globe, Info, X, FileText, Maximize2, Minimize2, Ban, ShieldAlert, CalendarCheck, Filter, Search, Paperclip, Download, Image as ImageIcon, AlignLeft, Sparkles, ExternalLink, Video } from 'lucide-react';
 import { getSupabase, getAuthHeaders } from '../../lib/supabaseClient';
 import { useSendDrawer } from '../../context/SendDrawerContext';
 import { useInboxRealtime } from '../../hooks/useInboxRealtime';
 import { syncTimeRexFromInboxHistory } from '../../services/calendarService';
 import { LinkifiedText } from '../common/LinkifiedText';
+import { OverflowMenu } from '../common/OverflowMenu';
+import { ListSkeleton, StatPillSkeleton } from '../common/LoadingSkeleton';
 import { extractQuickActionUrls, htmlToReadableTextPreservingLinks } from '../../utils/linkify';
 import { buildInboundEmailSrcDoc, hasRichEmailHtml } from '../../utils/inboundEmailHtml';
 import {
@@ -212,6 +214,8 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [showConfig, setShowConfig] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [hasLoaded, setHasLoaded] = useState<boolean>(() => Boolean(cachedInboxSnapshot));
   const [contactNames, setContactNames] = useState<Record<string, string>>(() => cachedInboxSnapshot?.contactNames || {});
   const [contactMetaByEmail, setContactMetaByEmail] = useState<Record<string, ContactMetaItem>>(
     () => cachedInboxSnapshot?.contactMetaByEmail || {},
@@ -738,6 +742,7 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
 
     setMessages((prev) => replaceMessagesIfChanged(prev, loadedMessages, EMAIL_LIST_KEYS));
     hasLoadedRef.current = true;
+    setHasLoaded(true);
     setCheckedIds([]);
 
     // 選択中メッセージのステータス同期（読み込み済みの本文は保持する）
@@ -1168,248 +1173,266 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
 
   return (
     <div className="space-y-4">
-      {/* 受信設定および控え転送（Gmailコピー）統合設定ツールバー */}
-      <div className="rounded-xl border border-slate-200 bg-white p-3 sm:px-4 shadow-xs space-y-3">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3 text-xs">
-            {/* 受信アドレス設定 */}
-            <div className="flex items-center gap-2">
-              <span className="font-semibold text-slate-800 flex items-center gap-1.5">
-                <span className={`w-2 h-2 rounded-full ${address ? 'bg-emerald-500' : 'bg-slate-400'}`} />
-                <span>受信アドレス:</span>
-              </span>
-              <input
-                type="email"
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                placeholder="contact@mstcorp.info"
-                maxLength={254}
-                className="px-2.5 py-1 text-xs rounded-lg border border-slate-200 bg-slate-50 focus:bg-white text-slate-900 placeholder-slate-400 focus:outline-none focus:border-purple-500 w-44 sm:w-52"
-              />
-            </div>
-
-            <span className="text-slate-300 hidden sm:inline">|</span>
-
-            {/* バックアップ自動転送設定 */}
-            <div className="flex items-center gap-2 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200">
-              <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={backupEnabled}
-                  onChange={(e) => setBackupEnabled(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-slate-300 accent-purple-600 cursor-pointer"
-                />
-                <span className={`text-xs font-semibold ${backupEnabled ? 'text-purple-700' : 'text-slate-600'}`}>
-                  Gmail控え自動転送
-                </span>
-              </label>
-
-              <input
-                type="email"
-                value={backupAddress}
-                onChange={(e) => setBackupAddress(e.target.value)}
-                placeholder="mst.shikumikaizen@gmail.com"
-                maxLength={254}
-                disabled={!backupEnabled}
-                className="px-2 py-0.5 text-xs rounded border border-slate-200 bg-white text-slate-900 placeholder-slate-400 focus:outline-none focus:border-purple-500 w-48 sm:w-56 disabled:opacity-50"
-                title="受信トレイに届いたメールの控え（コピー）を自動転送する宛先"
-              />
-
-              <button
-                type="button"
-                onClick={() => void handleTestForward()}
-                disabled={testingForward}
-                className="px-2 py-0.5 rounded bg-slate-200 hover:bg-slate-300 text-slate-700 text-[11px] font-semibold transition cursor-pointer disabled:opacity-50"
-                title="入力中の転送先宛てに控えテストメールを即座に送信します"
-              >
-                {testingForward ? '送信中...' : 'テスト送信'}
-              </button>
-            </div>
+      {/* スリムな操作バー（設定はモーダルへ格納） */}
+      <div className="rounded-xl border border-slate-200 bg-white p-3 sm:px-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 text-xs">
+          <div className="flex items-center gap-1.5 font-semibold text-slate-800">
+            <span className={`w-2 h-2 rounded-full ${address ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+            <span>{address || 'contact@mstcorp.info'}</span>
           </div>
-
-          <div className="flex items-center gap-2 shrink-0 self-end lg:self-auto">
-            {isDirty && (
-              <span className="text-[11px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 animate-pulse">
-                ● 未保存の変更があります
+          <span className="text-slate-300">·</span>
+          {!hasLoaded && messages.length === 0 ? (
+            <StatPillSkeleton />
+          ) : (
+            <>
+              <span className="text-slate-600 tabular-nums">
+                受信 <strong className="text-slate-900">{messages.length}件</strong>
               </span>
-            )}
-            <button
-              disabled={busy}
-              onClick={() => void save()}
-              className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-semibold text-xs shadow-xs transition cursor-pointer disabled:opacity-50"
-            >
-              {busy ? '保存中...' : '設定を保存'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const nextState = !showConfig;
-                setShowConfig(nextState);
-                if (nextState && !diagnostics) void runDiagnostics();
-              }}
-              className="inline-flex items-center gap-1 text-[11px] text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 px-2.5 py-1 rounded-lg font-medium transition cursor-pointer"
-              title="Webhook設定とMXレコードの受信診断"
-            >
-              <Activity className="w-3 h-3 text-purple-600" />
-              <span>{showConfig ? '診断・設定を閉じる' : '受信診断・ヘルプ'}</span>
-            </button>
-          </div>
+              <span className="text-slate-300">·</span>
+              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${
+                unreadCount > 0
+                  ? 'bg-sky-100 text-sky-800 border border-sky-300'
+                  : 'bg-slate-100 text-slate-500 border border-slate-200'
+              }`}>
+                未読 {unreadCount}件
+              </span>
+            </>
+          )}
+          <span className="text-slate-300 hidden sm:inline">·</span>
+          <span className="text-slate-500 hidden sm:inline">
+            Gmail控え: <strong className={backupEnabled ? 'text-emerald-700' : 'text-slate-600'}>{backupEnabled ? 'ON' : 'OFF'}</strong>
+          </span>
         </div>
 
-        {/* 状態・件数バー */}
-        <div className="pt-1 border-t border-slate-100 flex flex-wrap items-center justify-between text-[11px] text-slate-500 gap-2">
-          <div className="flex flex-wrap items-center gap-3">
-            <span>
-              受信数: <strong className="text-slate-800">{messages.length}件</strong>
-            </span>
-            <span>·</span>
-            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-bold ${
-              unreadCount > 0
-                ? 'bg-sky-100 text-sky-800 border border-sky-300'
-                : 'bg-slate-100 text-slate-500 border border-slate-200'
-            }`}>
-              未読 {unreadCount}件
-            </span>
-            <span>·</span>
-            <span>
-              転送状態:{' '}
-              {backupEnabled ? (
-                <span className="text-emerald-700 font-semibold">ON ({backupAddress})</span>
-              ) : (
-                <span className="text-slate-500">OFF（控え転送なし）</span>
-              )}
-            </span>
-            <span>·</span>
-            <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full font-medium">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span>リアルタイム受信中（自動更新）</span>
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={syncingTimeRex}
-              onClick={() => void handleSyncTimeRexHistory()}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-800 text-xs font-semibold shadow-2xs transition cursor-pointer disabled:opacity-50"
-              title="受信トレイ内のTimeRex通知メール（予約・変更・キャンセル）からリード・商談・タスクを最新化します"
-            >
-              <CalendarCheck className={`h-3 w-3 text-sky-600 ${syncingTimeRex ? 'animate-pulse' : ''}`} />
-              <span>{syncingTimeRex ? 'TimeRex同期中...' : 'TimeRex履歴をCRM同期'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowSimulateModal(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-purple-300 bg-purple-50 hover:bg-purple-100 text-purple-800 text-xs font-semibold shadow-xs transition cursor-pointer"
-              title="画面からテストメールを受信トレイに流し込み、Gmail控え転送をテストします"
-            >
-              <Sparkles className="h-3 w-3 text-purple-600" />
-              <span>テスト受信シミュレート</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setShowBlocklistModal(true);
-                void loadBlocklist();
-              }}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50/60 hover:bg-rose-100 text-rose-800 text-xs font-semibold shadow-2xs transition cursor-pointer"
-              title="迷惑メールの受信拒否リスト（ブラックリスト）を確認・設定します"
-            >
-              <Ban className="h-3 w-3 text-rose-600" />
-              <span>受信拒否 ({blocklist.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => void load()}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition cursor-pointer"
-              title="最新メールを再読み込み"
-            >
-              <RefreshCw className="h-3 w-3" />
-              <span>更新</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (selected) {
-                  void handleReplySelected();
-                } else {
-                  openSendDrawer({ channel: 'email', kind: 'announcement' });
-                }
-              }}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-purple-600 hover:bg-purple-700 text-white font-semibold transition cursor-pointer"
-            >
-              <Send className="h-3 w-3" />
-              <span>{selected ? '返信作成' : 'メール作成'}</span>
-            </button>
-          </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-xs font-medium transition cursor-pointer"
+            title="最新メールを再読み込み"
+          >
+            <RefreshCw className="h-3.5 w-3.5 text-slate-400" />
+            <span>更新</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowSettingsModal(true)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-xs font-medium transition cursor-pointer"
+          >
+            <Settings className="h-3.5 w-3.5 text-slate-500" />
+            <span>受信設定</span>
+            {isDirty && <span className="w-1.5 h-1.5 rounded-full bg-amber-500" title="未保存の変更があります" />}
+          </button>
+          <OverflowMenu
+            items={[
+              {
+                id: 'sync_timerex',
+                label: syncingTimeRex ? 'TimeRex同期中...' : 'TimeRex予約をCRM同期',
+                icon: <CalendarCheck className="w-3.5 h-3.5" />,
+                disabled: syncingTimeRex,
+                onClick: () => void handleSyncTimeRexHistory(),
+              },
+              {
+                id: 'blocklist',
+                label: `受信拒否リスト (${blocklist.length})`,
+                icon: <Ban className="w-3.5 h-3.5" />,
+                onClick: () => {
+                  setShowBlocklistModal(true);
+                  void loadBlocklist();
+                },
+              },
+              {
+                id: 'simulate',
+                label: 'テスト受信シミュレート',
+                icon: <Sparkles className="w-3.5 h-3.5" />,
+                onClick: () => setShowSimulateModal(true),
+              },
+              ...(unreadCount > 0
+                ? [
+                    {
+                      id: 'mark_all_read',
+                      label: 'すべて既読にする',
+                      icon: <MailOpen className="w-3.5 h-3.5" />,
+                      onClick: () => void markAllAsRead(),
+                    },
+                  ]
+                : []),
+              ...(messages.length > 0
+                ? [
+                    {
+                      id: 'delete_all',
+                      label: '受信メールを全削除…',
+                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                      danger: true,
+                      disabled: deleting || deletingAll,
+                      onClick: () => setShowDeleteAllModal(true),
+                    },
+                  ]
+                : []),
+            ]}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              if (selected) {
+                void handleReplySelected();
+              } else {
+                openSendDrawer({ channel: 'email', kind: 'announcement' });
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold transition cursor-pointer"
+          >
+            <Send className="h-3.5 w-3.5" />
+            <span>{selected ? '返信作成' : 'メール作成'}</span>
+          </button>
         </div>
       </div>
 
-      {showConfig && (
-        <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-700 space-y-3">
-          <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-            <h4 className="font-bold text-slate-900 flex items-center gap-1.5">
-              <Globe className="w-4 h-4 text-purple-600" />
-              <span>受信メール連携診断・MXレコード確認</span>
-            </h4>
-            <button
-              type="button"
-              onClick={() => void runDiagnostics()}
-              disabled={loadingDiagnostics}
-              className="text-[11px] text-purple-700 hover:text-purple-800 font-semibold flex items-center gap-1 cursor-pointer"
-            >
-              <RefreshCw className={`w-3 h-3 ${loadingDiagnostics ? 'animate-spin' : ''}`} />
-              <span>再診断</span>
-            </button>
-          </div>
+      {/* メール受信設定モーダル */}
+      {showSettingsModal &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="メール受信設定"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setShowSettingsModal(false);
+            }}
+          >
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full max-h-[88vh] flex flex-col overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Settings className="w-4 h-4 text-slate-600" />
+                  <h3 className="text-sm font-bold text-slate-900">メール受信・転送設定</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowSettingsModal(false)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
 
-          {/* MXレコード診断結果アラート */}
-          <div className="p-3 rounded-lg border bg-white space-y-2">
-            <p className="font-semibold text-slate-800 flex items-center gap-1.5">
-              <Info className="w-4 h-4 text-blue-600 shrink-0" />
-              <span>【重要】個人のメールアドレスから contact@mstcorp.info に送信したメールが届かない理由:</span>
-            </p>
-            <div className="text-xs text-slate-600 space-y-1.5 pl-5">
-              <p>
-                ドメイン <code className="bg-slate-100 px-1 py-0.5 rounded font-mono font-semibold text-slate-800">mstcorp.info</code> のメール配送先（MXレコード）を調査したところ、現在は <strong>WebLife（BiNDupメール: bs-mail-mta01.weblife.me）</strong> に設定されています。
-              </p>
-              <p>
-                そのため、外部のメールアドレスから <code className="bg-slate-100 px-1 py-0.5 rounded font-mono text-purple-700">contact@mstcorp.info</code> へ送信されたメールは、インターネットの仕組み上、<strong>直接WebLifeのメールサーバー（BiNDupメールボックス）へ届き、本システムには届きません。</strong>
-              </p>
-            </div>
-
-            <div className="mt-2 pt-2 border-t border-slate-100 pl-5 space-y-1.5">
-              <p className="font-semibold text-slate-800">本システムの受信トレイでメールを受け取るための設定手順（2通り）:</p>
-              <ol className="list-decimal list-inside space-y-1 text-slate-600">
-                <li>
-                  <strong className="text-slate-800">方法1（推奨・最も簡単）: WebLifeのメール自動転送設定</strong>
-                  <div className="pl-4 text-[11px] text-slate-500">
-                    WebLife（BiNDup）のメール管理画面にログインし、<code className="font-mono">contact@mstcorp.info</code> 宛てに届いたメールを、個人のGmail（<code className="font-mono">mst.shikumikaizen@gmail.com</code>）または受信用アドレスへ自動転送する設定を行います。
+              <div className="p-5 overflow-y-auto space-y-5 text-xs">
+                <div className="space-y-4">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">受信メールアドレス</label>
+                    <input
+                      type="email"
+                      value={address}
+                      onChange={(e) => setAddress(e.target.value)}
+                      placeholder="contact@mstcorp.info"
+                      maxLength={254}
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white text-slate-900 placeholder-slate-400 focus:outline-none focus:border-purple-500"
+                    />
                   </div>
-                </li>
-                <li>
-                  <strong className="text-slate-800">方法2: Resend Inbound の設定</strong>
-                  <div className="pl-4 text-[11px] text-slate-500">
-                    Resendの管理画面で受信ドメイン（例: <code className="font-mono">inbound.mstcorp.info</code>）のMXレコードを設定し、Webhook URL: <code className="font-mono bg-slate-100 px-1 rounded">{diagnostics?.webhookUrl || 'https://os.mstcorp.info/api/email/webhook'}</code> （イベント: <code className="font-mono">email.received</code>）を登録します。
-                  </div>
-                </li>
-              </ol>
-            </div>
-          </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-500">
-            <span>
-              ※ 実際のメール受信からGmail控え転送までのシステム動作は、右の「テスト受信シミュレート」ボタンから今すぐご確認いただけます。
-            </span>
-            <button
-              type="button"
-              onClick={() => setShowSimulateModal(true)}
-              className="px-2.5 py-1 rounded bg-purple-600 hover:bg-purple-700 text-white font-semibold transition cursor-pointer"
-            >
-              テスト受信シミュレータを開く
-            </button>
-          </div>
-        </div>
-      )}
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={backupEnabled}
+                        onChange={(e) => setBackupEnabled(e.target.checked)}
+                        className="h-3.5 w-3.5 rounded border-slate-300 accent-purple-600 cursor-pointer"
+                      />
+                      <span className="text-xs font-bold text-slate-800">Gmail控え自動転送</span>
+                    </label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="email"
+                        value={backupAddress}
+                        onChange={(e) => setBackupAddress(e.target.value)}
+                        placeholder="mst.shikumikaizen@gmail.com"
+                        maxLength={254}
+                        disabled={!backupEnabled}
+                        className="flex-1 min-w-[200px] px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white text-slate-900 placeholder-slate-400 focus:outline-none focus:border-purple-500 disabled:opacity-50"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleTestForward()}
+                        disabled={testingForward}
+                        className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+                      >
+                        {testingForward ? '送信中...' : 'テスト送信'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextState = !showConfig;
+                        setShowConfig(nextState);
+                        if (nextState && !diagnostics) void runDiagnostics();
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer"
+                    >
+                      <Globe className="w-3.5 h-3.5 text-slate-500" />
+                      <span>{showConfig ? '受信診断を閉じる' : '受信診断・設定ガイド'}</span>
+                    </button>
+
+                    <div className="flex items-center gap-2">
+                      {isDirty && (
+                        <span className="text-[11px] font-semibold text-amber-700">未保存の変更があります</span>
+                      )}
+                      <button
+                        disabled={busy}
+                        onClick={() => void save()}
+                        className="px-4 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-semibold text-xs shadow-xs transition cursor-pointer disabled:opacity-50"
+                      >
+                        {busy ? '保存中...' : '設定を保存'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {showConfig && (
+                  <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-700 space-y-3">
+                    <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                      <h4 className="font-bold text-slate-900">受信メール連携診断・設定手順</h4>
+                      <button
+                        type="button"
+                        onClick={() => void runDiagnostics()}
+                        disabled={loadingDiagnostics}
+                        className="text-[11px] text-slate-600 hover:text-slate-900 font-semibold flex items-center gap-1 cursor-pointer"
+                      >
+                        <RefreshCw className={`w-3 h-3 ${loadingDiagnostics ? 'animate-spin' : ''}`} />
+                        <span>再診断</span>
+                      </button>
+                    </div>
+                    <div className="p-3 rounded-lg border bg-white space-y-2 text-[11px] text-slate-600">
+                      <p className="font-semibold text-slate-800 flex items-center gap-1.5">
+                        <Info className="w-4 h-4 text-blue-600 shrink-0" />
+                        <span>外部メール受信の設定方法</span>
+                      </p>
+                      <ol className="list-decimal list-inside space-y-1">
+                        <li>メールサーバー側（BiNDup等）で、本システムへの自動転送を設定する</li>
+                        <li>または受信用ドメインの転送先URL（{diagnostics?.webhookUrl || 'https://os.mstcorp.info/api/email/webhook'}）を登録する</li>
+                      </ol>
+                    </div>
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowSettingsModal(false);
+                          setShowSimulateModal(true);
+                        }}
+                        className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-semibold transition cursor-pointer"
+                      >
+                        テスト受信シミュレータを開く
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
 
       {/* テスト受信シミュレータ モーダル */}
       {showSimulateModal && (
@@ -1533,127 +1556,126 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
           <div className="border-b border-slate-200 px-4 py-3 bg-slate-50/50 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <label className="inline-flex items-center gap-2 text-sm font-bold text-slate-900 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  aria-label="すべて選択"
-                  className="h-4 w-4 rounded border-slate-300 accent-purple-600"
-                  checked={displayedMessages.length > 0 && displayedMessages.every((m) => checkedIds.includes(m.id))}
-                  onChange={(e) =>
-                    setCheckedIds(e.target.checked ? displayedMessages.map((m) => m.id) : [])
-                  }
-                />
-                <span>受信メッセージ（{messages.length}）</span>
-              </label>
-              <span
-                className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                  unreadCount > 0
-                    ? 'bg-sky-100 text-sky-800 border border-sky-300'
-                    : 'bg-slate-100 text-slate-500 border border-slate-200'
-                }`}
-              >
-                未読 {unreadCount}件
-              </span>
+              {displayedMessages.length >= 2 ? (
+                <label className="inline-flex items-center gap-2 text-sm font-bold text-slate-900 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    aria-label="すべて選択"
+                    className="h-4 w-4 rounded border-slate-300 accent-purple-600"
+                    checked={displayedMessages.length > 0 && displayedMessages.every((m) => checkedIds.includes(m.id))}
+                    onChange={(e) =>
+                      setCheckedIds(e.target.checked ? displayedMessages.map((m) => m.id) : [])
+                    }
+                  />
+                  <span>受信メッセージ（{messages.length}）</span>
+                </label>
+              ) : (
+                <span className="text-sm font-bold text-slate-900">
+                  受信メッセージ{hasLoaded ? `（${messages.length}）` : ''}
+                </span>
+              )}
+              {!hasLoaded && messages.length === 0 ? (
+                <StatPillSkeleton />
+              ) : (
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${
+                    unreadCount > 0
+                      ? 'bg-sky-100 text-sky-800 border border-sky-300'
+                      : 'bg-slate-100 text-slate-500 border border-slate-200'
+                  }`}
+                >
+                  未読 {unreadCount}件
+                </span>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setUnreadOnlyFilter((prev) => !prev)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer border ${
-                  unreadOnlyFilter
-                    ? 'bg-sky-600 text-white border-sky-600 shadow-xs'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                未読のみ
-              </button>
-              {unreadCount > 0 && (
+              {(messages.length > 0 || unreadOnlyFilter) && (
                 <button
                   type="button"
-                  onClick={() => void markAllAsRead()}
-                  className="px-2 py-1 rounded-lg text-[11px] font-semibold text-sky-700 hover:bg-sky-50 border border-sky-200 bg-white transition cursor-pointer"
-                  title="すべての未読メールを既読にします"
+                  onClick={() => setUnreadOnlyFilter((prev) => !prev)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer border ${
+                    unreadOnlyFilter
+                      ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                  }`}
                 >
-                  すべて既読
+                  未読のみ
                 </button>
               )}
-              <button
-                type="button"
-                disabled={checkedIds.length === 0 || deleting || deletingAll}
-                onClick={() => void deleteMessages(checkedIds)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-xs transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {deleting ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
-                <span>{checkedIds.length > 0 ? '選択した' + checkedIds.length + '件を削除' : '削除'}</span>
-              </button>
-              {messages.length > 0 && (
+              {checkedIds.length > 0 && (
                 <button
                   type="button"
                   disabled={deleting || deletingAll}
-                  onClick={() => setShowDeleteAllModal(true)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 hover:border-rose-300 text-xs font-semibold shadow-2xs transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
-                  title="受信トレイ内のメールをすべて削除します"
+                  onClick={() => void deleteMessages(checkedIds)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>全削除</span>
+                  {deleting ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+                  <span>選択した{checkedIds.length}件を削除</span>
                 </button>
               )}
             </div>
           </div>
-          {/* 会社名・担当者名検索バー */}
-          <div className="border-b border-slate-200 px-4 py-2.5 bg-white space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative flex-1 min-w-[180px]">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="会社名・担当者名・メール・件名で検索..."
-                  className="w-full rounded-lg border border-slate-200 bg-white pl-8 pr-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-purple-500 shadow-2xs"
-                />
-              </div>
+          {/* 会社名・担当者名検索バー（5件以上または検索中のみ表示） */}
+          {(messages.length >= 5 || hasActiveFilters) && (
+            <div className="border-b border-slate-200 px-4 py-2.5 bg-white space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative flex-1 min-w-[180px]">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="会社名・担当者名・メール・件名で検索..."
+                    className="w-full rounded-lg border border-slate-200 bg-white pl-8 pr-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-purple-500 shadow-2xs"
+                  />
+                </div>
 
-              <div className="flex items-center gap-1.5 text-xs text-slate-600">
-                <Filter className="w-3.5 h-3.5 text-purple-600 shrink-0" />
-                <select
-                  aria-label="会社名・担当者名で絞り込み"
-                  value={entityFilter}
-                  onChange={(e) => setEntityFilter(e.target.value)}
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 shadow-2xs focus:outline-none focus:border-purple-500 max-w-[260px]"
-                >
-                  <option value="all">すべての会社・担当者</option>
-                  {entityOptions.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label} ({opt.count}件)
-                    </option>
-                  ))}
-                </select>
-              </div>
+                <div className="flex items-center gap-1.5 text-xs text-slate-600">
+                  <Filter className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <select
+                    aria-label="会社名・担当者名で絞り込み"
+                    value={entityFilter}
+                    onChange={(e) => setEntityFilter(e.target.value)}
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 shadow-2xs focus:outline-none focus:border-purple-500 max-w-[260px]"
+                  >
+                    <option value="all">すべての会社・担当者</option>
+                    {entityOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label} ({opt.count}件)
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEntityFilter('all');
+                      setSearchQuery('');
+                      setUnreadOnlyFilter(false);
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-600 transition cursor-pointer shrink-0"
+                  >
+                    <X className="w-3 h-3" />
+                    <span>解除</span>
+                  </button>
+                )}
+              </div>
               {hasActiveFilters && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEntityFilter('all');
-                    setSearchQuery('');
-                    setUnreadOnlyFilter(false);
-                  }}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-600 transition cursor-pointer shrink-0"
-                >
-                  <X className="w-3 h-3" />
-                  <span>解除</span>
-                </button>
+                <div className="text-[11px] text-slate-500 tabular-nums">
+                  絞り込み結果: <strong className="text-slate-800">{displayedMessages.length}件</strong> / 全{messages.length}件
+                </div>
               )}
             </div>
-            {hasActiveFilters && (
-              <div className="text-[11px] text-slate-500">
-                絞り込み結果: <strong className="text-slate-800">{displayedMessages.length}件</strong> / 全{messages.length}件
-              </div>
-            )}
-          </div>
+          )}
           <div className="max-h-[65vh] overflow-auto divide-y divide-slate-100">
-            {displayedMessages.map((m) => {
+            {!hasLoaded && messages.length === 0 ? (
+              <div className="p-4">
+                <ListSkeleton rows={4} compact />
+              </div>
+            ) : (
+            displayedMessages.map((m) => {
               const sender = senderOf(m.from_email);
               const senderEmailLower = sender.address.trim().toLowerCase();
               const senderMeta = senderEmailLower ? contactMetaByEmail[senderEmailLower] : undefined;
@@ -1757,8 +1779,8 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
                   </button>
                 </div>
               );
-            })}
-            {displayedMessages.length === 0 && (
+            }))}
+            {hasLoaded && displayedMessages.length === 0 && (
               <div className="p-8 text-center space-y-2">
                 <p className="text-sm text-slate-400">
                   {hasActiveFilters && messages.length > 0
@@ -1843,16 +1865,16 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
                           initialRecipientEmail: parseSender(selected.from_email).address,
                         });
                       }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-purple-50 text-purple-700 text-xs font-bold border border-purple-300 shadow-xs cursor-pointer transition"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold border border-slate-200 shadow-xs cursor-pointer transition"
                       title="この送信者宛てにフォーム案内ドロワーを開きます"
                     >
-                      <FileText className="h-4 w-4 text-purple-600" />
+                      <FileText className="h-4 w-4 text-slate-500" />
                       <span>フォームを送る</span>
                     </button>
                     <button
                       type="button"
                       onClick={handleReplySelected}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold shadow-xs cursor-pointer transition"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-purple-50 text-purple-700 border border-purple-200 text-xs font-bold shadow-xs cursor-pointer transition"
                       title="左のメール本文を見ながら右側のドロワーで返信を作成します"
                     >
                       <Reply className="h-4 w-4" />
@@ -1862,7 +1884,7 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
                       type="button"
                       onClick={() => handleBlockSender(selected.from_email)}
                       disabled={busy}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold border border-rose-200 shadow-xs cursor-pointer transition disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-rose-50 text-rose-700 text-xs font-semibold border border-rose-200 shadow-xs cursor-pointer transition disabled:opacity-50"
                       title="この送信者を受信拒否（迷惑メール）に登録し、既存メールも破棄します"
                     >
                       <Ban className="h-4 w-4 text-rose-600" />

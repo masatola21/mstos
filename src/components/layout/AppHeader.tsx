@@ -97,7 +97,7 @@ export const AppHeader: React.FC<AppHeaderProps> = React.memo(({
       case 'customer_meeting_invitations':
         return { category: '顧客・契約', page: '送信管理・履歴' };
       case 'admin_settings':
-        return { category: '管理', page: 'AI・システム管理画面' };
+        return { category: '管理', page: 'AI・システム管理' };
       case 'ai_chat':
         return { category: 'AI相談', page: 'AIに相談' };
       case 'companies':

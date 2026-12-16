@@ -208,7 +208,7 @@ const DiagnosisRecordsView: React.FC<DiagnosisManagerProps> = ({ onOpenRls, init
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-2">
         <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">
-          受付フォーム・診断設計
+          フォーム・診断資料
         </h1>
 
         <div className="flex items-center gap-2">
@@ -1543,30 +1543,19 @@ export const DiagnosisManager: React.FC<DiagnosisManagerProps> = (props) => {
       <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
-            <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">フォーム作成・配布資料</h1>
-            <p className="mt-0.5 text-xs text-slate-500">HP・LINE向けの反響受付フォームや診断設問の作成・公開設定、公式配布PDF資料の並び替え・公開管理を行えます。お客様からの回答確認や返信対応は「統合受信トレイ」に集約されています。</p>
+            <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">フォーム・診断資料</h1>
+            <p className="mt-0.5 text-xs text-slate-500">受付フォーム・診断設問の作成や、公式配布資料の公開管理を行います。届いた回答の確認や返信は「受信箱」で確認できます。</p>
           </div>
           <div className="flex items-center gap-2">
             {props.onNavigateTab && (
-              <>
-                <button
-                  onClick={() => props.onNavigateTab?.('inbox_hub')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-purple-600 hover:bg-purple-700 shadow-xs transition cursor-pointer"
-                  title="日常の受付回答の確認、未対応ステータス管理、メール/LINE返信は統合受信トレイで行えます"
-                >
-                  <Inbox className="w-3.5 h-3.5" />
-                  <span>回答一覧・返信対応（統合受信トレイへ）</span>
-                  <ArrowRight className="w-3.5 h-3.5 text-purple-200" />
-                </button>
-                <button
-                  onClick={() => props.onNavigateTab?.('document_templates')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-purple-700 hover:text-purple-900 bg-purple-50 hover:bg-purple-100 border border-purple-200 transition cursor-pointer"
-                  title="重要書類・見積・契約でレポートや提案書を直接AI作成"
-                >
-                  <FileText className="w-3.5 h-3.5 text-purple-600" />
-                  <span>重要書類・見積・契約</span>
-                </button>
-              </>
+              <button
+                onClick={() => props.onNavigateTab?.('inbox_hub')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 bg-white border border-slate-200 transition cursor-pointer"
+                title="受信した回答の確認・返信は受信箱で行えます"
+              >
+                <Inbox className="w-3.5 h-3.5 text-slate-500" />
+                <span>受信箱で回答を見る</span>
+              </button>
             )}
           </div>
         </div>
@@ -1595,21 +1584,9 @@ export const DiagnosisManager: React.FC<DiagnosisManagerProps> = (props) => {
             }`}
           >
             <FileText className="w-3.5 h-3.5" />
-            <span>公式配布資料・PDFマスタ管理</span>
-            <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-sky-100 text-sky-800 border border-sky-200 font-medium">HP自動連動</span>
+            <span>公式配布資料マスタ管理</span>
+            <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-slate-100 text-slate-600 border border-slate-200 font-medium">HP連動</span>
           </button>
-          {props.onNavigateTab && (
-            <button
-              type="button"
-              onClick={() => props.onNavigateTab?.('inbox_hub')}
-              className="pb-2.5 px-3 text-xs font-medium text-slate-500 hover:text-purple-700 transition-colors border-b-2 border-transparent cursor-pointer flex items-center gap-1.5 whitespace-nowrap ml-auto"
-              title="受信したフォーム回答の確認・ステータス更新・返信対応"
-            >
-              <Inbox className="w-3.5 h-3.5 text-purple-600" />
-              <span>統合受信トレイで回答を確認・返信する</span>
-              <ArrowRight className="w-3 h-3 text-purple-400" />
-            </button>
-          )}
         </div>
       </div>
       <DiagnosisFormsWorkspace

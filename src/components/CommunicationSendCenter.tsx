@@ -1134,10 +1134,10 @@ export const CommunicationSendCenter: React.FC<Props> = ({
       {/* ── Top Header (Only on standalone page) ── */}
       {variant === 'page' && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-2">
-          <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">メール・LINE送信管理</h1>
+          <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">送信管理・履歴</h1>
 
           {/* 画面切り替えタブ */}
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 border border-slate-200 p-1">
             <button
               type="button"
               onClick={() => {
@@ -1146,10 +1146,10 @@ export const CommunicationSendCenter: React.FC<Props> = ({
                 setError('');
               }}
               aria-pressed={screen === 'history'}
-              className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                 screen === 'history'
-                  ? 'bg-purple-600 text-white shadow-xs'
-                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  ? 'bg-white text-purple-700 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <Inbox className="h-3.5 w-3.5" />
@@ -1163,14 +1163,14 @@ export const CommunicationSendCenter: React.FC<Props> = ({
                 setError('');
               }}
               aria-pressed={screen === 'send'}
-              className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                 screen === 'send'
-                  ? 'bg-purple-600 text-white shadow-xs'
-                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  ? 'bg-white text-purple-700 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <SendHorizonal className="h-3.5 w-3.5" />
-              <span>個別送信（1対1）</span>
+              <span>個別送信</span>
             </button>
             <button
               type="button"
@@ -1180,14 +1180,14 @@ export const CommunicationSendCenter: React.FC<Props> = ({
                 setError('');
               }}
               aria-pressed={screen === 'broadcast'}
-              className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                 screen === 'broadcast'
-                  ? 'bg-purple-600 text-white shadow-xs'
-                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  ? 'bg-white text-purple-700 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <Users className="h-3.5 w-3.5" />
-              <span>一斉配信（1対N）</span>
+              <span>一斉配信</span>
             </button>
             <button
               type="button"
@@ -1197,38 +1197,15 @@ export const CommunicationSendCenter: React.FC<Props> = ({
                 setError('');
               }}
               aria-pressed={screen === 'templates'}
-              className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                 screen === 'templates'
-                  ? 'bg-purple-600 text-white shadow-xs'
-                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  ? 'bg-white text-purple-700 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <Library className="h-3.5 w-3.5" />
-              <span>文例・LINE素材ストック</span>
+              <span>文例・素材</span>
             </button>
-
-            {onNavigateTab && (
-              <div className="flex items-center gap-1.5 sm:ml-2 sm:pl-2 sm:border-l border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('inbox_hub')}
-                  className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition cursor-pointer"
-                  title="受信トレイを開く"
-                >
-                  <Inbox className="h-3.5 w-3.5 text-purple-600" />
-                  <span>受信トレイ</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('document_templates')}
-                  className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition cursor-pointer"
-                  title="提案書・見積書・契約書・請求書の作成を開く"
-                >
-                  <FileText className="h-3.5 w-3.5 text-purple-600" />
-                  <span>書類作成</span>
-                </button>
-              </div>
-            )}
           </div>
         </div>
       )}

@@ -43,6 +43,7 @@ import {
   type MigrationResult,
 } from '../../services/marketingAssetService';
 import { MigrationAlertBanner } from './MigrationAlertBanner';
+import { CardGridSkeleton } from '../common/LoadingSkeleton';
 
 type MarketingRecord = {
   id: string;
@@ -265,7 +266,7 @@ export const MarketingAssetLibrary: React.FC<{
       return;
     }
     if (uploadMode === 'text' && !contentText.trim()) {
-      setError('保管するテキスト・Markdown本文を入力してください。');
+      setError('保管するテキスト本文を入力してください。');
       return;
     }
 
@@ -385,7 +386,7 @@ export const MarketingAssetLibrary: React.FC<{
 
       if (result.failedItems.length === 0) {
         const totalOk = result.migratedCount + result.skippedDuplicateCount;
-        setNotice(`ローカル保管データ ${totalOk} 件をすべてSupabase（非公開クラウド保管庫）へ移行しました。`);
+        setNotice(`ローカル保管データ ${totalOk} 件をすべてクラウド保管庫へ移行しました。`);
       } else {
         setError(
           `${result.migratedCount} 件は移行完了しましたが、${result.failedItems.length} 件は失敗したためローカルに残しています。下の詳細をご確認ください。`
@@ -393,7 +394,7 @@ export const MarketingAssetLibrary: React.FC<{
       }
       await load();
     } catch (err: any) {
-      setError(err?.message || 'Supabaseへの移行中にエラーが発生しました。');
+      setError(err?.message || 'クラウド保管庫への移行中にエラーが発生しました。');
     } finally {
       setMigrating(false);
       setMigrationProgress(null);
@@ -490,7 +491,7 @@ export const MarketingAssetLibrary: React.FC<{
                   未移行のローカル保管データが見つかりました（合計 {pendingSummary.total} 件：ファイル {pendingSummary.fileCount} 件 / 約 {pendingSummary.totalMb} MB、外部リンク {pendingSummary.linkCount} 件）
                 </p>
                 <p className="text-[11px] text-amber-900/90">
-                  他のブラウザ・別端末からも共有閲覧できるよう、非公開のSupabase Storage・DBへ1件ずつ検証しながら移行します。成功したデータのみローカルから削除され、失敗分はそのまま残ります。
+                  他のブラウザ・別端末からも共有閲覧できるよう、クラウド保管庫へ1件ずつ検証しながら移行します。成功したデータのみローカルから削除され、失敗分はそのまま残ります。
                 </p>
               </div>
             </div>
@@ -499,10 +500,10 @@ export const MarketingAssetLibrary: React.FC<{
               type="button"
               onClick={() => void handleMigrateToSupabase()}
               disabled={migrating}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 px-4 py-2 text-xs font-bold text-white shadow-xs transition cursor-pointer disabled:opacity-50 shrink-0"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-white hover:bg-amber-100 px-4 py-2 text-xs font-bold text-amber-900 shadow-2xs transition cursor-pointer disabled:opacity-50 shrink-0"
             >
               <ArrowRightLeft className={`h-3.5 w-3.5 ${migrating ? 'animate-spin' : ''}`} />
-              <span>{migrating ? 'Supabaseへ移行中…' : 'Supabaseへ移行'}</span>
+              <span>{migrating ? 'クラウド保管庫へ移行中…' : 'クラウド保管庫へ移行'}</span>
             </button>
           </div>
 
@@ -752,7 +753,7 @@ export const MarketingAssetLibrary: React.FC<{
           {uploadMode === 'text' && (
             <div className="space-y-1.5">
               <label className="block text-xs font-semibold text-slate-700">
-                成果物テキスト・Markdown本文 <span className="text-rose-600">*</span>
+                成果物テキスト本文 <span className="text-rose-600">*</span>
               </label>
               <textarea
                 rows={5}
@@ -890,7 +891,7 @@ export const MarketingAssetLibrary: React.FC<{
             </div>
 
             {/* クイック分類フィルターバー */}
-            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1 border border-slate-200 text-xs">
               {[
                 { id: 'all', label: 'すべて' },
                 { id: 'document', label: '営業提案書・資料' },
@@ -903,10 +904,10 @@ export const MarketingAssetLibrary: React.FC<{
                   key={f.id}
                   type="button"
                   onClick={() => setSelectedTypeFilter(f.id)}
-                  className={`px-3 py-1.5 rounded-lg font-semibold transition cursor-pointer ${
+                  className={`px-3 py-1 rounded-lg font-semibold transition cursor-pointer ${
                     selectedTypeFilter === f.id
-                      ? 'bg-purple-600 text-white shadow-xs'
-                      : 'bg-slate-100 text-slate-600 hover:text-slate-900 hover:bg-slate-200'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   {f.label}
@@ -914,45 +915,45 @@ export const MarketingAssetLibrary: React.FC<{
               ))}
             </div>
 
-            {/* 検索・生成元・商品フィルター */}
-            <div className="grid gap-2 sm:grid-cols-3">
-              <div className="relative">
-                <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="資料名・ファイル名・本文・URLで検索"
-                  className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-8 pr-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-purple-500 focus:outline-none"
-                />
+            {/* 検索・生成元・商品フィルター（5件以上または絞り込み中のみ表示） */}
+            {(assets.length >= 5 || searchQuery.trim() || selectedTypeFilter !== 'all' || selectedSourceFilter !== 'all' || selectedProductFilter !== 'all') && (
+              <div className="grid gap-2 sm:grid-cols-3">
+                <div className="relative">
+                  <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="資料名・ファイル名・本文・URLで検索"
+                    className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-8 pr-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-purple-500 focus:outline-none"
+                  />
+                </div>
+
+                <select
+                  value={selectedSourceFilter}
+                  onChange={(e) => setSelectedSourceFilter(e.target.value as 'all' | 'muse' | 'manual')}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-purple-500 focus:outline-none"
+                >
+                  <option value="all">すべての作成元</option>
+                  <option value="muse">Muse自動登録のみ</option>
+                  <option value="manual">手動登録のみ</option>
+                </select>
+
+                <select
+                  value={selectedProductFilter}
+                  onChange={(e) => setSelectedProductFilter(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-purple-500 focus:outline-none"
+                >
+                  <option value="all">すべての関連商品</option>
+                  {products.map((p) => (
+                    <option key={p.id} value={p.id}>{p.product_name}</option>
+                  ))}
+                </select>
               </div>
-
-              <select
-                value={selectedSourceFilter}
-                onChange={(e) => setSelectedSourceFilter(e.target.value as 'all' | 'muse' | 'manual')}
-                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-purple-500 focus:outline-none"
-              >
-                <option value="all">すべての作成元</option>
-                <option value="muse">Muse自動登録のみ</option>
-                <option value="manual">手動登録のみ</option>
-              </select>
-
-              <select
-                value={selectedProductFilter}
-                onChange={(e) => setSelectedProductFilter(e.target.value)}
-                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-purple-500 focus:outline-none"
-              >
-                <option value="all">すべての関連商品</option>
-                {products.map((p) => (
-                  <option key={p.id} value={p.id}>{p.product_name}</option>
-                ))}
-              </select>
-            </div>
+            )}
 
             {loading ? (
-              <div className="py-12 text-center text-xs text-slate-500">
-                資料データを読み込み中…
-              </div>
+              <CardGridSkeleton cards={4} />
             ) : filteredAssets.length === 0 ? (
               <div className="py-12 text-center text-xs text-slate-500 space-y-2">
                 <p>該当する営業資料・保管成果物はありません。</p>
@@ -1068,7 +1069,7 @@ export const MarketingAssetLibrary: React.FC<{
                         <button
                           type="button"
                           onClick={() => void openAsset(asset)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-[11px] font-bold transition shadow-xs cursor-pointer ml-auto"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-bold transition shadow-2xs cursor-pointer ml-auto"
                         >
                           {isFile ? <Download className="h-3 w-3" /> : asset.item_type === 'text' && !asset.external_url ? <FileText className="h-3 w-3" /> : <ExternalLink className="h-3 w-3" />}
                           <span>{asset.item_type === 'text' && !asset.external_url ? '本文を表示' : '開く / 閲覧'}</span>
@@ -1134,7 +1135,7 @@ export const MarketingAssetLibrary: React.FC<{
                         <button
                           type="button"
                           onClick={() => void openAsset(asset)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-purple-600 hover:bg-purple-700 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer shadow-xs"
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer shadow-2xs"
                         >
                           <ExternalLink className="h-3 w-3" />
                           <span>{asset.item_type === 'text' && !asset.external_url ? '表示' : '開く'}</span>
@@ -1204,7 +1205,7 @@ export const MarketingAssetLibrary: React.FC<{
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-xs font-bold text-white cursor-pointer"
               >
                 <Download className="h-3.5 w-3.5" />
-                <span>Markdownダウンロード</span>
+                <span>テキスト保存 (.md)</span>
               </button>
             </div>
           </div>
@@ -1223,7 +1224,7 @@ export const MarketingAssetLibrary: React.FC<{
                 <h3 className="text-sm font-bold text-slate-900">資料・成果物を削除しますか？</h3>
                 <p className="text-xs text-slate-600 leading-relaxed">
                   「<span className="font-semibold text-slate-900">{confirmDeleteAsset.title}</span>」を保管庫から削除します。
-                  {confirmDeleteAsset.storage_path ? 'クラウドStorage上の実体ファイルも同時に削除されます。' : ''}
+                  {confirmDeleteAsset.storage_path ? 'クラウド保管庫上のファイルも同時に削除されます。' : ''}
                 </p>
               </div>
             </div>

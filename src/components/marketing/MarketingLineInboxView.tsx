@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Bell, CheckCircle2, FileText, Mail, Maximize2, Minimize2 } from 'lucide-react';
+import { Bell, CheckCircle2, FileText, Mail, Maximize2, Minimize2, RefreshCw, Settings, X } from 'lucide-react';
 import { getAuthHeaders, getSupabase, getSessionUserFast } from '../../lib/supabaseClient';
 import { getViewCache, setViewCache } from '../../utils/viewDataCache';
 import { InlineDeleteButton } from '../InlineDeleteButton';
 import { LineMessagePreview } from '../LineMessagePreview';
 import { LinkifiedText } from '../common/LinkifiedText';
+import { HelpTip } from '../common/HelpTip';
+import { ListSkeleton, StatPillSkeleton } from '../common/LoadingSkeleton';
 import { useInboxRealtime } from '../../hooks/useInboxRealtime';
 import { useSendDrawer } from '../../context/SendDrawerContext';
 import {
@@ -207,7 +209,8 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
   const [conversationFilter, setConversationFilter] = useState<'all' | 'awaiting' | 'unread'>('all');
   const [prioritizeAwaiting, setPrioritizeAwaiting] = useState(true);
   const [dismissedAwaitingMap, setDismissedAwaitingMap] = useState<Record<string, string>>(() => loadDismissedLineAwaitingMap());
-  const [showAlertPanel, setShowAlertPanel] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [hasLoadedData, setHasLoadedData] = useState<boolean>(() => Boolean(initialCache));
   const [alertEnabled, setAlertEnabled] = useState(true);
   const [alertEmail, setAlertEmail] = useState('');
   const [alertMode, setAlertMode] = useState<'all' | 'unmatched_only'>('all');
@@ -424,6 +427,7 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
     });
     } finally {
       setLoadingData(false);
+      setHasLoadedData(true);
     }
   };
 
@@ -1029,10 +1033,7 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
                   )}
                   <div className="min-w-0">
                     <div className="text-sm font-bold text-slate-900 truncate">
-                      {friends[selectedLineUserId]?.display_name || selectedLineUserId}
-                    </div>
-                    <div className="text-[11px] font-mono text-slate-500 truncate">
-                      {selectedLineUserId}
+                      {friends[selectedLineUserId]?.display_name || contactNamesByLineUser[selectedLineUserId] || 'LINE友だち（名前未取得）'}
                     </div>
                   </div>
                 </div>
@@ -1198,163 +1199,65 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 sm:px-4 rounded-xl border border-slate-200 bg-white shadow-xs">
           <div className="flex flex-wrap items-center gap-2.5 text-xs">
             <div className="flex items-center gap-1.5 font-semibold text-slate-800">
-              <span className={`inline-block w-2 h-2 rounded-full ${loadingData && !isLineEffectivelyLinked ? 'bg-slate-400 animate-pulse' : isLineEffectivelyLinked ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-              <span>{loadingData && !isLineEffectivelyLinked ? '連携状態を確認中…' : isLineEffectivelyLinked ? 'LINE公式連携済' : 'LINE公式未連携'}</span>
-              {effectiveBotId ? (
-                <span className="text-slate-400 font-mono text-[11px] hidden md:inline">({effectiveBotId})</span>
-              ) : isLineEffectivelyLinked ? (
-                <span className="text-slate-400 text-[11px] hidden md:inline">(環境設定連携)</span>
-              ) : null}
+              <span className={`inline-block w-2 h-2 rounded-full ${!hasLoadedData && !isLineEffectivelyLinked ? 'bg-slate-300' : isLineEffectivelyLinked ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+              <span>{!hasLoadedData && !isLineEffectivelyLinked ? '確認中…' : isLineEffectivelyLinked ? 'LINE公式連携済' : 'LINE公式未連携'}</span>
+              <HelpTip title="LINE連携状態について">
+                <p>公式LINEアカウントからの受信メッセージを表示しています。</p>
+                {effectiveBotId && <p className="mt-1 text-slate-500">公式アカウント接続中</p>}
+              </HelpTip>
             </div>
-            {!integration && (
-              <button
-                disabled={busy}
-                type="button"
-                onClick={() => void connect()}
-                className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-slate-700 hover:bg-slate-100 cursor-pointer"
-                title={isLineEffectivelyLinked ? 'LINE公式チャネルIDの同期確認を行います' : 'LINE連携状態を確認します'}
-              >
-                {isLineEffectivelyLinked ? '連携同期確認' : '連携を再確認'}
-              </button>
+            <span className="text-slate-300">·</span>
+            {!hasLoadedData && conversations.length === 0 ? (
+              <StatPillSkeleton />
+            ) : (
+              <>
+                <span className="text-slate-500 font-medium tabular-nums">
+                  友だち <span className="font-semibold text-slate-800">{effectiveFriendsCount}名</span>
+                  <span className="text-slate-400 mx-1">/</span>
+                  会話 <span className="font-semibold text-slate-800">{conversations.length}名</span>
+                </span>
+                <span className="text-slate-300">·</span>
+                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${
+                  totalUnread > 0
+                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                    : 'bg-slate-100 text-slate-500 border border-slate-200'
+                }`}>
+                  <span>未読 {totalUnread}件</span>
+                </span>
+                {awaitingReplyCount > 0 && (
+                  <>
+                    <span className="text-slate-300">·</span>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-rose-100 text-rose-800 border border-rose-300">
+                      <span>要返信 {awaitingReplyCount}名</span>
+                    </span>
+                  </>
+                )}
+              </>
             )}
-            <span className="text-slate-300">·</span>
-            <span className="text-slate-500 font-medium">
-              LINE友だち <span className="font-semibold text-slate-800">{effectiveFriendsCount}名</span>
-              <span className="text-slate-400 mx-1">/</span>
-              会話 <span className="font-semibold text-slate-800">{conversations.length}名</span>
-            </span>
-            <span className="text-slate-300">·</span>
-            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${
-              totalUnread > 0
-                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                : 'bg-slate-100 text-slate-500 border border-slate-200'
-            }`}>
-              <span>未読 {totalUnread}件</span>
-            </span>
-            <span className="text-slate-300">·</span>
-            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${
-              awaitingReplyCount > 0
-                ? 'bg-rose-100 text-rose-800 border border-rose-300'
-                : 'bg-slate-100 text-slate-500 border border-slate-200'
-            }`}>
-              <span>要返信 {awaitingReplyCount}名</span>
-            </span>
-            <span className="text-slate-300">·</span>
-            <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${
-              isLineEffectivelyLinked
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                : 'bg-slate-50 border-slate-200 text-slate-600'
-            }`}>
-              <span className={`w-1.5 h-1.5 rounded-full ${isLineEffectivelyLinked ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
-              <span>{isLineEffectivelyLinked ? 'リアルタイム受信中（自動更新）' : '自動更新待機中（連携確認待ち）'}</span>
-            </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setShowAlertPanel((prev) => !prev)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold shadow-xs transition cursor-pointer ${
-                alertEnabled
-                  ? 'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-900'
-                  : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-600'
-              }`}
-              title={alertEmail ? `LINE受信時の通知メール先: ${alertEmail}` : 'LINE受信時のメール通知を設定'}
+              onClick={() => void load()}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-700 hover:bg-slate-50 shadow-xs transition cursor-pointer"
+              title="最新メッセージを再読み込み"
             >
-              <Bell className={`w-3.5 h-3.5 ${alertEnabled ? 'text-amber-600' : 'text-slate-400'}`} />
-              <span>メール即時通知: {alertEnabled ? 'ON' : 'OFF'}</span>
+              <RefreshCw className="w-3.5 h-3.5 text-slate-400" />
+              <span>更新</span>
             </button>
             <button
               type="button"
-              onClick={() => void load()}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-700 hover:bg-slate-50 shadow-xs transition cursor-pointer"
-              title="最新メッセージを再読み込み"
+              onClick={() => setShowSettingsModal(true)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium shadow-xs transition cursor-pointer"
+              title="LINE受信時の通知設定や自動返信設定を開きます"
             >
-              更新
+              <Settings className="w-3.5 h-3.5 text-slate-500" />
+              <span>受信設定</span>
+              {alertEnabled && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" title="メール通知ON" />}
             </button>
-            {onNavigateContacts && (
-              <button
-                type="button"
-                onClick={onNavigateContacts}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium shadow-xs transition cursor-pointer"
-              >
-                <span>友だち・タグ管理</span>
-              </button>
-            )}
-            {onNavigateSettings && (
-              <button
-                type="button"
-                onClick={onNavigateSettings}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-semibold shadow-xs transition cursor-pointer"
-              >
-                <span>自動返信・設定</span>
-              </button>
-            )}
           </div>
         </div>
-
-        {showAlertPanel && (
-          <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-xs space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 font-bold text-slate-900">
-                <Mail className="w-4 h-4 text-amber-600" />
-                <span>LINE受信時の即時メール通知設定（Gmail等へアラート送信）</span>
-              </div>
-              {!alertResendReady && (
-                <span className="text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded">
-                  ※ RESEND_API_KEY が未設定のため送信できません
-                </span>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <label className="inline-flex items-center gap-1.5 font-semibold text-slate-800 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={alertEnabled}
-                  onChange={(e) => setAlertEnabled(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-slate-300 accent-amber-600 cursor-pointer"
-                />
-                <span>受信時にすぐ通知メールを送る</span>
-              </label>
-              <input
-                type="email"
-                value={alertEmail}
-                onChange={(e) => setAlertEmail(e.target.value)}
-                disabled={!alertEnabled}
-                placeholder="mst.shikumikaizen@gmail.com"
-                className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-xs text-slate-900 w-56 focus:outline-none focus:border-amber-500 disabled:opacity-50"
-              />
-              <select
-                value={alertMode}
-                onChange={(e) => setAlertMode(e.target.value as 'all' | 'unmatched_only')}
-                disabled={!alertEnabled}
-                className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 focus:outline-none focus:border-amber-500 disabled:opacity-50"
-              >
-                <option value="all">すべての受信メッセージを通知（推奨）</option>
-                <option value="unmatched_only">自動返信ルールに一致しない自由入力のみ通知</option>
-              </select>
-              <button
-                type="button"
-                disabled={alertTesting || !alertEmail.trim()}
-                onClick={() => void sendTestAlert()}
-                className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold transition cursor-pointer disabled:opacity-50"
-              >
-                {alertTesting ? 'テスト送信中…' : 'テスト通知を送る'}
-              </button>
-              <button
-                type="button"
-                disabled={alertLoading}
-                onClick={() => void saveAlertSettings()}
-                className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold shadow-2xs transition cursor-pointer disabled:opacity-50"
-              >
-                {alertLoading ? '保存中…' : '通知設定を保存'}
-              </button>
-            </div>
-            <p className="text-[11px] text-slate-600">
-              お客様への自動返信を完了した後にバックグラウンドでメール通知を送るため、LINE上の返信速度には一切影響しません。
-            </p>
-          </div>
-        )}
 
         {error && <p role="alert" className="rounded-lg bg-rose-50 border border-rose-200 p-3 text-xs text-rose-800">{error}</p>}
         {notice && <p role="status" className="rounded-lg bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-800">{notice}</p>}
@@ -1362,24 +1265,14 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
         <div className="grid gap-4 xl:grid-cols-[310px_1fr]">
           <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs flex flex-col">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="font-bold text-slate-900 text-xs flex items-center gap-1.5 flex-wrap">
+              <h3 className="font-bold text-slate-900 text-xs flex items-center gap-1.5 flex-wrap tabular-nums">
                 <span>受信した友だち ({visibleConversations.length}/{conversations.length}名)</span>
-                {awaitingReplyCount > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold">
-                    要返信 {awaitingReplyCount}
-                  </span>
-                )}
-                {totalUnread > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-bold">
-                    未読 {totalUnread}
-                  </span>
-                )}
               </h3>
               {totalUnread > 0 && (
                 <button
                   type="button"
                   onClick={() => void markAllAsRead()}
-                  className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 hover:underline cursor-pointer shrink-0"
+                  className="text-[11px] font-semibold text-slate-600 hover:text-slate-900 hover:underline cursor-pointer shrink-0"
                   title="すべての未読LINEメッセージを既読にします"
                 >
                   すべて既読
@@ -1389,14 +1282,14 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
 
             {/* 要返信・未読フィルタ＆並び替えバー */}
             <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 pb-2 border-b border-slate-100">
-              <div className="flex items-center gap-1 flex-wrap">
+              <div className="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 gap-0.5">
                 <button
                   type="button"
                   onClick={() => setConversationFilter('all')}
-                  className={`px-2 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+                  className={`px-2 py-1 rounded-md text-[11px] font-medium transition cursor-pointer tabular-nums ${
                     conversationFilter === 'all'
-                      ? 'bg-slate-800 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      ? 'bg-white text-slate-900 font-bold shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   すべて ({conversations.length})
@@ -1404,23 +1297,23 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setConversationFilter('awaiting')}
-                  className={`px-2 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+                  className={`px-2 py-1 rounded-md text-[11px] font-medium transition cursor-pointer tabular-nums ${
                     conversationFilter === 'awaiting'
-                      ? 'bg-rose-600 text-white shadow-2xs'
+                      ? 'bg-white text-rose-700 font-bold shadow-2xs'
                       : awaitingReplyCount > 0
-                        ? 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
-                        : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
+                        ? 'text-rose-700 font-semibold hover:text-rose-900'
+                        : 'text-slate-500 hover:text-slate-900'
                   }`}
                 >
-                  要返信のみ ({awaitingReplyCount})
+                  要返信 ({awaitingReplyCount})
                 </button>
                 <button
                   type="button"
                   onClick={() => setConversationFilter('unread')}
-                  className={`px-2 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+                  className={`px-2 py-1 rounded-md text-[11px] font-medium transition cursor-pointer tabular-nums ${
                     conversationFilter === 'unread'
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      ? 'bg-white text-slate-900 font-bold shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   未読 ({conversations.filter((c) => c.unreadCount > 0).length})
@@ -1431,7 +1324,7 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
                 onClick={() => setPrioritizeAwaiting((v) => !v)}
                 className={`px-2 py-0.5 rounded text-[10px] font-semibold border transition cursor-pointer ${
                   prioritizeAwaiting
-                    ? 'bg-amber-50 border-amber-300 text-amber-800'
+                    ? 'bg-slate-100 border-slate-300 text-slate-800'
                     : 'bg-white border-slate-200 text-slate-500'
                 }`}
                 title="要返信の相手を一覧の最上部に優先表示します"
@@ -1441,13 +1334,8 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
             </div>
 
             <div className="mt-2.5 max-h-[540px] space-y-1.5 overflow-auto">
-              {loadingData && visibleConversations.length === 0 ? (
-                <div className="py-6 space-y-2 animate-pulse">
-                  {[1, 2, 3].map((i) => (
-                    <div key={i} className="h-14 rounded-xl bg-slate-100 border border-slate-200/70" />
-                  ))}
-                  <p className="text-xs text-slate-400 text-center pt-1">会話履歴を読み込み中…</p>
-                </div>
+              {(!hasLoadedData || loadingData) && visibleConversations.length === 0 ? (
+                <ListSkeleton rows={3} compact />
               ) : visibleConversations.length === 0 ? (
                 <p className="text-xs text-slate-400 py-6 text-center">
                   {conversationFilter === 'awaiting'
@@ -1462,8 +1350,7 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
                   const isSelected = selectedLineUserId === conversation.lineUserId;
                   const friend = friends[conversation.lineUserId];
                   const resolvedName = friend?.display_name || contactNamesByLineUser[conversation.lineUserId] || '';
-                  const displayName = resolvedName || conversation.lineUserId;
-                  const hasCustomName = Boolean(resolvedName);
+                  const displayName = resolvedName || 'LINE友だち（名前未取得）';
                   const unreadCount = conversation.unreadCount;
 
                   return (
@@ -1513,11 +1400,6 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
                             {new Date(lastMsg?.received_at || '').toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                           </span>
                         </div>
-                        {hasCustomName && (
-                          <div className="truncate text-[10px] font-mono text-slate-400">
-                            {conversation.lineUserId}
-                          </div>
-                        )}
                         <div className="flex items-center justify-between gap-2 mt-1">
                           <div className={`truncate text-xs ${unreadCount > 0 || conversation.awaitingReply ? 'font-semibold text-slate-900' : 'text-slate-600'}`}>
                             {lastMsg?.body
@@ -1550,7 +1432,7 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
               <span className="text-slate-600">チャット履歴</span>
               {selectedLineUserId && (() => {
                 const activeFriend = friends[selectedLineUserId];
-                const activeName = activeFriend?.display_name || contactNamesByLineUser[selectedLineUserId] || selectedLineUserId;
+                const activeName = activeFriend?.display_name || contactNamesByLineUser[selectedLineUserId] || 'LINE友だち（名前未取得）';
                 return (
                   <div className="flex items-center gap-2">
                     <div className="flex items-center gap-2 max-w-[240px]">
@@ -1568,11 +1450,6 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
                       <span className="text-xs font-bold text-slate-900 truncate">
                         {activeName}
                       </span>
-                      {activeFriend?.display_name && (
-                        <span className="text-[10px] font-mono text-slate-400 truncate">
-                          ({selectedLineUserId.slice(0, 8)}...)
-                        </span>
-                      )}
                     </div>
                     <button
                       type="button"
@@ -1587,7 +1464,7 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
                           void ensureContactAndOpenForm(selectedLineUserId, false);
                         }
                       }}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold shadow-2xs transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap shrink-0"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-2xs transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap shrink-0"
                     >
                       <FileText className="h-3.5 w-3.5 text-emerald-600" />
                       <span>{linkingFormUser ? '準備中…' : 'フォームを送る'}</span>
@@ -1727,6 +1604,147 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
         </div>
 
         {expandedChatPortal}
+
+        {showSettingsModal &&
+          typeof document !== 'undefined' &&
+          createPortal(
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="LINE受信設定"
+              className="fixed inset-0 z-[70] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setShowSettingsModal(false);
+              }}
+            >
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden">
+                <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+                  <div className="flex items-center gap-2">
+                    <Settings className="w-4 h-4 text-slate-600" />
+                    <h3 className="text-sm font-bold text-slate-900">LINE受信・通知設定</h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowSettingsModal(false)}
+                    className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="p-5 space-y-5 text-xs">
+                  {/* 通知メール設定 */}
+                  <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 font-bold text-slate-900">
+                        <Bell className="w-4 h-4 text-amber-600" />
+                        <span>LINE受信時の即時メール通知</span>
+                      </div>
+                      {!alertResendReady && (
+                        <span className="text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded">
+                          メール送信設定が未完了のため通知を送れません
+                        </span>
+                      )}
+                    </div>
+                    <label className="inline-flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={alertEnabled}
+                        onChange={(e) => setAlertEnabled(e.target.checked)}
+                        className="h-3.5 w-3.5 rounded border-slate-300 accent-purple-600 cursor-pointer"
+                      />
+                      <span>受信時にすぐ通知メールを送る</span>
+                    </label>
+                    <div className="space-y-2">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">通知先メールアドレス</label>
+                        <input
+                          type="email"
+                          value={alertEmail}
+                          onChange={(e) => setAlertEmail(e.target.value)}
+                          disabled={!alertEnabled}
+                          placeholder="mst.shikumikaizen@gmail.com"
+                          className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-900 focus:outline-none focus:border-purple-500 disabled:opacity-50"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">通知対象</label>
+                        <select
+                          value={alertMode}
+                          onChange={(e) => setAlertMode(e.target.value as 'all' | 'unmatched_only')}
+                          disabled={!alertEnabled}
+                          className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 focus:outline-none focus:border-purple-500 disabled:opacity-50"
+                        >
+                          <option value="all">すべての受信メッセージを通知（推奨）</option>
+                          <option value="unmatched_only">自動返信ルールに一致しない自由入力のみ通知</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={alertTesting || !alertEmail.trim()}
+                        onClick={() => void sendTestAlert()}
+                        className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold transition cursor-pointer disabled:opacity-50"
+                      >
+                        {alertTesting ? '送信中…' : 'テスト通知を送る'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={alertLoading}
+                        onClick={() => void saveAlertSettings()}
+                        className="px-3.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-semibold shadow-xs transition cursor-pointer disabled:opacity-50"
+                      >
+                        {alertLoading ? '保存中…' : '通知設定を保存'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 公式LINE連携同期・関連画面リンク */}
+                  <div className="space-y-2.5 pt-1">
+                    <div className="font-bold text-slate-800">連携管理・関連メニュー</div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {!integration && (
+                        <button
+                          disabled={busy}
+                          type="button"
+                          onClick={() => void connect()}
+                          className="rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 cursor-pointer"
+                        >
+                          {isLineEffectivelyLinked ? '連携同期確認' : '連携を再確認'}
+                        </button>
+                      )}
+                      {onNavigateContacts && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowSettingsModal(false);
+                            onNavigateContacts();
+                          }}
+                          className="rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 cursor-pointer"
+                        >
+                          見込み企業・友だち管理を開く
+                        </button>
+                      )}
+                      {onNavigateSettings && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowSettingsModal(false);
+                            onNavigateSettings();
+                          }}
+                          className="rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 cursor-pointer"
+                        >
+                          自動返信・ステップ配信設定
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>,
+            document.body,
+          )}
       </div>
     );
   }
@@ -1751,9 +1769,6 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
               ? 'LINE公式連携済'
               : 'LINEアカウント未関連付け'}
           </span>
-          {(integration?.bot_user_id || serverLineBotUserId) && (
-            <span className="text-xs text-slate-500">Bot ID: {integration?.bot_user_id || serverLineBotUserId}</span>
-          )}
           <button disabled={busy} onClick={() => void connect()} className="rounded border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 shadow-xs cursor-pointer">
             {integration ? '接続を更新' : 'LINEアカウントを接続'}
           </button>
@@ -1765,21 +1780,23 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
         </div>
       </section>
 
-      <nav className="flex gap-2 border-b border-slate-200 pb-2">
-        <button
-          type="button"
-          onClick={() => setActiveView('inbox')}
-          className={`rounded-lg px-4 py-2 text-sm font-semibold transition cursor-pointer ${activeView === 'inbox' ? 'bg-purple-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
-        >
-          受信箱・自動返信
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveView('templates')}
-          className={`rounded-lg px-4 py-2 text-sm font-semibold transition cursor-pointer ${activeView === 'templates' ? 'bg-purple-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
-        >
-          テンプレート管理（{templates.length}）
-        </button>
+      <nav className="border-b border-slate-200 pb-3">
+        <div className="inline-flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 gap-1">
+          <button
+            type="button"
+            onClick={() => setActiveView('inbox')}
+            className={`rounded-lg px-4 py-1.5 text-sm font-medium transition cursor-pointer ${activeView === 'inbox' ? 'bg-white text-slate-900 font-bold shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
+          >
+            受信箱・自動返信
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveView('templates')}
+            className={`rounded-lg px-4 py-1.5 text-sm font-medium transition cursor-pointer tabular-nums ${activeView === 'templates' ? 'bg-white text-slate-900 font-bold shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
+          >
+            テンプレート管理（{templates.length}）
+          </button>
+        </div>
       </nav>
 
       {activeView === 'inbox' && (
@@ -1842,7 +1859,7 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
                 ) : (
                   visibleConversations.map((conversation) => {
                     const friend = friends[conversation.lineUserId];
-                    const displayName = friend?.display_name || contactNamesByLineUser[conversation.lineUserId] || conversation.lineUserId;
+                    const displayName = friend?.display_name || contactNamesByLineUser[conversation.lineUserId] || 'LINE友だち（名前未取得）';
                     const unreadCount = conversation.unreadCount;
                     return (
                       <button

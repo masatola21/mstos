@@ -145,7 +145,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">AI自動化・承認ルール</h1>
+            <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">自動化ルール</h1>
             <span className="rounded-md bg-purple-50 border border-purple-200 px-2 py-0.5 text-[11px] font-semibold text-purple-700">
               有効 {enabledCount} / {automations.length}
             </span>

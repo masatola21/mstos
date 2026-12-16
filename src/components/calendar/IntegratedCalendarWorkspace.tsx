@@ -736,7 +736,7 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-2">
         <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">
-          予定カレンダー
+          カレンダー
         </h1>
 
         {/* Action buttons */}
@@ -745,11 +745,11 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
             type="button"
             onClick={() => void handleSyncTimeRexInbox()}
             disabled={timeRexSyncing}
-            className="px-3 py-1.5 rounded-md bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 font-medium text-xs transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-            title="受信トレイのTimeRex通知メール（予約・変更・キャンセル）をリード・商談へ反映します"
+            className="px-3 py-1.5 rounded-md bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-medium text-xs transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            title="受信箱の予約通知メール（予約・変更・キャンセル）を反響リード・商談へ反映します"
           >
-            <Mail className={`w-3.5 h-3.5 text-sky-600 ${timeRexSyncing ? 'animate-pulse' : ''}`} />
-            <span>{timeRexSyncing ? 'TimeRex同期中...' : 'TimeRexメール同期'}</span>
+            <Mail className={`w-3.5 h-3.5 text-slate-500 ${timeRexSyncing ? 'animate-pulse' : ''}`} />
+            <span>{timeRexSyncing ? '予約メール同期中...' : '予約メール同期'}</span>
           </button>
 
           <button

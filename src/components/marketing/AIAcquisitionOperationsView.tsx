@@ -3,7 +3,9 @@ import type { TaskItem } from '../../types';
 import { getSupabase, getAuthHeaders, getSessionUserFast } from '../../lib/supabaseClient';
 import { getViewCache, setViewCache } from '../../utils/viewDataCache';
 import { InlineDeleteButton } from '../InlineDeleteButton';
-import { ArrowRight, BarChart3, Megaphone, Plus, RefreshCw, Save, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowRight, BarChart3, ChevronDown, ChevronUp, Plus, RefreshCw, Save, Sparkles, Trash2 } from 'lucide-react';
+import { HelpTip } from '../common/HelpTip';
+import { ListSkeleton } from '../common/LoadingSkeleton';
 import { OwnMediaWorkspace } from './OwnMediaWorkspace';
 import { MarketingAssetLibrary } from './MarketingAssetLibrary';
 import { MarketingQuickLinksHub } from './MarketingQuickLinksHub';
@@ -254,6 +256,7 @@ export const AIAcquisitionOperationsView: React.FC<{
   const [externalPrompt, setExternalPrompt] = useState('');
   const [externalDraft, setExternalDraft] = useState('');
   const [externalReview, setExternalReview] = useState('');
+  const [showExternalAiAssist, setShowExternalAiAssist] = useState(false);
   const [pendingToolDrafts, setPendingToolDrafts] = useState<Array<{ record_type: RecordType; title: string; payload: Record<string, string> }>>([]);
   const [pendingArticleDraft, setPendingArticleDraft] = useState<VideoToArticleDraftPayload | null>(null);
   const [pendingSnsSourceArticle, setPendingSnsSourceArticle] = useState<ArticleToSnsDraftPayload | null>(null);
@@ -265,7 +268,7 @@ export const AIAcquisitionOperationsView: React.FC<{
   const executeLoad = async (silent = false) => {
     const db = getSupabase();
     if (!db) {
-      if (!silent) setError('Supabaseに接続してください。集客運用の保存にはDB接続が必要です。');
+      if (!silent) setError('データベースに接続できません。接続設定を確認してください。');
       setLoading(false);
       return;
     }
@@ -285,7 +288,7 @@ export const AIAcquisitionOperationsView: React.FC<{
     ]);
     if (savedRecords.error) {
       if (!silent) {
-        setError(savedRecords.error.message.includes('mst_ai_acquisition_records') ? '集客運用テーブルが未適用です。supabase/migrations/20261020100000_ai_acquisition_operations.sql を適用してください。' : `集客データを読み込めませんでした: ${savedRecords.error.message}`);
+        setError(savedRecords.error.message.includes('mst_ai_acquisition_records') ? '集客データの保存先がまだ準備されていません。システム設定を確認してください。' : `集客データを読み込めませんでした: ${savedRecords.error.message}`);
       }
       setLoading(false);
       return;
@@ -316,7 +319,7 @@ export const AIAcquisitionOperationsView: React.FC<{
     event.preventDefault();
     if (aiGenerating) { setError('AI生成が完了するか停止してから保存してください。'); return; }
     if (!title.trim()) { setError('名称を入力してください。'); return; }
-    const db = getSupabase(); if (!db || !userId) { setError('Supabaseに接続してログインしてください。'); return; }
+    const db = getSupabase(); if (!db || !userId) { setError('ログイン状態を確認してから再度お試しください。'); return; }
     setSaving(true); setError(''); setNotice('');
     const id = editing?.id || `acq-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const row = { user_id: userId, id, record_type: type, title: title.trim(), product_id: productId || null, status: payload.status || null, payload, updated_at: new Date().toISOString() };
@@ -427,7 +430,7 @@ export const AIAcquisitionOperationsView: React.FC<{
     const selectedToolIds = (payload.channels || '').split('|').filter((toolType) => expandableToolTypes.includes(toolType as RecordType));
     if (!selectedToolIds.length) return;
     const db = getSupabase();
-    if (!db || !userId) { setError('Supabaseに接続してログインしてください。'); return; }
+    if (!db || !userId) { setError('ログイン状態を確認してから再度お試しください。'); return; }
     if (!title.trim()) { setError('集客戦略の名称を入力してください。'); return; }
     setSaving(true); setError('');
     const strategyId = editing?.id || `acq-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -618,7 +621,12 @@ export const AIAcquisitionOperationsView: React.FC<{
   return (
     <main className="space-y-5 text-slate-800">
       <div className="flex items-center justify-between gap-3 mb-2">
-        <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">集客戦略・SNS・メディア</h1>
+        <div className="flex items-center gap-2">
+          <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">集客戦略・SNS</h1>
+          <HelpTip title="集客戦略・SNS">
+            集客の方針設計、公式URL・SNSアカウント管理、投稿・動画・自社記事作成、配布資料を一元管理できます。
+          </HelpTip>
+        </div>
         <button
           onClick={() => void load()}
           className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition cursor-pointer"
@@ -673,7 +681,7 @@ export const AIAcquisitionOperationsView: React.FC<{
       )}
 
       {loading ? (
-        <p className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-500 shadow-xs">集客データを読み込み中…</p>
+        <ListSkeleton rows={4} />
       ) : (
         <>
           {activeTab === 'media' && (
@@ -771,7 +779,7 @@ export const AIAcquisitionOperationsView: React.FC<{
                   <button
                     onClick={() => onSendPresidentSummary?.(summary)}
                     disabled={!onSendPresidentSummary}
-                    className="mt-4 inline-flex items-center justify-center gap-2 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-medium px-4 py-2.5 text-sm shadow-xs disabled:opacity-50 transition"
+                    className="mt-4 inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium px-4 py-2.5 text-sm shadow-2xs disabled:opacity-50 transition cursor-pointer"
                   >
                     <ArrowRight className="h-4 w-4" />
                     集客状況を共有して分析を依頼
@@ -880,65 +888,76 @@ export const AIAcquisitionOperationsView: React.FC<{
                     type="button"
                     disabled={aiGenerating || !aiInstruction.trim()}
                     onClick={() => void askAIForDraft()}
-                    className="inline-flex items-center gap-2 rounded-lg bg-purple-600 hover:bg-purple-700 text-white px-3.5 py-2 text-sm font-semibold shadow-xs disabled:opacity-50 transition"
+                    className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-3.5 py-2 text-sm font-semibold shadow-2xs disabled:opacity-50 transition cursor-pointer"
                   >
-                    <Sparkles className="h-4 w-4" />
+                    <Sparkles className="h-4 w-4 text-purple-600" />
                     {aiGenerating ? '草案を考えています…' : aiConversation.length ? '社内AIで草案を作成・調整' : '社内AIに草案を作ってもらう'}
                   </button>
                   <span className="text-[11px] text-slate-500">直接作成した案も保存・公開前に確認できます。</span>
                 </div>
 
                 <div className="border-t border-purple-200/60 pt-3">
-                  <h4 className="text-sm font-semibold text-purple-950">外部AIに作成を依頼して、社内AIでレビュー</h4>
-                  <p className="mt-0.5 text-xs text-slate-600">同じ依頼を外部AIへ渡し、戻ってきた原稿を下に貼り付けて社内AIにレビューさせます。</p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      disabled={!aiInstruction.trim()}
-                      onClick={createExternalPrompt}
-                      className="rounded-lg border border-purple-300 bg-white px-3 py-1.5 text-xs font-medium text-purple-700 hover:bg-purple-50 disabled:opacity-50"
-                    >
-                      外部AIへの依頼文を作る
-                    </button>
-                    {externalPrompt && (
-                      <button
-                        type="button"
-                        onClick={() => void copyExternalPrompt()}
-                        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50"
-                      >
-                        依頼文をコピー
-                      </button>
-                    )}
-                  </div>
-                  {externalPrompt && (
-                    <textarea
-                      readOnly
-                      value={externalPrompt}
-                      rows={5}
-                      className="mt-2 block w-full rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 font-mono"
-                    />
-                  )}
-                  <textarea
-                    value={externalDraft}
-                    onChange={(event) => { setExternalDraft(event.target.value); setExternalReview(''); }}
-                    rows={6}
-                    placeholder="外部AIが作成した原稿をここに貼り付け"
-                    className="mt-3 block w-full rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-purple-600 focus:outline-none"
-                  />
                   <button
                     type="button"
-                    disabled={aiGenerating || !externalDraft.trim()}
-                    onClick={() => void reviewExternalDraft()}
-                    className="mt-2 inline-flex items-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 text-sm font-semibold shadow-xs disabled:opacity-50 transition"
+                    onClick={() => setShowExternalAiAssist((prev) => !prev)}
+                    className="flex w-full items-center justify-between text-left text-xs font-semibold text-slate-700 hover:text-purple-800 cursor-pointer"
                   >
-                    <Sparkles className="h-4 w-4" />
-                    {aiGenerating ? '社内AIがレビュー中…' : '社内AIにレビューを依頼'}
+                    <span>外部AIに作成を依頼して、社内AIでレビュー（任意）</span>
+                    {showExternalAiAssist ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
                   </button>
-                  {externalReview && (
-                    <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
-                      <p className="mb-1 font-semibold text-emerald-950">社内AIのレビュー</p>
-                      <p className="whitespace-pre-wrap">{externalReview}</p>
-                      <p className="mt-2 text-emerald-700">修正版は下の入力欄に反映されています。元原稿と比べて確認してください。</p>
+                  {showExternalAiAssist && (
+                    <div className="mt-3">
+                      <p className="text-xs text-slate-600">同じ依頼を外部AIへ渡し、戻ってきた原稿を下に貼り付けて社内AIにレビューさせます。</p>
+                      <div className="mt-2.5 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={!aiInstruction.trim()}
+                          onClick={createExternalPrompt}
+                          className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                        >
+                          外部AIへの依頼文を作る
+                        </button>
+                        {externalPrompt && (
+                          <button
+                            type="button"
+                            onClick={() => void copyExternalPrompt()}
+                            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 cursor-pointer"
+                          >
+                            依頼文をコピー
+                          </button>
+                        )}
+                      </div>
+                      {externalPrompt && (
+                        <textarea
+                          readOnly
+                          value={externalPrompt}
+                          rows={5}
+                          className="mt-2 block w-full rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 font-mono"
+                        />
+                      )}
+                      <textarea
+                        value={externalDraft}
+                        onChange={(event) => { setExternalDraft(event.target.value); setExternalReview(''); }}
+                        rows={5}
+                        placeholder="外部AIが作成した原稿をここに貼り付け"
+                        className="mt-3 block w-full rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-purple-600 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={aiGenerating || !externalDraft.trim()}
+                        onClick={() => void reviewExternalDraft()}
+                        className="mt-2 inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-3.5 py-2 text-sm font-semibold shadow-2xs disabled:opacity-50 transition cursor-pointer"
+                      >
+                        <Sparkles className="h-4 w-4 text-emerald-600" />
+                        {aiGenerating ? '社内AIがレビュー中…' : '社内AIにレビューを依頼'}
+                      </button>
+                      {externalReview && (
+                        <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+                          <p className="mb-1 font-semibold text-emerald-950">社内AIのレビュー</p>
+                          <p className="whitespace-pre-wrap">{externalReview}</p>
+                          <p className="mt-2 text-emerald-700">修正版は下の入力欄に反映されています。元原稿と比べて確認してください。</p>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -970,7 +989,7 @@ export const AIAcquisitionOperationsView: React.FC<{
                     type="button"
                     disabled={saving || aiGenerating}
                     onClick={() => void saveToolDrafts()}
-                    className="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 text-sm font-semibold shadow-xs disabled:opacity-50 transition"
+                    className="rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-3.5 py-2 text-sm font-semibold shadow-2xs disabled:opacity-50 transition cursor-pointer"
                   >
                     {saving ? '保存中…' : '集客戦略と選択ツールの草案を保存'}
                   </button>

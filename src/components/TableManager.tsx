@@ -13,6 +13,8 @@ import { formatJapaneseDate, formatJapaneseDateTime } from '../utils/date';
 import { getViewCache, setViewCache } from '../utils/viewDataCache';
 import { summarizeSalesCatalogProducts } from '../utils/productSyncHelpers';
 import { formatHumanError } from '../utils/humanErrorMessage';
+import { OverflowMenu } from './common/OverflowMenu';
+import { ListSkeleton } from './common/LoadingSkeleton';
 import { 
   Search, 
   Plus, 
@@ -848,15 +850,12 @@ export const TableManager: React.FC<TableManagerProps> = ({
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">
-              {config.label}
+              {currentTable === 'companies' || currentTable === 'products' ? '会社・商品台帳' : config.label}
             </h1>
-            <span className="text-xs px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-500 font-mono">
-              {config.name}
-            </span>
           </div>
           {currentTable === 'products' && salesCatalogSummary && (
             <p className="text-xs text-slate-500 mt-0.5">
-              見積書・契約書・請求書で利用するCRM販売商品マスタ（
+              見積書・契約書・請求書で利用する販売商品台帳（
               {loading
                 ? '読込中…'
                 : `全 ${salesCatalogSummary.total}件：販売中 ${salesCatalogSummary.active}件${salesCatalogSummary.draft > 0 ? `／下書き ${salesCatalogSummary.draft}件` : ''}${salesCatalogSummary.inactive > 0 ? `／停止 ${salesCatalogSummary.inactive}件` : ''}`}
@@ -865,21 +864,20 @@ export const TableManager: React.FC<TableManagerProps> = ({
           )}
         </div>
 
-        {/* Action Button: 新規登録 */}
         {/* Action Button: リスト取り込み (見込み企業) または 新規登録 (その他) */}
         <div className="flex flex-wrap items-center gap-2">
           {currentTable === 'prospects' ? (
             <button
               onClick={() => setIsProspectImportOpen(true)}
-              className="px-4 py-2 rounded-lg font-bold text-xs bg-indigo-600 hover:bg-indigo-700 text-white flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
+              className="px-4 py-2 rounded-lg font-bold text-xs bg-purple-600 hover:bg-purple-700 text-white flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
             >
-              <Sparkles className="w-4 h-4 text-indigo-200" />
-              <span>リストを取り込む（AI調査/CSV/JSON）</span>
+              <Sparkles className="w-4 h-4 text-purple-200" />
+              <span>リストを取り込む（AI調査 / CSV）</span>
             </button>
           ) : (
             <button
               onClick={handleOpenCreate}
-              className="px-3 py-1.5 rounded-md font-medium text-xs bg-purple-600 hover:bg-purple-700 text-white flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="px-3 py-1.5 rounded-md font-medium text-xs bg-purple-600 hover:bg-purple-700 text-white flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>新規登録</span>
@@ -897,16 +895,6 @@ export const TableManager: React.FC<TableManagerProps> = ({
             </button>
           )}
           <button
-            type="button"
-            onClick={openUnifiedDeleteModal}
-            disabled={isBulkDeleting || isCleaningDummy}
-            className="px-3 py-1.5 rounded-md font-medium text-xs bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs disabled:opacity-50"
-            title={`${config.label}の全件削除、またはCRM全体のカテゴリ別整理を行います`}
-          >
-            <Trash2 className="w-3.5 h-3.5 text-rose-600" />
-            <span>一括削除・整理</span>
-          </button>
-          <button
             onClick={loadData}
             disabled={loading}
             className="p-1.5 rounded-md text-slate-500 hover:text-slate-800 bg-white hover:bg-slate-50 border border-slate-200 transition-colors cursor-pointer"
@@ -914,127 +902,147 @@ export const TableManager: React.FC<TableManagerProps> = ({
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           </button>
+          {data.length > 0 && (
+            <OverflowMenu
+              items={[
+                {
+                  id: 'bulk-delete',
+                  label: '一括削除・データ整理…',
+                  icon: <Trash2 className="w-3.5 h-3.5 text-rose-600" />,
+                  danger: true,
+                  disabled: isBulkDeleting || isCleaningDummy,
+                  onClick: openUnifiedDeleteModal,
+                },
+              ]}
+            />
+          )}
         </div>
       </div>
 
-      {/* Search and Filters Toolbar */}
-      <div className="space-y-3">
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-          {/* Keyword Search Input */}
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={`${config.label}内のキーワード、会社名、担当者、IDなどを検索...`}
-              className="w-full pl-9 pr-4 py-2 rounded-lg bg-white border border-slate-200 focus:border-purple-500 text-slate-800 text-xs placeholder:text-slate-400 outline-none shadow-2xs transition-colors"
-            />
-            {searchQuery && (
-              <button
-                onClick={() => setSearchQuery('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-600 cursor-pointer"
-              >
-                クリア
-              </button>
+      {/* Search and Filters Toolbar (staged: hidden when 0 records unless searching) */}
+      {(loading || data.length > 0 || searchQuery.trim() !== '' || statusFilter !== 'ALL') && (
+        <div className="space-y-3">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+            {/* Keyword Search Input */}
+            {(data.length >= 5 || searchQuery.trim() !== '') && (
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={`${config.label}内のキーワード、会社名、担当者などを検索...`}
+                  className="w-full pl-9 pr-4 py-2 rounded-lg bg-white border border-slate-200 focus:border-purple-500 text-slate-800 text-xs placeholder:text-slate-400 outline-none shadow-2xs transition-colors"
+                />
+                {searchQuery && (
+                  <button
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    クリア
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* View Mode Toggle (for pipeline tables) */}
+            {['deals', 'leads', 'prospects', 'customers'].includes(currentTable) && data.length > 0 && (
+              <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('table')}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs transition-colors cursor-pointer ${
+                    viewMode === 'table'
+                      ? 'bg-white text-purple-700 shadow-2xs font-bold'
+                      : 'text-slate-600 hover:text-slate-900 font-medium'
+                  }`}
+                  title="テーブル一覧表示"
+                >
+                  <List className="w-3.5 h-3.5" />
+                  <span>リスト</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('kanban')}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs transition-colors cursor-pointer ${
+                    viewMode === 'kanban'
+                      ? 'bg-white text-purple-700 shadow-2xs font-bold'
+                      : 'text-slate-600 hover:text-slate-900 font-medium'
+                  }`}
+                  title="ステージ別パイプライン（カンバン表示）"
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  <span>カンバン</span>
+                </button>
+              </div>
+            )}
+
+            {/* Status Dropdown Filter */}
+            {statusOptions.length > 0 && data.length >= 3 && (
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="text-xs text-slate-500 whitespace-nowrap">状態:</span>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="px-3 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs outline-none focus:border-purple-500 shadow-2xs cursor-pointer"
+                >
+                  <option value="ALL">すべて表示</option>
+                  {statusOptions.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {/* Record Count Badge */}
+            {!loading && data.length > 0 && (
+              <div className="text-xs text-slate-500 self-center whitespace-nowrap px-2 shrink-0 tabular-nums">
+                表示: <strong className="text-slate-800 font-semibold">{filteredData.length}</strong> / {data.length} 件
+              </div>
             )}
           </div>
 
-          {/* View Mode Toggle (for pipeline tables) */}
-          {['deals', 'leads', 'prospects', 'customers'].includes(currentTable) && (
-            <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 shrink-0">
+          {/* Quick Filter Status Pills */}
+          {statusOptions.length > 0 && data.length >= 5 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs no-scrollbar">
               <button
                 type="button"
-                onClick={() => setViewMode('table')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs transition-colors cursor-pointer ${
-                  viewMode === 'table'
-                    ? 'bg-white text-purple-700 shadow-2xs font-bold'
-                    : 'text-slate-600 hover:text-slate-900 font-medium'
+                onClick={() => setStatusFilter('ALL')}
+                className={`px-3 py-1 rounded-full text-xs transition-colors shrink-0 cursor-pointer border ${
+                  statusFilter === 'ALL'
+                    ? 'bg-slate-800 text-white border-slate-800 font-bold'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                 }`}
-                title="テーブル一覧表示"
               >
-                <List className="w-3.5 h-3.5" />
-                <span>リスト</span>
+                すべて ({data.length})
               </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('kanban')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs transition-colors cursor-pointer ${
-                  viewMode === 'kanban'
-                    ? 'bg-white text-purple-700 shadow-2xs font-bold'
-                    : 'text-slate-600 hover:text-slate-900 font-medium'
-                }`}
-                title="ステージ別パイプライン（カンバン表示）"
-              >
-                <LayoutGrid className="w-3.5 h-3.5" />
-                <span>パイプライン (カンバン)</span>
-              </button>
+              {statusOptions.map((st) => {
+                const count = statusCounts.get(st) || 0;
+                const isActive = statusFilter === st;
+                return (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setStatusFilter(isActive ? 'ALL' : st)}
+                    className={`px-3 py-1 rounded-full text-xs transition-colors shrink-0 border cursor-pointer ${
+                      isActive
+                        ? 'bg-purple-50 text-purple-700 border-purple-300 font-bold'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    <span>{formatStatusLabel(st, currentTable)}</span>
+                    <span className={`ml-1.5 text-[10px] tabular-nums px-1.5 py-0.2 rounded-full ${isActive ? 'bg-purple-200/60 text-purple-800' : 'bg-slate-100 text-slate-500'}`}>
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           )}
-
-          {/* Status Dropdown Filter */}
-          {statusOptions.length > 0 && (
-            <div className="flex items-center gap-2 shrink-0">
-              <span className="text-xs text-slate-500 whitespace-nowrap">状態:</span>
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="px-3 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs outline-none focus:border-purple-500 shadow-2xs cursor-pointer"
-              >
-                <option value="ALL">すべて表示</option>
-                {statusOptions.map((st) => (
-                  <option key={st} value={st}>
-                    {st}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {/* Record Count Badge */}
-          <div className="text-xs text-slate-500 self-center whitespace-nowrap px-2 shrink-0">
-            表示: <strong className="text-purple-700 font-mono font-bold">{filteredData.length}</strong> / {data.length} 件
-          </div>
         </div>
-
-        {/* Quick Filter Status Pills */}
-        {statusOptions.length > 0 && (
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs no-scrollbar">
-            <button
-              type="button"
-              onClick={() => setStatusFilter('ALL')}
-              className={`px-3 py-1 rounded-full text-xs transition-colors shrink-0 cursor-pointer ${
-                statusFilter === 'ALL'
-                  ? 'bg-purple-600 text-white font-bold shadow-xs'
-                  : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              すべて ({data.length})
-            </button>
-            {statusOptions.map((st) => {
-              const count = statusCounts.get(st) || 0;
-              const isActive = statusFilter === st;
-              return (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => setStatusFilter(isActive ? 'ALL' : st)}
-                  className={`px-3 py-1 rounded-full text-xs transition-colors shrink-0 border cursor-pointer ${
-                    isActive
-                      ? 'bg-purple-50 text-purple-700 border-purple-300 font-bold shadow-xs'
-                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  <span>{formatStatusLabel(st, currentTable)}</span>
-                  <span className={`ml-1.5 text-[10px] font-mono px-1.5 py-0.2 rounded-full ${isActive ? 'bg-purple-200/60 text-purple-800' : 'bg-slate-100 text-slate-500'}`}>
-                    {count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
+      )}
 
       {/* Success Notification Banner */}
       {successBanner && (
@@ -1054,14 +1062,14 @@ export const TableManager: React.FC<TableManagerProps> = ({
 
       {/* Reorder Notification Banner */}
       {reorderNotice && (
-        <div className="p-3 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 text-indigo-200 flex items-center justify-between gap-3 animate-fade-in shadow-lg">
+        <div className="p-3 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-900 flex items-center justify-between gap-3 animate-fade-in shadow-xs">
           <div className="flex items-center gap-2.5 text-xs">
-            <CheckCircle2 className="w-4 h-4 text-indigo-400 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-indigo-600 shrink-0" />
             <span className="font-semibold">{reorderNotice}</span>
           </div>
           <button
             onClick={() => setReorderNotice(null)}
-            className="text-xs text-indigo-400 hover:text-indigo-200"
+            className="text-xs font-medium text-indigo-600 hover:text-indigo-900 cursor-pointer"
           >
             閉じる
           </button>
@@ -1136,17 +1144,9 @@ export const TableManager: React.FC<TableManagerProps> = ({
          ========================================================================= */}
 
       {/* 1. Loading State */}
-      {loading && (
-        <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center space-y-3 shadow-xs">
-          <RefreshCw className="w-8 h-8 animate-spin mx-auto text-purple-600" />
-          <p className="text-sm font-semibold text-slate-800">
-            {config.label}のデータを読み込み中...
-          </p>
-          <p className="text-xs text-slate-400">Supabaseデータベースと通信しています</p>
-        </div>
-      )}
+      {loading && <ListSkeleton rows={5} />}
 
-      {/* 2. Error State: 権限不足 (RLS / 401 / 403 / 42501) */}
+      {/* 2. Error State: 権限不足 */}
       {!loading && error && error.type === 'PERMISSION_DENIED' && (
         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-8 text-center space-y-4 max-w-2xl mx-auto shadow-xs text-amber-900">
           <div className="w-12 h-12 rounded-xl bg-amber-100 border border-amber-200 text-amber-700 flex items-center justify-center mx-auto">
@@ -1154,11 +1154,10 @@ export const TableManager: React.FC<TableManagerProps> = ({
           </div>
           <div className="space-y-1">
             <h3 className="text-base font-bold text-amber-900">
-              権限不足（Row Level Security: RLS ポリシー）
+              データへのアクセス権限が必要です
             </h3>
             <p className="text-xs text-amber-800 leading-relaxed">
-              テーブル <code>{currentTable}</code> に対するアクセス権限がSupabase側で許可されていません。
-              社内認証ユーザー（authenticated）に対して SELECT/INSERT/UPDATE ポリシーを設定してください。
+              データの閲覧・編集権限が確認できませんでした。管理設定から接続権限を確認してください。
             </p>
           </div>
           <div className="pt-2 flex justify-center gap-3">

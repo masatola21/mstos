@@ -29,6 +29,9 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { getSupabase, getAuthHeaders } from '../../lib/supabaseClient';
+import { OverflowMenu } from '../common/OverflowMenu';
+import { HelpTip } from '../common/HelpTip';
+import { ListSkeleton } from '../common/LoadingSkeleton';
 import {
   TaskItem,
   Project,
@@ -207,11 +210,12 @@ export const TasksView: React.FC<TasksViewProps> = ({
     }
   }, [showApprovalsTab, showLogsTab, activeSection]);
   const [filterProject, setFilterProject] = useState<string>(selectedProjectId || 'all');
-  const [filterStatus, setFilterStatus] = useState<string>('all');
+  const [filterStatus, setFilterStatus] = useState<string>('incomplete');
   const [filterAssignee, setFilterAssignee] = useState<string>('all');
   const [filterWorkArea, setFilterWorkArea] = useState<string>('all');
   const [filterTaskKind, setFilterTaskKind] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [taskFocusMode, setTaskFocusMode] = useState<'all' | 'important_manual'>(() => {
     try {
       const saved = localStorage.getItem('mst_tasks_focus_mode');
@@ -377,7 +381,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
     try {
       const supabase = getSupabase();
       if (!supabase) {
-        throw new Error('Supabaseクライアントを初期化できませんでした。');
+        throw new Error('データベースに接続できませんでした。');
       }
       const { data, error } = await supabase
         .from('tasks')
@@ -487,7 +491,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
     try {
       const supabase = getSupabase();
       if (!supabase) {
-        throw new Error('Supabaseクライアントを初期化できませんでした。');
+        throw new Error('データベースに接続できませんでした。');
       }
       const targetIds = Array.from(new Set([taskId, ...(duplicateSystemTaskIdsRef.current[taskId] || [])]));
       const { error } =
@@ -528,7 +532,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
     try {
       const supabase = getSupabase();
       if (!supabase) {
-        throw new Error('Supabaseクライアントを初期化できませんでした。');
+        throw new Error('データベースに接続できませんでした。');
       }
       const { error } =
         expandedIds.length === 1
@@ -1108,10 +1112,10 @@ export const TasksView: React.FC<TasksViewProps> = ({
                       context: resolvedCompanyId ? { companyId: resolvedCompanyId } : undefined,
                     })
                   }
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-xs font-semibold text-white transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-800 border border-emerald-200 transition cursor-pointer"
                   title="作成済みのAI診断レポートを書類画面で確認・承認します"
                 >
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-100" />
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                   <span>作成済み（v{reportVersion}）・書類確認</span>
                 </button>
               )}
@@ -1130,14 +1134,14 @@ export const TasksView: React.FC<TasksViewProps> = ({
               type="button"
               disabled={needsCompany}
               onClick={() => void handleGenerateReportFromTask(matchedSub)}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-xs font-semibold text-white transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-800 border border-emerald-200 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
               title={
                 needsCompany
-                  ? '会社が紐付いていません。先に「受信トレイで確認」から反響リードに登録してください'
+                  ? '会社が紐付いていません。先に「受信箱で確認」から反響リードに登録してください'
                   : 'この診断回答からAI診断レポートを直接作成します'
               }
             >
-              <Sparkles className="w-3.5 h-3.5" />
+              <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
               <span>AI診断レポート作成</span>
             </button>
           )}
@@ -1286,188 +1290,333 @@ export const TasksView: React.FC<TasksViewProps> = ({
     }
   };
 
+  const incompleteWorkspaceCount = useMemo(
+    () => uniqueTasks.filter((t) => t.status !== 'completed').length,
+    [uniqueTasks],
+  );
+  const completedWorkspaceCount = useMemo(
+    () => uniqueTasks.filter((t) => t.status === 'completed').length,
+    [uniqueTasks],
+  );
+  const activeExtraFilterCount =
+    (manualCommandFilter !== 'all' ? 1 : 0) +
+    (filterProject !== 'all' ? 1 : 0) +
+    (filterWorkArea !== 'all' ? 1 : 0) +
+    (filterAssignee !== 'all' ? 1 : 0);
+  const totalTaskCount = activeSystemTasks.length + uniqueTasks.length;
+
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-2">
-        <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">全社タスク・承認管理</h1>
+        <div className="flex items-center gap-2">
+          <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">タスク</h1>
+          <HelpTip title="タスク管理について" align="left">
+            <p>Web相談・診断回答・請求警告などから自動起票されたタスクと、手動・AI向けの業務タスクをまとめて管理します。</p>
+            <p>完了済みのタスクは「完了済み」タブに切り替えて確認できます。</p>
+          </HelpTip>
+        </div>
 
         {activeSection === 'tasks' && (
           <div className="flex items-center gap-2 flex-wrap">
             <button
               type="button"
+              onClick={openCreateModal}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold transition-all cursor-pointer shadow-xs"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>新規タスクを作成</span>
+            </button>
+            <button
+              type="button"
               onClick={() => void loadSystemTasks()}
               disabled={systemTasksLoading}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 text-xs font-medium transition-all cursor-pointer"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 text-xs font-medium transition-all cursor-pointer shadow-2xs"
               title="自動起票タスクを再読み込み"
             >
               <RefreshCw className={`w-3.5 h-3.5 text-slate-500 ${systemTasksLoading ? 'animate-spin' : ''}`} />
               <span>更新</span>
             </button>
-            {uniqueTasks.some((t) => t.status === 'completed') && (
-              <button
-                type="button"
-                onClick={() => setBatchDeleteState({
-                  target: 'completed',
-                  label: '完了タスク',
-                  taskIds: uniqueTasks.filter((t) => t.status === 'completed').map((t) => t.id),
-                })}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 text-xs font-medium transition-all cursor-pointer"
-                title="完了したタスクを一括削除して一覧を整理"
-              >
-                <Trash2 className="w-3.5 h-3.5 text-slate-400" />
-                <span>完了タスク整理 ({uniqueTasks.filter((t) => t.status === 'completed').length})</span>
-              </button>
-            )}
-            {uniqueTasks.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setBatchDeleteState({
-                  target: 'all',
-                  label: 'すべての通常タスク',
-                  taskIds: uniqueTasks.map((t) => t.id),
-                })}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 hover:border-rose-300 text-xs font-semibold transition-all cursor-pointer"
-                title="登録されている通常タスクをすべて削除"
-              >
-                <Trash2 className="w-3.5 h-3.5 text-rose-600" />
-                <span>タスク全削除 (全{uniqueTasks.length}件)</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={openCreateModal}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-purple-600 hover:bg-purple-700 text-white text-xs font-medium transition-all cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>新規タスクを作成</span>
-            </button>
+            <OverflowMenu
+              items={[
+                ...(completedWorkspaceCount > 0
+                  ? [
+                      {
+                        id: 'clear-completed',
+                        label: `完了タスク整理 (${completedWorkspaceCount}件)`,
+                        icon: <Trash2 className="w-3.5 h-3.5 text-slate-500" />,
+                        onClick: () =>
+                          setBatchDeleteState({
+                            target: 'completed',
+                            label: '完了タスク',
+                            taskIds: uniqueTasks.filter((t) => t.status === 'completed').map((t) => t.id),
+                          }),
+                      },
+                    ]
+                  : []),
+                ...(filteredTasks.length > 0 && (activeExtraFilterCount > 0 || filterStatus !== 'incomplete' || searchQuery.trim() !== '')
+                  ? [
+                      {
+                        id: 'delete-filtered',
+                        label: `絞り込み中の${filteredTasks.length}件を一括削除`,
+                        icon: <Trash2 className="w-3.5 h-3.5 text-rose-500" />,
+                        danger: true,
+                        onClick: () =>
+                          setBatchDeleteState({
+                            target: 'filtered',
+                            label: '条件絞り込み中のタスク',
+                            taskIds: filteredTasks.map((t) => t.id),
+                          }),
+                      },
+                    ]
+                  : []),
+                ...(activeSystemTasks.length > 0
+                  ? [
+                      {
+                        id: 'delete-all-system',
+                        label: `自動起票タスクを全削除 (${activeSystemTasks.length}件)`,
+                        icon: <Trash2 className="w-3.5 h-3.5 text-rose-500" />,
+                        danger: true,
+                        onClick: () =>
+                          setSystemDeleteConfirm({
+                            mode: 'all',
+                            ids: activeSystemTasks.map((t) => t.id),
+                          }),
+                      },
+                    ]
+                  : []),
+                ...(uniqueTasks.length > 0
+                  ? [
+                      {
+                        id: 'delete-all-regular',
+                        label: `業務タスクを全削除 (${uniqueTasks.length}件)`,
+                        icon: <Trash2 className="w-3.5 h-3.5 text-rose-500" />,
+                        danger: true,
+                        onClick: () =>
+                          setBatchDeleteState({
+                            target: 'all',
+                            label: 'すべての業務タスク',
+                            taskIds: uniqueTasks.map((t) => t.id),
+                          }),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
           </div>
         )}
       </div>
 
-      {/* Tabs */}
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
-        {visibleSections.map((section) => (
-          <button
-            key={section.id}
-            type="button"
-            onClick={() => selectSection(section.id)}
-            className={`px-3 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-              activeSection === section.id
-                ? 'bg-purple-600 text-white shadow-2xs'
-                : 'bg-white text-slate-600 hover:bg-slate-50 border border-slate-200'
-            }`}
-          >
-            {section.label}
-          </button>
-        ))}
-      </div>
+      {/* Section Tabs (Tasks / Approvals / Logs) */}
+      {visibleSections.length > 1 && (
+        <div className="inline-flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1 border border-slate-200">
+          {visibleSections.map((section) => (
+            <button
+              key={section.id}
+              type="button"
+              onClick={() => selectSection(section.id)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer tabular-nums ${
+                activeSection === section.id
+                  ? 'bg-white text-slate-900 shadow-2xs font-bold'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {section.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {activeSection === 'tasks' && (
         <>
-          {/* 重要な手動タスク分離 ＆ 手動操作コマンド絞り込みバー */}
-          <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-              <div className="flex items-center gap-2 flex-wrap">
-                <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+          {/* 統合コントロールバー：進行中/完了済み切替 + 段階的な検索・絞り込み */}
+          <section className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-3 shadow-2xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {/* 進行中 / 完了済み 分離タブ */}
+              <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200/80">
+                <button
+                  type="button"
+                  onClick={() => setFilterStatus('incomplete')}
+                  className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                    filterStatus !== 'completed'
+                      ? 'bg-white text-slate-900 shadow-2xs font-bold'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {systemTasksLoading && totalTaskCount === 0
+                    ? '進行中'
+                    : `進行中 (${activeSystemTasks.length + incompleteWorkspaceCount})`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFilterStatus('completed')}
+                  className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                    filterStatus === 'completed'
+                      ? 'bg-white text-slate-900 shadow-2xs font-bold'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  完了済み ({completedWorkspaceCount})
+                </button>
+              </div>
+
+              {/* 検索・重要切替・詳細絞り込み（少数時はコンパクトに隠す） */}
+              {(totalTaskCount >= 5 || searchQuery.trim() !== '' || activeExtraFilterCount > 0 || taskFocusMode === 'important_manual') && (
+                <div className="flex flex-wrap items-center gap-2 flex-1 justify-end">
+                  <div className="relative min-w-[190px] max-w-xs flex-1">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="タスク名・顧客名で検索..."
+                      className="w-full rounded-lg bg-white border border-slate-200 pl-8 pr-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-purple-500"
+                    />
+                  </div>
                   <button
                     type="button"
-                    onClick={() => handleSelectFocusMode('important_manual')}
-                    className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                    onClick={() =>
+                      handleSelectFocusMode(
+                        taskFocusMode === 'important_manual' ? 'all' : 'important_manual'
+                      )
+                    }
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer whitespace-nowrap tabular-nums ${
                       taskFocusMode === 'important_manual'
-                        ? 'bg-white text-slate-900 shadow-2xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-slate-800 text-white border-slate-800'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                     }`}
+                    title="優先度「至急・高」または人手による対応が必要なタスクに絞り込み"
                   >
-                    重要な手動タスクのみ ({importantManualCount})
+                    重要な手動のみ ({importantManualCount})
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleSelectFocusMode('all')}
-                    className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
-                      taskFocusMode === 'all'
-                        ? 'bg-white text-slate-900 shadow-2xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                    onClick={() => setShowAdvancedFilters((prev) => !prev)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                      showAdvancedFilters || activeExtraFilterCount > 0
+                        ? 'bg-slate-100 border-slate-300 text-slate-900'
+                        : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                     }`}
                   >
-                    すべて表示 ({activeSystemTasks.length + uniqueTasks.length})
+                    <Filter className="w-3.5 h-3.5" />
+                    <span>絞り込み</span>
+                    {activeExtraFilterCount > 0 && (
+                      <span className="rounded-full bg-slate-800 text-white px-1.5 text-[10px] tabular-nums">
+                        {activeExtraFilterCount}
+                      </span>
+                    )}
+                    <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showAdvancedFilters ? 'rotate-180' : ''}`} />
                   </button>
+                  {(taskFocusMode !== 'all' || activeExtraFilterCount > 0 || searchQuery.trim()) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleSelectFocusMode('all');
+                        setManualCommandFilter('all');
+                        setFilterProject('all');
+                        setFilterWorkArea('all');
+                        setFilterTaskKind('all');
+                        setFilterAssignee('all');
+                        setSearchQuery('');
+                        onClearProjectFilter?.();
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-medium text-slate-600 cursor-pointer whitespace-nowrap"
+                    >
+                      条件リセット
+                    </button>
+                  )}
                 </div>
-                {taskFocusMode === 'important_manual' && (
-                  <span className="text-[11px] text-slate-500">
-                    優先度「至急・高」または人手によるレポート作成・返信・確認が必要なタスクのみ表示中
-                  </span>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2">
-                <div className="relative min-w-[220px] flex-1 md:w-64">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="顧客名・メール・タスク名で検索..."
-                    className="w-full rounded-lg bg-white border border-slate-200 pl-8 pr-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500"
-                  />
-                </div>
-                {(taskFocusMode !== 'all' || manualCommandFilter !== 'all' || searchQuery.trim()) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleSelectFocusMode('all');
-                      setManualCommandFilter('all');
-                      setSearchQuery('');
-                    }}
-                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-medium text-slate-600 cursor-pointer whitespace-nowrap"
-                  >
-                    条件リセット
-                  </button>
-                )}
-              </div>
+              )}
             </div>
 
-            <div className="pt-2 border-t border-slate-100 flex items-center gap-1.5 flex-wrap">
-              <span className="text-[11px] font-semibold text-slate-500 mr-1 flex items-center gap-1">
-                <Filter className="w-3 h-3" />
-                <span>手動操作コマンド:</span>
-              </span>
-              <button
-                type="button"
-                onClick={() => setManualCommandFilter('all')}
-                className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap tabular-nums border ${
-                  manualCommandFilter === 'all'
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-900'
-                }`}
-              >
-                全コマンド
-              </button>
-              {MANUAL_COMMAND_OPTIONS.map((opt) => {
-                const count = commandCounts[opt.id] || 0;
-                const active = manualCommandFilter === opt.id;
-                return (
+            {/* 折りたたみ可能な詳細絞り込みパネル（種別・PJ・領域・担当を1か所に集約） */}
+            {showAdvancedFilters && (
+              <div className="pt-3 border-t border-slate-100 space-y-3">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-[11px] font-semibold text-slate-500 mr-1">種別:</span>
                   <button
-                    key={opt.id}
                     type="button"
-                    onClick={() => setManualCommandFilter(active ? 'all' : opt.id)}
-                    title={opt.description}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap tabular-nums border ${
-                      active
-                        ? 'bg-purple-600 text-white border-purple-600'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    onClick={() => setManualCommandFilter('all')}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap border ${
+                      manualCommandFilter === 'all'
+                        ? 'bg-slate-800 text-white border-slate-800'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                     }`}
                   >
-                    {renderCommandIcon(opt.id, `w-3.5 h-3.5 ${active ? 'text-white' : opt.id === 'generate_diagnosis_report' ? 'text-emerald-600' : opt.id === 'billing_or_warning' ? 'text-rose-600' : 'text-slate-500'}`)}
-                    <span>{opt.label}</span>
-                    <span className={`text-[10px] font-mono ${active ? 'text-purple-100' : 'text-slate-400'}`}>
-                      {count}
-                    </span>
+                    すべて
                   </button>
-                );
-              })}
-            </div>
+                  {MANUAL_COMMAND_OPTIONS.map((opt) => {
+                    const count = commandCounts[opt.id] || 0;
+                    const active = manualCommandFilter === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setManualCommandFilter(active ? 'all' : opt.id)}
+                        title={opt.description}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap tabular-nums border ${
+                          active
+                            ? 'bg-slate-800 text-white border-slate-800'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        {renderCommandIcon(opt.id, `w-3.5 h-3.5 ${active ? 'text-white' : opt.id === 'generate_diagnosis_report' ? 'text-emerald-600' : opt.id === 'billing_or_warning' ? 'text-rose-600' : 'text-slate-500'}`)}
+                        <span>{opt.label}</span>
+                        <span className={`text-[10px] font-mono ${active ? 'text-slate-300' : 'text-slate-400'}`}>
+                          {count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-slate-500 text-[11px] font-semibold">PJ:</span>
+                    <select
+                      value={filterProject}
+                      onChange={(e) => setFilterProject(e.target.value)}
+                      className="rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-xs text-slate-700 focus:outline-none focus:border-purple-500 cursor-pointer"
+                    >
+                      <option value="all">全プロジェクト</option>
+                      <option value="none">未設定</option>
+                      {projects.map((p) => (
+                        <option key={p.id} value={p.id}>{p.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-slate-500 text-[11px] font-semibold">領域:</span>
+                    <select
+                      value={filterWorkArea}
+                      onChange={(e) => setFilterWorkArea(e.target.value)}
+                      className="rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-xs text-slate-700 focus:outline-none focus:border-purple-500 cursor-pointer"
+                    >
+                      <option value="all">すべて</option>
+                      {TASK_WORK_AREAS.map((item) => (
+                        <option key={item.value} value={item.value}>{item.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-slate-500 text-[11px] font-semibold">担当:</span>
+                    <select
+                      value={filterAssignee}
+                      onChange={(e) => setFilterAssignee(e.target.value)}
+                      className="rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-xs text-slate-700 focus:outline-none focus:border-purple-500 cursor-pointer"
+                    >
+                      <option value="all">すべて</option>
+                      <option value="human">人間 (あなた)</option>
+                      <option value="external_ai">外部AI（手動依頼）</option>
+                      <option value="ai_ceo">AI社長</option>
+                      <option value="role_ai">役割AI</option>
+                      <option value="dev_agent">開発エージェント</option>
+                      <option value="custom_ai">登録専門AI</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            )}
           </section>
 
           {/* AI診断レポート作成の通知・エラーバナー */}
@@ -1486,7 +1635,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                         context: reportNotice.companyId ? { companyId: reportNotice.companyId } : undefined,
                       })
                     }
-                    className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer transition-colors"
+                    className="px-3 py-1 rounded-lg bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-semibold cursor-pointer transition-colors"
                   >
                     書類を確認する
                   </button>
@@ -1515,24 +1664,24 @@ export const TasksView: React.FC<TasksViewProps> = ({
             </div>
           )}
 
-          {/* システム自動起票枠 */}
+          {/* システム自動起票枠（進行中タブ表示時のみ） */}
+          {filterStatus !== 'completed' && (
           <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="flex items-center justify-center w-6 h-6 rounded-lg bg-purple-600 text-white">
+                <span className="flex items-center justify-center w-6 h-6 rounded-lg bg-slate-100 text-slate-700 border border-slate-200">
                   <Bot className="w-3.5 h-3.5" />
                 </span>
                 <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2 tabular-nums">
                   <span>システム自動起票</span>
-                  <span className="text-xs font-semibold text-slate-500">
-                    {filteredSystemTasks.length !== activeSystemTasks.length
-                      ? `${filteredSystemTasks.length} / ${activeSystemTasks.length}件`
-                      : `${activeSystemTasks.length}件`}
-                  </span>
+                  {!(systemTasksLoading && systemTasks.length === 0) && (
+                    <span className="text-xs font-semibold text-slate-500">
+                      {filteredSystemTasks.length !== activeSystemTasks.length
+                        ? `${filteredSystemTasks.length} / ${activeSystemTasks.length}件`
+                        : `${activeSystemTasks.length}件`}
+                    </span>
+                  )}
                 </h2>
-                <span className="text-[11px] text-slate-500 hidden sm:inline">
-                  支払督促 · 資料URL警告 · 診断レポート作成 · Web相談返信 · TimeRex面談確認
-                </span>
               </div>
 
               <div className="flex items-center gap-2 flex-wrap">
@@ -1544,37 +1693,12 @@ export const TasksView: React.FC<TasksViewProps> = ({
                       ids: selectedSystemTaskIds,
                     })}
                     disabled={isBulkDeletingSystemTasks}
-                    className="flex items-center gap-1 rounded-xl bg-rose-600 hover:bg-rose-700 px-2.5 py-1 text-xs font-semibold text-white transition cursor-pointer shadow-2xs disabled:opacity-50"
+                    className="flex items-center gap-1 rounded-lg bg-rose-50 border border-rose-200 hover:bg-rose-100 px-2.5 py-1 text-xs font-semibold text-rose-700 transition cursor-pointer shadow-2xs disabled:opacity-50"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>選択削除 ({selectedSystemTaskIds.length}件)</span>
                   </button>
                 )}
-                {activeSystemTasks.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setSystemDeleteConfirm({
-                      mode: 'all',
-                      ids: activeSystemTasks.map((t) => t.id),
-                    })}
-                    disabled={isBulkDeletingSystemTasks}
-                    className="flex items-center gap-1 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 transition cursor-pointer shadow-2xs disabled:opacity-50"
-                    title="未完了の自動起票タスクをすべて削除"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>全削除 ({activeSystemTasks.length}件)</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => void loadSystemTasks()}
-                  disabled={systemTasksLoading}
-                  className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 transition cursor-pointer shadow-2xs"
-                  title="自動起票タスクを再読み込み"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${systemTasksLoading ? 'animate-spin text-purple-600' : 'text-slate-500'}`} />
-                  <span>更新</span>
-                </button>
               </div>
             </div>
 
@@ -1608,10 +1732,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
 
             {/* 一覧 */}
             {systemTasksLoading && systemTasks.length === 0 ? (
-              <div className="py-6 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
-                <Loader2 className="w-4 h-4 animate-spin text-purple-600" />
-                <span>自動起票タスクを確認中…</span>
-              </div>
+              <ListSkeleton rows={3} compact />
             ) : filteredSystemTasks.length === 0 ? (
               <div className="py-3 px-3.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs text-slate-500 text-center">
                 {activeSystemTasks.length === 0
@@ -1620,6 +1741,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
               </div>
             ) : (
               <div className="space-y-2.5">
+                {filteredSystemTasks.length >= 2 && (
                 <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs">
                   <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer select-none">
                     <input
@@ -1640,6 +1762,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                     <span className="text-purple-700 font-bold">{selectedSystemTaskIds.length}件選択中</span>
                   )}
                 </div>
+                )}
                 {filteredSystemTasks.map((st) => {
                   const isSysSelected = selectedSystemTaskIds.includes(st.id);
                   const sysCommand = classifySystemTaskCommand(st);
@@ -1779,90 +1902,13 @@ export const TasksView: React.FC<TasksViewProps> = ({
               </div>
             )}
           </section>
-          {/* 通常・業務タスク（詳細絞り込み） */}
-          <div className="p-4 rounded-xl bg-white border border-slate-200 flex flex-wrap items-center gap-3 text-xs">
-            <span className="text-xs font-bold text-slate-800 mr-1 tabular-nums">
-              業務タスク ({filteredTasks.length} / {uniqueTasks.length}件)
-            </span>
+          )}
 
-            {/* Status Filter */}
-            <div className="flex items-center gap-1.5">
-              <span className="text-slate-500 text-[11px] font-semibold">状態:</span>
-              <select
-                value={filterStatus}
-                onChange={(e) => setFilterStatus(e.target.value)}
-                className="rounded-xl bg-white border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-purple-500 cursor-pointer shadow-2xs"
-              >
-                <option value="all">すべて ({uniqueTasks.length})</option>
-                <option value="incomplete">未完了 ({uniqueTasks.filter(t => t.status !== 'completed').length})</option>
-                <option value="completed">完了 ({uniqueTasks.filter(t => t.status === 'completed').length})</option>
-              </select>
-            </div>
-
-            {/* Project selector */}
-            <div className="flex items-center gap-1.5 min-w-[160px]">
-              <span className="text-slate-500 text-[11px] font-semibold">PJ:</span>
-              <select
-                value={filterProject}
-                onChange={(e) => setFilterProject(e.target.value)}
-                className="rounded-xl bg-white border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-purple-500 cursor-pointer shadow-2xs"
-              >
-                <option value="all">全プロジェクト</option>
-                <option value="none">プロジェクト未設定</option>
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Work area */}
-            <div className="flex items-center gap-1.5">
-              <span className="text-slate-500 text-[11px] font-semibold">領域:</span>
-              <select
-                value={filterWorkArea}
-                onChange={(e) => setFilterWorkArea(e.target.value)}
-                className="rounded-xl bg-white border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-purple-500 cursor-pointer shadow-2xs"
-              >
-                <option value="all">すべての領域</option>
-                {TASK_WORK_AREAS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-              </select>
-            </div>
-
-            {/* Assignee Filter */}
-            <div className="flex items-center gap-1.5">
-              <span className="text-slate-500 text-[11px] font-semibold">担当:</span>
-              <select
-                value={filterAssignee}
-                onChange={(e) => setFilterAssignee(e.target.value)}
-                className="rounded-xl bg-white border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-purple-500 cursor-pointer shadow-2xs"
-              >
-                <option value="all">全担当</option>
-                <option value="human">👤 人間 (あなた)</option>
-                <option value="external_ai">🌐 外部AI（手動依頼）</option>
-                <option value="ai_ceo">👔 AI社長</option>
-                <option value="role_ai">🧭 役割AI</option>
-                <option value="dev_agent">⚙️ 開発エージェント</option>
-                <option value="custom_ai">🤖 登録専門AI</option>
-              </select>
-            </div>
-
-            {filteredTasks.length > 0 && (filterStatus !== 'all' || filterProject !== 'all' || filterWorkArea !== 'all' || filterTaskKind !== 'all' || filterAssignee !== 'all') && (
-              <button
-                type="button"
-                onClick={() => setBatchDeleteState({
-                  target: 'filtered',
-                  label: '条件絞り込み中のタスク',
-                  taskIds: filteredTasks.map((t) => t.id),
-                })}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-700 border border-slate-200 hover:border-rose-300 text-[11px] font-medium transition-all cursor-pointer shadow-2xs"
-              >
-                <Trash2 className="w-3 h-3" />
-                <span>絞り込み中の{filteredTasks.length}件を一括削除</span>
-              </button>
-            )}
-
+          {/* 業務タスク見出し＆選択ツールバー */}
+          <div className="flex items-center justify-between gap-2 px-1">
+            <h2 className="text-sm font-bold text-slate-800 tabular-nums">
+              {filterStatus === 'completed' ? '完了済みの業務タスク' : '業務タスク'} ({filteredTasks.length}件)
+            </h2>
             {selectedProjectId && (
               <button
                 type="button"
@@ -1870,15 +1916,14 @@ export const TasksView: React.FC<TasksViewProps> = ({
                   setFilterProject('all');
                   if (onClearProjectFilter) onClearProjectFilter();
                 }}
-                className="ml-auto text-purple-600 hover:text-purple-700 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                className="text-purple-600 hover:text-purple-700 text-[11px] font-semibold cursor-pointer"
               >
                 プロジェクト絞り込みを解除
               </button>
             )}
           </div>
 
-          {/* Selection Toolbar for Regular Tasks */}
-          {filteredTasks.length > 0 && (
+          {filteredTasks.length >= 2 && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs shadow-2xs">
               <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer select-none">
                 <input
@@ -1893,7 +1938,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                   }}
                   className="rounded border-slate-300 text-purple-600 focus:ring-purple-500 cursor-pointer"
                 />
-                <span>表示中の通常タスク全{filteredTasks.length}件を選択</span>
+                <span>表示中の業務タスク全{filteredTasks.length}件を選択</span>
               </label>
               {selectedTaskIds.length > 0 && (
                 <div className="flex items-center gap-2">
@@ -1905,7 +1950,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                       label: '選択したタスク',
                       taskIds: selectedTaskIds,
                     })}
-                    className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>選択削除 ({selectedTaskIds.length}件)</span>
@@ -1972,7 +2017,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                 <button
                   type="button"
                   onClick={openCreateModal}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition-all cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-all cursor-pointer shadow-2xs"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>新しいタスクを登録する</span>
@@ -2267,9 +2312,9 @@ export const TasksView: React.FC<TasksViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => void runTask(task)}
-                                  className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-[11px] font-semibold cursor-pointer shadow-2xs transition-colors"
+                                  className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 text-[11px] font-semibold cursor-pointer transition-colors"
                                 >
-                                  <Bot className="w-3 h-3" />
+                                  <Bot className="w-3 h-3 text-purple-600" />
                                   <span>{task.draftArtifact ? 'AIに再依頼' : '担当AIに依頼'}</span>
                                 </button>
                               )
@@ -2531,7 +2576,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <div>
                             <label className="block text-xs font-semibold text-slate-800">タスク添付ファイル</label>
-                            <p className="mt-1 text-[11px] text-slate-500">Supabaseに非公開保存。1ファイル20MBまで。</p>
+                            <p className="mt-1 text-[11px] text-slate-500">クラウドに非公開保存。1ファイル20MBまで。</p>
                           </div>
                           {editingTask ? (
                             <label className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 shadow-2xs ${isUploadingAttachment ? 'pointer-events-none opacity-50' : ''}`}>

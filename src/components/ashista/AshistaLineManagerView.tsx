@@ -22,6 +22,8 @@ import {
   getRichMenuLayoutAreas,
   type RichMenuActionItem,
 } from '../../utils/lineRichMenuLayouts';
+import { HelpTip } from '../common/HelpTip';
+import { CardGridSkeleton } from '../common/LoadingSkeleton';
 
 interface KeywordRule {
   id: string;
@@ -219,7 +221,7 @@ export const AshistaLineManagerView: React.FC = () => {
       if (!res.ok) throw new Error(data.error || 'リッチメニュー保存に失敗しました。');
       showToast(
         data.deployedToLine
-          ? `4枠リッチメニューをLINE公式アカウント（@436zbvpf）へ反映しました（ID: ${data.richMenuId}）。`
+          ? '4枠リッチメニューをLINE公式アカウント（@436zbvpf）へ反映しました。'
           : data.warning || 'リッチメニュー設定と履歴を保存しました。',
       );
       await loadStatus();
@@ -302,13 +304,68 @@ export const AshistaLineManagerView: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2 text-xs text-slate-500 font-medium">
-              <span>アシスタ大垣 OS</span>
-              <span>/</span>
-              <span className="text-emerald-700 font-semibold">公式LINE {statusData?.lineId || '@436zbvpf'}（MST本体CRM非接続）</span>
+              <span>アシスタ大垣専用公式LINE</span>
+              <span>·</span>
+              <span className="font-semibold text-slate-700">{statusData?.lineId || '@436zbvpf'}</span>
+              {loading && !statusData ? (
+                <span className="text-[11px] text-slate-400">接続状態を確認中…</span>
+              ) : (
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                    statusData?.connected
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-amber-50 text-amber-800 border-amber-200'
+                  }`}
+                >
+                  {statusData?.connected
+                    ? '利用可能'
+                    : statusData?.tokenConfigured
+                      ? '受信署名設定を確認中'
+                      : '送信連携の確認中（設定保存は可）'}
+                </span>
+              )}
+              <HelpTip title="連携の接続状態・技術情報" align="left">
+                <p className="text-slate-600">
+                  アシスタ大垣専用のLINE公式アカウントです（MST本体とは独立して管理されています）。
+                </p>
+                <div className="space-y-1 pt-1 border-t border-slate-100 text-[11px]">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">受信署名設定:</span>
+                    <strong className={statusData?.secretConfigured ? 'text-emerald-700' : 'text-amber-700'}>
+                      {loading && !statusData ? '確認中' : statusData?.secretConfigured ? '設定済み' : '未設定'}
+                    </strong>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">送信連携トークン:</span>
+                    <strong className={statusData?.tokenConfigured ? 'text-emerald-700' : 'text-amber-700'}>
+                      {loading && !statusData ? '確認中' : statusData?.tokenConfigured ? '設定済み' : '未設定'}
+                    </strong>
+                  </div>
+                  <div className="pt-1">
+                    <span className="text-slate-500 block mb-1">受信連携先URL（管理用）:</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(webhookFullUrl);
+                        showToast('連携用URLをコピーしました。');
+                      }}
+                      className="w-full inline-flex items-center justify-between gap-1.5 px-2 py-1 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-left cursor-pointer"
+                    >
+                      <span className="truncate font-mono text-[10px]">{webhookFullUrl}</span>
+                      <Copy className="w-3 h-3 shrink-0" />
+                    </button>
+                  </div>
+                </div>
+              </HelpTip>
+              <HelpTip title="アシスタ大垣の案内基準" align="left">
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  電話: 090-6807-3419（平日9:00〜18:00） · 西濃全域2市9町 · 定期・お試し 1,400円/30分（最低60分 2,800円〜、送迎時 1,900円/30分） · スポット 1,900円/30分（最低60分 3,800円〜、送迎時 2,800円/30分） · 18:00〜翌8:00 ×1.25 · 銀行振込（翌月20日まで）または自宅集金600円 · キャンセル 72h前無料 / 72〜24h 50% / 24h以内・無連絡 100%
+                </p>
+              </HelpTip>
             </div>
-            <h1 className="text-xl font-bold text-slate-900 mt-0.5">アシスタ公式LINE管理</h1>
+            <h1 className="text-xl font-bold text-slate-900 mt-0.5">アシスタ公式LINE</h1>
             <p className="text-xs text-slate-500 mt-1">
-              4枠リッチメニューの適用確認・画像保存・反映履歴と、自動返信ルールを管理します。
+              リッチメニューの作成・反映と、自動返信ルールを管理します。
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -324,41 +381,12 @@ export const AshistaLineManagerView: React.FC = () => {
               href={statusData?.lineUrl || 'https://line.me/R/ti/p/%40436zbvpf'}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#06C755] hover:bg-[#05b24c] text-white text-xs font-semibold whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0"
             >
-              <ExternalLink className="w-3.5 h-3.5" />
+              <ExternalLink className="w-3.5 h-3.5 text-emerald-600" />
               <span>友だち追加リンク</span>
             </a>
           </div>
-        </div>
-
-        {/* Inline Status Summary */}
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-3 border-t border-slate-100 text-xs text-slate-600">
-          <span>
-            接続状態：
-            <strong className={statusData?.connected ? 'text-emerald-700' : 'text-amber-700'}>
-              {statusData?.connected ? '接続有効（環境変数設定済み）' : '環境変数未設定（設定値のみDB保存可）'}
-            </strong>
-          </span>
-          <span>
-            Channel Secret：
-            <strong>{statusData?.secretConfigured ? '設定済' : '未設定 (ASHISTA_LINE_CHANNEL_SECRET)'}</strong>
-          </span>
-          <span>
-            Access Token：
-            <strong>{statusData?.tokenConfigured ? '設定済' : '未設定 (ASHISTA_LINE_CHANNEL_ACCESS_TOKEN)'}</strong>
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              void navigator.clipboard?.writeText(webhookFullUrl);
-              showToast('Webhook URLをコピーしました。');
-            }}
-            className="inline-flex items-center gap-1 text-slate-700 hover:text-orange-700 font-medium cursor-pointer"
-          >
-            <Copy className="w-3 h-3" />
-            <span>Webhook: {webhookFullUrl}</span>
-          </button>
         </div>
       </div>
 
@@ -402,7 +430,9 @@ export const AshistaLineManagerView: React.FC = () => {
       </div>
 
       {/* Tab 1: 4-slot Rich Menu */}
-      {activeTab === 'rich_menu' && (
+      {loading && !statusData ? (
+        <CardGridSkeleton cards={2} />
+      ) : activeTab === 'rich_menu' && (
         <div className="space-y-5">
           {/* Currently Deployed Visual Confirmation Panel */}
           <div className="bg-white border border-slate-200 rounded-xl p-5">
@@ -414,7 +444,7 @@ export const AshistaLineManagerView: React.FC = () => {
                 </div>
                 <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
                   {currentSettings?.richMenuId
-                    ? `最終LINE反映日時: ${formatDateTimeJp(currentSettings.richMenuAppliedAt || currentSettings.updatedAt)} · リッチメニューID: ${currentSettings.richMenuId}`
+                    ? `最終LINE反映日時: ${formatDateTimeJp(currentSettings.richMenuAppliedAt || currentSettings.updatedAt)}`
                     : 'まだLINE公式アカウントへ反映されていません。「保存してLINEへ反映」を実行するとここに実際の画面イメージが表示されます。'}
                 </p>
               </div>
@@ -741,8 +771,8 @@ export const AshistaLineManagerView: React.FC = () => {
                           </div>
                           <div className="text-xs font-bold text-slate-800 truncate">{entry.title}</div>
                           <div className="text-xs text-slate-600">{entry.changeSummary}</div>
-                          <div className="text-[11px] text-slate-500 font-mono truncate">
-                            ID: {entry.richMenuId || '（未発行）'} · 下部バー: {entry.chatBarText}
+                          <div className="text-[11px] text-slate-500 truncate">
+                            下部バー表示: {entry.chatBarText}
                           </div>
                         </div>
                       </div>
@@ -927,12 +957,6 @@ export const AshistaLineManagerView: React.FC = () => {
           </div>
         </div>
       )}
-
-      {/* Confirmed Ashista Rules Reference */}
-      <div className="bg-slate-50 border border-slate-200 rounded-xl px-5 py-3.5 text-xs text-slate-600 leading-relaxed">
-        <strong className="text-slate-800">確定ルール基準：</strong>
-        電話 090-6807-3419（平日9:00〜18:00） · 西濃全域2市9町 · 定期・お試し 1,400円/30分（最低60分 2,800円〜、送迎時 1,900円/30分） · スポット 1,900円/30分（最低60分 3,800円〜、送迎時 2,800円/30分） · 18:00〜翌8:00 ×1.25 · 銀行振込（翌月20日まで）または自宅集金600円 · キャンセル 72h前無料 / 72〜24h 50% / 24h以内・無連絡 100%
-      </div>
     </div>
   );
 };

@@ -38,6 +38,7 @@ import {
 import { deleteTableRecord, bulkDeleteTableRecords } from '../../services/dataService';
 import { MeetingSessionView } from '../meeting/MeetingSessionView';
 import { resolveEffectiveDocumentType, getDocumentStatusLabel, type EffectiveDocumentType } from '../../utils/documentManagement';
+import { OverflowMenu } from '../common/OverflowMenu';
 import {
   extractDocVarTextFromElement,
   extractDocVarTextFromHtml,
@@ -199,6 +200,7 @@ export const DocumentTemplateView: React.FC<DocumentTemplateViewProps> = ({
 
   const [editorMode, setEditorMode] = useState<'form' | 'rich' | 'html'>('form');
   const [layoutMode, setLayoutMode] = useState<'split' | 'editor_wide' | 'preview_wide'>('split');
+  const [showAllVariables, setShowAllVariables] = useState<boolean>(false);
   const [relationshipExpanded, setRelationshipExpanded] = useState<boolean>(
     () => !initialCompanyId && !initialLeadId && !initialDealId && !initialDocumentId
   );
@@ -1554,7 +1556,7 @@ export const DocumentTemplateView: React.FC<DocumentTemplateViewProps> = ({
   const handleManualSave = async (opts?: { status?: 'draft' | 'approved' }): Promise<string | null> => {
     const supabase = getSupabase();
     if (!supabase) {
-      setSaveMessage('Supabase接続後に確認待ち書類として保存できます。');
+      setSaveMessage('データベース接続後に確認待ち書類として保存できます。');
       return null;
     }
     const templateId = currentTemplate.id;
@@ -1928,7 +1930,7 @@ export const DocumentTemplateView: React.FC<DocumentTemplateViewProps> = ({
               <button
                 type="button"
                 onClick={duplicateProtectedAsNew}
-                className="px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-semibold text-xs flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap"
+                className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 font-semibold text-xs flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap"
               >
                 <FilePlus2 className="w-3.5 h-3.5" />
                 <span>複製して新規編集</span>
@@ -1948,7 +1950,7 @@ export const DocumentTemplateView: React.FC<DocumentTemplateViewProps> = ({
                   type="button"
                   onClick={() => (isProposalDoc && draftCtx && !draftTableMissing ? void saveProposalDraft('approved') : void handleManualSave({ status: 'approved' }))}
                   disabled={isSavingDocument || draftBusy}
-                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-semibold text-xs flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap"
+                  className="px-2.5 py-1 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 text-emerald-800 font-semibold text-xs flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap"
                 >
                   <Save className="w-3.5 h-3.5" />
                   <span>{isSavingDocument ? '保存中…' : (savedDocIds[currentTemplate.id] || autosavedDocumentIds.current[currentTemplate.id]) ? '上書き確定' : '確定保存'}</span>
@@ -1960,7 +1962,7 @@ export const DocumentTemplateView: React.FC<DocumentTemplateViewProps> = ({
               type="button"
               onClick={handleSendViaSendCenter}
               disabled={isSavingDocument}
-              className="px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-semibold text-xs flex items-center gap-1 transition-all cursor-pointer shadow-2xs whitespace-nowrap"
+              className="px-3 py-1 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-semibold text-xs flex items-center gap-1 transition-all cursor-pointer shadow-2xs whitespace-nowrap"
             >
               <Send className="w-3.5 h-3.5" />
               <span>送信ドロワーで送る</span>
@@ -1974,6 +1976,30 @@ export const DocumentTemplateView: React.FC<DocumentTemplateViewProps> = ({
               <Printer className="w-3.5 h-3.5 text-slate-500" />
               <span>PDF</span>
             </button>
+
+            <OverflowMenu
+              label="その他操作"
+              items={[
+                {
+                  id: 'copy-html',
+                  label: copied ? 'HTMLをコピーしました' : 'HTMLをコピー',
+                  icon: copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />,
+                  onClick: handleCopyHtml,
+                },
+                {
+                  id: 'toggle-html',
+                  label: editorMode === 'html' ? '項目フォームに戻る' : 'HTMLを直接編集（上級者向け）',
+                  icon: <FileCode className="w-3.5 h-3.5" />,
+                  onClick: () => switchEditorMode(editorMode === 'html' ? 'form' : 'html'),
+                },
+                {
+                  id: 'reset-template',
+                  label: '入力内容を初期値に戻す',
+                  icon: <RefreshCw className="w-3.5 h-3.5" />,
+                  onClick: () => handleSelectTemplate(currentTemplate.id),
+                },
+              ]}
+            />
           </div>
         </div>
 
@@ -2017,11 +2043,11 @@ export const DocumentTemplateView: React.FC<DocumentTemplateViewProps> = ({
                     setSelectedCleanupCompanyIds([]);
                     setCompanyCleanupOpen(true);
                   }}
-                  className="px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                  className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
                   title="会社リストに残っている不要な会社データを選択削除・全削除します"
                 >
                   <Trash2 className="w-3 h-3" />
-                  <span>残っている会社を整理・削除 ({companies.length}社)</span>
+                  <span>会社データを整理 ({companies.length}社)</span>
                 </button>
               )}
             </div>
@@ -2165,7 +2191,7 @@ export const DocumentTemplateView: React.FC<DocumentTemplateViewProps> = ({
                     >
                       <option value="">未選択</option>
                       {leads.filter((lead) => !companyId || lead.company_id === companyId || !lead.company_id).map((lead) => (
-                        <option key={lead.id} value={lead.id}>{lead.source || 'リード'} · {lead.status || lead.id.slice(0, 8)}</option>
+                        <option key={lead.id} value={lead.id}>{lead.source || 'リード'} · {lead.status || '反響リード'}</option>
                       ))}
                     </select>
                   </label>
@@ -2283,14 +2309,14 @@ export const DocumentTemplateView: React.FC<DocumentTemplateViewProps> = ({
                   onClick={() => handleSelectTemplate(tpl.id)}
                   className={`px-2.5 py-1 rounded-lg border text-xs flex items-center gap-1.5 transition-all cursor-pointer ${
                     isSelected
-                      ? 'bg-purple-600 border-purple-600 text-white font-bold shadow-2xs'
-                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-white hover:border-purple-300 font-medium'
+                      ? 'bg-purple-50 border-purple-300 text-purple-900 font-bold shadow-2xs'
+                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-white hover:border-slate-300 font-medium'
                   }`}
                 >
-                  <span className={`font-mono text-[10px] ${isSelected ? 'text-purple-200' : 'text-slate-400'}`}>
+                  <span className={`font-mono text-[10px] ${isSelected ? 'text-purple-600' : 'text-slate-400'}`}>
                     {tpl.stepNum}
                   </span>
-                  <span className={isSelected ? 'text-white [&>svg]:text-white' : ''}>
+                  <span>
                     {icons[tpl.type]}
                   </span>
                   <span>{tpl.title}</span>
@@ -2346,7 +2372,7 @@ export const DocumentTemplateView: React.FC<DocumentTemplateViewProps> = ({
           <button
             type="button"
             onClick={duplicateProtectedAsNew}
-            className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs cursor-pointer shrink-0"
+            className="px-3 py-1 rounded-lg border border-amber-300 bg-white hover:bg-amber-100 text-amber-900 font-semibold text-xs cursor-pointer shrink-0"
           >
             複製して新規編集する
           </button>
@@ -2358,21 +2384,21 @@ export const DocumentTemplateView: React.FC<DocumentTemplateViewProps> = ({
         {/* Editor Panel */}
         {layoutMode !== 'preview_wide' && (
           <div className={`${layoutMode === 'editor_wide' ? 'lg:col-span-12' : 'lg:col-span-6'} bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col`}>
-            {/* Editor Mode Tabs (Unified Form + WYSIWYG Direct Edit + HTML Source) */}
+            {/* Editor Mode Tabs (Form + WYSIWYG Direct Edit; HTML moved to OverflowMenu) */}
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 mb-4">
               <div className="flex items-center gap-2">
                 <Sliders className="w-4 h-4 text-purple-600" />
                 <h2 className="font-bold text-sm text-slate-900">
-                  {currentTemplate.title} の編集
+                  {editorMode === 'html' ? 'HTML編集（上級者向け）' : '内容入力'}
                 </h2>
               </div>
 
-              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
+              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
                 <button
                   type="button"
                   onClick={() => switchEditorMode('form')}
                   className={`px-2.5 py-1 rounded-md font-medium flex items-center gap-1 transition-colors cursor-pointer ${
-                    editorMode === 'form' ? 'bg-white text-purple-700 shadow-2xs font-semibold' : 'text-slate-600 hover:text-slate-900'
+                    editorMode === 'form' ? 'bg-white text-slate-900 shadow-2xs font-semibold' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   <Sliders className="w-3.5 h-3.5" />
@@ -2382,21 +2408,11 @@ export const DocumentTemplateView: React.FC<DocumentTemplateViewProps> = ({
                   type="button"
                   onClick={() => switchEditorMode('rich')}
                   className={`px-2.5 py-1 rounded-md font-medium flex items-center gap-1 transition-colors cursor-pointer ${
-                    editorMode === 'rich' ? 'bg-white text-purple-700 shadow-2xs font-semibold' : 'text-slate-600 hover:text-slate-900'
+                    editorMode === 'rich' ? 'bg-white text-slate-900 shadow-2xs font-semibold' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   <Type className="w-3.5 h-3.5" />
                   <span>本文を直接編集</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => switchEditorMode('html')}
-                  className={`px-2.5 py-1 rounded-md font-medium flex items-center gap-1 transition-colors cursor-pointer ${
-                    editorMode === 'html' ? 'bg-white text-purple-700 shadow-2xs font-semibold' : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <FileCode className="w-3.5 h-3.5" />
-                  <span>HTML編集</span>
                 </button>
               </div>
             </div>
@@ -2533,9 +2549,18 @@ export const DocumentTemplateView: React.FC<DocumentTemplateViewProps> = ({
               </div>
             ) : editorMode === 'html' ? (
               <div key="editor-mode-html" className="space-y-3">
-                <p className="text-xs text-slate-500">
-                  HTMLと変数タグ（例: <code className="text-purple-700 font-semibold">{'{{client_company}}'}</code>）を直接編集できます。
-                </p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs text-slate-500">
+                    HTMLソースを直接編集できます。
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => switchEditorMode('form')}
+                    className="rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 cursor-pointer"
+                  >
+                    HTML編集を終了
+                  </button>
+                </div>
                 <textarea
                   value={customHtmlOverride || getDynamicTemplateHtml(currentTemplate.id, paymentMode, invoiceSubtype)}
                   onChange={(e) => {
@@ -2605,7 +2630,7 @@ export const DocumentTemplateView: React.FC<DocumentTemplateViewProps> = ({
                           setHasStartedDocument(true);
                           setSaveMessage('項目フォームの入力内容を本文に再反映しました。');
                         }}
-                        className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs cursor-pointer shrink-0"
+                        className="px-2.5 py-1 rounded-lg border border-amber-300 bg-white hover:bg-amber-100 text-amber-900 font-semibold text-xs cursor-pointer shrink-0"
                       >
                         フォーム内容で本文を作り直す
                       </button>
@@ -2634,7 +2659,7 @@ export const DocumentTemplateView: React.FC<DocumentTemplateViewProps> = ({
                         type="button"
                         disabled={!meetingCtx}
                         onClick={() => setMeetingModalOpen(true)}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-semibold disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer transition whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer transition whitespace-nowrap"
                         title={meetingCtx ? 'ヒアリング回答・商談要約・合意事項を確認・編集して提案書へ反映します' : '紐付く診断レコードがある企業・リードを選択すると商談シートを開けます'}
                       >
                         <ClipboardList className="w-3.5 h-3.5" />
@@ -2678,12 +2703,12 @@ export const DocumentTemplateView: React.FC<DocumentTemplateViewProps> = ({
                             onClick={() => switchPaymentMode(item.id)}
                             className={`p-2 rounded-lg border text-left transition-all cursor-pointer ${
                               active
-                                ? 'bg-purple-600 border-purple-600 text-white shadow-xs font-bold'
+                                ? 'bg-purple-50 border-purple-400 text-purple-900 shadow-2xs font-bold'
                                 : 'bg-white border-slate-200 hover:border-purple-300 text-slate-700 hover:bg-purple-50/50'
                             }`}
                           >
                             <p className="text-[11px] leading-tight">{item.label}</p>
-                            <p className={`text-[10px] mt-0.5 ${active ? 'text-purple-100' : 'text-slate-600'}`}>{item.sub}</p>
+                            <p className={`text-[10px] mt-0.5 ${active ? 'text-purple-700' : 'text-slate-600'}`}>{item.sub}</p>
                           </button>
                         );
                       })}
@@ -2723,12 +2748,12 @@ export const DocumentTemplateView: React.FC<DocumentTemplateViewProps> = ({
                             onClick={() => switchInvoiceSubtype(item.id)}
                             className={`p-2 rounded-lg border text-left transition-all cursor-pointer ${
                               active
-                                ? 'bg-amber-600 border-amber-600 text-white shadow-xs font-bold'
+                                ? 'bg-amber-50 border-amber-400 text-amber-900 shadow-2xs font-bold'
                                 : 'bg-white border-slate-200 hover:border-amber-300 text-slate-700 hover:bg-amber-50/50'
                             }`}
                           >
                             <p className="text-[11px] leading-tight">{item.label}</p>
-                            <p className={`text-[10px] mt-0.5 ${active ? 'text-amber-100' : 'text-slate-600'}`}>{item.sub}</p>
+                            <p className={`text-[10px] mt-0.5 ${active ? 'text-amber-700' : 'text-slate-600'}`}>{item.sub}</p>
                           </button>
                         );
                       })}
@@ -2741,22 +2766,20 @@ export const DocumentTemplateView: React.FC<DocumentTemplateViewProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-slate-800">状態: {draftRec ? `${draftStatusLabel[draftRec.status] || draftRec.status}(v${draftRec.version})` : '未保存'}</span>
                       <div className="flex gap-2">
-                        <button type="button" disabled={draftBusy || draftTableMissing} onClick={() => void saveProposalDraft('drafting')} className="px-2.5 py-1 rounded-lg border border-slate-300 font-semibold disabled:opacity-50">作成中として保存</button>
-                        <button type="button" disabled={draftBusy || draftTableMissing || blockers.length > 0} onClick={() => void saveProposalDraft('approved')} className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold disabled:opacity-50">確定する</button>
+                        <button type="button" disabled={draftBusy || draftTableMissing} onClick={() => void saveProposalDraft('drafting')} className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-semibold disabled:opacity-50 cursor-pointer">作成中として保存</button>
+                        <button type="button" disabled={draftBusy || draftTableMissing || blockers.length > 0} onClick={() => void saveProposalDraft('approved')} className="px-2.5 py-1 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-semibold disabled:opacity-50 cursor-pointer">確定する</button>
                       </div>
                     </div>
                     <label className="flex items-center gap-2"><input type="checkbox" checked={roadmapOk} onChange={(e) => setRoadmapOk(e.target.checked)} />ロードマップ(P3)の内容を確認した</label>
                     {blockers.length > 0 && <p className="text-amber-800">確定するには: {blockers.join(' / ')}</p>}
-                    {draftTableMissing && <p className="text-amber-800">保存先のテーブルが未作成のため、保存できません(docs/db-proposals の SQL を実行してください)。</p>}
+                    {draftTableMissing && <p className="text-amber-800">この環境では保存先の設定がまだ完了していません。</p>}
                     {draftMsg && <p className="text-slate-700">{draftMsg}</p>}
-                    <p className="text-slate-500">内容を直して保存し直すと「作成中」に戻ります。書類台帳の「作成中/確定」と同じ状態です。</p>
                   </div>
                 )}
 
                 {missingVariables.length > 0 && (
-                  <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 shadow-2xs">
-                    自動入力できなかった項目が {missingVariables.length} 件あります。
-                    <span className="mt-1 block font-medium text-amber-800">{missingVariables.map((v) => v.label).join('、')}</span>
+                  <div role="status" className="text-[11px] text-slate-500 flex items-center justify-between gap-2 px-1">
+                    <span>未入力の項目が {missingVariables.length} 件あります（空欄のままでも下書き保存できます）</span>
                   </div>
                 )}
 
@@ -2770,89 +2793,121 @@ export const DocumentTemplateView: React.FC<DocumentTemplateViewProps> = ({
                         ),
                       )
                     : new Set<string>();
-                  return currentTemplate.variables.map((v) => {
-                  const isProposal = currentTemplate.id === 'tpl-proposal-report';
-                  const isMonthlyReport = currentTemplate.id === 'tpl-monthly-report-01';
-                  const multiline =
-                    (isProposal && MULTILINE_KEYS.has(v.key)) ||
-                    (isMonthlyReport && ['monthly_summary', 'accomplishments', 'next_actions'].includes(v.key));
-                  const canDraft = isProposal && Boolean(DRAFTABLE_KEYS[v.key]);
-                  const isDetached = detachedKeySet.has(v.key);
-                  const notice = draftNotices[v.key];
-                  const fieldClass = 'w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-purple-600 focus:bg-white transition-colors shadow-2xs';
-                  const placeholder = v.key === 'end_date' ? '任意（定める場合のみ入力）' : `${v.label}（未登録の場合は入力）`;
-                  return (
-                    <div key={v.key} className="space-y-1">
-                      <label className="text-xs font-semibold text-slate-700 flex items-center justify-between gap-2">
-                        <span>{v.label}</span>
-                        <span className="flex items-center gap-1.5">
-                          {isDetached && (
-                            <span className="text-[10px] font-semibold text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
-                              本文枠削除済み
-                            </span>
-                          )}
-                          {canDraft && (
-                            <button
-                              type="button"
-                              onClick={() => void handleDraftWithAi(v.key)}
-                              disabled={Boolean(draftingKey)}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 text-[10px] font-semibold text-emerald-800 border border-emerald-200 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
-                              title="診断の内容と商談メモをもとに、AIが下書きを作ります。サービス名・金額・期間は書きません"
-                            >
-                              <Sparkles className={`w-3 h-3 ${draftingKey === v.key ? 'animate-pulse' : ''}`} />
-                              <span>{draftingKey === v.key ? '作成中…' : 'AIで下書き'}</span>
-                            </button>
-                          )}
-                          <span className="text-[10px] font-mono text-purple-700 bg-purple-50 px-1.5 py-0.5 rounded border border-purple-200">
-                            {`{{${v.key}}}`}
-                          </span>
-                        </span>
-                      </label>
-                      {multiline ? (
-                        <textarea
-                          value={variableValues[v.key] ?? ''}
-                          onChange={(e) => handleVariableChange(v.key, e.target.value)}
-                          rows={v.key.startsWith('d') || v.key.startsWith('p_') || v.key === 'p1_policy' || v.key === 'p3_roadmap' ? 5 : isMonthlyReport && v.key !== 'monthly_summary' ? 4 : 3}
-                          className={`${fieldClass} leading-relaxed resize-y`}
-                          placeholder={placeholder}
-                        />
-                      ) : (
-                        <input
-                          type="text"
-                          value={variableValues[v.key] ?? ''}
-                          onChange={(e) => handleVariableChange(v.key, e.target.value)}
-                          className={fieldClass}
-                          placeholder={placeholder}
-                        />
-                      )}
-                      {notice?.error && <p className="text-[11px] text-rose-700">{notice.error}</p>}
-                      {notice && !notice.error && notice.placeholders > 0 && (
-                        <p className="text-[11px] text-slate-600">下書きの「【○○: 要入力】」の {notice.placeholders} 箇所を、商談で決めた内容で埋めてください。</p>
-                      )}
-                      {notice?.warnings?.map((w) => (
-                        <p key={w} className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-1">{w}</p>
-                      ))}
-                    </div>
+                  const BOILERPLATE_KEYS = new Set([
+                    'my_company',
+                    'my_address',
+                    'my_rep',
+                    'sender_name',
+                    'sender_company',
+                    'sender_address',
+                    'sender_rep',
+                    'bank_account_info',
+                    'tax_included_amount',
+                    'deposit_rate',
+                    'completion_rate',
+                    'deposit_amount',
+                    'completion_amount',
+                    'installment_count',
+                    'installment_amount',
+                    'contract_term',
+                    'renewal_notice_days',
+                    'cancellation_terms',
+                  ]);
+                  const primaryVariables = currentTemplate.variables.filter(
+                    (v) => !BOILERPLATE_KEYS.has(v.key) || !(variableValues[v.key] ?? '').trim(),
                   );
-                });
+                  const boilerplateVariables = currentTemplate.variables.filter(
+                    (v) => BOILERPLATE_KEYS.has(v.key) && Boolean((variableValues[v.key] ?? '').trim()),
+                  );
+
+                  const renderVariableField = (v: DocTemplate['variables'][number]) => {
+                    const isProposal = currentTemplate.id === 'tpl-proposal-report';
+                    const isMonthlyReport = currentTemplate.id === 'tpl-monthly-report-01';
+                    const multiline =
+                      (isProposal && MULTILINE_KEYS.has(v.key)) ||
+                      (isMonthlyReport && ['monthly_summary', 'accomplishments', 'next_actions'].includes(v.key));
+                    const canDraft = isProposal && Boolean(DRAFTABLE_KEYS[v.key]);
+                    const isDetached = detachedKeySet.has(v.key);
+                    const notice = draftNotices[v.key];
+                    const fieldClass = 'w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-purple-600 focus:bg-white transition-colors shadow-2xs';
+                    const placeholder = v.key === 'end_date' ? '任意（定める場合のみ入力）' : '未入力（任意）';
+                    return (
+                      <div key={v.key} className="space-y-1">
+                        <label className="text-xs font-semibold text-slate-700 flex items-center justify-between gap-2">
+                          <span>{v.label}</span>
+                          <span className="flex items-center gap-1.5">
+                            {isDetached && (
+                              <span className="text-[10px] font-semibold text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
+                                本文枠削除済み
+                              </span>
+                            )}
+                            {canDraft && (
+                              <button
+                                type="button"
+                                onClick={() => void handleDraftWithAi(v.key)}
+                                disabled={Boolean(draftingKey)}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 text-[10px] font-semibold text-emerald-800 border border-emerald-200 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+                                title="診断の内容と商談メモをもとに、AIが下書きを作ります。サービス名・金額・期間は書きません"
+                              >
+                                <Sparkles className={`w-3 h-3 ${draftingKey === v.key ? 'animate-pulse' : ''}`} />
+                                <span>{draftingKey === v.key ? '作成中…' : 'AIで下書き'}</span>
+                              </button>
+                            )}
+                          </span>
+                        </label>
+                        {multiline ? (
+                          <textarea
+                            value={variableValues[v.key] ?? ''}
+                            onChange={(e) => handleVariableChange(v.key, e.target.value)}
+                            rows={v.key.startsWith('d') || v.key.startsWith('p_') || v.key === 'p1_policy' || v.key === 'p3_roadmap' ? 5 : isMonthlyReport && v.key !== 'monthly_summary' ? 4 : 3}
+                            className={`${fieldClass} leading-relaxed resize-y`}
+                            placeholder={placeholder}
+                          />
+                        ) : (
+                          <input
+                            type="text"
+                            value={variableValues[v.key] ?? ''}
+                            onChange={(e) => handleVariableChange(v.key, e.target.value)}
+                            className={fieldClass}
+                            placeholder={placeholder}
+                          />
+                        )}
+                        {notice?.error && <p className="text-[11px] text-rose-700">{notice.error}</p>}
+                        {notice && !notice.error && notice.placeholders > 0 && (
+                          <p className="text-[11px] text-slate-600">下書きの「【○○: 要入力】」の {notice.placeholders} 箇所を、商談で決めた内容で埋めてください。</p>
+                        )}
+                        {notice?.warnings?.map((w) => (
+                          <p key={w} className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-1">{w}</p>
+                        ))}
+                      </div>
+                    );
+                  };
+
+                  return (
+                    <>
+                      {primaryVariables.map(renderVariableField)}
+                      {boilerplateVariables.length > 0 && (
+                        <div className="pt-2 border-t border-slate-100">
+                          <button
+                            type="button"
+                            onClick={() => setShowAllVariables((v) => !v)}
+                            className="w-full flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                          >
+                            <span>自社情報・自動計算項目（{boilerplateVariables.length}件・自動入力済み）</span>
+                            {showAllVariables ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                          </button>
+                          {showAllVariables && (
+                            <div className="mt-3 space-y-3">
+                              {boilerplateVariables.map(renderVariableField)}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  );
                 })()}
               </div>
             )}
-
-            <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-              <span className="font-medium text-emerald-700 flex items-center gap-1">
-                <Check className="w-3.5 h-3.5" />
-                {customHtmlOverride !== null ? '直接編集の内容を反映中' : '変数・計算式 反映中'}
-              </span>
-              <button
-                type="button"
-                onClick={() => handleSelectTemplate(currentTemplate.id)}
-                className="text-purple-600 hover:text-purple-700 font-semibold flex items-center gap-1 cursor-pointer"
-              >
-                <RefreshCw className="w-3 h-3" />
-                <span>初期値に戻す</span>
-              </button>
-            </div>
           </div>
         )}
 
@@ -2862,20 +2917,10 @@ export const DocumentTemplateView: React.FC<DocumentTemplateViewProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 mb-4">
               <div className="flex items-center gap-2">
                 <FileCheck2 className="w-4 h-4 text-purple-600" />
-                <h2 className="font-bold text-sm text-slate-900">リアルタイムプレビュー</h2>
+                <h2 className="font-bold text-sm text-slate-900">仕上がりプレビュー</h2>
                 <span className="text-[10px] bg-slate-100 text-slate-600 font-medium px-2 py-0.5 rounded">
                   A4縦レイアウト
                 </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleCopyHtml}
-                  className="px-3 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copied ? 'コピー完了!' : 'HTMLコピー'}</span>
-                </button>
               </div>
             </div>
 
@@ -3023,7 +3068,6 @@ export const DocumentTemplateView: React.FC<DocumentTemplateViewProps> = ({
                         />
                         <span className="font-medium truncate">{c.company_name}</span>
                       </div>
-                      <span className="text-[10px] font-mono text-slate-400 shrink-0">{c.id}</span>
                     </label>
                   );
                 })}

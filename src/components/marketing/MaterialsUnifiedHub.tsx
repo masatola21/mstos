@@ -64,16 +64,16 @@ export const MaterialsUnifiedHub: React.FC<MaterialsUnifiedHubProps> = ({
             配布資料・PDF・社内ナレッジ・メール/LINE定型文を一か所で管理します。
           </p>
         </div>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="inline-flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1">
           {tabs.map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => setSection(t.id)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                 section === t.id || (t.id === 'templates' && section === 'snippets')
-                  ? 'border-purple-600 bg-purple-600 text-white shadow-2xs'
-                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                  ? 'bg-white text-slate-900 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               {t.icon}

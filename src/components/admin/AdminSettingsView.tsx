@@ -86,7 +86,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
       {/* Header */}
       <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-lg font-extrabold text-slate-900">システム管理・AI設定</h1>
+          <h1 className="text-lg font-extrabold text-slate-900">AI・システム管理</h1>
           <p className="text-xs text-slate-500 mt-1">
             AIの役割一覧・モデル設定・トークン料金・緊急停止など、日常業務では頻繁に触らない管理設定をまとめています。
           </p>

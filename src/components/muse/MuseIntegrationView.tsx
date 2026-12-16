@@ -577,7 +577,7 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
           <div className="flex items-center gap-2.5">
             <PlugZap className="h-5 w-5 text-purple-600 shrink-0" />
             <div>
-              <h1 className="text-lg font-bold text-slate-900">Muse連携API・承認</h1>
+              <h1 className="text-lg font-bold text-slate-900">Muse連携承認</h1>
               <p className="text-xs text-slate-500">
                 Museから送信された公式HP記事の下書き・ナレッジ提案を確認し、承認で即時公開・反映します。
               </p>

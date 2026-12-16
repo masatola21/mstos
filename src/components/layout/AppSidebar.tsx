@@ -88,7 +88,7 @@ const NAV_GROUPS: NavGroupConfig[] = [
     label: '管理',
     icon: Settings,
     items: [
-      { id: 'admin_settings', label: 'AI・システム管理画面' },
+      { id: 'admin_settings', label: 'AI・システム管理' },
       { id: 'communication_send', label: '送信管理・履歴' },
       { id: 'custom_lists', label: '配信セグメント' },
       { id: 'companies', label: '会社・商品台帳' },

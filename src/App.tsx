@@ -307,13 +307,13 @@ function AppContent() {
       case 'leads': return '反響リード';
       case 'deals': return '商談一覧';
       case 'customers': return '契約顧客台帳';
-      case 'document_templates': return '重要書類・見積・契約';
+      case 'document_templates': return '見積・契約・書類';
       case 'materials_hub': return '資料・成果物ハブ';
       case 'customer_operations': return '契約・請求・顧問支援';
       case 'mst_diagnoses': return 'フォーム作成・配布資料';
       case 'contacts': return '連絡先・LINE友だち';
       case 'prospects': return '見込み企業';
-      case 'ai_acquisition': return '集客戦略・SNS・メディア';
+      case 'ai_acquisition': return '集客戦略・SNS';
       case 'marketing_automation': return 'LINE・メール自動配信';
       case 'companies': return '会社・商品台帳';
       case 'products': return '商品マスタ';
@@ -3620,7 +3620,7 @@ function AppContent() {
               {/* Slim Workspace Header + 2-Screen Mode Switcher */}
               <div className="rounded-2xl border border-slate-200 bg-white px-4 py-2.5 shadow-xs flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex flex-wrap items-center gap-3">
-                  <h1 className="text-sm font-bold text-slate-900 whitespace-nowrap">重要書類・見積・契約</h1>
+                  <h1 className="text-[19px] font-bold text-slate-800 tracking-tight whitespace-nowrap">見積・契約・書類</h1>
                   <div className="inline-flex items-center gap-1 rounded-xl bg-slate-100 p-1 text-xs" role="tablist" aria-label="書類ワークスペース切替">
                     <button
                       type="button"
@@ -3634,7 +3634,7 @@ function AppContent() {
                       }`}
                     >
                       <FolderOpen className="h-3.5 w-3.5 text-purple-600" />
-                      <span>顧客別 書類管理（一覧）</span>
+                      <span>書類一覧</span>
                     </button>
                     <button
                       type="button"
@@ -3651,7 +3651,7 @@ function AppContent() {
                       }`}
                     >
                       <FilePlus2 className="h-3.5 w-3.5 text-purple-600" />
-                      <span>書類作成・編集エディタ</span>
+                      <span>作成・編集</span>
                     </button>
                   </div>
                 </div>
@@ -3659,18 +3659,10 @@ function AppContent() {
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => handleNavigateWorkspaceTab('inbox_hub')}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    <Inbox className="h-3.5 w-3.5 text-slate-500" />
-                    <span>受信トレイ</span>
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => handleNavigateWorkspaceTab('communication_send')}
                     className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    <Send className="h-3.5 w-3.5 text-purple-600" />
+                    <Send className="h-3.5 w-3.5 text-slate-500" />
                     <span>送信履歴</span>
                   </button>
                 </div>
@@ -3679,6 +3671,7 @@ function AppContent() {
               {docSubView === 'list' ? (
                 <SalesOperationsWorkspace
                   tab="documents"
+                  hidePageTitle
                   companyId={customerWorkspaceCompanyId}
                   leadId={customerWorkspaceContext?.leadId}
                   dealId={customerWorkspaceContext?.dealId}

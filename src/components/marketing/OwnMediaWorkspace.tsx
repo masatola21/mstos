@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { getSupabase, getAuthHeaders, getSessionUserFast } from '../../lib/supabaseClient';
-import { Plus, Save, Trash2, Sparkles, RefreshCw, Globe, ExternalLink, Send, CheckCircle2, AlertCircle, Wrench, FileText, ArrowRight, Code2, Zap, Layers, Pencil, TrendingUp, BarChart2, Edit3, ChevronRight, Upload, Key, FileSpreadsheet, HelpCircle, X, Film, BookOpen, Image as ImageIcon, Eye, EyeOff } from 'lucide-react';
+import { Plus, Save, Trash2, Sparkles, RefreshCw, Globe, ExternalLink, Send, CheckCircle2, AlertCircle, Wrench, FileText, ArrowRight, Code2, Zap, Layers, Pencil, TrendingUp, BarChart2, Edit3, ChevronRight, ChevronDown, ChevronUp, Upload, Key, FileSpreadsheet, HelpCircle, X, Film, BookOpen, Image as ImageIcon, Eye, EyeOff } from 'lucide-react';
 import { MEDIA_TEMPLATE_ARTICLES } from '../../data/mediaTemplateArticles';
 import { HpProductListingManager } from './HpProductListingManager';
+import { ListSkeleton } from '../common/LoadingSkeleton';
+import { HelpTip } from '../common/HelpTip';
 import {
   buildCanonicalHpUrl,
   buildDeterministicSeoRecordId,
@@ -313,6 +315,9 @@ export const OwnMediaWorkspace: React.FC<{
   const [testingDeployHook, setTestingDeployHook] = useState(false);
   const [deployHookNotice, setDeployHookNotice] = useState<string | null>(null);
   const [showDeployHook, setShowDeployHook] = useState(false);
+  const [showArticleAdvanced, setShowArticleAdvanced] = useState(false);
+  const [showTechDetails, setShowTechDetails] = useState(false);
+  const [showGoogleSetupGuide, setShowGoogleSetupGuide] = useState(false);
 
   const kickDeployHook = async (mediaId?: string | null): Promise<{ triggered: boolean; error?: string }> => {
     const targetMedia = media.find((m) => m.id === mediaId) || media[0] || DEFAULT_OFFICIAL_MEDIA;
@@ -352,7 +357,7 @@ export const OwnMediaWorkspace: React.FC<{
     setLoading(true);
     setError('');
     if (!db) {
-      setError('Supabaseに接続してください。既存の集客運用DBへの接続が必要です。');
+      setError('データベースに接続できません。接続状態を確認してください。');
       setLoading(false);
       return;
     }
@@ -1010,7 +1015,7 @@ export const OwnMediaWorkspace: React.FC<{
 
     const db = getSupabase();
     if (!db || !userId) {
-      setError('Supabaseに接続してログインしてください。');
+      setError('データベースに接続してログインしてください。');
       return;
     }
     setSaving(true);
@@ -1085,7 +1090,7 @@ export const OwnMediaWorkspace: React.FC<{
   const handleImportCsv = async () => {
     if (!csvParsed || csvParsed.rows.length === 0 || !userId) return;
     const db = getSupabase();
-    if (!db) { setError('Supabaseに接続してください。'); return; }
+    if (!db) { setError('データベースに接続してください。'); return; }
 
     setCsvImporting(true);
     setCsvError('');
@@ -1203,7 +1208,7 @@ export const OwnMediaWorkspace: React.FC<{
       }
       const data = await res.json() as { rows: Array<{ keys: string[]; clicks: number; impressions: number; ctr: number; position: number }>; startDate: string; endDate: string };
       const db = getSupabase();
-      if (!db || !userId) throw new Error('Supabaseに接続してください。');
+      if (!db || !userId) throw new Error('データベースに接続してください。');
       const today = new Date().toISOString().slice(0, 10);
       const nowIso = new Date().toISOString();
 
@@ -1285,7 +1290,7 @@ export const OwnMediaWorkspace: React.FC<{
     if (dedupedSeo.duplicateIds.length === 0) return;
     const db = getSupabase();
     if (!db || !userId) {
-      setError('Supabaseに接続してログインしてください。');
+      setError('データベースに接続してログインしてください。');
       return;
     }
     setCleaningSeoDupes(true);
@@ -1312,7 +1317,7 @@ export const OwnMediaWorkspace: React.FC<{
     if (sampleSeoRecords.length === 0) return;
     const db = getSupabase();
     if (!db || !userId) {
-      setError('Supabaseに接続してログインしてください。');
+      setError('データベースに接続してログインしてください。');
       return;
     }
     setCleaningSeoDupes(true);
@@ -1341,7 +1346,7 @@ export const OwnMediaWorkspace: React.FC<{
   const restoreTemplateArticles = async () => {
     const db = getSupabase();
     if (!db || !userId) {
-      setError('Supabaseに接続してログインしてください。');
+      setError('データベースに接続してログインしてください。');
       return;
     }
     const existingIds = new Set(rows.map((r) => r.id));
@@ -1635,7 +1640,7 @@ export const OwnMediaWorkspace: React.FC<{
 
     const db = getSupabase();
     if (!db || !userId) {
-      setError('Supabaseに接続されていません。');
+      setError('データベースに接続されていません。');
       return;
     }
 
@@ -1861,15 +1866,7 @@ export const OwnMediaWorkspace: React.FC<{
       )}
 
       {loading ? (
-        <div className="space-y-3" aria-busy="true" aria-label="メディアデータを読み込み中">
-          {[0, 1, 2].map((skeletonIdx) => (
-            <div key={skeletonIdx} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-2.5 animate-pulse">
-              <div className="h-4 w-56 rounded bg-slate-200" />
-              <div className="h-3 w-80 max-w-full rounded bg-slate-100" />
-              <div className="h-3 w-48 rounded bg-slate-100" />
-            </div>
-          ))}
-        </div>
+        <ListSkeleton rows={3} />
       ) : (
         <>
           {/* ========================================================
@@ -1883,12 +1880,12 @@ export const OwnMediaWorkspace: React.FC<{
                   <div className="flex items-center gap-2">
                     <Globe className="h-5 w-5 text-purple-600" />
                     <h3 className="font-bold text-base text-slate-900">自社メディア記事一覧 & HP即時公開</h3>
-                    <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 border border-emerald-200">
-                      Astro + Supabase 直結稼働
-                    </span>
+                    <HelpTip title="自社メディア・記事公開について">
+                      AIで見出し・本文・メタ情報を一括作成し、そのまま自社公式HPへ即時公開できます。
+                    </HelpTip>
                   </div>
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 mt-1.5">
-                    <span>手入力を減らし、AIで記事（見出し・本文・メタ）を一括作成。ボタン1つで自社公式HP（</span>
+                    <span>公開先:</span>
                     <a
                       href={customMediaUrl}
                       target="_blank"
@@ -1898,7 +1895,6 @@ export const OwnMediaWorkspace: React.FC<{
                       <span>{customMediaUrl}</span>
                       <ExternalLink className="h-3 w-3 inline" />
                     </a>
-                    <span>）へ即時公開できます。</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -1957,7 +1953,7 @@ export const OwnMediaWorkspace: React.FC<{
                   <div className="grid gap-4 md:grid-cols-3">
                     <div>
                       <label className="block text-xs font-semibold text-slate-700">
-                        対象メディア（自社HP / Astro） <span className="text-rose-600">*</span>
+                        対象メディア（自社公式HP） <span className="text-rose-600">*</span>
                       </label>
                       <select
                         value={payload.mediaId || (media[0]?.id ?? '')}
@@ -2136,6 +2132,18 @@ export const OwnMediaWorkspace: React.FC<{
                     </div>
                   </div>
 
+                  {/* 詳細設定（SEOキーワード・関連サービス・画像・動画）は折りたたみ */}
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/50">
+                    <button
+                      type="button"
+                      onClick={() => setShowArticleAdvanced((v) => !v)}
+                      className="w-full flex items-center justify-between px-4 py-2.5 text-xs font-bold text-slate-700 hover:text-slate-900 cursor-pointer"
+                    >
+                      <span>詳細設定（SEOキーワード・関連サービス・画像・動画）</span>
+                      {showArticleAdvanced ? <ChevronUp className="h-4 w-4 text-slate-500" /> : <ChevronDown className="h-4 w-4 text-slate-500" />}
+                    </button>
+                    {showArticleAdvanced && (
+                      <div className="space-y-4 px-4 pb-4 pt-1 border-t border-slate-200/70">
                   {/* 特定キーワード（小さな会社の〜）＆地域SEO（大垣・西濃・岐阜）クイックセット */}
                   <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/50 p-3 space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2352,7 +2360,7 @@ export const OwnMediaWorkspace: React.FC<{
                                 type="button"
                                 disabled={uploadingImage}
                                 onClick={() => articleImageInputRef.current?.click()}
-                                className="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition disabled:opacity-50 cursor-pointer"
+                                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 px-3.5 py-2 text-xs font-bold text-slate-700 shadow-2xs transition disabled:opacity-50 cursor-pointer"
                               >
                                 <Upload className="h-3.5 w-3.5" />
                                 {uploadingImage ? '画像をアップロード中…' : '画像をアップロード（JPG / PNG / WebP）'}
@@ -2513,6 +2521,9 @@ export const OwnMediaWorkspace: React.FC<{
                       </div>
                     );
                   })()}
+                      </div>
+                    )}
+                  </div>
 
                   {/* 記事の材料・SNS連携（AI執筆の根拠データ） */}
                   <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
@@ -2526,13 +2537,13 @@ export const OwnMediaWorkspace: React.FC<{
                           SNS投稿・社内ナレッジ・商品情報・集客戦略をもとに、薄くならない実務的な記事を作成します。
                         </p>
                       </div>
-                      <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[11px]">
+                      <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[11px]">
                         <button
                           type="button"
                           onClick={() => setArticleLength('deep')}
                           className={`px-2.5 py-1 rounded-md font-semibold transition cursor-pointer whitespace-nowrap ${
                             articleLength === 'deep'
-                              ? 'bg-purple-600 text-white'
+                              ? 'bg-white text-slate-900 shadow-2xs'
                               : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
@@ -2543,7 +2554,7 @@ export const OwnMediaWorkspace: React.FC<{
                           onClick={() => setArticleLength('standard')}
                           className={`px-2.5 py-1 rounded-md font-semibold transition cursor-pointer whitespace-nowrap ${
                             articleLength === 'standard'
-                              ? 'bg-purple-600 text-white'
+                              ? 'bg-white text-slate-900 shadow-2xs'
                               : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
@@ -2771,7 +2782,7 @@ export const OwnMediaWorkspace: React.FC<{
                         type="button"
                         disabled={aiGenerating}
                         onClick={() => void generateArticleByAI()}
-                        className="inline-flex items-center gap-2 rounded-xl bg-purple-600 hover:bg-purple-700 px-4 py-2.5 text-xs font-bold text-white shadow-xs disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                        className="inline-flex items-center gap-2 rounded-xl border border-purple-300 bg-white hover:bg-purple-50 px-4 py-2.5 text-xs font-bold text-purple-800 shadow-2xs disabled:opacity-50 cursor-pointer whitespace-nowrap"
                       >
                         <Sparkles className="h-4 w-4" />
                         {aiGenerating ? '材料を収集してAIが執筆中…' : '✨ AIで記事を一括生成する'}
@@ -2898,10 +2909,10 @@ export const OwnMediaWorkspace: React.FC<{
                         type="button"
                         disabled={cmsPosting === (editing?.id || 'current')}
                         onClick={() => void publishToOfficialWebsite(undefined, '公開')}
-                        className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-5 py-2.5 text-xs font-bold text-white shadow-xs transition disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                        className="inline-flex items-center gap-2 rounded-xl bg-purple-600 hover:bg-purple-700 px-5 py-2.5 text-xs font-bold text-white shadow-xs transition disabled:opacity-50 cursor-pointer whitespace-nowrap"
                       >
                         <Globe className="h-4 w-4" />
-                        {cmsPosting === (editing?.id || 'current') ? 'HPへ反映中…' : '🚀 自社公式HP（Astroメディア）へ即時公開'}
+                        {cmsPosting === (editing?.id || 'current') ? 'HPへ反映中…' : '自社公式HPへ即時公開'}
                       </button>
                     </div>
                   </div>
@@ -2949,7 +2960,7 @@ export const OwnMediaWorkspace: React.FC<{
                                 {isPosted ? (
                                   <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
                                     <CheckCircle2 className="h-3 w-3" />
-                                    公開中 (HP直結)
+                                    公開中
                                   </span>
                                 ) : (
                                   <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
@@ -3010,7 +3021,7 @@ export const OwnMediaWorkspace: React.FC<{
                                   type="button"
                                   disabled={cmsPosting === art.id}
                                   onClick={() => void publishToOfficialWebsite(art, '公開')}
-                                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white transition disabled:opacity-50 shadow-xs cursor-pointer"
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 transition disabled:opacity-50 shadow-2xs cursor-pointer"
                                   title="公式HPに即時公開する"
                                 >
                                   <Globe className="h-3.5 w-3.5" />
@@ -3073,13 +3084,13 @@ export const OwnMediaWorkspace: React.FC<{
                 <div>
                   <div className="flex items-center gap-2">
                     <Globe className="h-5 w-5 text-purple-600" />
-                    <h3 className="font-bold text-base text-slate-900">自社HP・オウンドメディア連携設定（Astro + Supabase + Vercel）</h3>
+                    <h3 className="font-bold text-base text-slate-900">自社HP・連携設定</h3>
                     <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 border border-emerald-200">
-                      ● Supabase直結稼働中
+                      ● 自動連携中
                     </span>
                   </div>
                   <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                    Google Antigravityで構築された自社HP（Astro）とネイティブ連動しています。面倒なAPIキー設定は不要で、記事の自動同期とリード集約がリアルタイムに連携されます。
+                    自社公式HPと自動連携しています。記事の同期と問い合わせの取り込みがリアルタイムに反映されます。
                   </p>
                 </div>
               </div>
@@ -3092,11 +3103,8 @@ export const OwnMediaWorkspace: React.FC<{
                       <Code2 className="h-5 w-5" />
                     </div>
                     <div>
-                      <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                      <h4 className="text-sm font-bold text-slate-900">
                         有限会社MST 公式コーポレートHP / オウンドメディア
-                        <span className="text-[10px] bg-purple-50 text-purple-700 px-2 py-0.5 rounded border border-purple-200">
-                          Google Antigravity 構築
-                        </span>
                       </h4>
                       <div className="flex items-center gap-3 text-xs text-slate-500 mt-0.5">
                         <span>サイトURL: <a href={customSiteUrl} target="_blank" rel="noreferrer" className="text-purple-700 underline font-mono">{customSiteUrl}</a></span>
@@ -3145,130 +3153,136 @@ export const OwnMediaWorkspace: React.FC<{
                   </div>
                 )}
 
-                {/* システム構成スペック */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-                  <div className="rounded-xl bg-slate-50 p-3 border border-slate-200 space-y-1">
-                    <span className="text-[10px] text-slate-500 font-semibold uppercase">Framework</span>
-                    <p className="font-bold text-slate-900 flex items-center gap-1.5">
-                      <Layers className="h-3.5 w-3.5 text-purple-600" />
-                      Astro 5 + Tailwind
-                    </p>
-                    <p className="text-[10px] text-slate-500 font-mono">ソース: /hp ディレクトリ</p>
-                  </div>
+                {/* 技術連携詳細・自動更新フック設定は折りたたみ */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50/50">
+                  <button
+                    type="button"
+                    onClick={() => setShowTechDetails((v) => !v)}
+                    className="w-full flex items-center justify-between px-4 py-2.5 text-xs font-bold text-slate-700 hover:text-slate-900 cursor-pointer"
+                  >
+                    <span>技術連携詳細・自動更新フック設定</span>
+                    {showTechDetails ? <ChevronUp className="h-4 w-4 text-slate-500" /> : <ChevronDown className="h-4 w-4 text-slate-500" />}
+                  </button>
+                  {showTechDetails && (
+                    <div className="space-y-4 px-4 pb-4 pt-2 border-t border-slate-200/70">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                        <div className="rounded-xl bg-white p-3 border border-slate-200 space-y-1">
+                          <span className="text-[10px] text-slate-500 font-semibold">サイト基盤</span>
+                          <p className="font-bold text-slate-900 flex items-center gap-1.5">
+                            <Layers className="h-3.5 w-3.5 text-purple-600" />
+                            公式Webサイト連携
+                          </p>
+                        </div>
+                        <div className="rounded-xl bg-white p-3 border border-slate-200 space-y-1">
+                          <span className="text-[10px] text-slate-500 font-semibold">データ同期</span>
+                          <p className="font-bold text-emerald-700 flex items-center gap-1.5">
+                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                            データベース直結
+                          </p>
+                        </div>
+                        <div className="rounded-xl bg-white p-3 border border-slate-200 space-y-1">
+                          <span className="text-[10px] text-slate-500 font-semibold">公開反映</span>
+                          <p className="font-bold text-slate-900 flex items-center gap-1.5">
+                            <Zap className="h-3.5 w-3.5 text-amber-600" />
+                            自動更新対応
+                          </p>
+                        </div>
+                        <div className="rounded-xl bg-white p-3 border border-slate-200 space-y-1">
+                          <span className="text-[10px] text-slate-500 font-semibold">反響取り込み</span>
+                          <p className="font-bold text-indigo-700 flex items-center gap-1.5">
+                            <ArrowRight className="h-3.5 w-3.5 text-indigo-600" />
+                            リード自動集約
+                          </p>
+                        </div>
+                      </div>
 
-                  <div className="rounded-xl bg-slate-50 p-3 border border-slate-200 space-y-1">
-                    <span className="text-[10px] text-slate-500 font-semibold uppercase">Database (CMS)</span>
-                    <p className="font-bold text-emerald-700 flex items-center gap-1.5">
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                      Supabase 直結
-                    </p>
-                    <p className="text-[10px] text-slate-500">mst_ai_acquisition_records</p>
-                  </div>
+                      <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h5 className="font-bold text-xs text-slate-900 flex items-center gap-1.5">
+                              <Zap className="h-4 w-4 text-amber-600" />
+                              公開時の自動再構築フック設定（任意）
+                            </h5>
+                            <p className="text-[11px] text-slate-500">
+                              自動更新用URLを登録すると、「HPに公開」実行時に静的ページ再生成を自動で開始します。
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={testingDeployHook}
+                            onClick={() => void testVercelDeployHook(media[0]?.payload?.vercelDeployHook)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-xs font-semibold text-slate-700 transition disabled:opacity-50 cursor-pointer shadow-2xs"
+                          >
+                            <RefreshCw className={`h-3.5 w-3.5 ${testingDeployHook ? 'animate-spin text-purple-600' : 'text-slate-500'}`} />
+                            {testingDeployHook ? 'テスト送信中…' : '更新フックのテスト送信'}
+                          </button>
+                        </div>
 
-                  <div className="rounded-xl bg-slate-50 p-3 border border-slate-200 space-y-1">
-                    <span className="text-[10px] text-slate-500 font-semibold uppercase">Hosting / Deploy</span>
-                    <p className="font-bold text-slate-900 flex items-center gap-1.5">
-                      <Zap className="h-3.5 w-3.5 text-amber-600" />
-                      Vercel
-                    </p>
-                    <p className="text-[10px] text-slate-500">GitHub連携自動ビルド</p>
-                  </div>
+                        {deployHookNotice && (
+                          <div className="p-2.5 rounded-lg bg-purple-50 border border-purple-200 text-xs text-purple-900">
+                            {deployHookNotice}
+                          </div>
+                        )}
 
-                  <div className="rounded-xl bg-slate-50 p-3 border border-slate-200 space-y-1">
-                    <span className="text-[10px] text-slate-500 font-semibold uppercase">CRM & Lead Sync</span>
-                    <p className="font-bold text-indigo-700 flex items-center gap-1.5">
-                      <ArrowRight className="h-3.5 w-3.5 text-indigo-600" />
-                      リード自動集約
-                    </p>
-                    <p className="text-[10px] text-slate-500">leads テーブルに直接蓄積</p>
-                  </div>
-                </div>
-
-                {/* Vercel Deploy Hook 設定セクション */}
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h5 className="font-bold text-xs text-slate-900 flex items-center gap-1.5">
-                        <Zap className="h-4 w-4 text-amber-600" />
-                        Vercel Deploy Hook 設定（公開時の自動再ビルド用・任意）
-                      </h5>
-                      <p className="text-[11px] text-slate-500">
-                        Vercelのプロジェクト設定で作成した Deploy Hook URL を登録すると、本画面から「HPに公開」を実行した瞬間に静的再生成が自動キックされます。
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={testingDeployHook}
-                      onClick={() => void testVercelDeployHook(media[0]?.payload?.vercelDeployHook)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-xs font-semibold text-slate-700 transition disabled:opacity-50 cursor-pointer shadow-2xs"
-                    >
-                      <RefreshCw className={`h-3.5 w-3.5 ${testingDeployHook ? 'animate-spin text-purple-600' : 'text-slate-500'}`} />
-                      {testingDeployHook ? 'テスト送信中…' : '🔔 デプロイフックのテスト送信'}
-                    </button>
-                  </div>
-
-                  {deployHookNotice && (
-                    <div className="p-2.5 rounded-lg bg-purple-50 border border-purple-200 text-xs text-purple-900">
-                      {deployHookNotice}
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs">
+                          <div className="sm:col-span-10 relative">
+                            <input
+                              type={showDeployHook ? 'url' : 'password'}
+                              autoComplete="off"
+                              value={media[0]?.payload?.vercelDeployHook || ''}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                const officialId = media[0]?.id || DEFAULT_OFFICIAL_MEDIA.id;
+                                setRows((prev) =>
+                                  prev.some((r) => r.id === officialId)
+                                    ? prev.map((r) =>
+                                        r.id === officialId ? { ...r, payload: { ...r.payload, vercelDeployHook: val } } : r
+                                      )
+                                    : [{ ...media[0], payload: { ...media[0].payload, vercelDeployHook: val } } as Row, ...prev]
+                                );
+                              }}
+                              placeholder="例: https://api.vercel.com/v1/integrations/deploy/..."
+                              className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-2.5 pr-9 text-xs text-slate-900 font-mono focus:border-purple-500 focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowDeployHook((v) => !v)}
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                              title={showDeployHook ? 'Hook URLを隠す' : 'Hook URLを表示'}
+                              aria-label={showDeployHook ? 'Hook URLを隠す' : 'Hook URLを表示'}
+                            >
+                              {showDeployHook ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                            </button>
+                          </div>
+                          <div className="sm:col-span-2">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const targetMedia = media[0] || DEFAULT_OFFICIAL_MEDIA;
+                                const db = getSupabase();
+                                if (db && userId) {
+                                  await db.from('mst_ai_acquisition_records').upsert({
+                                    user_id: userId,
+                                    id: targetMedia.id,
+                                    record_type: 'media',
+                                    title: targetMedia.title,
+                                    status: '連携稼働中',
+                                    payload: targetMedia.payload,
+                                    updated_at: new Date().toISOString(),
+                                  }, { onConflict: 'user_id,id' });
+                                  setNotice('自動更新フック設定を保存しました。');
+                                  setTimeout(() => setNotice(''), 3000);
+                                }
+                              }}
+                              className="w-full py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs transition shadow-2xs cursor-pointer"
+                            >
+                              Hook保存
+                            </button>
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   )}
-
-                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs">
-                    <div className="sm:col-span-10 relative">
-                      <input
-                        type={showDeployHook ? 'url' : 'password'}
-                        autoComplete="off"
-                        value={media[0]?.payload?.vercelDeployHook || ''}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          const officialId = media[0]?.id || DEFAULT_OFFICIAL_MEDIA.id;
-                          setRows((prev) =>
-                            prev.some((r) => r.id === officialId)
-                              ? prev.map((r) =>
-                                  r.id === officialId ? { ...r, payload: { ...r.payload, vercelDeployHook: val } } : r
-                                )
-                              : [{ ...media[0], payload: { ...media[0].payload, vercelDeployHook: val } } as Row, ...prev]
-                          );
-                        }}
-                        placeholder="例: https://api.vercel.com/v1/integrations/deploy/prj_.../..."
-                        className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-2.5 pr-9 text-xs text-slate-900 font-mono focus:border-purple-500 focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowDeployHook((v) => !v)}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
-                        title={showDeployHook ? 'Deploy Hook URLを隠す' : 'Deploy Hook URLを表示'}
-                        aria-label={showDeployHook ? 'Deploy Hook URLを隠す' : 'Deploy Hook URLを表示'}
-                      >
-                        {showDeployHook ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                      </button>
-                    </div>
-                    <div className="sm:col-span-2">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const targetMedia = media[0] || DEFAULT_OFFICIAL_MEDIA;
-                          const db = getSupabase();
-                          if (db && userId) {
-                            await db.from('mst_ai_acquisition_records').upsert({
-                              user_id: userId,
-                              id: targetMedia.id,
-                              record_type: 'media',
-                              title: targetMedia.title,
-                              status: '連携稼働中',
-                              payload: targetMedia.payload,
-                              updated_at: new Date().toISOString(),
-                            }, { onConflict: 'user_id,id' });
-                            setNotice('Vercel Deploy Hook 設定を保存しました。');
-                            setTimeout(() => setNotice(''), 3000);
-                          }
-                        }}
-                        className="w-full py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs transition shadow-xs cursor-pointer"
-                      >
-                        Hook保存
-                      </button>
-                    </div>
-                  </div>
                 </div>
               </div>
 
@@ -3318,7 +3332,7 @@ export const OwnMediaWorkspace: React.FC<{
                         className={cls}
                       >
                         <option value="Astro + Supabase (Vercel) / Google Antigravity">
-                          Astro + Supabase (Vercel) / Google Antigravity（推奨・自社HP）
+                          自社公式HP連携（推奨）
                         </option>
                         <option value="WordPress">外部WordPress（REST API）</option>
                         <option value="その他・自社独自CMS">その他・自社独自CMS</option>
@@ -3495,7 +3509,7 @@ export const OwnMediaWorkspace: React.FC<{
                         <button
                           type="button"
                           onClick={() => setShowGoogleModal(true)}
-                          className="rounded-lg bg-amber-600 hover:bg-amber-700 px-3 py-1 text-[11px] font-bold text-white cursor-pointer transition shadow-2xs"
+                          className="rounded-lg border border-amber-300 bg-white hover:bg-amber-100 px-3 py-1 text-[11px] font-bold text-amber-900 cursor-pointer transition shadow-2xs"
                         >
                           Google APIを接続する（手順・鍵登録）
                         </button>
@@ -3509,7 +3523,7 @@ export const OwnMediaWorkspace: React.FC<{
                       </div>
                     </div>
                     <p className="text-[11px] text-amber-900 leading-relaxed">
-                      現在はGoogle API未接続のため自動同期されておらず、手動記録やテストデータ（非実データ）が混在している場合があります。各行のバッジで「実データ（過去GSC・CSV）」と「非実データ（手動入力・サンプル）」を区別して表示しています。
+                      現在はGoogle API未接続のため自動同期されておらず、手動記録やテストデータが混在している場合があります。
                     </p>
                     {seoBreakdown.gsc > 0 && (() => {
                       const latestGscRecordDate = dedupedSeo.unique
@@ -3525,14 +3539,25 @@ export const OwnMediaWorkspace: React.FC<{
                         </p>
                       );
                     })()}
-                    <ol className="list-decimal list-inside space-y-0.5 text-[11px] text-amber-900/90 bg-white/80 rounded-lg border border-amber-200/80 p-2.5">
-                      <li>
-                        <a href="https://console.cloud.google.com/" target="_blank" rel="noreferrer" className="underline font-semibold text-purple-800">Google Cloud Console</a> で「Google Search Console API」「Google Analytics Data API」を有効化
-                      </li>
-                      <li>サービスアカウントを作成し、JSONキーをダウンロード</li>
-                      <li>Search Console（およびGA4プロパティ）の設定から、作成したサービスアカウントのメールアドレスを「閲覧者」として追加</li>
-                      <li>右上の「Google API連携設定」からJSONキーを貼り付けて保存（保存後は「Googleと同期」で自動取得）</li>
-                    </ol>
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => setShowGoogleSetupGuide((v) => !v)}
+                        className="text-[11px] font-bold text-amber-900 underline hover:text-amber-950 cursor-pointer"
+                      >
+                        {showGoogleSetupGuide ? '接続手順を閉じる' : '接続手順を見る'}
+                      </button>
+                      {showGoogleSetupGuide && (
+                        <ol className="mt-2 list-decimal list-inside space-y-0.5 text-[11px] text-amber-900/90 bg-white/80 rounded-lg border border-amber-200/80 p-2.5">
+                          <li>
+                            <a href="https://console.cloud.google.com/" target="_blank" rel="noreferrer" className="underline font-semibold text-purple-800">Google Cloud Console</a> で「Google Search Console API」「Google Analytics Data API」を有効化
+                          </li>
+                          <li>サービスアカウントを作成し、JSONキーをダウンロード</li>
+                          <li>Search Console（およびGA4プロパティ）の設定から、作成したサービスアカウントのメールアドレスを「閲覧者」として追加</li>
+                          <li>右上の「Google API連携設定」からJSONキーを貼り付けて保存（保存後は「Googleと同期」で自動取得）</li>
+                        </ol>
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -3577,31 +3602,26 @@ export const OwnMediaWorkspace: React.FC<{
                 <button
                   type="button"
                   onClick={() => { setSeoSubMode('seo'); setForm(false); }}
-                  className={`flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition cursor-pointer ${seoSubMode === 'seo' ? 'bg-white text-purple-700 shadow-2xs border border-purple-200' : 'text-slate-600 hover:text-slate-900'}`}
+                  className={`flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition cursor-pointer ${seoSubMode === 'seo' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
                 >
                   <BarChart2 className="h-3.5 w-3.5" />
-                  SEO実績データ
-                  {dedupedSeo.unique.length > 0 && <span className="rounded-full bg-purple-100 text-purple-700 px-1.5 py-0.5 text-[10px] font-bold">{dedupedSeo.unique.length}</span>}
+                  <span>SEO実績データ{dedupedSeo.unique.length > 0 ? ` (${dedupedSeo.unique.length})` : ''}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => { setSeoSubMode('content'); setForm(false); }}
-                  className={`flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition cursor-pointer ${seoSubMode === 'content' ? 'bg-white text-purple-700 shadow-2xs border border-purple-200' : 'text-slate-600 hover:text-slate-900'}`}
+                  className={`flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition cursor-pointer ${seoSubMode === 'content' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
                 >
                   <FileText className="h-3.5 w-3.5" />
-                  公開コンテンツSEO（記事・商品）
-                  <span className="rounded-full bg-emerald-100 text-emerald-700 px-1.5 py-0.5 text-[10px] font-bold">
-                    公開 記事{publishedArticles.length}・商品{publishedProducts.length}
-                  </span>
+                  <span>公開コンテンツSEO（記事{publishedArticles.length}・商品{publishedProducts.length}）</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => { setSeoSubMode('rewrite'); setForm(false); }}
-                  className={`flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition cursor-pointer ${seoSubMode === 'rewrite' ? 'bg-white text-purple-700 shadow-2xs border border-purple-200' : 'text-slate-600 hover:text-slate-900'}`}
+                  className={`flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition cursor-pointer ${seoSubMode === 'rewrite' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
                 >
                   <Edit3 className="h-3.5 w-3.5" />
-                  リライトタスク
-                  {rewriteList.length > 0 && <span className="rounded-full bg-orange-100 text-orange-700 px-1.5 py-0.5 text-[10px] font-bold">{rewriteList.length}</span>}
+                  <span>リライトタスク{rewriteList.length > 0 ? ` (${rewriteList.length})` : ''}</span>
                 </button>
               </div>
 
@@ -4228,7 +4248,7 @@ export const OwnMediaWorkspace: React.FC<{
                     <div className="flex justify-end">
                       <button
                         onClick={() => { reset(); setSeoSubMode('rewrite'); }}
-                        className="inline-flex items-center gap-2 rounded-xl bg-orange-500 hover:bg-orange-600 px-4 py-2 text-xs font-bold text-white shadow-xs cursor-pointer"
+                        className="inline-flex items-center gap-2 rounded-xl bg-purple-600 hover:bg-purple-700 px-4 py-2 text-xs font-bold text-white shadow-xs cursor-pointer"
                       >
                         <Plus className="h-4 w-4" />
                         リライトタスクを追加
@@ -4253,11 +4273,11 @@ export const OwnMediaWorkspace: React.FC<{
                         setEditing(null);
                         setNotice('リライトタスクを保存しました。');
                       }}
-                      className="space-y-4 rounded-2xl border border-orange-200 bg-orange-50/40 p-5 shadow-xs"
+                      className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50/50 p-5 shadow-xs"
                     >
                       <div className="flex items-center justify-between">
                         <h4 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                          <Edit3 className="h-4 w-4 text-orange-500" />
+                          <Edit3 className="h-4 w-4 text-purple-600" />
                           リライトタスクを登録
                         </h4>
                         <button type="button" onClick={() => setForm(false)} className="text-xs text-slate-400 hover:text-slate-700 cursor-pointer">閉じる</button>
@@ -4289,7 +4309,7 @@ export const OwnMediaWorkspace: React.FC<{
                       </div>
                       <div className="flex justify-end gap-2 pt-1">
                         <button type="button" onClick={() => setForm(false)} className="rounded-xl border border-slate-200 px-4 py-2 text-xs text-slate-600 hover:text-slate-900 cursor-pointer">キャンセル</button>
-                        <button type="submit" disabled={saving} className="rounded-xl bg-orange-500 hover:bg-orange-600 px-4 py-2 text-xs font-bold text-white shadow-xs cursor-pointer">
+                        <button type="submit" disabled={saving} className="rounded-xl bg-purple-600 hover:bg-purple-700 px-4 py-2 text-xs font-bold text-white shadow-xs cursor-pointer">
                           {saving ? '保存中…' : 'タスクを保存'}
                         </button>
                       </div>
@@ -4366,7 +4386,7 @@ export const OwnMediaWorkspace: React.FC<{
             </div>
 
             <p className="text-xs text-slate-600 leading-relaxed">
-              記事公開ボタンを押した際に公開される自社公式HP（Astro + Supabase直結）のURLを設定します。
+              記事公開ボタンを押した際に公開される自社公式HPのURLを設定します。
               変更すると記事一覧のリンク・案内文・即時公開先URLが自動で更新されます。
             </p>
 

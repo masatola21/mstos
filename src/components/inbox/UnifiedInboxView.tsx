@@ -13,18 +13,17 @@ import {
   ExternalLink, 
   UserCheck, 
   Calendar, 
-  ArrowRight,
   Send,
   Sparkles,
   ChevronDown,
   ChevronUp,
-  Tag as TagIcon,
   Building2,
-  Users,
   Trash2,
   Square,
   X
 } from 'lucide-react';
+import { HelpTip } from '../common/HelpTip';
+import { ListSkeleton, StatPillSkeleton } from '../common/LoadingSkeleton';
 import { getSupabase, getAuthHeaders } from '../../lib/supabaseClient';
 import { UnifiedNavTab } from '../UnifiedNavbar';
 import { MarketingLineInboxView } from '../marketing/MarketingLineInboxView';
@@ -215,7 +214,10 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
   const [selectedSubmissionIds, setSelectedSubmissionIds] = useState<string[]>([]);
   const [deletingSubmissions, setDeletingSubmissions] = useState(false);
   const [noticeAction, setNoticeAction] = useState<{ label: string; run: () => void } | null>(null);
-  const [loadingSubmissions, setLoadingSubmissions] = useState(false);
+  const [loadingSubmissions, setLoadingSubmissions] = useState<boolean>(() => !Boolean(initialCache));
+  const [submissionsLoaded, setSubmissionsLoaded] = useState<boolean>(() => Boolean(initialCache));
+  const [countsLoaded, setCountsLoaded] = useState<boolean>(() => Boolean(initialCache));
+  const [showFormDetailFilters, setShowFormDetailFilters] = useState(false);
   const [submissionNotice, setSubmissionNotice] = useState('');
   const [submissionError, setSubmissionError] = useState('');
 
@@ -320,6 +322,8 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
       });
     } catch {
       // quiet fallback
+    } finally {
+      setCountsLoaded(true);
     }
   };
 
@@ -419,6 +423,7 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
       if (!silent) setSubmissionError(err.message || 'データ取得エラー');
     } finally {
       if (!silent) setLoadingSubmissions(false);
+      setSubmissionsLoaded(true);
     }
   };
 
@@ -1000,9 +1005,14 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
     <div className="space-y-6">
       {/* ── Top Header ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-2">
-        <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">
-          統合受信トレイ
-        </h1>
+        <div className="flex items-center gap-2">
+          <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">
+            受信箱
+          </h1>
+          <HelpTip title="受信箱について">
+            フォーム・無料診断の回答、LINE公式チャット、メール受信箱をひとつの画面で確認・返信できます。
+          </HelpTip>
+        </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -1017,31 +1027,9 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
             <span>更新</span>
           </button>
           <button
-            onClick={() => onNavigateTab('leads')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 border border-slate-200 transition cursor-pointer"
-          >
-            <span>反響リード</span>
-            <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
-          </button>
-          <button
-            onClick={() => onNavigateTab('customers')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 border border-slate-200 transition cursor-pointer"
-          >
-            <span>契約顧客台帳</span>
-            <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
-          </button>
-          <button
-            onClick={() => onNavigateTab('document_templates')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 border border-slate-200 transition cursor-pointer"
-          >
-            <FileText className="w-3.5 h-3.5 text-purple-600" />
-            <span>書類・提案書作成</span>
-            <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
-          </button>
-          <button
             onClick={() => openSendDrawer({ kind: 'announcement' })}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-purple-600 hover:bg-purple-700 text-xs font-medium text-white transition cursor-pointer"
-            title="受信トレイを離れずに右側の送信ドロワーで個別連絡を作成します"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-purple-600 hover:bg-purple-700 text-xs font-semibold text-white transition cursor-pointer"
+            title="受信箱を離れずに右側の送信ドロワーで個別連絡を作成します"
           >
             <Send className="w-3.5 h-3.5" />
             <span>個別送信（ドロワー）</span>
@@ -1049,86 +1037,86 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
         </div>
       </div>
 
-      {/* ── Channel Navigation Tabs (統合タブバー・件数集約) ── */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
-        <button
-          onClick={() => handleSelectChannel('forms')}
-          className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${
-            activeChannel === 'forms'
-              ? 'bg-purple-600 text-white shadow-xs'
-              : 'bg-white border border-slate-200 text-slate-700 hover:text-slate-900 hover:bg-slate-50'
-          }`}
-        >
-          <FileText className={`w-4 h-4 ${activeChannel === 'forms' ? 'text-white' : 'text-emerald-600'}`} />
-          <span>フォーム・無料診断回答</span>
-          {counts.formsReceived > 0 && (
-            <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-              activeChannel === 'forms' ? 'bg-amber-300 text-amber-950' : 'bg-amber-100 text-amber-800 border border-amber-300 animate-pulse'
-            }`}>
-              未対応 {counts.formsReceived}件
-            </span>
-          )}
-        </button>
+      {/* ── Channel Navigation Tabs (中立セグメントタブ) ── */}
+      <div className="border-b border-slate-200 pb-3">
+        <div className="inline-flex flex-wrap items-center bg-slate-100 p-1 rounded-xl border border-slate-200 gap-1">
+          <button
+            onClick={() => handleSelectChannel('forms')}
+            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition cursor-pointer ${
+              activeChannel === 'forms'
+                ? 'bg-white text-slate-900 font-bold shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <FileText className={`w-4 h-4 ${activeChannel === 'forms' ? 'text-purple-600' : 'text-slate-400'}`} />
+            <span>フォーム・無料診断回答</span>
+            {!countsLoaded ? (
+              <StatPillSkeleton />
+            ) : counts.formsReceived > 0 ? (
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-amber-100 text-amber-800 border border-amber-300">
+                未対応 {counts.formsReceived}件
+              </span>
+            ) : null}
+          </button>
 
-        <button
-          onClick={() => handleSelectChannel('line')}
-          className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${
-            activeChannel === 'line'
-              ? 'bg-purple-600 text-white shadow-xs'
-              : 'bg-white border border-slate-200 text-slate-700 hover:text-slate-900 hover:bg-slate-50'
-          }`}
-        >
-          <MessageSquare className={`w-4 h-4 ${activeChannel === 'line' ? 'text-white' : 'text-emerald-600'}`} />
-          <span>LINE公式チャット</span>
-          <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${
-            counts.lineUnread > 0
-              ? activeChannel === 'line'
-                ? 'bg-emerald-300 text-emerald-950'
-                : 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-              : activeChannel === 'line'
-                ? 'bg-purple-700 text-purple-100'
-                : 'bg-slate-100 text-slate-600'
-          }`}>
-            未読 {counts.lineUnread}件
-          </span>
-          {counts.lineAwaitingReply > 0 && (
-            <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+          <button
+            onClick={() => handleSelectChannel('line')}
+            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition cursor-pointer ${
               activeChannel === 'line'
-                ? 'bg-rose-300 text-rose-950'
-                : 'bg-rose-100 text-rose-800 border border-rose-300'
-            }`}>
-              要返信 {counts.lineAwaitingReply}名
-            </span>
-          )}
-        </button>
+                ? 'bg-white text-slate-900 font-bold shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <MessageSquare className={`w-4 h-4 ${activeChannel === 'line' ? 'text-emerald-600' : 'text-slate-400'}`} />
+            <span>LINE公式チャット</span>
+            {!countsLoaded ? (
+              <StatPillSkeleton />
+            ) : (
+              <>
+                <span className={`px-2 py-0.5 rounded-full text-xs font-bold tabular-nums ${
+                  counts.lineUnread > 0
+                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                    : 'bg-slate-200/70 text-slate-600'
+                }`}>
+                  未読 {counts.lineUnread}件
+                </span>
+                {counts.lineAwaitingReply > 0 && (
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-rose-100 text-rose-800 border border-rose-300">
+                    要返信 {counts.lineAwaitingReply}名
+                  </span>
+                )}
+              </>
+            )}
+          </button>
 
-        <button
-          onClick={() => handleSelectChannel('email')}
-          className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${
-            activeChannel === 'email'
-              ? 'bg-purple-600 text-white shadow-xs'
-              : 'bg-white border border-slate-200 text-slate-700 hover:text-slate-900 hover:bg-slate-50'
-          }`}
-        >
-          <Mail className={`w-4 h-4 ${activeChannel === 'email' ? 'text-white' : 'text-sky-600'}`} />
-          <span>メール受信箱</span>
-          <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${
-            activeChannel === 'email' ? 'bg-purple-700 text-purple-100' : 'bg-slate-100 text-slate-700'
-          }`}>
-            {counts.emailTotal}通
-          </span>
-          <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-            counts.emailUnread > 0
-              ? activeChannel === 'email'
-                ? 'bg-sky-300 text-sky-950'
-                : 'bg-sky-100 text-sky-800 border border-sky-300'
-              : activeChannel === 'email'
-                ? 'bg-purple-700/70 text-purple-200'
-                : 'bg-slate-100 text-slate-500'
-          }`}>
-            未読 {counts.emailUnread}件
-          </span>
-        </button>
+          <button
+            onClick={() => handleSelectChannel('email')}
+            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition cursor-pointer ${
+              activeChannel === 'email'
+                ? 'bg-white text-slate-900 font-bold shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Mail className={`w-4 h-4 ${activeChannel === 'email' ? 'text-sky-600' : 'text-slate-400'}`} />
+            <span>メール受信箱</span>
+            {!countsLoaded ? (
+              <StatPillSkeleton />
+            ) : (
+              <>
+                <span className="px-2 py-0.5 rounded-full text-xs font-bold tabular-nums bg-slate-200/70 text-slate-700">
+                  {counts.emailTotal}通
+                </span>
+                <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${
+                  counts.emailUnread > 0
+                    ? 'bg-sky-100 text-sky-800 border border-sky-300'
+                    : 'bg-slate-200/70 text-slate-500'
+                }`}>
+                  未読 {counts.emailUnread}件
+                </span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       {/* ── Notification & Alert Banners ── */}
@@ -1139,7 +1127,7 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
             {noticeAction && (
               <button
                 onClick={noticeAction.run}
-                className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer"
+                className="px-3 py-1 rounded-lg bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-semibold cursor-pointer"
               >
                 {noticeAction.label}
               </button>
@@ -1172,11 +1160,8 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
                   <span className="font-bold text-slate-900">
                     {matchedCompanyName ? `「${matchedCompanyName}」` : '特定顧客'} のフォーム回答履歴
                   </span>
-                  <span className="ml-1 text-purple-800 font-semibold">
+                  <span className="ml-1 text-purple-800 font-semibold tabular-nums">
                     ({visibleSubmissions.length} 件)
-                  </span>
-                  <span className="ml-2 text-slate-500 font-normal hidden sm:inline">
-                    ※ リード・商談・契約のどこから遷移しても、同一顧客（会社）の全回答履歴を一貫して表示しています
                   </span>
                 </div>
               </div>
@@ -1190,89 +1175,153 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white hover:bg-purple-100 text-purple-700 font-semibold border border-purple-200 cursor-pointer shadow-2xs transition"
               >
                 <X className="w-3.5 h-3.5" />
-                <span>すべての回答を表示（絞り込み解除）</span>
+                <span>絞り込み解除</span>
               </button>
             </div>
           )}
 
-          {/* Filter Bar */}
-          <div className="flex flex-col gap-3 p-4 rounded-xl border border-slate-200 bg-white shadow-xs">
-            {/* Top row: フォーム種別フィルター & 検索窓 */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-semibold text-slate-700 mr-0.5 flex items-center gap-1">
-                  種別:
-                </span>
-                <div className="flex items-center bg-purple-50/70 p-1 rounded-lg border border-purple-200 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setFormTypeCategory('all')}
-                    className={`px-2.5 py-1 rounded font-medium transition cursor-pointer ${
-                      formTypeCategory === 'all'
-                        ? 'bg-purple-700 text-white font-semibold shadow-xs'
-                        : 'text-purple-900 hover:text-purple-950 hover:bg-purple-100/60'
-                    }`}
-                  >
-                    全種別 ({submissions.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFormTypeCategory('diagnosis')}
-                    className={`px-2.5 py-1 rounded font-medium transition cursor-pointer flex items-center gap-1 ${
-                      formTypeCategory === 'diagnosis'
-                        ? 'bg-purple-700 text-white font-semibold shadow-xs'
-                        : 'text-purple-900 hover:text-purple-950 hover:bg-purple-100/60'
-                    }`}
-                    title="設問・スコアリングを伴う無料診断フォームの回答のみを抽出"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-purple-200" />
-                    <span>無料診断のみ ({diagnosisCount})</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFormTypeCategory('inquiry')}
-                    className={`px-2.5 py-1 rounded font-medium transition cursor-pointer flex items-center gap-1 ${
-                      formTypeCategory === 'inquiry'
-                        ? 'bg-sky-600 text-white font-semibold shadow-xs'
-                        : 'text-slate-700 hover:text-slate-900 hover:bg-slate-200/50'
-                    }`}
-                    title="お問い合わせ・資料請求・面談相談フォームの回答のみを抽出"
-                  >
-                    <FileText className="w-3.5 h-3.5 text-sky-200" />
-                    <span>お問い合わせ・相談のみ ({inquiryCount})</span>
-                  </button>
+          {/* Filter Bar（シンプル1行 + 詳細折りたたみ） */}
+          {(submissions.length > 0 || hasActiveFormFilters) && (
+            <div className="flex flex-col gap-3 p-3.5 rounded-xl border border-slate-200 bg-white shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                {/* Status Filter Segmented Toggle */}
+                <div className="flex flex-wrap items-center bg-slate-100 p-1 rounded-lg border border-slate-200 text-xs gap-0.5">
+                  {[
+                    { key: 'all', label: `すべて (${statusCountsInScope.total})` },
+                    { key: 'received', label: `未対応 (${statusCountsInScope.received})`, highlight: statusCountsInScope.received > 0 },
+                    { key: 'reviewing', label: `対応中 (${statusCountsInScope.reviewing})` },
+                    { key: 'completed', label: `完了 (${statusCountsInScope.completed})` },
+                    { key: 'rejected', label: `対象外 (${statusCountsInScope.rejected})` },
+                  ].map((filter) => (
+                    <button
+                      key={filter.key}
+                      type="button"
+                      onClick={() => setFormFilterStatus(filter.key)}
+                      className={`px-2.5 py-1 rounded-md text-xs font-medium transition cursor-pointer tabular-nums ${
+                        formFilterStatus === filter.key
+                          ? 'bg-white text-slate-900 font-bold shadow-2xs'
+                          : filter.highlight
+                            ? 'text-amber-800 font-semibold hover:text-slate-900'
+                            : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {filter.label}
+                    </button>
+                  ))}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setFormFilterStatus((prev) => (prev === 'received' ? 'all' : 'received'))}
-                  aria-pressed={formFilterStatus === 'received'}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer border ${
-                    formFilterStatus === 'received'
-                      ? 'bg-amber-500 text-white border-amber-600 shadow-xs'
-                      : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
-                  }`}
-                  title="「未対応」の回答だけを表示します"
-                >
-                  <Clock className="w-3.5 h-3.5" />
-                  <span>未対応のみ表示 ({statusCountsInScope.received})</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {(submissions.length >= 5 || formSearchQuery.trim() !== '' || showFormDetailFilters) && (
+                    <div className="relative min-w-[210px]">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={formSearchQuery}
+                        onChange={(e) => setFormSearchQuery(e.target.value)}
+                        placeholder="会社名・担当者名・内容で検索..."
+                        className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-purple-500"
+                      />
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setShowFormDetailFilters((prev) => !prev)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition cursor-pointer ${
+                      showFormDetailFilters || formTypeCategory !== 'all' || customerStageFilter !== 'all' || formEntityFilter !== 'all'
+                        ? 'bg-slate-100 border-slate-300 text-slate-900'
+                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <Filter className="w-3.5 h-3.5 text-slate-500" />
+                    <span>詳細絞り込み</span>
+                    {(formTypeCategory !== 'all' || customerStageFilter !== 'all' || formEntityFilter !== 'all') && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-purple-600" />
+                    )}
+                    {showFormDetailFilters ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  </button>
+
+                  {hasActiveFormFilters && (
+                    <button
+                      type="button"
+                      onClick={resetFormFilters}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-600 transition cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>解除</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative min-w-[230px]">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={formSearchQuery}
-                    onChange={(e) => setFormSearchQuery(e.target.value)}
-                    placeholder="会社名・担当者名・メール・回答内容検索..."
-                    className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-purple-500"
-                  />
-                </div>
+              {showFormDetailFilters && (
+                <div className="flex flex-wrap items-center gap-3 pt-2.5 border-t border-slate-100 text-xs">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-slate-500 font-medium">種別:</span>
+                    <div className="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+                      <button
+                        type="button"
+                        onClick={() => setFormTypeCategory('all')}
+                        className={`px-2.5 py-1 rounded-md transition cursor-pointer tabular-nums ${
+                          formTypeCategory === 'all' ? 'bg-white text-slate-900 font-semibold shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        全種別 ({submissions.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFormTypeCategory('diagnosis')}
+                        className={`px-2.5 py-1 rounded-md transition cursor-pointer tabular-nums ${
+                          formTypeCategory === 'diagnosis' ? 'bg-white text-slate-900 font-semibold shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        無料診断 ({diagnosisCount})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFormTypeCategory('inquiry')}
+                        className={`px-2.5 py-1 rounded-md transition cursor-pointer tabular-nums ${
+                          formTypeCategory === 'inquiry' ? 'bg-white text-slate-900 font-semibold shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        問い合わせ・相談 ({inquiryCount})
+                      </button>
+                    </div>
+                  </div>
 
-                <div className="flex items-center gap-1.5 text-xs text-slate-600">
-                  <Filter className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-slate-500 font-medium">対象区分:</span>
+                    <div className="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+                      <button
+                        type="button"
+                        onClick={() => setCustomerStageFilter('all')}
+                        className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
+                          customerStageFilter === 'all' ? 'bg-white text-slate-900 font-semibold shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        全対象
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCustomerStageFilter('leads')}
+                        className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
+                          customerStageFilter === 'leads' ? 'bg-white text-slate-900 font-semibold shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        反響・リード
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCustomerStageFilter('customers')}
+                        className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
+                          customerStageFilter === 'customers' ? 'bg-white text-slate-900 font-semibold shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        契約中クライアント
+                      </button>
+                    </div>
+                  </div>
+
                   <select
                     aria-label="会社名・担当者名で絞り込み"
                     value={formEntityFilter}
@@ -1287,100 +1336,12 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
                     ))}
                   </select>
                 </div>
-
-                {hasActiveFormFilters && (
-                  <button
-                    type="button"
-                    onClick={resetFormFilters}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-600 transition cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                    <span>解除</span>
-                  </button>
-                )}
-              </div>
+              )}
             </div>
+          )}
 
-            {/* Bottom row: 顧客ステージ & ステータスフィルター */}
-            <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-100">
-              {/* Lifecycle Stage Filter */}
-              <div className="flex items-center bg-slate-100 p-1 rounded-lg border border-slate-200 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setCustomerStageFilter('all')}
-                  className={`px-2.5 py-1 rounded font-medium transition cursor-pointer ${
-                    customerStageFilter === 'all'
-                      ? 'bg-purple-600 text-white font-semibold shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  全対象 ({submissions.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCustomerStageFilter('leads')}
-                  className={`px-2.5 py-1 rounded font-medium transition cursor-pointer flex items-center gap-1 ${
-                    customerStageFilter === 'leads'
-                      ? 'bg-purple-600 text-white font-semibold shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <span>反響・リード</span>
-                  <span className="text-[10px] opacity-75">
-                    ({submissions.filter((s) => !s.company_id || !customerCompanyIds.has(s.company_id)).length})
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCustomerStageFilter('customers')}
-                  className={`px-2.5 py-1 rounded font-medium transition cursor-pointer flex items-center gap-1 ${
-                    customerStageFilter === 'customers'
-                      ? 'bg-emerald-600 text-white font-semibold shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Building2 className="w-3 h-3 text-emerald-200" />
-                  <span>契約中クライアント</span>
-                  <span className="text-[10px] opacity-75">
-                    ({submissions.filter((s) => s.company_id && customerCompanyIds.has(s.company_id)).length})
-                  </span>
-                </button>
-              </div>
-
-              {/* Status Filter */}
-              <div className="flex flex-wrap items-center gap-1">
-                <span className="text-xs text-slate-500 mr-1 flex items-center gap-1">
-                  <Filter className="w-3.5 h-3.5" /> 状態:
-                </span>
-                {[
-                  { key: 'all', label: `すべて (${statusCountsInScope.total})` },
-                  {
-                    key: 'received',
-                    label: `未対応 (${statusCountsInScope.received})`,
-                    color: formFilterStatus === 'received' ? 'text-white font-bold' : 'text-amber-700 font-bold',
-                  },
-                  { key: 'reviewing', label: `対応中 (${statusCountsInScope.reviewing})` },
-                  { key: 'completed', label: `完了 (${statusCountsInScope.completed})` },
-                  { key: 'rejected', label: `対象外 (${statusCountsInScope.rejected})` },
-                ].map((filter) => (
-                  <button
-                    key={filter.key}
-                    onClick={() => setFormFilterStatus(filter.key)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
-                      formFilterStatus === filter.key
-                        ? 'bg-slate-900 text-white font-semibold shadow-xs'
-                        : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    <span className={filter.color}>{filter.label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* 選択・削除バー */}
-          {!loadingSubmissions && visibleSubmissions.length > 0 && (
+          {/* 選択・削除バー（2件以上または選択中のみ表示） */}
+          {!loadingSubmissions && submissionsLoaded && (visibleSubmissions.length >= 2 || selectedSubmissionIds.length > 0) && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-xs">
               <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none">
                 <input
@@ -1398,33 +1359,32 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
               </label>
               <div className="flex items-center gap-3">
                 {selectedSubmissionIds.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedSubmissionIds([])}
-                    className="text-[11px] text-slate-500 hover:text-slate-800 underline cursor-pointer"
-                  >
-                    選択を解除
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSubmissionIds([])}
+                      className="text-[11px] text-slate-500 hover:text-slate-800 underline cursor-pointer"
+                    >
+                      選択を解除
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingSubmissions}
+                      onClick={() => void handleDeleteSelectedSubmissions()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      {deletingSubmissions ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                      <span>選択した{selectedSubmissionIds.length}件を削除</span>
+                    </button>
+                  </>
                 )}
-                <button
-                  type="button"
-                  disabled={selectedSubmissionIds.length === 0 || deletingSubmissions}
-                  onClick={() => void handleDeleteSelectedSubmissions()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-xs transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  {deletingSubmissions ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
-                  <span>{selectedSubmissionIds.length > 0 ? `選択した${selectedSubmissionIds.length}件を削除` : '削除する回答を選択'}</span>
-                </button>
               </div>
             </div>
           )}
 
           {/* Submissions List */}
-          {loadingSubmissions ? (
-            <div className="p-12 text-center text-sm text-slate-500 rounded-2xl border border-slate-200 bg-white shadow-xs">
-              <RefreshCw className="w-6 h-6 animate-spin mx-auto text-purple-600 mb-2" />
-              回答データを読み込み中...
-            </div>
+          {loadingSubmissions || (!submissionsLoaded && submissions.length === 0) ? (
+            <ListSkeleton rows={4} />
           ) : visibleSubmissions.length === 0 ? (
             <div className="p-12 text-center rounded-2xl border border-slate-200 bg-white text-slate-500 shadow-xs">
               <FileText className="w-10 h-10 mx-auto text-slate-300 mb-2" />
@@ -1443,7 +1403,7 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setFormFilterStatus('all')}
-                    className="px-3.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-xs text-white font-semibold shadow-xs transition cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-xs text-slate-800 font-semibold border border-slate-200 shadow-xs transition cursor-pointer"
                   >
                     すべて表示（{statusCountsInScope.total}件）
                   </button>
@@ -1459,9 +1419,9 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
                 )}
                 <button
                   onClick={() => onNavigateTab('mst_diagnoses')}
-                  className="px-3 py-1.5 rounded-lg bg-purple-50 hover:bg-purple-100 text-xs text-purple-700 font-semibold border border-purple-200 transition cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-xs text-slate-700 font-semibold border border-slate-200 transition cursor-pointer"
                 >
-                  フォーム作成・配布資料の設定を確認する
+                  フォーム・診断の設定を確認する
                 </button>
               </div>
             </div>
@@ -1559,7 +1519,7 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
 
                         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-1.5">
                           <span>
-                            フォーム: <strong className="text-slate-800">{form?.name || sub.form_id.slice(0, 8)}</strong>
+                            フォーム: <strong className="text-slate-800">{form?.name || 'Webフォーム'}</strong>
                           </span>
                           {sub.respondent_email && (
                             <>
@@ -1609,7 +1569,7 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
                         {!sub.lead_id ? (
                           <button
                             onClick={() => void handleConvertToLead(sub)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-xs font-semibold text-white shadow-xs transition cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-purple-50 text-xs font-semibold text-purple-700 border border-purple-200 shadow-xs transition cursor-pointer"
                             title="この回答内容を営業リード台帳に登録"
                           >
                             <UserCheck className="w-3.5 h-3.5" />
@@ -1687,16 +1647,16 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={openDocuments}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-xs font-semibold text-white shadow-xs transition cursor-pointer"
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-800 border border-emerald-200 shadow-xs transition cursor-pointer"
                                   title="作成済みの診断レポートを、書類の画面で確認します"
                                 >
-                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-100" />
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                                   <span>作成済み（v{reportVersion}）・確認</span>
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setMeetingSub(sub)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-xs font-semibold text-white shadow-xs transition cursor-pointer"
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 border border-slate-200 shadow-xs transition cursor-pointer"
                                   title="ヒアリングシートと面談メモを開き、画面共有用の表示も開けます"
                                 >
                                   <span>商談を始める</span>

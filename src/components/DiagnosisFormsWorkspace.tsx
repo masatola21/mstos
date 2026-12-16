@@ -1441,7 +1441,7 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
                     </div>
 
                     <p className="text-[11px] text-slate-500 leading-normal">
-                      Supabase Storage（materialsバケット）に直接保存されます。差し替え時は同じファイル名・同じ公開URLで上書きされるため、既存の配布リンクが切れずに保たれます。
+                      クラウド保管庫に直接保存されます。差し替え時は同じ公開URLで上書きされるため、既存の配布リンクが切れずに保たれます。
                     </p>
 
                     <input
@@ -1470,7 +1470,7 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
 
                   {/* 外部URL直接指定（Storageを使わない場合） */}
                   <label className={labelClass}>
-                    外部URL（Supabase Storage以外のURLを直接指定する場合）
+                    外部URL（直接URLを指定する場合）
                     <input
                       value={editingMaterial.external_url || ''}
                       onChange={(e) => {

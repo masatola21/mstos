@@ -795,21 +795,8 @@ export const MarketingAutomationPrototypeView: React.FC<Props> = ({ scenarios, o
 
       {activeTab === 'line_settings' && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
-            <div className="text-xs text-emerald-800 leading-relaxed">
-              ⚙️ <strong>LINE公式アカウント基本設定:</strong> Webhookやリッチメニューの登録を行います。<br />
-              ※LINE友だちへのウェルカム分岐やステップ配信は「<strong className="text-emerald-950">🗺️ 導線フロー＆シナリオ設計</strong>」、有人チャット対話は「<strong className="text-emerald-950">📥 統合受信箱</strong>」で管理されます。
-            </div>
-            {onNavigateTab && (
-              <button
-                type="button"
-                onClick={() => onNavigateTab('inbox_hub')}
-                className="flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 text-xs font-semibold transition shadow-xs cursor-pointer"
-              >
-                <Inbox className="h-3.5 w-3.5" />
-                <span>📥 統合受信箱へ移動</span>
-              </button>
-            )}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-xs text-slate-600">
+            LINE公式アカウントの基本設定やリッチメニューを管理します。友だちごとの個別対話は「受信箱」で行えます。
           </div>
           <MarketingLineSettingsView onNavigateToWelcomeFlow={() => setActiveTab('flows')} />
         </div>

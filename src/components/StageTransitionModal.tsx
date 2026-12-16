@@ -471,21 +471,16 @@ export const StageTransitionModal: React.FC<StageTransitionModalProps> = ({
                   </div>
                 )}
 
-                {/* Operational Limitation Notice */}
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1">
-                  <div className="font-semibold text-slate-700 flex items-center gap-1.5">
-                    <Info className="w-3.5 h-3.5 text-blue-600" />
-                    <span>実装上の制限事項（スキーマ仕様）</span>
-                  </div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
                   <p className="leading-relaxed text-[11px] text-slate-500">
-                    ※ 現行のSupabaseデータベーススキーマでは、<code className="bg-white px-1 py-0.5 rounded border border-slate-200 text-purple-700">leads</code> テーブルに <code className="bg-white px-1 py-0.5 rounded border border-slate-200 text-purple-700">prospect_id</code>（見込み企業ID）列が存在しないため、見込み企業とリードは「共通の会社ID（<code className="bg-white px-1 py-0.5 rounded border border-slate-200 text-purple-700">company_id</code>）」によってのみ関連付けられます。同一会社に対して複数の見込み企業やリードが存在する場合、どの見込み企業から直接派生したリードかをDB列から特定・追跡することはできません。
+                    ※ 見込み企業と案件・リードは「会社情報」単位で自動紐付けされます。
                   </p>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      リード獲得元 (source)
+                      リード獲得元
                     </label>
                     <input
                       type="text"
@@ -834,7 +829,7 @@ export const StageTransitionModal: React.FC<StageTransitionModalProps> = ({
                           既にこの会社の顧客レコードが存在します
                         </div>
                         <p className="text-xs text-amber-800/90 mt-1 leading-relaxed">
-                          Supabaseのスキーマ制約上、<code className="bg-white/80 px-1 py-0.5 rounded border border-amber-200 text-amber-900 font-mono">customers.company_id</code> は1社につき1件のみ登録可能です。
+                          システム仕様上、顧客管理データは1社につき1件のみ登録可能です。
                           重複レコードは作成せず、既存の顧客詳細を確認・更新してください。
                         </p>
                       </div>
@@ -842,7 +837,6 @@ export const StageTransitionModal: React.FC<StageTransitionModalProps> = ({
                     <div className="bg-white rounded-lg p-3 border border-amber-200 text-xs space-y-1 text-slate-700">
                       <div>契約ステータス: <span className="font-bold text-slate-900">{existingCustomer.contract_status}</span></div>
                       <div>契約開始日: <span className="font-mono text-slate-600">{existingCustomer.contract_start_date || '未設定'}</span></div>
-                      <div>顧客ID: <span className="font-mono text-slate-400">{existingCustomer.id}</span></div>
                     </div>
                     {onViewExistingCustomer && (
                       <button

@@ -5,6 +5,7 @@ import { InlineDeleteButton } from './InlineDeleteButton';
 import { ManagedContract, ManagedInvoice } from '../types/matrix';
 import { FileText, Plus, RefreshCw, Receipt, Wrench, Trash2, Calendar, Sparkles, CheckCircle2, AlertCircle, X, ChevronRight, ChevronDown, Send, Search, Download, History, Mail, MessageSquare, Building2, User, ExternalLink, Eye, Pencil } from 'lucide-react';
 import { CustomerSupportWorkspace } from './CustomerSupportWorkspace';
+import { ListSkeleton } from './common/LoadingSkeleton';
 import type { TaskItem } from '../types';
 import { formatHumanError } from '../utils/humanErrorMessage';
 import {
@@ -122,7 +123,7 @@ const localDateString = (date = new Date()) => {
 };
 const defaultInvoiceDueDate = (date = new Date()) => getEndOfNextMonthDate(date);
 
-interface Props { tab: WorkspaceTab; initialOpsTab?: (typeof opsTabs)[number]['key']; initialSupportSection?: 'overview' | 'meetings' | 'tasks' | 'delivery'; companyId?: string; leadId?: string; dealId?: string; onClearCompanyFilter?: () => void; onOperationalRecordsChange?: (contracts: ManagedContract[], invoices: ManagedInvoice[]) => void; onMilestoneReached?: (event: { engagementId: string; milestoneId: string; milestoneTitle: string; companyId?: string; companyName?: string }) => void; onContractSigned?: (event: { id: string; title: string; companyId?: string; companyName?: string; amount?: number }) => void; onInvoiceOverdue?: (event: { id: string; title: string; invoiceNumber?: string; companyId?: string; companyName?: string; amount?: number; dueDate?: string }) => void; onDeleteContract?: (id: string) => Promise<void>; onDeleteInvoice?: (id: string) => Promise<void>; invoices?: ManagedInvoice[]; tasks?: TaskItem[]; onCreateTask?: (task: Omit<TaskItem, 'id' | 'createdAt' | 'updatedAt'>) => void; onUpdateTask?: (task: TaskItem) => void; onDeleteTask?: (id: string) => Promise<void> | void; onOpenInvoiceDocuments?: (companyId: string, documentId?: string) => void; onNavigateTab?: (tab: string, context?: { companyId?: string; documentId?: string; dealId?: string; sendKind?: 'form' | 'deal' | 'customer_meeting' | 'document' | 'announcement' }) => void; onEditDocument?: (doc: RecordRow) => void; onCreateNewDocument?: () => void; }
+interface Props { tab: WorkspaceTab; hidePageTitle?: boolean; initialOpsTab?: (typeof opsTabs)[number]['key']; initialSupportSection?: 'overview' | 'meetings' | 'tasks' | 'delivery'; companyId?: string; leadId?: string; dealId?: string; onClearCompanyFilter?: () => void; onOperationalRecordsChange?: (contracts: ManagedContract[], invoices: ManagedInvoice[]) => void; onMilestoneReached?: (event: { engagementId: string; milestoneId: string; milestoneTitle: string; companyId?: string; companyName?: string }) => void; onContractSigned?: (event: { id: string; title: string; companyId?: string; companyName?: string; amount?: number }) => void; onInvoiceOverdue?: (event: { id: string; title: string; invoiceNumber?: string; companyId?: string; companyName?: string; amount?: number; dueDate?: string }) => void; onDeleteContract?: (id: string) => Promise<void>; onDeleteInvoice?: (id: string) => Promise<void>; invoices?: ManagedInvoice[]; tasks?: TaskItem[]; onCreateTask?: (task: Omit<TaskItem, 'id' | 'createdAt' | 'updatedAt'>) => void; onUpdateTask?: (task: TaskItem) => void; onDeleteTask?: (id: string) => Promise<void> | void; onOpenInvoiceDocuments?: (companyId: string, documentId?: string) => void; onNavigateTab?: (tab: string, context?: { companyId?: string; documentId?: string; dealId?: string; sendKind?: 'form' | 'deal' | 'customer_meeting' | 'document' | 'announcement' }) => void; onEditDocument?: (doc: RecordRow) => void; onCreateNewDocument?: () => void; }
 
 interface SalesOpsCacheSnapshot {
   segments?: Segment[];
@@ -136,7 +137,7 @@ interface SalesOpsCacheSnapshot {
   records?: RecordRow[];
 }
 
-export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, initialOpsTab, initialSupportSection, companyId, leadId, dealId, onClearCompanyFilter, onOperationalRecordsChange, onMilestoneReached, onContractSigned, onInvoiceOverdue, onDeleteContract, onDeleteInvoice, invoices = [], tasks = [], onCreateTask, onUpdateTask, onDeleteTask, onOpenInvoiceDocuments, onNavigateTab, onEditDocument, onCreateNewDocument }) => {
+export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, hidePageTitle = false, initialOpsTab, initialSupportSection, companyId, leadId, dealId, onClearCompanyFilter, onOperationalRecordsChange, onMilestoneReached, onContractSigned, onInvoiceOverdue, onDeleteContract, onDeleteInvoice, invoices = [], tasks = [], onCreateTask, onUpdateTask, onDeleteTask, onOpenInvoiceDocuments, onNavigateTab, onEditDocument, onCreateNewDocument }) => {
   const initialOpsTabValue: (typeof opsTabs)[number]['key'] = initialOpsTab || 'contracts';
   const buildScopeKey = (opsTabVal: string) =>
     `sales_ops:${tab}:${opsTabVal}:${companyId || ''}:${leadId || ''}:${dealId || ''}`;
@@ -306,7 +307,7 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, initialOpsTab, 
 
   const executeLoad = async (opts?: { silent?: boolean }) => {
     const supabase = getSupabase();
-    if (!supabase) { setError('Supabaseに接続してください。'); return; }
+    if (!supabase) { setError('データベースに接続できません。'); return; }
     const scopeKey = buildScopeKey(activeOpsTab);
     const seq = ++loadSeqRef.current;
     const silent = Boolean(opts?.silent);
@@ -476,7 +477,7 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, initialOpsTab, 
 
   const deleteDocumentDraft = async (doc: RecordRow) => {
     const supabase = getSupabase();
-    if (!supabase) { setError('Supabaseに接続できません。'); return; }
+    if (!supabase) { setError('データベースに接続できません。'); return; }
     setError(''); setNotice('');
     try {
       const [outboxResult, contractResult, invoiceResult] = await Promise.all([
@@ -1037,7 +1038,7 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, initialOpsTab, 
     await load();
   };
 
-  const title = tab === 'segments' ? '配信対象リスト' : tab === 'documents' ? '顧客書類・送付履歴' : '契約後の顧客運営';
+  const title = tab === 'segments' ? '配信セグメント' : tab === 'documents' ? '見積・契約・書類' : '契約・請求・支援';
   const description = tab === 'segments'
     ? '一斉配信や自動配信で、この条件に合う人だけに送るために使います。CRMレコードを条件で抽出します。会社・連絡先の複製は作りません。'
     : tab === 'documents'
@@ -1045,10 +1046,12 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, initialOpsTab, 
       : '契約・請求・顧問・構築支援の状態を管理します。顧客への連絡は送信センターへ渡します。';
 
   return <div className="space-y-5">
-    <div className="flex items-center justify-between gap-3 mb-2">
-      <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">{title}</h1>
-      <button onClick={() => void load()} className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition cursor-pointer"><RefreshCw className="h-3.5 w-3.5" />更新</button>
-    </div>
+    {!hidePageTitle && (
+      <div className="flex items-center justify-between gap-3 mb-2">
+        <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">{title}</h1>
+        <button onClick={() => void load()} className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition cursor-pointer"><RefreshCw className="h-3.5 w-3.5" />更新</button>
+      </div>
+    )}
     {error && (() => {
       const formatted = formatHumanError(error, '処理中にエラーが発生しました。入力内容や接続をご確認ください。');
       return (
@@ -1100,8 +1103,8 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, initialOpsTab, 
       </form>
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
         <h2 className="font-bold text-slate-900 text-sm">保存した配信対象リスト</h2>
-        {loading ? <p className="text-xs text-slate-400">読み込み中…</p> : segments.length === 0 ? <p className="text-xs text-slate-400">まだ配信対象リストはありません。</p> :
-          <ul className="divide-y divide-slate-100">{segments.map((segment) => <li key={segment.id} className="flex flex-wrap items-center justify-between gap-2 py-3"><div><div className="font-bold text-xs text-slate-900">{segment.name}</div><div className="text-[11px] text-slate-500 mt-0.5">{entityOptions.find(([key]) => key === segment.entity_type)?.[1] || segment.entity_type} · {segment.conditions?.field?.trim() ? <>{segmentConditionFieldLabels[segment.conditions?.field || ''] || segment.conditions?.field} に「<span className="font-semibold text-purple-700">{segment.conditions?.value}</span>」を含む</> : <span className="text-amber-600">条件が未設定のため配信対象に使えません</span>}</div></div><div className="flex gap-2"><button onClick={()=>void previewSegment(segment)} className="rounded-lg border border-purple-200 bg-purple-50 px-2.5 py-1 text-xs font-semibold text-purple-700 hover:bg-purple-100 transition cursor-pointer shadow-2xs">対象を確認</button><InlineDeleteButton warning={`「${segment.name}」を削除しますか？`} onConfirm={async () => { const db=getSupabase(); if(!db){setError('Supabaseに接続してください。');return;} const {data:deleted,error:deleteError}=await db.from('crm_segments').delete().eq('id',segment.id).select('id').maybeSingle(); if(deleteError){setError(deleteError.message);return;} if(!deleted){setError('削除対象が見つからないか、削除権限がありません。');return;} if(previewSegmentId===segment.id){setPreviewSegmentId('');setPreviewRows([]);} setNotice('配信対象リストを削除しました。'); await load(); }}>削除</InlineDeleteButton></div></li>)}</ul>}
+        {loading ? <ListSkeleton rows={3} /> : segments.length === 0 ? <p className="text-xs text-slate-400">まだ配信対象リストはありません。</p> :
+          <ul className="divide-y divide-slate-100">{segments.map((segment) => <li key={segment.id} className="flex flex-wrap items-center justify-between gap-2 py-3"><div><div className="font-bold text-xs text-slate-900">{segment.name}</div><div className="text-[11px] text-slate-500 mt-0.5">{entityOptions.find(([key]) => key === segment.entity_type)?.[1] || segment.entity_type} · {segment.conditions?.field?.trim() ? <>{segmentConditionFieldLabels[segment.conditions?.field || ''] || segment.conditions?.field} に「<span className="font-semibold text-purple-700">{segment.conditions?.value}</span>」を含む</> : <span className="text-amber-600">条件が未設定のため配信対象に使えません</span>}</div></div><div className="flex gap-2"><button onClick={()=>void previewSegment(segment)} className="rounded-lg border border-purple-200 bg-purple-50 px-2.5 py-1 text-xs font-semibold text-purple-700 hover:bg-purple-100 transition cursor-pointer shadow-2xs">対象を確認</button><InlineDeleteButton warning={`「${segment.name}」を削除しますか？`} onConfirm={async () => { const db=getSupabase(); if(!db){setError('データベースに接続できません。');return;} const {data:deleted,error:deleteError}=await db.from('crm_segments').delete().eq('id',segment.id).select('id').maybeSingle(); if(deleteError){setError(deleteError.message);return;} if(!deleted){setError('削除対象が見つからないか、削除権限がありません。');return;} if(previewSegmentId===segment.id){setPreviewSegmentId('');setPreviewRows([]);} setNotice('配信対象リストを削除しました。'); await load(); }}>削除</InlineDeleteButton></div></li>)}</ul>}
         {previewSegmentId&&<div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2"><div className="font-bold text-xs text-slate-800">抽出対象レコード: <span className="font-mono text-purple-700">{previewRows.length}</span> 件</div><ul className="max-h-48 space-y-1 overflow-auto text-xs text-slate-600 divide-y divide-slate-100">{previewRows.slice(0,50).map((row,index)=><li key={String(row.id||index)} className="py-1">{row.full_name||row.company_name||row.proposal_plan_name||row.id||'レコード'}</li>)}</ul></div>}
         <p className="text-[11px] text-slate-400">配信直前に条件から対象を自動抽出します。一斉配信・自動配信の実行時に、送信時点の宛先スナップショットと配信同意状態を送信履歴へ自動記録します。</p>
       </section>
@@ -1252,10 +1255,10 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, initialOpsTab, 
                     onOpenInvoiceDocuments?.(doc.company_id || '', doc.id);
                   }}
                   disabled={!onOpenInvoiceDocuments}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 px-3 py-1.5 text-xs font-semibold text-white shadow-2xs transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 shadow-2xs transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
                   title="右側の送信ドロワーで宛先・テンプレート・プレビューを確認して送付します"
                 >
-                  <Send className="h-3.5 w-3.5" />
+                  <Send className="h-3.5 w-3.5 text-purple-600" />
                   <span>{normStatus === 'sent' ? '再送・別宛先へ送る' : '送信ドロワーで送る'}</span>
                 </button>
                 {normStatus === 'draft' && (
@@ -1367,7 +1370,11 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, initialOpsTab, 
           {companyId && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-purple-200 bg-purple-50 px-3.5 py-2.5 text-xs">
               <span className="text-purple-900 font-semibold">
-                {leadId ? `リードに関連する書類を表示中（ID: ${leadId}）` : dealId ? `商談に関連する書類を表示中（ID: ${dealId}）` : `この顧客に関連する書類を表示中（会社: ${companies.find((c) => c.id === companyId)?.company_name || companyId}）`}
+                {leadId
+                  ? 'この反響リードに関連する書類を表示中'
+                  : dealId
+                  ? 'この商談に関連する書類を表示中'
+                  : `この顧客に関連する書類を表示中（会社: ${companies.find((c) => c.id === companyId)?.company_name || '選択中'}）`}
               </span>
               {onClearCompanyFilter && (
                 <button
@@ -1385,10 +1392,14 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, initialOpsTab, 
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="font-bold text-slate-900 text-sm">顧客別 書類管理（生成済み書類）</h2>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  会社名・担当者名で絞り込み、顧客ごとに書類の状態管理（作成中／確定／送信済み／保管）と送信ログ確認を行えます。
-                </p>
+                <h2 className="font-bold text-slate-900 text-sm">
+                  {hidePageTitle ? '顧客別の書類一覧' : '顧客別 書類管理（生成済み書類）'}
+                </h2>
+                {!hidePageTitle && (
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    会社名・担当者名で絞り込み、顧客ごとに書類の状態管理（作成中／確定／送信済み／保管）と送信ログ確認を行えます。
+                  </p>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {onCreateNewDocument && (
@@ -1490,7 +1501,7 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, initialOpsTab, 
             </div>
 
             {loading ? (
-              <p className="text-xs text-slate-400 py-8 text-center">読み込み中…</p>
+              <ListSkeleton rows={4} />
             ) : filteredDocs.length === 0 ? (
               <div className="py-10 text-center space-y-2.5">
                 <p className="text-xs font-semibold text-slate-600">

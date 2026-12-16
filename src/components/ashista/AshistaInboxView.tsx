@@ -23,6 +23,7 @@ import {
   Save,
   Search,
   Send,
+  Settings,
   ShieldAlert,
   Square,
   Tag,
@@ -37,6 +38,9 @@ import {
 } from '../../utils/ashistaEmailSignature';
 import { buildInboundEmailSrcDoc, hasRichEmailHtml } from '../../utils/inboundEmailHtml';
 import { LinkifiedText } from '../common/LinkifiedText';
+import { HelpTip } from '../common/HelpTip';
+import { OverflowMenu } from '../common/OverflowMenu';
+import { ListSkeleton, StatPillSkeleton } from '../common/LoadingSkeleton';
 
 type AshistaEmailCategory =
   | 'unassigned'
@@ -1382,17 +1386,16 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
       {/* Header */}
       <div className="bg-white border border-slate-200 rounded-xl px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 font-medium">
-            <span>アシスタ大垣 OS</span>
-            <span>/</span>
-            <span className="text-orange-700 font-semibold">
-              {connectedAddress}（MST受信箱と完全分離）
-            </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-[19px] font-bold text-slate-900 tracking-tight">アシスタ受信箱</h1>
+            <HelpTip title="アシスタ受信箱について">
+              <p>アシスタ大垣専用の受信メール（{connectedAddress}）とHPフォームの問い合わせを一元管理します。</p>
+            </HelpTip>
             <button
               type="button"
               onClick={() => setIsSettingsOpen(true)}
               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] font-bold cursor-pointer ${connectionTone}`}
-              title={diagnostics?.statusLabel || 'メール接続診断を開く'}
+              title={diagnostics?.statusLabel || '接続設定を開く'}
             >
               {diagnostics?.connectionStatus === 'connected' ? (
                 <CheckCircle2 className="w-3 h-3" />
@@ -1402,13 +1405,59 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
               <span>{connectionBadgeShort}</span>
             </button>
           </div>
-          <h1 className="text-xl font-bold text-slate-900 mt-0.5">アシスタ受信箱（メール・問い合わせ統合）</h1>
-          <p className="text-xs text-slate-500 mt-1 tabular-nums">
-            直接メール未読 {emailUnreadCount}件 · HP問い合わせ未対応 {inquiryNewCount}件 · 下書き {draftCount}件 · 承認待ち {awaitingApprovalCount}件
-          </p>
+          {loading && emails.length === 0 && inquiries.length === 0 ? (
+            <div className="mt-1.5">
+              <StatPillSkeleton />
+            </div>
+          ) : (
+            <p className="text-xs text-slate-500 mt-1 tabular-nums">
+              直接メール未読 {emailUnreadCount}件 · HP問い合わせ未対応 {inquiryNewCount}件 · 下書き {draftCount}件 · 承認待ち {awaitingApprovalCount}件
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void loadWorkspaceData()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-slate-400 ${loading ? 'animate-spin' : ''}`} />
+            <span>更新</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsSettingsOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Settings className="w-3.5 h-3.5 text-slate-500" />
+            <span>受信・転送設定</span>
+            {isBackupDirty && <span className="w-1.5 h-1.5 rounded-full bg-amber-500" title="未保存の変更があります" />}
+          </button>
+          <OverflowMenu
+            items={[
+              {
+                id: 'sync_resend',
+                label: syncingResend ? '同期中...' : '外部メールを再同期',
+                icon: <CloudDownload className="w-3.5 h-3.5" />,
+                disabled: syncingResend || !resendConfigured,
+                onClick: () => void handleSyncFromResend(),
+              },
+              {
+                id: 'simulate_inbound',
+                label: simulatingInbound ? '受信中...' : 'テスト受信を実行',
+                icon: <FlaskConical className="w-3.5 h-3.5" />,
+                disabled: simulatingInbound,
+                onClick: () => void handleSimulateInbound(),
+              },
+              {
+                id: 'open_blocklist',
+                label: `受信拒否リスト (${blocklistRules.length})`,
+                icon: <ShieldAlert className="w-3.5 h-3.5" />,
+                onClick: () => setIsSettingsOpen(true),
+              },
+            ]}
+          />
           <button
             type="button"
             onClick={() => setIsComposeOpen(true)}
@@ -1417,122 +1466,13 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
             <PenSquare className="w-3.5 h-3.5" />
             <span>新規作成</span>
           </button>
-          <button
-            type="button"
-            onClick={() => void handleSyncFromResend()}
-            disabled={syncingResend || !resendConfigured}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <CloudDownload className={`w-3.5 h-3.5 text-slate-500 ${syncingResend ? 'animate-pulse' : ''}`} />
-            <span>{syncingResend ? '同期中...' : 'Resendから受信同期'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleSimulateInbound()}
-            disabled={simulatingInbound}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <FlaskConical className="w-3.5 h-3.5 text-slate-500" />
-            <span>{simulatingInbound ? '受信中...' : 'テスト受信'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsSettingsOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <ShieldAlert className="w-3.5 h-3.5 text-slate-500" />
-            <span>接続設定・拒否 ({blocklistRules.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => void loadWorkspaceData()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>更新</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Gmail控え自動転送（アシスタ専用・MSTと完全分離）設定バー */}
-      <div className="bg-white border border-slate-200 rounded-xl px-4 py-3 space-y-2">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2.5 text-xs">
-            <div className="flex flex-wrap items-center gap-2 bg-orange-50/60 px-2.5 py-1.5 rounded-lg border border-orange-200">
-              <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={backupEnabled}
-                  onChange={(e) => setBackupEnabled(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-slate-300 accent-orange-600 cursor-pointer"
-                />
-                <span className={`text-xs font-bold ${backupEnabled ? 'text-orange-800' : 'text-slate-600'}`}>
-                  Gmail控え自動転送（アシスタ分）
-                </span>
-              </label>
-
-              <input
-                type="email"
-                value={backupAddress}
-                onChange={(e) => setBackupAddress(e.target.value)}
-                placeholder="asistaogaki@gmail.com"
-                maxLength={254}
-                disabled={!backupEnabled}
-                className="px-2.5 py-1 text-xs rounded border border-slate-200 bg-white text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 w-52 sm:w-60 disabled:opacity-50"
-                title="アシスタ受信箱に入ったメールの控え（コピー）を自動転送するGmailアドレス"
-              />
-
-              <button
-                type="button"
-                onClick={() => void handleTestBackupForward()}
-                disabled={testingBackup || !resendConfigured}
-                className="px-2.5 py-1 rounded bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-[11px] font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-                title="入力中の転送先宛てに【アシスタ控え・テスト送信】メールを送信します"
-              >
-                {testingBackup ? '送信中...' : 'テスト送信'}
-              </button>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0 self-end lg:self-auto">
-            {isBackupDirty && (
-              <span className="text-[11px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                ● 未保存の変更があります
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={() => void handleSaveBackupSettings()}
-              disabled={savingBackup}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Save className="w-3.5 h-3.5" />
-              <span>{savingBackup ? '保存中...' : '控え設定を保存'}</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="pt-1.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-          <div className="flex flex-wrap items-center gap-2">
-            <span>
-              控え転送状態:{' '}
-              {backupEnabled ? (
-                <strong className="text-emerald-700">ON（{backupAddress}）</strong>
-              ) : (
-                <span className="text-slate-500 font-semibold">OFF（控え転送なし）</span>
-              )}
-            </span>
-          </div>
-          <span className="text-slate-600">
-            送信元「アシスタ大垣 &lt;{connectedAddress}&gt;」・件名「【アシスタ控え】＋元件名」でGmailへ送られるためMST側と混ざりません
-          </span>
         </div>
       </div>
 
       {/* Live Unconnected / Partial Warning Banner */}
       {diagnostics && diagnostics.connectionStatus !== 'connected' && (
         <div
-          className={`rounded-xl border px-4 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3 ${
+          className={`rounded-xl border px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3 ${
             diagnostics.connectionStatus === 'unconnected'
               ? 'bg-rose-50 border-rose-200 text-rose-900'
               : 'bg-amber-50 border-amber-200 text-amber-900'
@@ -1541,34 +1481,17 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
           <div className="space-y-1 text-xs">
             <div className="font-bold flex items-center gap-1.5">
               <WifiOff className="w-4 h-4 shrink-0" />
-              <span>メール受信：{diagnostics.statusLabel}</span>
+              <span>メール受信設定の確認が必要です（{diagnostics.statusLabel}）</span>
             </div>
-            {diagnostics.issues.length > 0 && (
-              <ul className="list-disc pl-5 space-y-0.5 text-[11px] leading-relaxed">
-                {diagnostics.issues.map((issue, idx) => (
-                  <li key={idx}>{issue}</li>
-                ))}
-              </ul>
-            )}
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setIsSettingsOpen(true)}
-              className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-900 text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+              className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-900 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
             >
-              必要な環境変数・接続手順を見る
+              接続設定・手順を見る
             </button>
-            {diagnostics.resendApiKeyConfigured && (
-              <button
-                type="button"
-                onClick={() => void handleSyncFromResend()}
-                disabled={syncingResend}
-                className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
-              >
-                {syncingResend ? '確認中...' : 'Resend受信を確認'}
-              </button>
-            )}
           </div>
         </div>
       )}
@@ -1576,7 +1499,7 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
       {!diagnostics && !resendConfigured && (
         <div className="flex items-center gap-2 bg-rose-50 border border-rose-200 text-rose-900 rounded-xl px-4 py-3 text-xs font-medium">
           <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>未接続：RESEND_API_KEY が未設定のため、外部メールの送受信ができません。</span>
+          <span>メール送信設定が未完了のため、外部メールの送受信ができません。受信・転送設定から確認してください。</span>
         </div>
       )}
 
@@ -1593,57 +1516,55 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
         </div>
       )}
 
-      {/* Channel & Workflow Tabs */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2.5">
-        {(
-          [
-            {
-              id: 'all',
-              label: `すべて（一元管理 ${unifiedFeed.length}）`,
-              badge: emailUnreadCount + inquiryNewCount,
-            },
-            {
-              id: 'email',
-              label: `直接メール (${connectedAddress})`,
-              badge: emailUnreadCount,
-            },
-            {
-              id: 'inquiry',
-              label: `HPフォーム問い合わせ (${inquiries.length})`,
-              badge: inquiryNewCount,
-            },
-            {
-              id: 'outbox',
-              label: `下書き・承認・送信管理 (${outboxItems.length})`,
-              badge: awaitingApprovalCount + approvedReadyCount,
-            },
-          ] as const
-        ).map((tab) => {
-          const active = subTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setSubTab(tab.id)}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                active
-                  ? 'bg-orange-600 text-white'
-                  : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              <span>{tab.label}</span>
-              {tab.badge > 0 && (
-                <span
-                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
-                    active ? 'bg-white text-orange-700' : 'bg-rose-100 text-rose-700'
-                  }`}
-                >
-                  {tab.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
+      {/* Channel & Workflow Tabs（中立セグメントコントロール） */}
+      <div className="border-b border-slate-200 pb-3">
+        <div className="inline-flex flex-wrap items-center bg-slate-100 p-1 rounded-xl border border-slate-200 gap-1">
+          {(
+            [
+              {
+                id: 'all',
+                label: `すべて（${unifiedFeed.length}）`,
+                badge: emailUnreadCount + inquiryNewCount,
+              },
+              {
+                id: 'email',
+                label: `直接メール (${emails.length})`,
+                badge: emailUnreadCount,
+              },
+              {
+                id: 'inquiry',
+                label: `HP問い合わせ (${inquiries.length})`,
+                badge: inquiryNewCount,
+              },
+              {
+                id: 'outbox',
+                label: `下書き・承認・送信 (${outboxItems.length})`,
+                badge: awaitingApprovalCount + approvedReadyCount,
+              },
+            ] as const
+          ).map((tab) => {
+            const active = subTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSubTab(tab.id)}
+                className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                  active
+                    ? 'bg-white text-slate-900 font-bold shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <span>{tab.label}</span>
+                {tab.badge > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums bg-rose-100 text-rose-700">
+                    {tab.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* SubTab: Outbox Approval & Send Queue */}
@@ -1919,90 +1840,62 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
       ) : (
         /* SubTab: All / Direct Email / HP Form Inquiries */
         <div className="space-y-4">
-          {/* Search + Category/Status Filter Bar */}
-          <div className="bg-white border border-slate-200 rounded-xl p-3.5 space-y-3">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-              <div className="relative flex-1 max-w-md">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="差出人・件名・本文を検索..."
-                  className="w-full rounded-lg border border-slate-300 pl-8 pr-3 py-1.5 text-xs focus:outline-none focus:border-orange-500"
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer font-semibold text-slate-700">
+          {/* Search + Category/Status Filter Bar（少数時はシンプル表示） */}
+          {(unifiedFeed.length >= 5 || searchQuery.trim() !== '' || unreadOnly || categoryFilter !== 'all' || statusFilter !== 'all' || checkedEmailIds.length > 0) && (
+            <div className="bg-white border border-slate-200 rounded-xl p-3.5 space-y-3">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div className="relative flex-1 max-w-md">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
-                    type="checkbox"
-                    checked={unreadOnly}
-                    onChange={(e) => setUnreadOnly(e.target.checked)}
-                    className="rounded text-orange-600"
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="差出人・件名・本文を検索..."
+                    className="w-full rounded-lg border border-slate-300 pl-8 pr-3 py-1.5 text-xs focus:outline-none focus:border-orange-500"
                   />
-                  <span>未読・未対応のみ</span>
-                </label>
+                </div>
 
-                <div className="inline-flex items-center gap-1">
-                  <Filter className="w-3.5 h-3.5 text-slate-400" />
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer font-semibold text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={unreadOnly}
+                      onChange={(e) => setUnreadOnly(e.target.checked)}
+                      className="rounded text-orange-600"
+                    />
+                    <span>未読・未対応のみ</span>
+                  </label>
+
+                  <div className="inline-flex items-center gap-1">
+                    <Filter className="w-3.5 h-3.5 text-slate-400" />
+                    <select
+                      value={categoryFilter}
+                      onChange={(e) => setCategoryFilter(e.target.value as any)}
+                      className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold bg-white"
+                    >
+                      <option value="all">すべてのカテゴリ</option>
+                      {CATEGORY_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label} ({categoryCounts[opt.value] || 0})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
                   <select
-                    value={categoryFilter}
-                    onChange={(e) => setCategoryFilter(e.target.value as any)}
+                    value={statusFilter}
+                    onChange={(e) => setStatusFilter(e.target.value as any)}
                     className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold bg-white"
                   >
-                    <option value="all">すべてのカテゴリ</option>
-                    {CATEGORY_OPTIONS.map((opt) => (
+                    <option value="all">すべての状態</option>
+                    {STATUS_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
                         {opt.label}
                       </option>
                     ))}
                   </select>
                 </div>
-
-                <select
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value as any)}
-                  className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold bg-white"
-                >
-                  <option value="all">すべての状態</option>
-                  {STATUS_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
               </div>
-            </div>
-
-            {/* Quick Category Pills (Unified Inquiry & Email Categories) */}
-            <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 text-[11px]">
-              <span className="text-slate-500 font-semibold mr-1">カテゴリ:</span>
-              <button
-                type="button"
-                onClick={() => setCategoryFilter('all')}
-                className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer tabular-nums ${
-                  categoryFilter === 'all' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                すべて ({categoryCounts.all || 0})
-              </button>
-              {CATEGORY_OPTIONS.map((opt) => {
-                const active = categoryFilter === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setCategoryFilter(opt.value)}
-                    className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer tabular-nums ${
-                      active ? 'bg-orange-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                    }`}
-                  >
-                    {opt.label} ({categoryCounts[opt.value] || 0})
-                  </button>
-                );
-              })}
-            </div>
 
             {/* Batch Triage Action Bar for Checked Direct Emails */}
             {checkedEmailIds.length > 0 && (
@@ -2064,10 +1957,11 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
                   >
                     削除
                   </button>
-                </div>
               </div>
+            </div>
             )}
-          </div>
+            </div>
+          )}
 
           {/* Master-Detail Workspace */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -2100,8 +1994,10 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
               )}
 
               <div className="divide-y divide-slate-100 max-h-[720px] overflow-y-auto">
-                {loading ? (
-                  <div className="p-10 text-center text-xs text-slate-400">読み込み中...</div>
+                {loading && filteredFeed.length === 0 ? (
+                  <div className="p-4">
+                    <ListSkeleton rows={4} compact />
+                  </div>
                 ) : filteredFeed.length === 0 ? (
                   <div className="p-10 text-center space-y-2">
                     <Inbox className="w-7 h-7 text-slate-300 mx-auto" />
@@ -2790,9 +2686,9 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
                 <h2 className="text-sm font-bold text-slate-900">
-                  メール接続設定・環境変数ガイド・受信拒否リスト（{connectedAddress} 専用）
+                  受信・転送・受信拒否設定（{connectedAddress}）
                 </h2>
-                <p className="text-[11px] text-slate-500">MST側受信箱・ブロックリストとは完全に独立して管理されます</p>
+                <p className="text-[11px] text-slate-500">アシスタ大垣専用のメール設定・控え転送・受信拒否リストを管理します</p>
               </div>
               <button
                 type="button"
@@ -2801,6 +2697,55 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
               >
                 <X className="w-4 h-4" />
               </button>
+            </div>
+
+            {/* Gmail控え自動転送（設定モーダル内へ格納） */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-2 cursor-pointer select-none font-bold text-slate-900">
+                  <input
+                    type="checkbox"
+                    checked={backupEnabled}
+                    onChange={(e) => setBackupEnabled(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-slate-300 accent-orange-600 cursor-pointer"
+                  />
+                  <span>Gmail控え自動転送（アシスタ分）</span>
+                </label>
+                {isBackupDirty && (
+                  <span className="text-[11px] font-bold text-amber-700">未保存の変更があります</span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="email"
+                  value={backupAddress}
+                  onChange={(e) => setBackupAddress(e.target.value)}
+                  placeholder="asistaogaki@gmail.com"
+                  maxLength={254}
+                  disabled={!backupEnabled}
+                  className="flex-1 min-w-[200px] px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 disabled:opacity-50"
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleTestBackupForward()}
+                  disabled={testingBackup || !resendConfigured}
+                  className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {testingBackup ? '送信中...' : 'テスト送信'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleSaveBackupSettings()}
+                  disabled={savingBackup}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{savingBackup ? '保存中...' : '控え設定を保存'}</span>
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                送信元「アシスタ大垣 &lt;{connectedAddress}&gt;」・件名「【アシスタ控え】＋元件名」で指定のGmailへ控えを送信します。
+              </p>
             </div>
 
             {diagnostics && (

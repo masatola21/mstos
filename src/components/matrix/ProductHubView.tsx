@@ -318,23 +318,23 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
       {/* Top Banner / Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-2">
         <div>
-          <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">新規商品企画メモ（簡易企画・価格試算）</h1>
+          <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">商品企画メモ</h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            商品名・想定価格・目標売上メモを書き留める企画ノートです。商品の正マスタは「会社・商品台帳」に統一しています。
+            商品名・想定価格・目標売上メモを書き留める企画ノートです。商品の正マスタは「会社・商品台帳」で管理します。
           </p>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={() => setIsWizardOpen(true)}
-            className="px-3 py-1.5 rounded-md bg-purple-600 hover:bg-purple-700 text-white font-medium text-xs flex items-center gap-1.5 transition-all cursor-pointer"
+            className="px-3 py-1.5 rounded-md bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
           >
-            <Sparkles className="w-3.5 h-3.5" />
+            <Sparkles className="w-3.5 h-3.5 text-purple-600" />
             <span>AIと企画メモ作成</span>
           </button>
           <button
             onClick={() => setIsNewProductModalOpen(true)}
-            className="px-3 py-1.5 rounded-md bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="px-3 py-1.5 rounded-md bg-purple-600 hover:bg-purple-700 text-white font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>企画メモを追加</span>

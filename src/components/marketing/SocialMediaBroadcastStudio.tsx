@@ -58,7 +58,6 @@ import {
 } from '../../utils/articleSnsLink';
 import {
   SNS_ACCOUNTS_UPDATED_EVENT,
-  buildArticleDraftFromSnsAccount,
   buildSnsPostDraftContextFromAccount,
   fetchSnsAccountsRegistry,
   loadLocalSnsAccounts,
@@ -74,7 +73,6 @@ import {
   syncOfficialLinksWithSnsAccounts,
   syncSnsAccountsWithOfficialLinks,
 } from '../../utils/snsHubSync';
-import { SnsAccountsStatusPanel } from './SnsAccountsStatusPanel';
 
 export interface SocialPlatformConfig {
   id: 'threads' | 'facebook' | 'linkedin' | 'instagram' | 'x' | 'youtube';
@@ -1514,13 +1512,6 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
     onNavigateTab?.('acquisition', { subTab: 'media' });
   };
 
-  const handleSaveSnsAccounts = async (updated: SnsAccountProfile[]) => {
-    setSnsAccounts(updated);
-    const res = await saveSnsAccountsAndSyncLinks(updated, officialHubLinks);
-    setOfficialHubLinks(res.links);
-    return { ok: res.ok, error: res.error };
-  };
-
   const handleUseAccountForSnsPost = (account: SnsAccountProfile, selectedPost?: SnsRecentPostItem) => {
     const ctx = buildSnsPostDraftContextFromAccount(account, selectedPost);
     type StudioPlatform = 'facebook' | 'instagram' | 'linkedin' | 'threads' | 'x' | 'youtube';
@@ -1550,15 +1541,6 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
         ? `「${account.label}」の直近投稿「${selectedPost.title.slice(0, 28)}」を材料にして投稿案を作成中…`
         : `「${account.label}」の登録情報・最新投稿を材料にして投稿案を作成中…`,
     });
-  };
-
-  const handleUseAccountForHpArticle = (account: SnsAccountProfile, selectedPost?: SnsRecentPostItem) => {
-    const draft = buildArticleDraftFromSnsAccount(account, selectedPost);
-    if (onCreateHpArticleFromSns) {
-      onCreateHpArticleFromSns(draft);
-      return;
-    }
-    onNavigateTab?.('acquisition', { subTab: 'media' });
   };
 
   useEffect(() => {
@@ -1749,12 +1731,12 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
             }}
             className={`flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
               studioMode === 'content_creation'
-                ? 'bg-purple-600 text-white shadow-xs'
+                ? 'bg-white text-slate-900 shadow-2xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             <Sparkles className="h-3.5 w-3.5" />
-            <span>SNS投稿・動画作成（AI × ナレッジ・HP）</span>
+            <span>SNS投稿・動画作成</span>
           </button>
 
           <button
@@ -1767,7 +1749,7 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
             }}
             className={`flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
               studioMode === 'dm_templates'
-                ? 'bg-purple-600 text-white shadow-xs'
+                ? 'bg-white text-slate-900 shadow-2xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -1824,48 +1806,77 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
       {/* ── モード1: SNS投稿・動画作成（AI × ナレッジ・HP × 手動編集） ── */}
       {studioMode === 'content_creation' && (
         <div className="space-y-4">
-          {/* 登録済みSNSアカウントの現在状況・URL・材料ハブ */}
-          <SnsAccountsStatusPanel
-            accounts={snsAccounts}
-            assets={assetRecords}
-            onSaveAccounts={handleSaveSnsAccounts}
-            onUseForSnsPost={handleUseAccountForSnsPost}
-            onUseForHpArticle={handleUseAccountForHpArticle}
-            variant="studio"
-          />
+          {/* 登録済みSNSアカウントからのクイック取り込み（詳細一覧は集客導線へ集約） */}
+          {(() => {
+            const activeSns = snsAccounts.filter(
+              (a) => a.url?.trim() || a.latestPostTitle?.trim() || a.recentInsightsMemo?.trim(),
+            );
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-xs">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-semibold text-slate-600 mr-1">登録SNSからネタを取り込む:</span>
+                  {activeSns.length > 0 ? (
+                    activeSns.map((acc) => (
+                      <button
+                        key={acc.id}
+                        type="button"
+                        onClick={() => handleUseAccountForSnsPost(acc)}
+                        className="rounded-lg border border-slate-200 bg-white hover:bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition cursor-pointer"
+                      >
+                        {acc.label}
+                      </button>
+                    ))
+                  ) : (
+                    <span className="text-[11px] text-slate-400">未登録</span>
+                  )}
+                </div>
+                {onNavigateTab && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('ai_acquisition', { acquisitionTab: 'funnel' })}
+                    className="text-[11px] font-semibold text-purple-700 hover:underline cursor-pointer shrink-0"
+                  >
+                    SNS一覧を管理 →
+                  </button>
+                )}
+              </div>
+            );
+          })()}
 
           {/* 作成タイプの切り替えバー（SNSテキスト投稿 vs 動画構成・アイデア） */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-2xs">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-bold text-slate-600 mr-1">作成するもの:</span>
-              <button
-                type="button"
-                onClick={() => setCreationKind('sns')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                  creationKind === 'sns'
-                    ? 'bg-purple-600 text-white shadow-2xs'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                <FileText className="h-3.5 w-3.5" />
-                <span>SNSテキスト投稿</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCreationKind('video')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                  creationKind === 'video'
-                    ? 'bg-purple-600 text-white shadow-2xs'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                <Film className="h-3.5 w-3.5" />
-                <span>動画の構成案・台本・アイデア</span>
-              </button>
+              <div className="inline-flex items-center gap-1 rounded-xl bg-slate-100 p-1 border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setCreationKind('sns')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                    creationKind === 'sns'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  <span>SNSテキスト投稿</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCreationKind('video')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                    creationKind === 'video'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Film className="h-3.5 w-3.5" />
+                  <span>動画の構成案・台本・アイデア</span>
+                </button>
+              </div>
             </div>
             <span className="text-[11px] text-slate-500">
               {creationKind === 'video'
-                ? '戦略やナレッジ・HPをもとに、ショート動画・YouTube・企画アイデア5本まで作成できます'
+                ? '戦略やナレッジ・HPをもとに、ショート動画・YouTube・企画アイデアを作成できます'
                 : '同じ情報からSNS各媒体向けの投稿文を作成できます'}
             </span>
           </div>
@@ -2227,7 +2238,7 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
                           onClick={() => setFreeformType(item.key as any)}
                           className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
                             freeformType === item.key
-                              ? 'bg-purple-600 text-white'
+                              ? 'border border-purple-300 bg-purple-50 text-purple-900'
                               : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                           }`}
                         >
@@ -2501,19 +2512,19 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
                   </div>
 
                   {/* ⚡ 1分縦型動画ルーティン一括作成 */}
-                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 space-y-2">
-                    <div className="text-[11px] font-bold text-emerald-900 flex items-center gap-1.5">
-                      <Zap className="h-3.5 w-3.5 text-emerald-600" />
+                  <div className="rounded-xl border border-purple-200 bg-purple-50/50 p-3 space-y-2">
+                    <div className="text-[11px] font-bold text-purple-900 flex items-center gap-1.5">
+                      <Zap className="h-3.5 w-3.5 text-purple-600" />
                       <span>2〜3日に1本の1分縦型動画ルーティン（おすすめ）</span>
                     </div>
-                    <p className="text-[11px] text-emerald-800 leading-relaxed">
+                    <p className="text-[11px] text-slate-600 leading-relaxed">
                       テーマ未入力のままでも戦略と社内ナレッジから「動画生成AI用の一発プロンプト」「60秒台本」「連動SNS投稿」「次回ネタ5本」を一括作成します。
                     </p>
                     <button
                       type="button"
                       disabled={aiGenerating}
                       onClick={() => void handleRunVerticalShortRoutine()}
-                      className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 px-4 text-xs shadow-xs disabled:opacity-50 transition cursor-pointer"
+                      className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold py-2.5 px-4 text-xs shadow-xs disabled:opacity-50 transition cursor-pointer"
                     >
                       {aiGenerating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Zap className="h-4 w-4" />}
                       <span>{aiGenerating ? '一括作成中…' : '⚡ 1分縦型ルーティン（AI動画台本＋連動SNS投稿）を一括作成'}</span>
@@ -2524,7 +2535,7 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
                     type="button"
                     disabled={aiGenerating || selectedVideoFormats.length === 0}
                     onClick={() => void handleGenerateVideoDrafts()}
-                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold py-2.5 px-4 text-xs shadow-xs disabled:opacity-50 transition cursor-pointer"
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 font-bold py-2.5 px-4 text-xs shadow-2xs disabled:opacity-50 transition cursor-pointer"
                   >
                     {aiGenerating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Lightbulb className="h-4 w-4" />}
                     <span>{aiGenerating ? 'AIが動画構成・アイデアを作成中…' : '🎬 選んだ形式だけで個別に構成・アイデアを作成'}</span>
@@ -2537,7 +2548,7 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
             {creationKind === 'sns' ? (
               <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1 border border-slate-200">
                     {PLATFORMS.map((p) => {
                       const isActive = previewTab === p.id;
                       const hasText = Boolean(candidates[p.id]?.text?.trim());
@@ -2546,14 +2557,14 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
                           key={p.id}
                           type="button"
                           onClick={() => setPreviewTab(p.id)}
-                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                          className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
                             isActive
-                              ? 'bg-purple-600 text-white shadow-2xs'
-                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                              ? 'bg-white text-slate-900 shadow-2xs'
+                              : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
                           <span>{p.name}</span>
-                          {hasText && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />}
+                          {hasText && <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />}
                         </button>
                       );
                     })}
@@ -2658,7 +2669,7 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
                       type="button"
                       disabled={aiRefining || !activeDraft.text.trim() || !refineInstruction.trim()}
                       onClick={() => void handleAiRefineCurrent()}
-                      className="shrink-0 rounded-lg bg-purple-600 hover:bg-purple-700 px-3 py-1.5 text-xs font-bold text-white transition cursor-pointer disabled:opacity-40"
+                      className="shrink-0 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 transition cursor-pointer disabled:opacity-40"
                     >
                       {aiRefining ? '修正中…' : 'AIで書き直す'}
                     </button>
@@ -2682,7 +2693,7 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
                       type="button"
                       disabled={!activeDraft.text.trim() || savingId === previewTab}
                       onClick={() => void handleSaveToLibrary(previewTab)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50 hover:bg-purple-100 px-3.5 py-2 text-xs font-bold text-purple-800 transition cursor-pointer disabled:opacity-40"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700 transition cursor-pointer disabled:opacity-40"
                     >
                       <Bookmark className="h-3.5 w-3.5" />
                       <span>{savingId === previewTab ? '保存中…' : '保管庫に保存'}</span>
@@ -2694,7 +2705,7 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
                       type="button"
                       disabled={!activeDraft.text.trim()}
                       onClick={handleSendSnsToHpArticle}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 px-3.5 py-2 text-xs font-bold text-emerald-800 transition cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700 transition cursor-pointer disabled:opacity-40 whitespace-nowrap"
                       title="このSNS投稿の要点を核にして、自社メディアのボリューム記事を作成します"
                     >
                       <Globe className="h-3.5 w-3.5" />
@@ -2706,7 +2717,7 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
                       type="button"
                       disabled={!activeDraft.text.trim()}
                       onClick={handleOpenPlatformIntent}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 px-4 py-2 text-xs font-bold text-white shadow-xs transition cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-bold text-slate-800 shadow-2xs transition cursor-pointer disabled:opacity-40 whitespace-nowrap"
                     >
                       <ExternalLink className="h-3.5 w-3.5" />
                       <span>
@@ -2723,7 +2734,7 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
             ) : (
               <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1 border border-slate-200">
                     {VIDEO_FORMATS.map((fmt) => {
                       const isActive = videoPreviewTab === fmt.id;
                       const hasContent = Boolean(videoDrafts[fmt.id]?.scriptBody?.trim() || videoDrafts[fmt.id]?.titleHook?.trim());
@@ -2732,14 +2743,14 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
                           key={fmt.id}
                           type="button"
                           onClick={() => setVideoPreviewTab(fmt.id)}
-                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                          className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
                             isActive
-                              ? 'bg-purple-600 text-white shadow-2xs'
-                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                              ? 'bg-white text-slate-900 shadow-2xs'
+                              : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
                           <span>{fmt.name}</span>
-                          {hasContent && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />}
+                          {hasContent && <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />}
                         </button>
                       );
                     })}
@@ -2792,7 +2803,7 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
                             setTimeout(() => setCopiedKey(null), 2000);
                           }}
                           disabled={!activeVideoDraft.aiVideoPrompt?.trim()}
-                          className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 text-[11px] font-bold transition cursor-pointer disabled:opacity-40"
+                          className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white hover:bg-indigo-50 text-indigo-800 px-3 py-1.5 text-[11px] font-bold transition cursor-pointer disabled:opacity-40"
                         >
                           {copiedKey === `ai_video_prompt_${videoPreviewTab}` ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
                           <span>{copiedKey === `ai_video_prompt_${videoPreviewTab}` ? 'コピー済み' : 'AIプロンプトをコピー'}</span>
@@ -2841,7 +2852,7 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
                                 type="button"
                                 disabled={aiGenerating}
                                 onClick={() => void handleRunVerticalShortRoutine(idea)}
-                                className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer disabled:opacity-40"
+                                className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer disabled:opacity-40"
                               >
                                 <Zap className="h-3 w-3" />
                                 <span>このネタで1分動画＋SNS作成</span>
@@ -3012,7 +3023,7 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
                         !videoRefineInstruction.trim()
                       }
                       onClick={() => void handleAiRefineVideo()}
-                      className="shrink-0 rounded-lg bg-purple-600 hover:bg-purple-700 px-3 py-1.5 text-xs font-bold text-white transition cursor-pointer disabled:opacity-40"
+                      className="shrink-0 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 transition cursor-pointer disabled:opacity-40"
                     >
                       {aiRefining ? '修正中…' : 'AIで書き直す'}
                     </button>
@@ -3043,7 +3054,7 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
                         savingVideoFormat === videoPreviewTab
                       }
                       onClick={() => void handleSaveVideoToLibrary()}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50 hover:bg-purple-100 px-3 py-2 text-xs font-bold text-purple-800 transition cursor-pointer disabled:opacity-40"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 transition cursor-pointer disabled:opacity-40"
                     >
                       <Bookmark className="h-3.5 w-3.5" />
                       <span>{savingVideoFormat === videoPreviewTab ? '保存中…' : '保管庫に保存'}</span>
@@ -3060,7 +3071,7 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
                           !activeVideoDraft.videoUrl?.trim())
                       }
                       onClick={() => handleSendVideoToHpArticle()}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 px-3.5 py-2 text-xs font-bold text-emerald-800 transition cursor-pointer disabled:opacity-40"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700 transition cursor-pointer disabled:opacity-40"
                     >
                       <Globe className="h-3.5 w-3.5" />
                       <span>この動画でHP記事を作成 →</span>
@@ -3075,7 +3086,7 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
                           !activeVideoDraft.videoUrl?.trim())
                       }
                       onClick={handleCreateSnsFromActiveVideo}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 px-4 py-2 text-xs font-bold text-white shadow-xs transition cursor-pointer disabled:opacity-40"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-bold text-slate-800 shadow-2xs transition cursor-pointer disabled:opacity-40"
                     >
                       <Sparkles className="h-3.5 w-3.5" />
                       <span>{Object.keys(candidates).length > 0 ? '連動SNS投稿を再作成' : '連動SNS投稿を作成'}</span>

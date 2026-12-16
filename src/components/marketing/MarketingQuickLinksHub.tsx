@@ -59,6 +59,7 @@ import {
   syncSnsAccountsWithOfficialLinks,
 } from '../../utils/snsHubSync';
 import { SnsAccountsStatusPanel } from './SnsAccountsStatusPanel';
+import { HelpTip } from '../common/HelpTip';
 
 export interface MediumPreset {
   id: string;
@@ -650,10 +651,11 @@ export const MarketingQuickLinksHub: React.FC<{
     return original.url !== item.url || original.title !== item.title;
   };
 
+  const nonSnsOfficialLinks = useMemo(() => links.filter((l) => !isSnsHubLink(l)), [links]);
+
   const matrixDestinationLinks = useMemo(() => {
-    const nonSns = links.filter((l) => !isSnsHubLink(l));
-    return nonSns.length > 0 ? nonSns : links;
-  }, [links]);
+    return nonSnsOfficialLinks.length > 0 ? nonSnsOfficialLinks : links;
+  }, [nonSnsOfficialLinks, links]);
 
   const activeMatrixLink =
     matrixDestinationLinks.find((l) => l.id === selectedMatrixLinkId) || matrixDestinationLinks[0];
@@ -662,8 +664,8 @@ export const MarketingQuickLinksHub: React.FC<{
     <div className="space-y-6">
       {/* 案内トースト / フィードバックバナー */}
       {feedbackMessage && (
-        <div className="flex items-center gap-2.5 rounded-xl border border-emerald-500/40 bg-emerald-950/60 p-3.5 text-sm text-emerald-200 shadow-lg animate-in fade-in duration-200">
-          <CheckCircle2 className="h-5 w-5 text-emerald-400 shrink-0" />
+        <div className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-sm text-emerald-900 shadow-xs animate-in fade-in duration-200">
+          <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
           <span className="font-medium">{feedbackMessage}</span>
         </div>
       )}
@@ -671,20 +673,20 @@ export const MarketingQuickLinksHub: React.FC<{
       {/* ── 1. 自社公式リンク一覧（URLハブ） ── */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
+          <div className="flex items-center gap-2">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <Link2 className="h-5 w-5 text-purple-700" />
               自社公式リンク一覧（URLハブ）
             </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
-              診断フォーム・個別相談・LINE・予約カレンダー・HPなどのマスターURLです。編集すると、下の媒体別リンクも自動連動します。
-            </p>
+            <HelpTip title="公式リンク一覧について">
+              診断フォーム・個別相談・LINE・予約カレンダー・HPなどのマスターURLです。編集すると、下の媒体別追跡リンクにも自動連動します。SNSアカウントのURLは下の「発信中のSNSアカウント」で一元管理しています。
+            </HelpTip>
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={handleOpenCreate}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-purple-700 hover:bg-purple-800 px-3 py-1.5 text-xs font-semibold text-white transition shadow-xs"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-purple-700 hover:bg-purple-800 px-3 py-1.5 text-xs font-semibold text-white transition shadow-xs cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" />
               新規リンク追加
@@ -692,7 +694,7 @@ export const MarketingQuickLinksHub: React.FC<{
             <button
               type="button"
               onClick={handleResetAllToDefaults}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-2.5 py-1.5 text-xs text-slate-600 hover:text-slate-900 transition shadow-xs"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-2.5 py-1.5 text-xs text-slate-600 hover:text-slate-900 transition shadow-xs cursor-pointer"
               title="初期設定に戻す"
             >
               <RotateCcw className="h-3.5 w-3.5" />
@@ -702,7 +704,7 @@ export const MarketingQuickLinksHub: React.FC<{
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-          {links.map((item) => {
+          {nonSnsOfficialLinks.map((item) => {
             const Icon = (item.iconName && ICON_MAP[item.iconName as IconKey]) || Link2;
             const isCopied = copiedKey === item.id;
             const modified = isCustomized(item);
@@ -773,10 +775,10 @@ export const MarketingQuickLinksHub: React.FC<{
                   <button
                     type="button"
                     onClick={() => copyToClipboard(item.url, item.id)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
                       isCopied
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-purple-700 hover:bg-purple-800 text-white shadow-xs'
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                        : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
                     }`}
                   >
                     {isCopied ? (
@@ -848,7 +850,7 @@ export const MarketingQuickLinksHub: React.FC<{
         {/* 【ステップ 1】リンクを作るページを選ぶ */}
         <div className="space-y-2">
           <div className="flex items-center gap-2">
-            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-purple-700 text-[11px] font-bold text-white shadow-2xs">
+            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-slate-200 text-[11px] font-bold text-slate-800">
               1
             </span>
             <span className="text-xs font-bold text-slate-800">リンクを作るページを選ぶ:</span>
@@ -861,10 +863,10 @@ export const MarketingQuickLinksHub: React.FC<{
                   key={link.id}
                   type="button"
                   onClick={() => setSelectedMatrixLinkId(link.id)}
-                  className={`px-3 py-2 rounded-xl text-xs transition flex items-center gap-1.5 cursor-pointer ${
+                  className={`px-3 py-2 rounded-xl text-xs border transition flex items-center gap-1.5 cursor-pointer ${
                     isSelected
-                      ? 'bg-purple-700 text-white font-bold shadow-xs ring-2 ring-purple-600/30'
-                      : 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-200'
+                      ? 'border-purple-400 bg-purple-50 text-purple-900 font-bold'
+                      : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
                   }`}
                 >
                   <span className="truncate max-w-[220px]">{link.title}</span>
@@ -878,13 +880,13 @@ export const MarketingQuickLinksHub: React.FC<{
         <div className="space-y-3 pt-1">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-purple-700 text-[11px] font-bold text-white shadow-2xs">
+              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-slate-200 text-[11px] font-bold text-slate-800">
                 2
               </span>
               <span className="text-xs font-bold text-slate-800">媒体カードの「コピー」を押す:</span>
             </div>
             <span className="text-[11px] text-slate-500">
-              発行対象: <strong className="text-purple-700">{activeMatrixLink?.title}</strong>
+              発行対象: <strong className="text-slate-900">{activeMatrixLink?.title}</strong>
             </span>
           </div>
 
@@ -931,10 +933,10 @@ export const MarketingQuickLinksHub: React.FC<{
                       <button
                         type="button"
                         onClick={() => copyToClipboard(utmUrl, `preset_${preset.id}`)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
                           isCopied
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-purple-700 hover:bg-purple-800 text-white shadow-xs'
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                            : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
                         }`}
                       >
                         {isCopied ? (
@@ -982,7 +984,7 @@ export const MarketingQuickLinksHub: React.FC<{
                 className="inline-flex items-center gap-1.5 text-xs text-slate-700 hover:text-purple-700 transition font-medium cursor-pointer"
               >
                 <Tag className="h-3.5 w-3.5 text-slate-500" />
-                <span>企画タグ（utm_campaign）を設定する（任意）</span>
+                <span>企画タグを設定する（任意）</span>
                 {campaignName.trim() && (
                   <span className="ml-1 text-[10px] font-mono bg-purple-100 text-purple-800 border border-purple-200 px-1.5 py-0.5 rounded">
                     適用中: {campaignName.trim()}
@@ -1053,17 +1055,17 @@ export const MarketingQuickLinksHub: React.FC<{
                     <button
                       type="button"
                       onClick={handleOpenCreateMedia}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-purple-700 hover:bg-purple-800 text-white text-xs font-semibold transition shadow-xs cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition shadow-2xs cursor-pointer"
                     >
                       <Plus className="h-3.5 w-3.5" /> 新規媒体を追加
                     </button>
                     <button
                       type="button"
                       onClick={() => handleCopyAllMatrixUrls(activeMatrixLink)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shadow-xs cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition shadow-2xs cursor-pointer"
                       title="全媒体のURLを改行区切りでまとめてコピー"
                     >
-                      {copiedKey === 'matrix_all' ? <Check className="h-3.5 w-3.5" /> : <FileSpreadsheet className="h-3.5 w-3.5" />}
+                      {copiedKey === 'matrix_all' ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <FileSpreadsheet className="h-3.5 w-3.5" />}
                       <span>全媒体まとめてコピー</span>
                     </button>
                     <button

@@ -252,28 +252,28 @@ export const UnifiedNavbar: React.FC<UnifiedNavbarProps> = ({
             ];
             const activeGroup = groups.find((group) => group.items.includes(currentTab)) || groups[0];
             const labelFor = (tab: UnifiedNavTab) => {
-              if (tab === 'inbox_hub') return '📥 統合受信トレイ';
-              if (tab === 'communication_send') return '📤 メール・LINE送信管理';
-              if (tab === 'ai_knowledge') return '📚 社内ナレッジ保管庫（AI参照情報）';
-              if (tab === 'mst_dashboard') return '営業Dashboard';
-              if (tab === 'inflow_dashboard') return '営業Dashboard';
-              if (tab === 'unified_calendar') return '予定カレンダー（Google同期・全社日程）';
+              if (tab === 'inbox_hub') return '受信箱';
+              if (tab === 'communication_send') return '送信管理・履歴';
+              if (tab === 'ai_knowledge') return '社内ナレッジ';
+              if (tab === 'mst_dashboard') return 'ダッシュボード';
+              if (tab === 'inflow_dashboard') return 'ダッシュボード';
+              if (tab === 'unified_calendar') return 'カレンダー';
               if (tab === 'deal_invitations') return '商談予約案内';
               if (tab === 'customer_meeting_invitations') return '顧客面談案内';
-              if (tab === 'ai_acquisition') return '集客戦略・SNS・メディア';
-              if (tab === 'prospects') return '見込み企業（AI検索）';
-              if (tab === 'contacts') return '見込み企業・友だちリスト';
+              if (tab === 'ai_acquisition') return '集客戦略・SNS';
+              if (tab === 'prospects') return '見込み企業・友だち';
+              if (tab === 'contacts') return '見込み企業・友だち';
               if (tab === 'marketing_automation') return 'LINE・メール自動配信';
-              if (tab === 'leads') return '商談パイプライン';
-              if (tab === 'deals') return '商談一覧';
-              if (tab === 'mst_diagnoses') return 'フォーム作成・配布資料';
-              if (tab === 'document_templates') return '重要書類・見積・契約';
-              if (tab === 'materials_hub') return '📁 資料・成果物ハブ';
+              if (tab === 'leads') return '反響リード';
+              if (tab === 'deals') return '商談';
+              if (tab === 'mst_diagnoses') return 'フォーム・診断資料';
+              if (tab === 'document_templates') return '見積・契約・書類';
+              if (tab === 'materials_hub') return '資料・成果物ハブ';
               if (tab === 'customers') return '契約顧客台帳';
-              if (tab === 'customer_operations') return '契約・請求・顧問支援';
-              if (tab === 'products') return '商品台帳';
+              if (tab === 'customer_operations') return '契約・請求・支援';
+              if (tab === 'products') return '会社・商品台帳';
               if (tab === 'companies') return '会社・商品台帳';
-              if (tab === 'custom_lists') return '配信対象セグメント';
+              if (tab === 'custom_lists') return '配信セグメント';
               return TABLE_CONFIGS[tab as TableKey]?.label || String(tab);
             };
             const isSendCenterActive =
@@ -293,7 +293,7 @@ export const UnifiedNavbar: React.FC<UnifiedNavbarProps> = ({
                       : 'bg-teal-950/60 text-teal-200 border-teal-700/60 hover:bg-teal-900/70 hover:text-white'
                   }`}
                 >
-                  📤 メール・LINE送信管理（全工程）
+                  送信管理・履歴
                 </button>
               </div>
               {!isSendCenterActive && (
@@ -307,9 +307,9 @@ export const UnifiedNavbar: React.FC<UnifiedNavbarProps> = ({
           {/* AIプロダクト設計: AIとの共創を中心に、設計済みプロダクトも管理 */}
           {activeSection === 'matrix' && (
             <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto pb-1">
-              <button onClick={() => onTabChange('product_hub')} aria-current={currentTab === 'product_hub' ? 'page' : undefined} className={`px-3 py-1.5 rounded-lg whitespace-nowrap transition-colors flex items-center gap-1.5 ${currentTab === 'product_hub' ? 'bg-cyan-600 text-white font-semibold shadow-sm' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'}`}><Package className="w-3.5 h-3.5 text-cyan-400" /><span>新規商品企画メモ</span></button>
+              <button onClick={() => onTabChange('product_hub')} aria-current={currentTab === 'product_hub' ? 'page' : undefined} className={`px-3 py-1.5 rounded-lg whitespace-nowrap transition-colors flex items-center gap-1.5 ${currentTab === 'product_hub' ? 'bg-cyan-600 text-white font-semibold shadow-sm' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'}`}><Package className="w-3.5 h-3.5 text-cyan-400" /><span>商品企画メモ</span></button>
               <button onClick={() => onTabChange('ai_tasks')} aria-current={currentTab === 'ai_tasks' || currentTab === 'ai_projects' || currentTab === 'ai_approvals' ? 'page' : undefined} className={`px-3 py-1.5 rounded-lg whitespace-nowrap transition-colors inline-flex items-center gap-1.5 ${currentTab === 'ai_tasks' || currentTab === 'ai_projects' || currentTab === 'ai_approvals' ? 'bg-cyan-600 text-white font-semibold shadow-sm' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'}`}>
-                <ListTodo className="w-3.5 h-3.5" /><span>全社タスク・承認</span>
+                <ListTodo className="w-3.5 h-3.5" /><span>タスク</span>
                 {pendingApprovalsCount > 0 && <span className="rounded bg-amber-500 px-1 text-[10px] font-bold text-slate-950">{pendingApprovalsCount}</span>}
               </button>
             </div>
@@ -326,12 +326,8 @@ export const UnifiedNavbar: React.FC<UnifiedNavbarProps> = ({
                     : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
                 }`}
               >
-                💬 指示・チャット対話
+                AIに相談
               </button>
-
-
-
-
 
               <button
                 onClick={() => onTabChange('ai_knowledge')}
@@ -341,7 +337,7 @@ export const UnifiedNavbar: React.FC<UnifiedNavbarProps> = ({
                     : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
                 }`}
               >
-                📚 社内ナレッジ（AI参照）
+                社内ナレッジ
               </button>
 
               <button
@@ -349,7 +345,7 @@ export const UnifiedNavbar: React.FC<UnifiedNavbarProps> = ({
                 className={`px-3 py-1.5 rounded-lg whitespace-nowrap transition-colors flex items-center gap-1.5 ${currentTab === 'automations' ? 'bg-purple-600 text-white font-semibold shadow-sm' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'}`}
               >
                 <Zap className="w-3.5 h-3.5 text-amber-400" />
-                <span>AI自動化・承認ルール</span>
+                <span>自動化ルール</span>
               </button>
 
             </div>
