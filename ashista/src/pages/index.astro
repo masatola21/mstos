@@ -326,8 +326,43 @@ const latestPosts = await getLatestPosts(3);
     </div>
   </section>
 
-  <!-- 6. 最新ブログ記事3件 -->
-  <section class="py-14 sm:py-20 bg-white">
+  <!-- 6. フミばあちゃんYouTube導線（お役立ち情報の上に配置） -->
+  <section class="py-10 sm:py-12 bg-white border-t border-warm-200">
+    <div class="max-w-4xl mx-auto px-4">
+      <a
+        href={SITE.sns.youtube}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="group block bg-warm-50 rounded-3xl border border-warm-200 p-4 sm:p-6 shadow-sm hover:shadow-md transition-all"
+      >
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-5 items-center">
+          <div class="sm:col-span-5">
+            <img
+              src="/images/legacy/hp-banner-fumi-v6.png"
+              alt="フミばあちゃんYouTubeチャンネル"
+              class="w-full rounded-2xl object-cover"
+              loading="lazy"
+            />
+          </div>
+          <div class="sm:col-span-7 space-y-2">
+            <span class="text-xs font-bold text-red-600">YouTube公式チャンネル</span>
+            <h2 class="text-lg sm:text-xl font-extrabold text-warm-900 group-hover:text-ashista-700 transition-colors">
+              老後のお金と暮らしの話を、YouTubeで配信しています
+            </h2>
+            <p class="text-sm text-warm-700">
+              「フミばあちゃん」シリーズで、生前整理や介護保険外サービスの活用法などを分かりやすくお届けしています。
+            </p>
+            <span class="inline-block text-sm font-bold text-ashista-700 group-hover:underline">
+              YouTubeチャンネルを見る ↗
+            </span>
+          </div>
+        </div>
+      </a>
+    </div>
+  </section>
+
+  <!-- 7. 最新ブログ記事3件 -->
+  <section class="py-14 sm:py-20 bg-warm-100 border-t border-warm-200">
     <div class="max-w-6xl mx-auto px-4">
       <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
         <div>
@@ -345,7 +380,7 @@ const latestPosts = await getLatestPosts(3);
         {latestPosts.map((post) => (
           <a
             href={`/blog/${post.slug}/`}
-            class="group flex flex-col bg-warm-50 rounded-3xl border border-warm-200 overflow-hidden shadow-sm hover:shadow-md transition-all"
+            class="group flex flex-col bg-white rounded-3xl border border-warm-200 overflow-hidden shadow-sm hover:shadow-md transition-all"
           >
             <div class="h-48 overflow-hidden bg-warm-200">
               <img
@@ -376,41 +411,6 @@ const latestPosts = await getLatestPosts(3);
           </a>
         ))}
       </div>
-    </div>
-  </section>
-
-  <!-- 7. フミばあちゃんYouTube導線（1か所・控えめな配置） -->
-  <section class="py-10 bg-warm-100 border-t border-warm-200">
-    <div class="max-w-4xl mx-auto px-4">
-      <a
-        href={SITE.sns.youtube}
-        target="_blank"
-        rel="noopener noreferrer"
-        class="group block bg-white rounded-3xl border border-warm-200 p-4 sm:p-6 shadow-sm hover:shadow-md transition-all"
-      >
-        <div class="grid grid-cols-1 sm:grid-cols-12 gap-5 items-center">
-          <div class="sm:col-span-5">
-            <img
-              src="/images/legacy/hp-banner-fumi-v6.png"
-              alt="フミばあちゃんYouTubeチャンネル"
-              class="w-full rounded-2xl object-cover"
-              loading="lazy"
-            />
-          </div>
-          <div class="sm:col-span-7 space-y-2">
-            <span class="text-xs font-bold text-red-600">YouTube公式チャンネル</span>
-            <h2 class="text-lg sm:text-xl font-extrabold text-warm-900 group-hover:text-ashista-700 transition-colors">
-              老後のお金と暮らしの話を、YouTubeで配信しています
-            </h2>
-            <p class="text-sm text-warm-700">
-              「フミばあちゃん」シリーズで、生前整理や介護保険外サービスの活用法などを分かりやすくお届けしています。
-            </p>
-            <span class="inline-block text-sm font-bold text-ashista-700 group-hover:underline">
-              YouTubeチャンネルを見る ↗
-            </span>
-          </div>
-        </div>
-      </a>
     </div>
   </section>
 

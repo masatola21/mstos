@@ -1697,5 +1697,8 @@ describe('Ashista Ogaki OS Router, Webhook, Inquiries & Strict Isolation', () =>
     const troubleIdx = indexAstroSource.indexOf('こんなお悩みありませんか？');
     const servicesIdx = indexAstroSource.indexOf('こんなお手伝いができます');
     assert.ok(troubleIdx > 0 && servicesIdx > 0 && troubleIdx < servicesIdx);
+    const youtubeIdx = indexAstroSource.indexOf('YouTube公式チャンネル');
+    const blogIdx = indexAstroSource.indexOf('お役立ち情報（大垣・西濃の暮らしと介護）');
+    assert.ok(youtubeIdx > 0 && blogIdx > 0 && youtubeIdx < blogIdx);
   });
 });
