@@ -1,0 +1,185 @@
+---
+import { SITE, NAV_ITEMS } from '../data/site';
+
+const currentPath = Astro.url.pathname;
+---
+
+<header class="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-warm-200 shadow-sm no-print">
+  <!-- 上段：対応エリア・電話・受付時間（常時表示） -->
+  <div class="bg-ashista-600 text-white text-xs sm:text-sm">
+    <div class="max-w-6xl mx-auto px-4 py-1.5 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2 font-medium">
+        <span class="inline-block bg-white/20 px-2 py-0.5 rounded text-xs font-bold">対応エリア</span>
+        <span>{SITE.areaShort}（西濃2市9町）</span>
+      </div>
+      <div class="flex items-center gap-3 sm:gap-4">
+        <span class="hidden sm:inline text-ashista-100">受付時間：{SITE.hours}</span>
+        <a
+          href={SITE.phoneHref}
+          class="inline-flex items-center gap-1.5 font-bold tracking-wide hover:underline"
+          aria-label={`電話する ${SITE.phone}`}
+        >
+          <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.362 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.338 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/>
+          </svg>
+          <span>{SITE.phone}</span>
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- メインヘッダー -->
+  <div class="max-w-6xl mx-auto px-4 h-16 sm:h-20 flex items-center justify-between gap-3">
+    <!-- ロゴ：メニュー開閉時も最前面でタップして必ず / に戻れる -->
+    <a
+      href="/"
+      class="relative z-50 flex items-center gap-2.5 shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-ashista-500 rounded-lg"
+      aria-label="アシスタ大垣 トップページへ戻る"
+    >
+      <img
+        src="/images/legacy/logo.png"
+        alt="アシスタ大垣"
+        class="h-10 sm:h-12 w-auto object-contain"
+        width="160"
+        height="48"
+      />
+      <span class="hidden md:inline-block text-xs font-bold text-warm-700 border-l border-warm-300 pl-2.5 leading-tight">
+        高齢者生活支援<br />サービス
+      </span>
+    </a>
+
+    <!-- PCナビゲーション -->
+    <nav class="hidden lg:flex items-center gap-1 xl:gap-2" aria-label="メインナビゲーション">
+      {NAV_ITEMS.map((item) => {
+        const isActive = item.href === '/' ? currentPath === '/' : currentPath.startsWith(item.href);
+        return (
+          <a
+            href={item.href}
+            class:list={[
+              'px-2.5 py-2 rounded-lg text-sm font-bold whitespace-nowrap transition-colors',
+              isActive
+                ? 'bg-ashista-50 text-ashista-700'
+                : 'text-warm-800 hover:bg-warm-100 hover:text-ashista-700',
+            ]}
+          >
+            {item.label}
+          </a>
+        );
+      })}
+    </nav>
+
+    <!-- PCアクション -->
+    <div class="hidden lg:flex items-center gap-2 shrink-0">
+      <a
+        href={SITE.line.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-line-500 hover:bg-line-600 text-white text-sm font-bold shadow-sm transition-colors"
+      >
+        <span>LINEで相談</span>
+      </a>
+      <a
+        href="/contact/"
+        class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-ashista-500 hover:bg-ashista-600 text-white text-sm font-bold shadow-sm transition-colors"
+      >
+        <span>お問い合わせ</span>
+      </a>
+    </div>
+
+    <!-- モバイル：電話ボタン＋メニュー開閉 -->
+    <div class="flex lg:hidden items-center gap-2">
+      <a
+        href={SITE.phoneHref}
+        class="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-ashista-500 text-white text-xs sm:text-sm font-bold shadow-sm"
+      >
+        <span>電話する</span>
+      </a>
+      <button
+        id="mobile-menu-toggle"
+        type="button"
+        class="relative z-50 inline-flex items-center justify-center w-11 h-11 rounded-xl border border-warm-300 bg-white text-warm-800 hover:bg-warm-100"
+        aria-expanded="false"
+        aria-controls="mobile-menu-drawer"
+        aria-label="メニューを開く"
+      >
+        <svg id="menu-icon-open" class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+        </svg>
+        <svg id="menu-icon-close" class="w-6 h-6 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- モバイルドロワー -->
+  <div
+    id="mobile-menu-drawer"
+    class="hidden lg:hidden border-t border-warm-200 bg-white px-4 py-5 shadow-lg max-h-[80vh] overflow-y-auto"
+  >
+    <div class="mb-3 pb-3 border-b border-warm-200 flex items-center justify-between">
+      <a href="/" class="text-sm font-bold text-ashista-700 hover:underline">
+        ← トップページへ戻る
+      </a>
+      <span class="text-xs text-warm-700">{SITE.hours}</span>
+    </div>
+    <nav class="grid grid-cols-1 gap-1.5" aria-label="モバイルナビゲーション">
+      {NAV_ITEMS.map((item) => {
+        const isActive = item.href === '/' ? currentPath === '/' : currentPath.startsWith(item.href);
+        return (
+          <a
+            href={item.href}
+            class:list={[
+              'px-4 py-3 rounded-xl text-base font-bold transition-colors',
+              isActive
+                ? 'bg-ashista-50 text-ashista-700 border border-ashista-200'
+                : 'text-warm-800 hover:bg-warm-100',
+            ]}
+          >
+            {item.label}
+          </a>
+        );
+      })}
+      <a
+        href="/contact/"
+        class="px-4 py-3 rounded-xl text-base font-bold text-warm-800 hover:bg-warm-100"
+      >
+        お問い合わせフォーム
+      </a>
+    </nav>
+    <div class="mt-4 pt-4 border-t border-warm-200 grid grid-cols-2 gap-2.5">
+      <a
+        href={SITE.phoneHref}
+        class="flex items-center justify-center py-3 px-3 rounded-xl bg-ashista-500 text-white font-bold text-sm text-center"
+      >
+        📞 {SITE.phone}
+      </a>
+      <a
+        href={SITE.line.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="flex items-center justify-center py-3 px-3 rounded-xl bg-line-500 text-white font-bold text-sm text-center"
+      >
+        LINEで相談する
+      </a>
+    </div>
+  </div>
+</header>
+
+<script is:inline>
+  (() => {
+    const btn = document.getElementById('mobile-menu-toggle');
+    const drawer = document.getElementById('mobile-menu-drawer');
+    const openIcon = document.getElementById('menu-icon-open');
+    const closeIcon = document.getElementById('menu-icon-close');
+    if (!btn || !drawer) return;
+    btn.addEventListener('click', () => {
+      const isHidden = drawer.classList.toggle('hidden');
+      btn.setAttribute('aria-expanded', String(!isHidden));
+      if (openIcon && closeIcon) {
+        openIcon.classList.toggle('hidden', !isHidden);
+        closeIcon.classList.toggle('hidden', isHidden);
+      }
+    });
+  })();
+</script>

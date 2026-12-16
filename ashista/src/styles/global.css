@@ -1,0 +1,27 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    color: #38322E;
+    background-color: #FFFFFF;
+    font-size: 16px;
+  }
+
+  body {
+    line-height: 1.75;
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}

@@ -1,0 +1,62 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { SITE } from '../data/site';
+---
+
+<Layout
+  title="利用規約｜アシスタ大垣"
+  description="有限会社MSTが運営する高齢者生活支援サービス「アシスタ大垣」のサービス利用規約。"
+  breadcrumbs={[
+    { name: 'トップ', url: '/' },
+    { name: '利用規約', url: '/terms/' },
+  ]}
+>
+  <section class="bg-ashista-50 border-b border-warm-200 py-10">
+    <div class="max-w-4xl mx-auto px-4">
+      <h1 class="text-3xl font-extrabold text-warm-900">サービス利用規約</h1>
+    </div>
+  </section>
+
+  <section class="py-12 bg-white">
+    <div class="max-w-4xl mx-auto px-4 space-y-6 text-sm sm:text-base text-warm-800 leading-relaxed">
+      <p>
+        本利用規約（以下「本規約」といいます。）には、{SITE.operator}が運営する「{SITE.name}」の提供条件及び当社と利用者の皆様との間の権利義務関係が定められています。本サービスの利用に際しては、本規約の全文をお読みいただいたうえで、本規約に同意いただく必要があります。
+      </p>
+
+      <div>
+        <h2 class="text-lg font-extrabold text-warm-900 mb-1">第1条（適用）</h2>
+        <p>本規約は、本サービスの提供条件及び本サービスの利用に関する当社と利用者との間の権利義務関係を定めることを目的とし、一切の関係に適用されます。</p>
+      </div>
+
+      <div>
+        <h2 class="text-lg font-extrabold text-warm-900 mb-1">第2条（本サービスの利用）</h2>
+        <p>当社は利用者に対して当社が定める方法によりスタッフを紹介し、利用者は「スポットのみの依頼」または「定期的に繰り返す依頼」を選択した上で仕事を依頼することができます。</p>
+      </div>
+
+      <div>
+        <h2 class="text-lg font-extrabold text-warm-900 mb-1">第3条（利用料金等）</h2>
+        <p>利用者は、本サービス利用の対価として、別途当社が定める利用料金を、当月分を翌月末日までに、当社が指定する支払方法（銀行振込または自宅での集金）により支払うものとします。</p>
+      </div>
+
+      <div>
+        <h2 class="text-lg font-extrabold text-warm-900 mb-1">第4条（キャンセル等）</h2>
+        <p>利用者は、予定されていた業務の開始時刻の前に中止を申し出た場合、以下のキャンセル料を支払うものとします。</p>
+        <ul class="list-disc pl-6 mt-2 space-y-1">
+          <li>当該業務開始時刻の72時間以上前：無料（0円）</li>
+          <li>当該業務開始時刻の72時間前より後、24時間より前：利用料金の50%</li>
+          <li>当該業務開始時刻から24時間以内・当日：利用料金の100%</li>
+        </ul>
+      </div>
+
+      <div>
+        <h2 class="text-lg font-extrabold text-warm-900 mb-1">第5条（禁止事項・利用停止・免責）</h2>
+        <p>法令違反、公序良俗に反する行為、他の利用者やスタッフへの迷惑行為等を禁止します。当社はサービス内容の変更・終了を行う場合があります。当社の損害賠償責任は、故意または重過失がある場合を除き、利用者が当社に支払った利用料金の範囲内とします。</p>
+      </div>
+
+      <div>
+        <h2 class="text-lg font-extrabold text-warm-900 mb-1">第6条（準拠法及び管轄裁判所）</h2>
+        <p>本規約の準拠法は日本法とします。本規約に起因または関連する紛争については、岐阜地方裁判所大垣支部または当社本店所在地を管轄する裁判所を第一審の専属的合意管轄裁判所とします。</p>
+      </div>
+    </div>
+  </section>
+</Layout>

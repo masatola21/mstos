@@ -1,0 +1,159 @@
+---
+import Layout from '../layouts/Layout.astro';
+import CtaBanner from '../components/CtaBanner.astro';
+import { SITE } from '../data/site';
+---
+
+<Layout
+  title="料金表・キャンセル規定｜アシスタ大垣｜大垣市・西濃エリア"
+  description="アシスタ大垣の料金表。定期サービス・お試し（初回）1,400円（税込）/30分、スポット1,900円（税込）/30分。最低利用時間60分、大垣市内交通費無料、キャンセル規定も明記しています。"
+  breadcrumbs={[
+    { name: 'トップ', url: '/' },
+    { name: '料金表', url: '/pricing/' },
+  ]}
+>
+  <section class="bg-ashista-50 border-b border-warm-200 py-10 sm:py-14">
+    <div class="max-w-4xl mx-auto px-4">
+      <nav class="text-xs sm:text-sm text-warm-600 mb-3" aria-label="パンくずリスト">
+        <a href="/" class="hover:underline">HOME</a>
+        <span class="mx-2">|</span>
+        <span class="font-bold text-warm-900">料金表</span>
+      </nav>
+      <h1 class="text-3xl sm:text-4xl font-extrabold text-warm-900 mb-3">
+        料金表・キャンセル規定
+      </h1>
+      <p class="text-base sm:text-lg text-warm-700">
+        明瞭でわかりやすい料金体系です。すべてのサービスで最低利用時間は60分（以降30分単位）となります。
+      </p>
+    </div>
+  </section>
+
+  <section class="py-12 sm:py-16 bg-white">
+    <div class="max-w-4xl mx-auto px-4 space-y-10">
+      <!-- 基本料金表 -->
+      <div class="overflow-x-auto rounded-3xl border border-warm-200 shadow-sm">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="bg-ashista-600 text-white">
+              <th class="py-4 px-5 text-sm sm:text-base font-extrabold w-1/3">区分</th>
+              <th class="py-4 px-5 text-sm sm:text-base font-extrabold">料金（最低60分〜／30分単位）</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-warm-200 bg-white text-sm sm:text-base">
+            <tr class="bg-ashista-50/40">
+              <td class="py-5 px-5 font-extrabold text-warm-900 align-top">
+                定期サービス
+              </td>
+              <td class="py-5 px-5">
+                <div class="text-xl sm:text-2xl font-extrabold text-ashista-600">
+                  最低60分：2,800円（税込）〜
+                </div>
+                <p class="text-sm font-bold text-warm-800 mt-0.5">基本料金：{SITE.pricing.regular}（以降30分単位）</p>
+                <p class="text-sm text-ashista-700 font-bold mt-1">※送迎が発生する場合：1,900円（税込）/ 30分（60分 3,800円〜）</p>
+                <p class="text-sm text-warm-700 mt-1">※月2回・合計2時間以上のご継続利用で適用</p>
+              </td>
+            </tr>
+            <tr>
+              <td class="py-5 px-5 font-extrabold text-warm-900 align-top">
+                お試し（初回）
+              </td>
+              <td class="py-5 px-5">
+                <div class="text-xl sm:text-2xl font-extrabold text-ashista-600">
+                  最低60分：2,800円（税込）〜
+                </div>
+                <p class="text-sm font-bold text-warm-800 mt-0.5">基本料金：{SITE.pricing.trial}（以降30分単位）</p>
+                <p class="text-sm text-warm-700 mt-1">
+                  ※初回1回のみ＋定期検討の方限定。初回後1週間以内に定期申込で継続OK
+                </p>
+              </td>
+            </tr>
+            <tr>
+              <td class="py-5 px-5 font-extrabold text-warm-900 align-top">
+                スポット（都度）
+              </td>
+              <td class="py-5 px-5">
+                <div class="text-xl sm:text-2xl font-extrabold text-warm-900">
+                  最低60分：3,800円（税込）〜
+                </div>
+                <p class="text-sm font-bold text-warm-800 mt-0.5">基本料金：{SITE.pricing.spot}（以降30分単位）</p>
+                <p class="text-sm text-ashista-700 font-bold mt-1">※送迎が発生する場合：2,800円（税込）/ 30分（60分 5,600円〜）</p>
+                <p class="text-sm text-warm-700 mt-1">※定期契約なしの都度利用の方</p>
+              </td>
+            </tr>
+            <tr>
+              <td class="py-5 px-5 font-extrabold text-warm-900 align-top">
+                深夜・早朝（{SITE.pricing.nightHours}）
+              </td>
+              <td class="py-5 px-5">
+                <div class="text-lg sm:text-xl font-extrabold text-warm-900">
+                  上記料金 {SITE.pricing.nightSurcharge}
+                </div>
+                <p class="text-sm text-warm-700 mt-1">
+                  18:00〜8:00 の時間帯は基本料金の25%割増となります。
+                </p>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- 補足 -->
+      <div class="rounded-3xl bg-warm-50 border border-warm-200 p-6 sm:p-8 space-y-4">
+        <h2 class="text-xl font-extrabold text-warm-900">【補足事項】</h2>
+        <ul class="space-y-2.5 text-base text-warm-800">
+          <li class="flex items-start gap-2.5">
+            <span class="text-ashista-500 font-bold">•</span>
+            <span><strong>交通費：</strong>大垣市内への訪問・送迎は無料です（市外・遠方は事前にご相談ください）。</span>
+          </li>
+          <li class="flex items-start gap-2.5">
+            <span class="text-ashista-500 font-bold">•</span>
+            <span><strong>最低利用時間：</strong>全てのサービスで最低60分（1時間）から、以降30分単位（30分未満の端数は30分として計算）でご利用いただけます。</span>
+          </li>
+          <li class="flex items-start gap-2.5">
+            <span class="text-ashista-500 font-bold">•</span>
+            <span><strong>お支払い方法：</strong>毎月請求書をお送りします。銀行振込（翌月20日まで／振込手数料はご負担ください）またはご自宅での集金（集金手数料 600円・税込）に対応しています。</span>
+          </li>
+          <li class="flex items-start gap-2.5">
+            <span class="text-ashista-500 font-bold">•</span>
+            <span>※ご依頼内容・地域によっては別途お見積りが必要な場合があります。</span>
+          </li>
+        </ul>
+      </div>
+
+      <!-- 定期サービスとは -->
+      <div class="rounded-3xl bg-white border border-warm-200 p-6 sm:p-8 space-y-3 shadow-sm">
+        <h2 class="text-xl font-extrabold text-warm-900">【定期サービスとは】</h2>
+        <p class="text-base text-warm-700 leading-relaxed">
+          月2回以上の継続利用で定期料金（1,400円/30分）が適用されます。曜日固定・日付固定・通院後の次回予約など、ご都合に合わせた形で継続いただければ定期扱いとなります。定期サービスは、できる限り同じ曜日・時間帯でのご利用をお願いしております（枠の確保のため）。
+        </p>
+        <p class="text-sm font-bold text-ashista-700">
+          ※定期サービスは、優先的にご予約枠を確保いたします。
+        </p>
+      </div>
+
+      <!-- キャンセル規定 -->
+      <div class="rounded-3xl bg-amber-50 border border-amber-200 p-6 sm:p-8 space-y-4">
+        <h2 class="text-xl font-extrabold text-warm-900">【キャンセル規定】</h2>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div class="bg-white rounded-2xl p-4 border border-amber-200 text-center">
+            <div class="text-xs font-bold text-warm-600 mb-1">開始時刻の72時間以上前</div>
+            <div class="text-2xl font-extrabold text-emerald-700">{SITE.pricing.cancel.before72h}</div>
+          </div>
+          <div class="bg-white rounded-2xl p-4 border border-amber-200 text-center">
+            <div class="text-xs font-bold text-warm-600 mb-1">72〜24時間前</div>
+            <div class="text-2xl font-extrabold text-amber-700">{SITE.pricing.cancel.between72And24h}</div>
+          </div>
+          <div class="bg-white rounded-2xl p-4 border border-amber-200 text-center">
+            <div class="text-xs font-bold text-warm-600 mb-1">24時間以内・当日・無連絡</div>
+            <div class="text-2xl font-extrabold text-red-700">{SITE.pricing.cancel.within24h}</div>
+          </div>
+        </div>
+        <p class="text-xs sm:text-sm text-warm-700">
+          ※キャンセルはお電話またはLINEにてご連絡ください。天災・急病等やむを得ない事情の場合はご相談ください。
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <CtaBanner />
+</Layout>

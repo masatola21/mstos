@@ -1,0 +1,130 @@
+---
+import Layout from '../layouts/Layout.astro';
+import CtaBanner from '../components/CtaBanner.astro';
+import { FAQ_ITEMS } from '../data/faq';
+
+const faqSchema = {
+  '@context': 'https://schema.org',
+  '@type': 'FAQPage',
+  mainEntity: FAQ_ITEMS.map((item) => ({
+    '@type': 'Question',
+    name: item.question,
+    acceptedAnswer: {
+      '@type': 'Answer',
+      text: item.answer,
+    },
+  })),
+};
+
+const steps = [
+  {
+    num: '1',
+    title: '依頼のお申込・ご相談',
+    body: 'お電話（090-6807-3419）、公式LINE、またはWebフォームから依頼内容をご相談ください。依頼内容やお時間などの基本情報に加え、できる限り相性の良いメンバーをマッチングするため、お身体の状況などもヒアリングさせていただきます。',
+  },
+  {
+    num: '2',
+    title: '事前面談（省略可能）',
+    body: '初回お申し込みの方で事前面談をご希望の方には、日程調整の上で直接ご面談し、サービス内容を丁寧にご説明します。疑問点があれば何でもご質問ください。できる限りお客様の懸念点を取り除きます。',
+  },
+  {
+    num: '3',
+    title: 'マッチング・訪問サポート',
+    body: '依頼内容・条件を弊社で精査した後、条件に適合する相性の良いアシスタメンバーを派遣します。ご希望に応じて、訪問後にご家族様やケアマネ様へご報告をお送りすることも可能です。※急な依頼や複雑な依頼内容の場合、ご希望に添えない可能性がございます。',
+  },
+  {
+    num: '4',
+    title: 'ご料金の清算（請求書発行後・翌月20日まで）',
+    body: 'ご利用料金は月末に締めて請求書をお送りし、翌月20日までに銀行振込、またはご自宅での集金（手数料600円・税込）にてお支払いいただきます。メンバー訪問時に現金をお支払いいただくことはございませんので、金銭トラブルの心配はありません。',
+  },
+];
+---
+
+<Layout
+  title="ご利用の流れ・よくある質問｜アシスタ大垣"
+  description="アシスタ大垣のご利用の流れ（お申込〜事前面談〜マッチング〜月末締め後払い）と、よくあるご質問（対象者・送迎・支払い・キャンセル料など）をまとめました。"
+  breadcrumbs={[
+    { name: 'トップ', url: '/' },
+    { name: 'ご利用の流れ・よくある質問', url: '/flow/' },
+  ]}
+  jsonLd={faqSchema}
+>
+  <section class="bg-ashista-50 border-b border-warm-200 py-10 sm:py-14">
+    <div class="max-w-4xl mx-auto px-4">
+      <nav class="text-xs sm:text-sm text-warm-600 mb-3" aria-label="パンくずリスト">
+        <a href="/" class="hover:underline">HOME</a>
+        <span class="mx-2">|</span>
+        <span class="font-bold text-warm-900">ご利用の流れ・よくある質問</span>
+      </nav>
+      <h1 class="text-3xl sm:text-4xl font-extrabold text-warm-900 mb-3">
+        ご利用の流れ・よくある質問
+      </h1>
+      <p class="text-base sm:text-lg text-warm-700">
+        依頼のお申し込みからサービス完了・お支払いまでの流れと、よくいただくご質問をご案内します。
+      </p>
+    </div>
+  </section>
+
+  <!-- ご利用の流れ -->
+  <section class="py-12 sm:py-16 bg-white">
+    <div class="max-w-4xl mx-auto px-4">
+      <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900 mb-8">ご利用の流れ</h2>
+      <div class="space-y-5">
+        {steps.map((s) => (
+          <div class="flex gap-4 sm:gap-6 p-6 rounded-3xl bg-warm-50 border border-warm-200 shadow-sm">
+            <div class="shrink-0 w-11 h-11 rounded-2xl bg-ashista-500 text-white flex items-center justify-center text-xl font-extrabold">
+              {s.num}
+            </div>
+            <div>
+              <h3 class="text-lg sm:text-xl font-extrabold text-warm-900 mb-2">{s.title}</h3>
+              <p class="text-sm sm:text-base text-warm-700 leading-relaxed">{s.body}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div class="mt-8 rounded-3xl bg-ashista-50 border border-ashista-200 p-6 sm:p-8 space-y-3">
+        <h3 class="text-lg sm:text-xl font-extrabold text-warm-900">事故・緊急時の対応について</h3>
+        <ul class="space-y-2 text-sm sm:text-base text-warm-800">
+          <li class="flex items-start gap-2">
+            <span class="text-ashista-600 font-bold">•</span>
+            <span>サービス提供中に体調急変や事故が発生した場合は、直ちに119番通報を行うとともに、運営・担当ケアマネジャー・ご家族へ速やかにご連絡いたします。</span>
+          </li>
+          <li class="flex items-start gap-2">
+            <span class="text-ashista-600 font-bold">•</span>
+            <span>安全のため、既往症・持病・アレルギー等については事前のご申告をお願いしております。</span>
+          </li>
+          <li class="flex items-start gap-2">
+            <span class="text-ashista-600 font-bold">•</span>
+            <span>万が一スタッフの過失による物損・身体的損害が生じた場合は、事業者が誠実に対応いたします。</span>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- よくあるご質問 -->
+  <section id="faq" class="scroll-mt-24 py-12 sm:py-16 bg-warm-100 border-t border-warm-200">
+    <div class="max-w-4xl mx-auto px-4">
+      <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900 mb-8">よくあるご質問（FAQ）</h2>
+      <div class="space-y-4">
+        {FAQ_ITEMS.map((item) => (
+          <details class="group bg-white rounded-2xl border border-warm-200 p-5 sm:p-6 shadow-sm" open>
+            <summary class="cursor-pointer list-none flex items-start justify-between gap-4 font-extrabold text-base sm:text-lg text-warm-900">
+              <span class="flex items-start gap-2.5">
+                <span class="text-ashista-600 shrink-0">Q.</span>
+                <span>{item.question}</span>
+              </span>
+              <span class="text-ashista-500 text-xl leading-none group-open:rotate-45 transition-transform">+</span>
+            </summary>
+            <div class="mt-3 pt-3 border-t border-warm-100 text-sm sm:text-base text-warm-700 leading-relaxed flex items-start gap-2.5">
+              <span class="text-emerald-700 font-extrabold shrink-0">A.</span>
+              <span>{item.answer}</span>
+            </div>
+          </details>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <CtaBanner />
+</Layout>

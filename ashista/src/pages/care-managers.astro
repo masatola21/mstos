@@ -1,0 +1,144 @@
+---
+import Layout from '../layouts/Layout.astro';
+import InquiryForm from '../components/InquiryForm';
+import { SITE } from '../data/site';
+---
+
+<Layout
+  title="ケアマネジャー・介護・福祉事業者の方へ｜アシスタ大垣"
+  description="ケアマネジャー・地域包括支援センター・介護施設の方へ。アシスタ大垣は介護保険では対応できない日常の困りごとを補完し、訪問のたびにPDF報告書（毎回／月1回、メール・FAX対応）をお送りします。"
+  breadcrumbs={[
+    { name: 'トップ', url: '/' },
+    { name: '介護・福祉事業者の方へ', url: '/care-managers/' },
+  ]}
+>
+  <section class="bg-ashista-50 border-b border-warm-200 py-10 sm:py-14">
+    <div class="max-w-5xl mx-auto px-4 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      <div>
+        <nav class="text-xs sm:text-sm text-warm-600 mb-3 no-print" aria-label="パンくずリスト">
+          <a href="/" class="hover:underline">HOME</a>
+          <span class="mx-2">|</span>
+          <span class="font-bold text-warm-900">介護・福祉事業者の方へ</span>
+        </nav>
+        <span class="inline-block bg-ashista-600 text-white text-xs font-bold px-3 py-1 rounded-full mb-2">
+          ケアマネジャー・地域包括支援センター・施設ご担当者様向け
+        </span>
+        <h1 class="text-2xl sm:text-4xl font-extrabold text-warm-900">
+          介護保険では対応できない<br class="sm:hidden" />困りごとの連携パートナー
+        </h1>
+      </div>
+      <button
+        type="button"
+        onclick="window.print()"
+        class="no-print shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-warm-300 text-warm-800 text-sm font-bold hover:bg-warm-100 shadow-sm"
+      >
+        <span>🖨️ このページを印刷・PDF保存</span>
+      </button>
+    </div>
+  </section>
+
+  <section class="py-12 bg-white">
+    <div class="max-w-5xl mx-auto px-4 space-y-12">
+      <!-- 選ばれる3つの理由 -->
+      <div>
+        <h2 class="text-2xl font-extrabold text-warm-900 mb-6">アシスタ大垣が選ばれる3つの理由</h2>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div class="rounded-3xl bg-warm-50 border border-warm-200 p-6 space-y-3">
+            <span class="inline-block bg-ashista-500 text-white text-xs font-extrabold px-3 py-1 rounded-full">理由 01</span>
+            <h3 class="text-lg font-extrabold text-warm-900">訪問報告書をPDFでお送りします</h3>
+            <p class="text-sm text-warm-700 leading-relaxed">
+              報告頻度はケアマネさんのご希望に合わせて<strong>「毎回」「月1回まとめて」</strong>から選択可能。<strong>メール・FAX</strong>どちらにも対応しています。
+            </p>
+            <ul class="text-xs sm:text-sm text-warm-800 space-y-1 pt-2 border-t border-warm-200">
+              <li>・体調・様子・気分・表情</li>
+              <li>・訪問内容の詳細・受診内容</li>
+              <li>・自宅の衛生状態・転倒の危険性</li>
+              <li>・気になる点・要注意事項</li>
+              <li>・次回訪問予定・本人のニーズ</li>
+            </ul>
+          </div>
+
+          <div class="rounded-3xl bg-warm-50 border border-warm-200 p-6 space-y-3">
+            <span class="inline-block bg-ashista-500 text-white text-xs font-extrabold px-3 py-1 rounded-full">理由 02</span>
+            <h3 class="text-lg font-extrabold text-warm-900">緊急時はすぐにご連絡します</h3>
+            <p class="text-sm text-warm-700 leading-relaxed">
+              訪問中に転倒リスクや体調の変化など気になることがあれば、<strong>その日のうちに</strong>担当のケアマネさんへご連絡いたします。
+            </p>
+            <p class="text-xs sm:text-sm text-ashista-800 font-bold bg-ashista-50 p-3 rounded-xl border border-ashista-200">
+              「ケアマネさんが状況を把握したい時に、すでに報告書が届いている」関係を目指しています。
+            </p>
+          </div>
+
+          <div class="rounded-3xl bg-warm-50 border border-warm-200 p-6 space-y-3">
+            <span class="inline-block bg-ashista-500 text-white text-xs font-extrabold px-3 py-1 rounded-full">理由 03</span>
+            <h3 class="text-lg font-extrabold text-warm-900">介護保険の隙間を柔軟に補完</h3>
+            <p class="text-sm text-warm-700 leading-relaxed">
+              同居家族分の家事、長時間の通院付き添い、草取り・雪かき、生前整理・施設入所準備など、保険外ならではの柔軟な依頼に対応します。
+            </p>
+            <div class="text-xs sm:text-sm text-warm-800 pt-2 border-t border-warm-200">
+              対応エリア：{SITE.areas.join('・')}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 施設・事業所向け人手不足支援 -->
+      <div class="rounded-3xl bg-warm-100 border border-warm-200 p-6 sm:p-8 grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+        <div class="md:col-span-7 space-y-3">
+          <span class="text-xs font-bold text-ashista-700 uppercase">FOR FACILITIES</span>
+          <h2 class="text-xl sm:text-2xl font-extrabold text-warm-900">
+            施設・事業所での人手不足にも対応しています
+          </h2>
+          <p class="text-sm sm:text-base text-warm-700 leading-relaxed">
+            在宅支援だけでなく、介護施設や事業所において「人を1人雇うほどではないが手が足りない業務」をアシスタメンバーがサポートします。
+          </p>
+          <div class="flex flex-wrap gap-2 pt-1">
+            {['宿直', 'シーツ交換', '食事配膳補助', '清掃', '施設内イベント', '利用者様の見守り'].map((tag) => (
+              <span class="px-3 py-1.5 rounded-xl bg-white border border-warm-300 text-xs sm:text-sm font-bold text-warm-900">
+                {tag}
+              </span>
+            ))}
+          </div>
+        </div>
+        <div class="md:col-span-5">
+          <img
+            src="/images/legacy/works-img08.png"
+            alt="介護・福祉事業者との連携イメージ"
+            class="w-full rounded-2xl object-cover bg-white"
+            loading="lazy"
+          />
+        </div>
+      </div>
+
+      <!-- 主CTA：電話＋ケアマネ専用依頼フォーム -->
+      <div id="care-manager-form" class="scroll-mt-24 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        <div class="lg:col-span-5 space-y-4 bg-ashista-50 border border-ashista-200 rounded-3xl p-6">
+          <h2 class="text-xl font-extrabold text-warm-900">お電話・メールでのご相談</h2>
+          <p class="text-sm text-warm-700 leading-relaxed">
+            担当エリアや対応可能なサービス、ご料金（定期1,400円/30分〜）についてすぐにご説明します。
+          </p>
+          <a
+            href={SITE.phoneHref}
+            class="block text-center py-4 px-5 rounded-2xl bg-ashista-500 hover:bg-ashista-600 text-white font-extrabold text-xl shadow"
+          >
+            📞 {SITE.phone}
+          </a>
+          <div class="text-xs sm:text-sm text-warm-700 space-y-1">
+            <p>受付時間：{SITE.hours}</p>
+            <p>メール：{SITE.email}</p>
+            <p>FAX：{SITE.fax}</p>
+          </div>
+        </div>
+
+        <div class="lg:col-span-7 bg-white border border-warm-200 rounded-3xl p-6 sm:p-8 shadow-sm no-print">
+          <InquiryForm
+            client:load
+            kind="care_manager"
+            title="ケアマネジャー・事業者様専用 ご依頼・相談フォーム"
+            submitLabel="ご依頼・相談を送信する"
+          />
+        </div>
+      </div>
+    </div>
+  </section>
+</Layout>

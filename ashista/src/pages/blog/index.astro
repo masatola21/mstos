@@ -1,0 +1,75 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import CtaBanner from '../../components/CtaBanner.astro';
+import { BLOG_POSTS } from '../../data/blogPosts';
+
+const posts = [...BLOG_POSTS].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+---
+
+<Layout
+  title="お役立ち情報（地域SEOブログ）｜アシスタ大垣"
+  description="大垣市・西濃エリアでの生前整理・実家の片付け、介護保険でできること・できないこと、介護保険外サービスの活用法などをお届けします。"
+  breadcrumbs={[
+    { name: 'トップ', url: '/' },
+    { name: 'お役立ち情報', url: '/blog/' },
+  ]}
+>
+  <section class="bg-ashista-50 border-b border-warm-200 py-10 sm:py-14">
+    <div class="max-w-6xl mx-auto px-4">
+      <nav class="text-xs sm:text-sm text-warm-600 mb-3" aria-label="パンくずリスト">
+        <a href="/" class="hover:underline">HOME</a>
+        <span class="mx-2">|</span>
+        <span class="font-bold text-warm-900">お役立ち情報</span>
+      </nav>
+      <h1 class="text-3xl sm:text-4xl font-extrabold text-warm-900 mb-3">
+        お役立ち情報（ブログ）
+      </h1>
+      <p class="text-base sm:text-lg text-warm-700 max-w-3xl">
+        大垣市・西濃エリアでの生前整理・実家の片付けや、介護保険外サービスの上手な活用方法について分かりやすく解説しています。
+      </p>
+    </div>
+  </section>
+
+  <section class="py-12 sm:py-16 bg-white">
+    <div class="max-w-6xl mx-auto px-4">
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {posts.map((post) => (
+          <a
+            href={`/blog/${post.slug}/`}
+            class="group flex flex-col bg-warm-50 rounded-3xl border border-warm-200 overflow-hidden shadow-sm hover:shadow-md transition-all"
+          >
+            <div class="h-52 overflow-hidden bg-warm-200">
+              <img
+                src={post.eyecatchImage}
+                alt={post.title}
+                class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                loading="lazy"
+              />
+            </div>
+            <div class="p-6 flex-1 flex flex-col justify-between">
+              <div>
+                <div class="flex items-center gap-2 text-xs text-warm-600 mb-2">
+                  <span class="px-2.5 py-0.5 rounded-full bg-ashista-100 text-ashista-800 font-bold">
+                    {post.category}
+                  </span>
+                  <time datetime={post.publishedAt}>{post.publishedAt}</time>
+                </div>
+                <h2 class="text-lg font-extrabold text-warm-900 leading-snug mb-2 group-hover:text-ashista-700 transition-colors">
+                  {post.title}
+                </h2>
+                <p class="text-sm text-warm-700 leading-relaxed">
+                  {post.description}
+                </p>
+              </div>
+              <div class="mt-4 pt-3 border-t border-warm-200 text-sm font-bold text-ashista-600">
+                記事を読む →
+              </div>
+            </div>
+          </a>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <CtaBanner />
+</Layout>

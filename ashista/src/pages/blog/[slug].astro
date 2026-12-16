@@ -1,0 +1,174 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import CtaBanner from '../../components/CtaBanner.astro';
+import { BLOG_POSTS, type BlogPost } from '../../data/blogPosts';
+import { parseVideoEmbed } from '../../lib/videoEmbed';
+import { SITE } from '../../data/site';
+
+export function getStaticPaths() {
+  return BLOG_POSTS.map((post) => ({
+    params: { slug: post.slug },
+    props: { post },
+  }));
+}
+
+interface Props {
+  post: BlogPost;
+}
+
+const { post } = Astro.props;
+const videoEmbed = post.videoUrl ? parseVideoEmbed(post.videoUrl) : null;
+const isSpecificYoutubeVideo =
+  videoEmbed?.provider === 'youtube' && videoEmbed.embedUrl.includes('/embed/');
+
+const articleSchema = {
+  '@context': 'https://schema.org',
+  '@type': 'Article',
+  headline: post.title,
+  description: post.description,
+  datePublished: post.publishedAt,
+  dateModified: post.updatedAt || post.publishedAt,
+  image: `${SITE.url}${post.eyecatchImage}`,
+  author: {
+    '@type': 'Organization',
+    name: SITE.name,
+  },
+  publisher: {
+    '@type': 'Organization',
+    name: SITE.operator,
+  },
+};
+---
+
+<Layout
+  title={`${post.title}｜アシスタ大垣`}
+  description={post.description}
+  keywords={post.keywords.join(',')}
+  ogType="article"
+  ogImage={`${SITE.url}${post.eyecatchImage}`}
+  breadcrumbs={[
+    { name: 'トップ', url: '/' },
+    { name: 'お役立ち情報', url: '/blog/' },
+    { name: post.title, url: `/blog/${post.slug}/` },
+  ]}
+  jsonLd={articleSchema}
+>
+  <article class="py-10 sm:py-14 bg-white">
+    <div class="max-w-3xl mx-auto px-4">
+      <nav class="text-xs sm:text-sm text-warm-600 mb-4" aria-label="パンくずリスト">
+        <a href="/" class="hover:underline">HOME</a>
+        <span class="mx-2">|</span>
+        <a href="/blog/" class="hover:underline">お役立ち情報</a>
+        <span class="mx-2">|</span>
+        <span class="text-warm-900 font-bold">{post.category}</span>
+      </nav>
+
+      <div class="flex items-center gap-3 text-xs sm:text-sm text-warm-600 mb-3">
+        <span class="px-3 py-1 rounded-full bg-ashista-100 text-ashista-800 font-bold">
+          {post.category}
+        </span>
+        <time datetime={post.publishedAt}>{post.publishedAt}</time>
+      </div>
+
+      <h1 class="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-warm-900 leading-snug mb-6">
+        {post.title}
+      </h1>
+
+      <div class="rounded-3xl overflow-hidden border border-warm-200 mb-8 bg-warm-100">
+        <img
+          src={post.eyecatchImage}
+          alt={post.title}
+          class="w-full max-h-[420px] object-cover"
+        />
+      </div>
+
+      {/* 動画埋め込み（YouTube個別動画IDがある場合はiframe、チャンネルURLの場合はフミばあちゃん導線カード） */}
+      {post.videoUrl && (
+        <div class="mb-8">
+          {isSpecificYoutubeVideo && videoEmbed ? (
+            <div class="rounded-3xl overflow-hidden border border-warm-200 shadow-sm aspect-video bg-black">
+              <iframe
+                src={videoEmbed.embedUrl}
+                title={post.title}
+                class="w-full h-full"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowfullscreen
+                loading="lazy"
+              />
+            </div>
+          ) : (
+            <a
+              href={post.videoUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="block rounded-3xl border border-ashista-200 bg-ashista-50 p-4 sm:p-5 hover:bg-ashista-100/70 transition-colors"
+            >
+              <div class="flex flex-col sm:flex-row items-center gap-4">
+                <img
+                  src="/images/legacy/hp-banner-fumi-v6.png"
+                  alt="フミばあちゃんYouTube連動"
+                  class="w-full sm:w-48 rounded-2xl object-cover"
+                />
+                <div class="space-y-1">
+                  <span class="text-xs font-bold text-red-600">YouTube連動企画・フミばあちゃん</span>
+                  <div class="font-extrabold text-warm-900 text-base sm:text-lg">
+                    動画でも分かりやすくお届けしています（@fumi-baachan）
+                  </div>
+                  <div class="text-sm font-bold text-ashista-700 underline">
+                    YouTubeチャンネルを見る ↗
+                  </div>
+                </div>
+              </div>
+            </a>
+          )}
+        </div>
+      )}
+
+      <div class="article-body text-base sm:text-[17px] text-warm-800 leading-relaxed space-y-5" set:html={post.bodyHtml} />
+
+      <div class="mt-12 pt-8 border-t border-warm-200 flex items-center justify-between">
+        <a
+          href="/blog/"
+          class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-warm-100 hover:bg-warm-200 text-warm-900 font-bold text-sm transition-colors"
+        >
+          ← お役立ち情報一覧へ戻る
+        </a>
+        <a
+          href="/services/"
+          class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-ashista-500 hover:bg-ashista-600 text-white font-bold text-sm transition-colors"
+        >
+          依頼一覧を見る →
+        </a>
+      </div>
+    </div>
+  </article>
+
+  <CtaBanner />
+</Layout>
+
+<style>
+  .article-body :global(h2) {
+    font-size: 1.5rem;
+    font-weight: 800;
+    color: #241F1C;
+    margin-top: 2.25rem;
+    margin-bottom: 0.75rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 2px solid #FED7AA;
+  }
+  .article-body :global(h3) {
+    font-size: 1.2rem;
+    font-weight: 800;
+    color: #C2410C;
+    margin-top: 1.5rem;
+    margin-bottom: 0.5rem;
+  }
+  .article-body :global(ul) {
+    list-style: disc;
+    padding-left: 1.5rem;
+    space-y: 0.5rem;
+  }
+  .article-body :global(li) {
+    margin-bottom: 0.45rem;
+  }
+</style>

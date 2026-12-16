@@ -1,0 +1,153 @@
+---
+import Header from '../components/Header.astro';
+import Footer from '../components/Footer.astro';
+import MobileStickyCta from '../components/MobileStickyCta.astro';
+import { SITE } from '../data/site';
+import '../styles/global.css';
+
+interface BreadcrumbItem {
+  name: string;
+  url: string;
+}
+
+interface Props {
+  title?: string;
+  description?: string;
+  keywords?: string;
+  ogType?: string;
+  noindex?: boolean;
+  ogImage?: string;
+  breadcrumbs?: BreadcrumbItem[];
+  jsonLd?: Record<string, unknown> | Array<Record<string, unknown>>;
+}
+
+const {
+  title = 'アシスタ大垣｜岐阜県大垣市・西濃エリアの高齢者生活支援・介護保険外サービス',
+  description = '岐阜県大垣市・西濃地域（2市9町）対応の介護保険外サービス「アシスタ大垣」。病院付き添い・買い物代行・家事支援・生前整理・見守りまで、定期1,400円/30分〜・最低60分から柔軟にサポートします。',
+  keywords = '大垣 介護保険外サービス,大垣 病院付き添い,西濃 買い物代行 高齢者,大垣 高齢者 生活支援,大垣 生前整理,アシスタ大垣,有限会社MST',
+  ogType = 'website',
+  noindex = false,
+  ogImage = `${SITE.url}/images/legacy/kaigoimgl8031_tp_v.jpg`,
+  breadcrumbs,
+  jsonLd,
+} = Astro.props;
+
+const canonicalURL = new URL(Astro.url.pathname, Astro.site || SITE.url);
+
+const localBusinessSchema = {
+  '@context': 'https://schema.org',
+  '@type': ['LocalBusiness', 'HomeAndConstructionBusiness'],
+  '@id': `${SITE.url}/#localbusiness`,
+  name: SITE.name,
+  alternateName: '高齢者生活支援サービス アシスタ大垣',
+  url: SITE.url,
+  logo: `${SITE.url}/images/legacy/logo.png`,
+  image: ogImage,
+  email: SITE.email,
+  telephone: '+81-90-6807-3419',
+  faxNumber: '+81-584-91-4897',
+  priceRange: '¥1,400〜¥1,900 / 30分',
+  address: {
+    '@type': 'PostalAddress',
+    streetAddress: '桧町127番地',
+    addressLocality: '大垣市',
+    addressRegion: '岐阜県',
+    postalCode: SITE.postalCode,
+    addressCountry: 'JP',
+  },
+  openingHoursSpecification: [
+    {
+      '@type': 'OpeningHoursSpecification',
+      dayOfWeek: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
+      opens: '09:00',
+      closes: '18:00',
+    },
+  ],
+  areaServed: SITE.areas.map((name) => ({
+    '@type': name.endsWith('市') ? 'City' : 'AdministrativeArea',
+    name: `岐阜県${name}`,
+  })),
+  parentOrganization: {
+    '@type': 'Organization',
+    name: SITE.operator,
+    url: 'https://corp.mstcorp.info',
+  },
+  sameAs: [SITE.sns.instagram, SITE.sns.youtube, SITE.sns.facebook],
+};
+
+const serviceSchema = {
+  '@context': 'https://schema.org',
+  '@type': 'Service',
+  serviceType: '高齢者生活支援・介護保険外サービス',
+  provider: {
+    '@id': `${SITE.url}/#localbusiness`,
+  },
+  areaServed: SITE.areas.map((name) => `岐阜県${name}`),
+  offers: {
+    '@type': 'Offer',
+    priceCurrency: 'JPY',
+    price: '1400',
+    description: '定期・お試し（初回）1,400円（税込）/ 30分、スポット 1,900円（税込）/ 30分（最低60分〜）',
+  },
+};
+
+const breadcrumbSchema =
+  breadcrumbs && breadcrumbs.length > 0
+    ? {
+        '@context': 'https://schema.org',
+        '@type': 'BreadcrumbList',
+        itemListElement: breadcrumbs.map((item, idx) => ({
+          '@type': 'ListItem',
+          position: idx + 1,
+          name: item.name,
+          item: new URL(item.url, Astro.site || SITE.url).toString(),
+        })),
+      }
+    : null;
+
+const extraSchemas = Array.isArray(jsonLd) ? jsonLd : jsonLd ? [jsonLd] : [];
+const allSchemas = [
+  localBusinessSchema,
+  serviceSchema,
+  ...(breadcrumbSchema ? [breadcrumbSchema] : []),
+  ...extraSchemas,
+];
+---
+
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="keywords" content={keywords} />
+    <link rel="canonical" href={canonicalURL} />
+    {noindex && <meta name="robots" content="noindex, nofollow" />}
+
+    <meta property="og:type" content={ogType} />
+    <meta property="og:site_name" content={SITE.name} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonicalURL} />
+    <meta property="og:image" content={ogImage} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImage} />
+
+    <link rel="icon" type="image/png" href="/images/legacy/logo.png" />
+
+    {allSchemas.map((schema) => (
+      <script type="application/ld+json" set:html={JSON.stringify(schema)} />
+    ))}
+  </head>
+  <body class="min-h-screen flex flex-col bg-white text-warm-800 font-sans">
+    <Header />
+    <main class="flex-1">
+      <slot />
+    </main>
+    <Footer />
+    <MobileStickyCta />
+  </body>
+</html>

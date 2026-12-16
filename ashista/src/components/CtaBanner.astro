@@ -1,0 +1,58 @@
+---
+import { SITE } from '../data/site';
+
+interface Props {
+  title?: string;
+  description?: string;
+  formHref?: string;
+  formLabel?: string;
+}
+
+const {
+  title = 'まずはお気軽にご相談ください',
+  description = `大垣市・西濃エリア（${SITE.areas.join('・')}）に対応しています。お電話または公式LINEから、些細な困りごとでもご相談いただけます。`,
+  formHref = '/contact/',
+  formLabel = 'Webフォームから相談する',
+} = Astro.props;
+---
+
+<section class="bg-ashista-50 border-y border-ashista-200 py-12 sm:py-16 no-print">
+  <div class="max-w-4xl mx-auto px-4 text-center">
+    <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900 mb-3">
+      {title}
+    </h2>
+    <p class="text-base sm:text-lg text-warm-700 leading-relaxed mb-8 max-w-2xl mx-auto">
+      {description}
+    </p>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-2xl mx-auto mb-6">
+      <a
+        href={SITE.phoneHref}
+        class="flex flex-col items-center justify-center p-5 rounded-2xl bg-ashista-500 hover:bg-ashista-600 text-white shadow-md transition-colors"
+      >
+        <span class="text-xs sm:text-sm font-medium opacity-95 mb-1">お電話でのご相談（{SITE.hours}）</span>
+        <span class="text-2xl sm:text-3xl font-extrabold tracking-wide">📞 {SITE.phone}</span>
+      </a>
+
+      <a
+        href={SITE.line.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="flex flex-col items-center justify-center p-5 rounded-2xl bg-line-500 hover:bg-line-600 text-white shadow-md transition-colors"
+      >
+        <span class="text-xs sm:text-sm font-medium opacity-95 mb-1">24時間受付・ご家族からもOK</span>
+        <span class="text-xl sm:text-2xl font-extrabold">LINEで相談する</span>
+      </a>
+    </div>
+
+    <div>
+      <a
+        href={formHref}
+        class="inline-flex items-center gap-2 text-sm sm:text-base font-bold text-ashista-700 hover:text-ashista-800 underline underline-offset-4"
+      >
+        <span>{formLabel}</span>
+        <span aria-hidden="true">→</span>
+      </a>
+    </div>
+  </div>
+</section>

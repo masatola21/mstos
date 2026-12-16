@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://ashista.mstcorp.info/sitemap-index.xml

@@ -1,0 +1,110 @@
+---
+import Layout from '../layouts/Layout.astro';
+import InquiryForm from '../components/InquiryForm';
+import { SITE } from '../data/site';
+---
+
+<Layout
+  title="アシスタメンバー募集（採用情報）｜アシスタ大垣"
+  description="アシスタ大垣のメンバー募集ページ。大学生・主婦・アクティブシニア大歓迎！隙間時間を活用し、時給1,300円〜・直行直帰で地域の高齢者のお困りごとを解決するお仕事です。"
+  breadcrumbs={[
+    { name: 'トップ', url: '/' },
+    { name: '採用情報', url: '/recruit/' },
+  ]}
+>
+  <section class="bg-ashista-50 border-b border-warm-200 py-10 sm:py-14">
+    <div class="max-w-5xl mx-auto px-4">
+      <nav class="text-xs sm:text-sm text-warm-600 mb-3" aria-label="パンくずリスト">
+        <a href="/" class="hover:underline">HOME</a>
+        <span class="mx-2">|</span>
+        <span class="font-bold text-warm-900">アシスタメンバー希望の方へ</span>
+      </nav>
+      <span class="inline-block bg-ashista-500 text-white text-xs font-extrabold px-3 py-1 rounded-full mb-3">
+        大学生・主婦・アクティブシニア歓迎
+      </span>
+      <h1 class="text-3xl sm:text-4xl font-extrabold text-warm-900 mb-3">
+        高齢者の日常の些細な不便を<br class="sm:hidden" />一緒に解決しませんか？
+      </h1>
+      <p class="text-base sm:text-lg text-warm-700 max-w-3xl">
+        主婦・学生・アクティブシニアの方々が隙間時間を活用して、地域の高齢者のお困りごとを解決するお仕事です。「少子高齢化」「介護人材不足」などの社会課題を、空いた時間にできる範囲で一緒に解決していきましょう。
+      </p>
+    </div>
+  </section>
+
+  <section class="py-12 sm:py-16 bg-white">
+    <div class="max-w-5xl mx-auto px-4 space-y-12">
+      <!-- 募集要項 -->
+      <div class="overflow-x-auto rounded-3xl border border-warm-200 shadow-sm">
+        <table class="w-full text-left border-collapse text-sm sm:text-base">
+          <tbody class="divide-y divide-warm-200 bg-white">
+            <tr>
+              <th class="bg-warm-50 py-4 px-5 font-extrabold text-warm-900 w-1/3 sm:w-1/4">応募職種・雇用形態</th>
+              <td class="py-4 px-5 text-warm-800">アルバイト・パート ／ 業務委託</td>
+            </tr>
+            <tr>
+              <th class="bg-warm-50 py-4 px-5 font-extrabold text-warm-900">応募資格</th>
+              <td class="py-4 px-5 text-warm-800">
+                <strong>大学生・主婦・アクティブシニア歓迎！</strong><br />
+                未経験者、介護系の資格取得者ともに歓迎します。地域の高齢者のお役に立ちたい方をお待ちしています。
+              </td>
+            </tr>
+            <tr>
+              <th class="bg-warm-50 py-4 px-5 font-extrabold text-warm-900">給与</th>
+              <td class="py-4 px-5 font-extrabold text-ashista-700 text-lg">時給 1,300円〜</td>
+            </tr>
+            <tr>
+              <th class="bg-warm-50 py-4 px-5 font-extrabold text-warm-900">勤務地</th>
+              <td class="py-4 px-5 text-warm-800">岐阜県大垣市、または西濃エリア周辺の市町村</td>
+            </tr>
+            <tr>
+              <th class="bg-warm-50 py-4 px-5 font-extrabold text-warm-900">勤務時間</th>
+              <td class="py-4 px-5 text-warm-800">
+                隙間時間を有効活用して、案件ごとに直行直帰。週◯回などの縛りはないので、ご希望の働き方をご相談ください。
+              </td>
+            </tr>
+            <tr>
+              <th class="bg-warm-50 py-4 px-5 font-extrabold text-warm-900">具体的なお仕事内容</th>
+              <td class="py-4 px-5 text-warm-800">
+                病院付き添い／家事支援／買い物代行／買い物付き添い／お話し相手／家具の移動／施設のお手伝い など。取り組みやすいご依頼から担当でき、研修・マニュアル・サポート体制も充実しています。
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- 学生さんへ -->
+      <div class="rounded-3xl bg-ashista-50 border border-ashista-200 p-6 sm:p-8 grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+        <div class="md:col-span-7 space-y-3">
+          <h2 class="text-xl sm:text-2xl font-extrabold text-warm-900">学生さんへ｜伸ばせるスキル</h2>
+          <ul class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm sm:text-base text-warm-800">
+            <li>✓ コミュニケーション能力・接遇マナー</li>
+            <li>✓ 介護・福祉・医療業界の知識</li>
+            <li>✓ 問題解決能力・企画力・提案力</li>
+            <li>✓ 就活での自己PR・実践経験</li>
+          </ul>
+        </div>
+        <div class="md:col-span-5">
+          <img
+            src="/images/legacy/pxt00010022492501.jpg"
+            alt="アシスタメンバーの活動イメージ"
+            class="w-full h-52 object-cover rounded-2xl"
+            loading="lazy"
+          />
+        </div>
+      </div>
+
+      <!-- 主CTA：メンバー応募フォーム -->
+      <div id="recruit-form" class="scroll-mt-24 bg-white border border-warm-200 rounded-3xl p-6 sm:p-8 shadow-sm max-w-3xl mx-auto">
+        <InquiryForm
+          client:load
+          kind="recruit"
+          title="アシスタメンバー応募フォーム"
+          submitLabel="応募・相談を送信する"
+        />
+        <p class="text-xs text-warm-600 mt-4 text-center">
+          お電話でのお問い合わせ：{SITE.phone}（{SITE.hours}）
+        </p>
+      </div>
+    </div>
+  </section>
+</Layout>

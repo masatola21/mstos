@@ -1,0 +1,62 @@
+---
+import Layout from '../layouts/Layout.astro';
+import InquiryForm from '../components/InquiryForm';
+import { SITE } from '../data/site';
+---
+
+<Layout
+  title="お問い合わせ｜アシスタ大垣"
+  description="アシスタ大垣へのお問い合わせページ。お電話（090-6807-3419）・公式LINE（@436zbvpf）・Webフォームからお気軽にご相談ください。"
+  breadcrumbs={[
+    { name: 'トップ', url: '/' },
+    { name: 'お問い合わせ', url: '/contact/' },
+  ]}
+>
+  <section class="bg-ashista-50 border-b border-warm-200 py-10 sm:py-14">
+    <div class="max-w-4xl mx-auto px-4">
+      <nav class="text-xs sm:text-sm text-warm-600 mb-3" aria-label="パンくずリスト">
+        <a href="/" class="hover:underline">HOME</a>
+        <span class="mx-2">|</span>
+        <span class="font-bold text-warm-900">お問い合わせ</span>
+      </nav>
+      <h1 class="text-3xl sm:text-4xl font-extrabold text-warm-900 mb-3">
+        お問い合わせ・ご相談
+      </h1>
+      <p class="text-base sm:text-lg text-warm-700">
+        サービスのご利用相談・お見積り・その他のお問い合わせはこちらから承ります。
+      </p>
+    </div>
+  </section>
+
+  <section class="py-12 sm:py-16 bg-white">
+    <div class="max-w-4xl mx-auto px-4 space-y-10">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <a
+          href={SITE.phoneHref}
+          class="flex flex-col items-center justify-center p-6 rounded-3xl bg-ashista-500 hover:bg-ashista-600 text-white shadow-md transition-colors text-center"
+        >
+          <span class="text-xs font-medium opacity-95 mb-1">お電話でのご相談（{SITE.hours}）</span>
+          <span class="text-2xl font-extrabold">📞 {SITE.phone}</span>
+        </a>
+        <a
+          href={SITE.line.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="flex flex-col items-center justify-center p-6 rounded-3xl bg-line-500 hover:bg-line-600 text-white shadow-md transition-colors text-center"
+        >
+          <span class="text-xs font-medium opacity-95 mb-1">24時間受付・公式LINE</span>
+          <span class="text-xl font-extrabold">LINEで相談する（{SITE.line.id}）</span>
+        </a>
+      </div>
+
+      <div class="bg-white border border-warm-200 rounded-3xl p-6 sm:p-8 shadow-sm">
+        <InquiryForm
+          client:load
+          kind="contact"
+          title="Webお問い合わせフォーム"
+          submitLabel="問い合わせを送信する"
+        />
+      </div>
+    </div>
+  </section>
+</Layout>

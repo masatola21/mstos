@@ -1,0 +1,64 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { SITE } from '../data/site';
+---
+
+<Layout
+  title="プライバシーポリシー｜アシスタ大垣"
+  description="有限会社MST（アシスタ大垣）のプライバシーポリシー（個人情報の取扱いについて）。"
+  breadcrumbs={[
+    { name: 'トップ', url: '/' },
+    { name: 'プライバシーポリシー', url: '/privacy/' },
+  ]}
+>
+  <section class="bg-ashista-50 border-b border-warm-200 py-10">
+    <div class="max-w-4xl mx-auto px-4">
+      <h1 class="text-3xl font-extrabold text-warm-900">プライバシーポリシー</h1>
+    </div>
+  </section>
+
+  <section class="py-12 bg-white">
+    <div class="max-w-4xl mx-auto px-4 space-y-8 text-sm sm:text-base text-warm-800 leading-relaxed">
+      <div>
+        <h2 class="text-xl font-extrabold text-warm-900 mb-2">1. 取得した個人情報の利用目的</h2>
+        <p>
+          弊社は、お客様の個人情報等の取扱いについて、個人情報保護法、個人情報保護方針及びその他の規範を遵守いたします。お預かりした個人情報は、アシスタ大垣のサービス提供、ご連絡、お見積り、ご請求手続き、採用選考および各種お問い合わせへの回答のために利用いたします。
+        </p>
+      </div>
+
+      <div>
+        <h2 class="text-xl font-extrabold text-warm-900 mb-2">2. 個人情報の第三者提供について</h2>
+        <p>お預かりした個人情報等を、以下のいずれかに該当する場合を除き、第三者へ提供いたしません。</p>
+        <ul class="list-disc pl-6 mt-2 space-y-1">
+          <li>お客様の事前の承諾を得た場合</li>
+          <li>業務委託会社に対して、お客様に明示した利用目的の達成のために必要な範囲で個人情報等の取扱いを委託する場合</li>
+          <li>法令の定めにより提供を求められた場合</li>
+        </ul>
+      </div>
+
+      <div>
+        <h2 class="text-xl font-extrabold text-warm-900 mb-2">3. 個人情報の開示等について</h2>
+        <p>
+          弊社は、個人情報等の開示、変更、削除の求めをご本人またはその代理人より求められた場合には、すみやかに対応いたします。
+        </p>
+      </div>
+
+      <div>
+        <h2 class="text-xl font-extrabold text-warm-900 mb-2">4. 個人情報保護管理者・お問い合わせ窓口</h2>
+        <p>
+          {SITE.operator}（アシスタ大垣）<br />
+          個人情報保護管理担当：大橋<br />
+          〒{SITE.postalCode} {SITE.address}<br />
+          TEL：{SITE.phone} ／ メール：{SITE.email}
+        </p>
+      </div>
+
+      <div>
+        <h2 class="text-xl font-extrabold text-warm-900 mb-2">5. 免責事項・著作権・禁止事項</h2>
+        <p>
+          当ウェブサイトに情報を掲載するにあたり細心の注意を払っておりますが、内容の正確性・完全性を保証するものではありません。当ウェブサイト上のすべてのテキスト・画像・ロゴ等の著作権は有限会社MSTまたは原著作者に帰属します。
+        </p>
+      </div>
+    </div>
+  </section>
+</Layout>

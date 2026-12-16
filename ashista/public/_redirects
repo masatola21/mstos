@@ -1,0 +1,32 @@
+# Cloudflare Pages 301 Redirects for legacy BiNDup URLs (ashista.mstcorp.info)
+
+# Main pages
+/casestudy.html /services/ 301
+/pg6193143.html /pricing/ 301
+/pg5828898.html /flow/ 301
+/philosophy.html /care-managers/ 301
+/service.html /company/ 301
+/recruit.html /recruit/ 301
+/contact.html /contact/ 301
+/corporate.html /company/ 301
+/guide/policy.html /privacy/ 301
+/guide/pg6142015.html /terms/ 301
+
+# Legacy blog articles
+/blog/2025-06-09.html /blog/kaigo-hokengai-types/ 301
+/blog/latest.html /blog/kaigo-hokengai-types/ 301
+/blog/dummy01.html /blog/why-kaigo-hokengai-needed/ 301
+/blog/dummy02.html /blog/kaigo-hoken-can-and-cannot/ 301
+/blog/dummy03.html /blog/kaigo-hokengai-merit-cases/ 301
+
+# Legacy blog index / categories / Japanese tag pages / templates
+/blog/news.html /blog/ 301
+/blog/category.html /blog/ 301
+/blog/介護保険.html /blog/ 301
+/blog/介護保険外サービス.html /blog/ 301
+/blog/高齢者.html /blog/ 301
+/blog/アシスタ.html /blog/ 301
+/blog/生活支援サービス.html /blog/ 301
+/blog/介護補助サービス.html /blog/ 301
+/blog/_template_list.html /blog/ 301
+/blog/_template_detail.html /blog/ 301
