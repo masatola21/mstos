@@ -1,13 +1,19 @@
 ---
 import Layout from '../../layouts/Layout.astro';
-import { getAllBlogPosts, toAbsoluteImageUrl, type BlogPost } from '../../data/blogPosts';
+import {
+  BLOG_POSTS,
+  getAllBlogPosts,
+  sanitizeArticleBodyHtml,
+  toAbsoluteImageUrl,
+  type BlogPost,
+} from '../../data/blogPosts';
 import { parseVideoEmbed } from '../../lib/videoEmbed';
 import { SITE } from '../../data/site';
 
 export async function getStaticPaths() {
   const posts = await getAllBlogPosts();
   return posts.map((post) => {
-    const relatedPosts = posts
+    const scored = posts
       .filter((other) => other.slug !== post.slug)
       .map((other) => {
         const sameCategory = other.category === post.category ? 3 : 0;
@@ -21,9 +27,19 @@ export async function getStaticPaths() {
       .slice(0, 3)
       .map((item) => item.post);
 
+    const relatedPosts = [...scored];
+    if (relatedPosts.length < 3) {
+      for (const fallback of BLOG_POSTS) {
+        if (fallback.slug !== post.slug && !relatedPosts.some((r) => r.slug === fallback.slug)) {
+          relatedPosts.push(fallback);
+          if (relatedPosts.length >= 3) break;
+        }
+      }
+    }
+
     return {
       params: { slug: post.slug },
-      props: { post, relatedPosts },
+      props: { post, relatedPosts: relatedPosts.slice(0, 3) },
     };
   });
 }
@@ -42,6 +58,7 @@ const isCareManagerPost =
   post.category.includes('ケアマネ') ||
   post.category.includes('事業者');
 
+const safeBodyHtml = sanitizeArticleBodyHtml(post.bodyHtml);
 const absoluteEyecatchUrl = toAbsoluteImageUrl(post.eyecatchImage, SITE.url);
 
 const articleSchema = {
@@ -146,11 +163,10 @@ const articleSchema = {
         </div>
       )}
 
-      <div class="article-body text-base sm:text-[17px] text-warm-800 leading-relaxed space-y-5" set:html={post.bodyHtml} />
+      <div class="article-body text-base sm:text-[17px] text-warm-800 leading-relaxed space-y-5" set:html={safeBodyHtml} />
 
-      {/* 記事末：関連記事3件 */}
-      {relatedPosts.length > 0 && (
-        <section class="mt-12 pt-8 border-t border-warm-200" aria-label="関連記事">
+      {/* 記事末：関連記事3件（全記事で必ず表示） */}
+      <section class="mt-12 pt-8 border-t border-warm-200" aria-label="関連記事">
           <h2 class="text-xl sm:text-2xl font-extrabold text-warm-900 mb-5">関連記事</h2>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
             {relatedPosts.map((rel) => (
@@ -183,9 +199,8 @@ const articleSchema = {
             ))}
           </div>
         </section>
-      )}
 
-      {/* 記事末：LINEで相談／電話するの枠 */}
+      {/* 記事末：LINEで相談／電話するの枠（全記事で必ず表示） */}
       <section class="mt-10 rounded-3xl border-2 border-ashista-200 bg-ashista-50/70 p-6 sm:p-8" aria-label="LINE・電話でのご相談">
         <div class="text-center max-w-xl mx-auto">
           <p class="text-xs font-extrabold text-ashista-700 tracking-wider mb-1">CONSULTATION</p>

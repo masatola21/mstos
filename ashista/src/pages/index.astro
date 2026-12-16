@@ -12,15 +12,16 @@ const latestPosts = await getLatestPosts(3);
   title="アシスタ大垣｜大垣市・西濃エリアの高齢者生活支援・介護保険外サービス"
   description="岐阜県大垣市・西濃全域（2市9町）対応の介護保険外サービス。病院付き添い・買い物代行・家事支援・生前整理・見守りまで、定期・お試し1,400円（税込）/30分〜・最低60分から柔軟にサポートします。"
 >
-  <!-- 1. ヒーロー：1画面1メッセージ＋サービス具体例（CTAはヘッダー・下部固定に集約） -->
+  <!-- 1. ヒーロー：大きな温かい写真で見やすく、文字圧を下げたファーストビュー（CTAはヘッダー・下部固定に集約） -->
   <section class="relative bg-gradient-to-br from-ashista-50 via-white to-warm-100 border-b border-warm-200 overflow-hidden">
-    <div class="max-w-6xl mx-auto px-4 py-8 sm:py-14 lg:py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-      <div class="lg:col-span-7 space-y-5">
+    <div class="max-w-6xl mx-auto px-4 py-7 sm:py-12 lg:py-14 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-center">
+      <!-- 見出し（モバイルは一番上、PCは左上） -->
+      <div class="order-1 lg:col-span-6 lg:col-start-1 lg:row-start-1 lg:self-end space-y-3">
         <p class="text-xs sm:text-sm font-bold text-ashista-700">
           岐阜県大垣市・西濃エリア（2市9町）対応｜介護保険外サービス
         </p>
 
-        <h1 class="text-[23px] min-[375px]:text-[25px] sm:text-4xl lg:text-[2.6rem] font-extrabold text-warm-900 leading-tight tracking-tight">
+        <h1 class="text-[23px] min-[375px]:text-[25px] sm:text-4xl lg:text-[2.55rem] font-extrabold text-warm-900 leading-tight tracking-tight">
           <span class="block">介護保険では届かない</span>
           <span class="block">
             <span class="text-ashista-600 inline-block whitespace-nowrap">「日常の些細な困りごと」</span><span class="inline-block">を</span>
@@ -29,46 +30,39 @@ const latestPosts = await getLatestPosts(3);
             <span class="inline-block">大垣・西濃で</span><span class="inline-block">サポートします</span>
           </span>
         </h1>
+      </div>
 
-        <p class="text-base sm:text-lg text-warm-700 leading-relaxed max-w-2xl">
-          要支援・要介護認定がない方や施設入居者の方もご利用可能。まずはできることからお気軽にご相談ください。
+      <!-- 大きな温かい付き添い・買い物写真（モバイルでは見出し直下、PCでは右側に大きく配置） -->
+      <div class="order-2 lg:col-span-6 lg:col-start-7 lg:row-start-1 lg:row-span-2 lg:self-center">
+        <div class="relative rounded-3xl overflow-hidden shadow-xl border-4 border-white bg-warm-100 aspect-[4/3]">
+          <img
+            src="/images/hero-accompany.jpg"
+            alt="大垣・西濃での買い物付き添い・外出サポートのイメージ"
+            class="w-full h-full object-cover"
+            width="800"
+            height="600"
+            referrerpolicy="no-referrer"
+          />
+        </div>
+      </div>
+
+      <!-- 簡潔な補足・安心ポイント（文字圧を抑えてシンプルに） -->
+      <div class="order-3 lg:col-span-6 lg:col-start-1 lg:row-start-2 lg:self-start space-y-3.5">
+        <p class="text-base sm:text-lg text-warm-700 leading-relaxed">
+          買い物・病院付き添い・家事・見守りまで。要支援・要介護認定がない方や施設入居者の方も、60分からすぐにご相談いただけます。
         </p>
 
-        <!-- サービス具体例を最初から見せる（7項目） -->
-        <div class="bg-white/90 border border-warm-200 rounded-2xl p-3.5 sm:p-4 shadow-sm">
-          <p class="text-xs font-bold text-warm-700 mb-2">主なご依頼例（最低60分〜）</p>
-          <div class="flex flex-wrap gap-x-4 gap-y-1.5 text-sm sm:text-base font-bold text-warm-900">
-            <a href="/services/#outing" class="hover:text-ashista-700 underline decoration-ashista-300 underline-offset-4">買い物</a>
-            <a href="/services/#outing" class="hover:text-ashista-700 underline decoration-ashista-300 underline-offset-4">病院付き添い</a>
-            <a href="/services/#housework" class="hover:text-ashista-700 underline decoration-ashista-300 underline-offset-4">家事</a>
-            <a href="/services/#organizing" class="hover:text-ashista-700 underline decoration-ashista-300 underline-offset-4">生前整理</a>
-            <a href="/services/#housework" class="hover:text-ashista-700 underline decoration-ashista-300 underline-offset-4">庭の手入れ</a>
-            <a href="/services/#watching" class="hover:text-ashista-700 underline decoration-ashista-300 underline-offset-4">見守り</a>
-            <a href="/services/#watching" class="hover:text-ashista-700 underline decoration-ashista-300 underline-offset-4">話し相手</a>
-          </div>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm text-warm-700 pt-1">
+        <div class="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm text-warm-800">
           <span class="font-bold text-ashista-700">✓ 定期・お試し 2,800円〜（60分）</span>
           <span class="font-bold text-ashista-700">✓ 大垣市内 交通費無料</span>
         </div>
 
         <p class="text-xs sm:text-sm text-warm-700">
           ケアマネジャー・施設担当者様：
-          <a href="/care-managers/#care-manager-form" class="font-bold text-ashista-700 underline underline-offset-2">ケアマネ専用フォーム・連携案内はこちら →</a>
+          <a href="/care-managers/#care-manager-form" class="font-bold text-ashista-700 underline underline-offset-2 hover:text-ashista-800">
+            ケアマネ専用フォーム・連携案内はこちら →
+          </a>
         </p>
-      </div>
-
-      <div class="lg:col-span-5">
-        <div class="relative rounded-3xl overflow-hidden shadow-xl border-4 border-white bg-warm-100">
-          <img
-            src="/images/legacy/kaigoimgl8031_tp_v.jpg"
-            alt="アシスタ大垣の高齢者生活支援の様子"
-            class="w-full h-64 sm:h-96 object-cover"
-            width="640"
-            height="480"
-          />
-        </div>
       </div>
     </div>
   </section>
@@ -82,19 +76,33 @@ const latestPosts = await getLatestPosts(3);
           こんなお手伝いができます
         </h2>
         <p class="text-base text-warm-700">
-          よくご依頼いただく具体例をはじめ、約55項目以上の日常支援に対応しています。
+          買い物・病院付き添い・家事などの日常生活サポートを中心に、約55項目以上に対応しています。
         </p>
       </div>
 
-      <!-- 最初から見える日常生活サポートの具体例（常時表示） -->
+      <!-- 最初から見える日常生活サポートの具体例（見出し＋項目リストを常時表示） -->
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-10">
         {DAILY_HIGHLIGHTS.map((item) => (
           <a
             href={item.anchor}
-            class="p-4 sm:p-5 rounded-2xl bg-ashista-50/70 hover:bg-ashista-100/80 border border-ashista-200 transition-colors text-left"
+            class="p-5 rounded-2xl bg-ashista-50/70 hover:bg-ashista-100/80 border border-ashista-200 transition-colors text-left flex flex-col justify-between"
           >
-            <div class="text-base font-extrabold text-warm-900 mb-1">{item.title}</div>
-            <p class="text-xs sm:text-sm text-warm-700 leading-relaxed">{item.examples}</p>
+            <div>
+              <h3 class="text-base sm:text-lg font-extrabold text-warm-900 mb-2.5 pb-2 border-b border-ashista-200/80">
+                {item.title}
+              </h3>
+              <ul class="space-y-1.5 text-sm text-warm-800">
+                {item.bullets.map((b) => (
+                  <li class="flex items-start gap-2">
+                    <span class="text-ashista-600 font-bold">•</span>
+                    <span>{b}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div class="mt-3 pt-2 text-xs font-bold text-ashista-700">
+              詳しい項目を見る →
+            </div>
           </a>
         ))}
       </div>
@@ -159,7 +167,7 @@ const latestPosts = await getLatestPosts(3);
     </div>
   </section>
 
-  <!-- 3. ご本人・ご家族のお悩み（代表3項目ずつ表示＋残りは開く形）＋訪問後報告 -->
+  <!-- 3. ご本人・ご家族のお悩み（全項目常時表示）＋訪問後報告 -->
   <section class="py-14 sm:py-20 bg-warm-100 border-y border-warm-200">
     <div class="max-w-6xl mx-auto px-4">
       <div class="text-center max-w-2xl mx-auto mb-10">
@@ -171,8 +179,8 @@ const latestPosts = await getLatestPosts(3);
         </p>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8 items-start">
-        <!-- ご本人様のお悩み：代表3項目＋残り3項目を開閉 -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8 items-stretch">
+        <!-- ご本人様のお悩み（全6項目を常時表示） -->
         <div class="bg-white rounded-3xl p-6 sm:p-8 border border-warm-200 shadow-sm">
           <div class="flex items-center gap-3 mb-4">
             <img src="/images/legacy/theme-img1.png" alt="" class="w-12 h-12 object-contain" loading="lazy" />
@@ -182,21 +190,13 @@ const latestPosts = await getLatestPosts(3);
             <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>気軽に買い物やゴミ捨てを頼みたい</span></li>
             <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>病院の診察に誰か付き添ってほしい</span></li>
             <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>家族の分の家事までまとめてやってほしい</span></li>
+            <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>草刈り・庭の手入れ、窓ふき、雪かきをしてほしい</span></li>
+            <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>スマホの設定や使い方がわからない</span></li>
+            <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>寂しいので話し相手になってほしい</span></li>
           </ul>
-          <details class="group mt-4 pt-3 border-t border-warm-200">
-            <summary class="cursor-pointer list-none inline-flex items-center gap-1.5 text-sm font-bold text-ashista-700 hover:text-ashista-800 select-none">
-              <span class="group-open:hidden">他のお悩み（3件）を見る ＋</span>
-              <span class="hidden group-open:inline">閉じる −</span>
-            </summary>
-            <ul class="mt-3 space-y-3 text-base text-warm-800">
-              <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>草刈り・庭の手入れ、窓ふき、雪かきをしてほしい</span></li>
-              <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>スマホの設定や使い方がわからない</span></li>
-              <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>寂しいので話し相手になってほしい</span></li>
-            </ul>
-          </details>
         </div>
 
-        <!-- ご家族様のお悩み：代表3項目＋残り3項目を開閉 -->
+        <!-- ご家族様のお悩み（全6項目を常時表示） -->
         <div class="bg-white rounded-3xl p-6 sm:p-8 border border-warm-200 shadow-sm">
           <div class="flex items-center gap-3 mb-4">
             <img src="/images/legacy/theme-img2_20250512012701784.png" alt="" class="w-12 h-12 object-contain" loading="lazy" />
@@ -206,18 +206,10 @@ const latestPosts = await getLatestPosts(3);
             <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>遠方で会えず、普段どう過ごしているか心配</span></li>
             <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>買い物・通院を頼まれても仕事を休めない</span></li>
             <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>実家の片付け・生前整理を少しずつ進めたい</span></li>
+            <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>体調や元気かどうかを定期的に知りたい</span></li>
+            <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>介護保険では頼めないことを解決してほしい</span></li>
+            <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>介護やお世話から少し離れて気分転換したい</span></li>
           </ul>
-          <details class="group mt-4 pt-3 border-t border-warm-200">
-            <summary class="cursor-pointer list-none inline-flex items-center gap-1.5 text-sm font-bold text-ashista-700 hover:text-ashista-800 select-none">
-              <span class="group-open:hidden">他のお悩み（3件）を見る ＋</span>
-              <span class="hidden group-open:inline">閉じる −</span>
-            </summary>
-            <ul class="mt-3 space-y-3 text-base text-warm-800">
-              <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>体調や元気かどうかを定期的に知りたい</span></li>
-              <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>介護保険では頼めないことを解決してほしい</span></li>
-              <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>介護やお世話から少し離れて気分転換したい</span></li>
-            </ul>
-          </details>
         </div>
       </div>
 
@@ -324,17 +316,20 @@ const latestPosts = await getLatestPosts(3);
     </div>
   </section>
 
-  <!-- 5. 「始めた理由」1クリック導線 -->
+  <!-- 5. 「始めた理由」1クリック導線（トップには漫画表紙1枚＋「漫画で読む」リンクのみ） -->
   <section class="py-12 sm:py-16 bg-warm-100 border-t border-warm-200">
     <div class="max-w-5xl mx-auto px-4">
       <div class="bg-white rounded-3xl p-6 sm:p-10 border border-warm-200 shadow-sm grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
-        <div class="md:col-span-5">
-          <img
-            src="/images/legacy/1-min-6.jpg"
-            alt="アシスタ大垣の想い"
-            class="w-full h-56 sm:h-64 object-cover rounded-2xl"
-            loading="lazy"
-          />
+        <div class="md:col-span-5 flex justify-center">
+          <a href="/company/#why-started" class="block w-full max-w-[260px] rounded-2xl overflow-hidden border border-warm-200 shadow-md hover:shadow-lg transition-shadow">
+            <img
+              src="/images/why-started-manga/slide-01.png"
+              alt="アシスタ大垣を始めた理由 漫画表紙（全9話）"
+              class="w-full h-auto block"
+              loading="lazy"
+              referrerpolicy="no-referrer"
+            />
+          </a>
         </div>
         <div class="md:col-span-7 space-y-4">
           <p class="text-xs font-bold text-ashista-700">アシスタ大垣の想い</p>
@@ -349,7 +344,7 @@ const latestPosts = await getLatestPosts(3);
               href="/company/#why-started"
               class="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-ashista-500 hover:bg-ashista-600 text-white font-bold text-sm sm:text-base transition-colors"
             >
-              <span>始めた理由（漫画全9話）・会社紹介を読む</span>
+              <span>漫画で読む（全9話）</span>
               <span aria-hidden="true">→</span>
             </a>
           </div>

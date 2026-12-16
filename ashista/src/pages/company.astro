@@ -1,8 +1,90 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import CtaBanner from '../components/CtaBanner.astro';
-import WhyStartedMangaCarousel from '../components/WhyStartedMangaCarousel';
 import { SITE } from '../data/site';
+
+const MANGA_SLIDES = [
+  {
+    id: 'cover',
+    label: '表紙',
+    shortLabel: '表紙',
+    title: 'アシスタ大垣を始めた理由（全9話）',
+    src: '/images/why-started-manga/slide-01.png',
+    alt: 'アシスタ大垣を始めた理由 全9話 表紙（代表 大橋真人）',
+  },
+  {
+    id: 'ep1',
+    label: '第1話',
+    shortLabel: '①',
+    title: 'なぜ、この仕事を始めたのか — きっかけは家族でした',
+    src: '/images/why-started-manga/slide-02.png',
+    alt: 'アシスタ大垣① なぜ、この仕事を始めたのか（きっかけは家族でした）',
+  },
+  {
+    id: 'ep2',
+    label: '第2話',
+    shortLabel: '②',
+    title: '祖父母のサポートは、母たちがしていた',
+    src: '/images/why-started-manga/slide-03.png',
+    alt: 'アシスタ大垣② 祖父母の暮らしのサポートは母たちが担っていた（買い物も病院もずっと家族で支えた）',
+  },
+  {
+    id: 'ep3',
+    label: '第3話',
+    shortLabel: '③',
+    title: '母たちは、融通の効く仕事だった',
+    src: '/images/why-started-manga/slide-04.png',
+    alt: 'アシスタ大垣③ 母たちは融通の効く仕事で時間を調整できたから続けられた',
+  },
+  {
+    id: 'ep4',
+    label: '第4話',
+    shortLabel: '④',
+    title: '定時の仕事をしながらでは、無理',
+    src: '/images/why-started-manga/slide-05.png',
+    alt: 'アシスタ大垣④ 定時の仕事をしながら平日の病院付き添いや突発的な用事に対応するのは無理だと知った',
+  },
+  {
+    id: 'ep5',
+    label: '第5話',
+    shortLabel: '⑤',
+    title: '必要なのは、日常の付き添いと手助け',
+    src: '/images/why-started-manga/slide-06.png',
+    alt: 'アシスタ大垣⑤ 必要なのは買い物の付き添い、病院の付き添い、電球交換や庭仕事など日常のちょっとしたこと',
+  },
+  {
+    id: 'ep6',
+    label: '第6話',
+    shortLabel: '⑥',
+    title: '介護保険では、できないことが多かった',
+    src: '/images/why-started-manga/slide-07.png',
+    alt: 'アシスタ大垣⑥ 介護保険の対象外が多く、制度の外側にある困りごとがたくさん残っていた',
+  },
+  {
+    id: 'ep7',
+    label: '第7話',
+    shortLabel: '⑦',
+    title: '同じように困っている人が、たくさんいるはず',
+    src: '/images/why-started-manga/slide-08.png',
+    alt: 'アシスタ大垣⑦ 独居でも同居でも家族だけで全部は難しい、同じように困っている人がたくさんいるはず',
+  },
+  {
+    id: 'ep8',
+    label: '第8話',
+    shortLabel: '⑧',
+    title: 'ないなら、自分で作ろう',
+    src: '/images/why-started-manga/slide-09.png',
+    alt: 'アシスタ大垣⑧ 家族の代わりに動ける存在を自分で作ろうと大垣でアシスタ大垣を始めた',
+  },
+  {
+    id: 'ep9',
+    label: '第9話',
+    shortLabel: '⑨',
+    title: '大垣で、暮らしの困りごとを支えます',
+    src: '/images/why-started-manga/slide-10.png',
+    alt: 'アシスタ大垣⑨ 買い物・病院の付き添いから暮らしの困りごと全般までご家族の負担を軽くします',
+  },
+];
 ---
 
 <Layout
@@ -29,13 +111,10 @@ import { SITE } from '../data/site';
     </div>
   </section>
 
-  <!-- 始めた理由（実体験＋Instagram漫画カルーセル） -->
+  <!-- 始めた理由（実体験＋Instagram漫画全10枚） -->
   <section id="why-started" class="scroll-mt-24 py-12 sm:py-16 bg-white border-b border-warm-200">
-    <div class="max-w-5xl mx-auto px-4 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
-      <div class="lg:col-span-6">
-        <WhyStartedMangaCarousel client:load />
-      </div>
-      <div class="lg:col-span-6 space-y-4">
+    <div class="max-w-6xl mx-auto px-4 space-y-10">
+      <div class="max-w-3xl space-y-4">
         <p class="text-xs font-bold text-ashista-700 tracking-wider">
           アシスタ大垣の原点・実体験
         </p>
@@ -68,6 +147,154 @@ import { SITE } from '../data/site';
           </a>
         </div>
       </div>
+
+      <!-- Instagram連載漫画（全10枚を静的HTMLで常時表示） -->
+      <div class="space-y-4 rounded-3xl bg-warm-50 border border-warm-200 p-4 sm:p-6" aria-label="アシスタ大垣を始めた理由 漫画全9話（全10枚）">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p class="text-xs font-bold text-ashista-700">Instagram連載漫画（表紙＋第1話〜第9話・全10枚）</p>
+            <h3 class="text-lg sm:text-xl font-extrabold text-warm-900">
+              漫画で読む「アシスタ大垣を始めた理由」
+            </h3>
+          </div>
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              id="manga-prev"
+              aria-label="前の漫画へスクロール"
+              class="min-w-[44px] min-h-[44px] px-3 rounded-xl border border-warm-300 bg-white hover:bg-warm-100 text-warm-900 font-bold text-sm transition-colors whitespace-nowrap"
+            >
+              ← 前へ
+            </button>
+            <button
+              type="button"
+              id="manga-next"
+              aria-label="次の漫画へスクロール"
+              class="min-w-[44px] min-h-[44px] px-3 rounded-xl border border-warm-300 bg-white hover:bg-warm-100 text-warm-900 font-bold text-sm transition-colors whitespace-nowrap"
+            >
+              次へ →
+            </button>
+            <button
+              type="button"
+              id="manga-toggle-layout"
+              aria-pressed="false"
+              class="min-h-[44px] px-3.5 rounded-xl bg-ashista-500 hover:bg-ashista-600 text-white font-bold text-xs sm:text-sm transition-colors whitespace-nowrap"
+            >
+              全10枚を縦並びで見る
+            </button>
+          </div>
+        </div>
+
+        <!-- 話数ジャンプボタン -->
+        <div class="flex flex-wrap items-center gap-1.5" role="navigation" aria-label="漫画の各話へ移動">
+          {MANGA_SLIDES.map((slide, idx) => (
+            <button
+              type="button"
+              data-manga-jump={idx}
+              class="min-w-[40px] min-h-[40px] px-2.5 rounded-lg border border-warm-200 bg-white hover:bg-ashista-50 hover:border-ashista-300 text-xs font-extrabold text-warm-800 transition-colors whitespace-nowrap"
+            >
+              {slide.shortLabel}
+            </button>
+          ))}
+        </div>
+
+        <!-- 全10枚の漫画画像トラック（初期は横カルーセル、ボタンで縦並びグリッドに切替） -->
+        <div
+          id="manga-track"
+          class="flex gap-4 overflow-x-auto snap-x snap-mandatory scroll-smooth pb-3"
+        >
+          {MANGA_SLIDES.map((slide, idx) => (
+            <figure
+              id={`manga-slide-${idx}`}
+              data-manga-card
+              class="w-[78%] sm:w-[270px] lg:w-[290px] shrink-0 snap-start rounded-2xl border border-warm-200 bg-white overflow-hidden shadow-sm flex flex-col"
+            >
+              <img
+                src={slide.src}
+                alt={slide.alt}
+                referrerpolicy="no-referrer"
+                class="w-full h-auto block"
+              />
+              <figcaption class="px-3 py-2.5 text-xs font-bold text-warm-800 bg-white border-t border-warm-200 leading-snug">
+                <span class="text-ashista-700 mr-1">{slide.label}</span>
+                {slide.title}
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+
+        <p id="manga-hint" class="text-xs text-warm-600 text-center">
+          横にスクロール・スワイプするか、「全10枚を縦並びで見る」ボタンで全ページを一覧できます。
+        </p>
+      </div>
+
+      <script is:inline>
+        (function () {
+          var track = document.getElementById('manga-track');
+          var prevBtn = document.getElementById('manga-prev');
+          var nextBtn = document.getElementById('manga-next');
+          var toggleBtn = document.getElementById('manga-toggle-layout');
+          var hintEl = document.getElementById('manga-hint');
+          var jumpBtns = document.querySelectorAll('[data-manga-jump]');
+          if (!track) return;
+
+          var isGrid = false;
+
+          function scrollStep(direction) {
+            var card = track.querySelector('[data-manga-card]');
+            var step = card ? card.getBoundingClientRect().width + 16 : 300;
+            track.scrollBy({ left: direction * step, behavior: 'smooth' });
+          }
+
+          if (prevBtn) {
+            prevBtn.addEventListener('click', function () {
+              scrollStep(-1);
+            });
+          }
+          if (nextBtn) {
+            nextBtn.addEventListener('click', function () {
+              scrollStep(1);
+            });
+          }
+
+          jumpBtns.forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              var idx = btn.getAttribute('data-manga-jump');
+              var target = document.getElementById('manga-slide-' + idx);
+              if (target) {
+                target.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'start' });
+              }
+            });
+          });
+
+          if (toggleBtn) {
+            toggleBtn.addEventListener('click', function () {
+              isGrid = !isGrid;
+              toggleBtn.setAttribute('aria-pressed', isGrid ? 'true' : 'false');
+              var cards = track.querySelectorAll('[data-manga-card]');
+              if (isGrid) {
+                track.className = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4';
+                cards.forEach(function (c) {
+                  c.className = 'w-full rounded-2xl border border-warm-200 bg-white overflow-hidden shadow-sm flex flex-col';
+                });
+                toggleBtn.textContent = 'カルーセル表示に戻す';
+                if (prevBtn) prevBtn.classList.add('hidden');
+                if (nextBtn) nextBtn.classList.add('hidden');
+                if (hintEl) hintEl.textContent = '全10枚を縦並びで表示しています。';
+              } else {
+                track.className = 'flex gap-4 overflow-x-auto snap-x snap-mandatory scroll-smooth pb-3';
+                cards.forEach(function (c) {
+                  c.className = 'w-[78%] sm:w-[270px] lg:w-[290px] shrink-0 snap-start rounded-2xl border border-warm-200 bg-white overflow-hidden shadow-sm flex flex-col';
+                });
+                toggleBtn.textContent = '全10枚を縦並びで見る';
+                if (prevBtn) prevBtn.classList.remove('hidden');
+                if (nextBtn) nextBtn.classList.remove('hidden');
+                if (hintEl) hintEl.textContent = '横にスクロール・スワイプするか、「全10枚を縦並びで見る」ボタンで全ページを一覧できます。';
+              }
+            });
+          }
+        })();
+      </script>
     </div>
   </section>
 

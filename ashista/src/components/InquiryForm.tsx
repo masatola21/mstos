@@ -99,15 +99,15 @@ export default function InquiryForm({
 
   if (status === 'success') {
     return (
-      <div class="rounded-2xl bg-emerald-50 border border-emerald-200 p-6 text-center space-y-3">
-        <div class="text-xl font-extrabold text-emerald-800">送信を受け付けました</div>
-        <p class="text-sm sm:text-base text-emerald-900">
+      <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-6 text-center space-y-3">
+        <div className="text-xl font-extrabold text-emerald-800">送信を受け付けました</div>
+        <p className="text-sm sm:text-base text-emerald-900">
           お問い合わせありがとうございます。内容を確認の上、担当者よりご連絡いたします。
         </p>
         <button
           type="button"
           onClick={() => setStatus('idle')}
-          class="mt-2 px-5 py-2.5 rounded-xl bg-emerald-700 text-white text-sm font-bold hover:bg-emerald-800"
+          className="mt-2 px-5 py-2.5 rounded-xl bg-emerald-700 text-white text-sm font-bold hover:bg-emerald-800"
         >
           続けて別の内容を送信する
         </button>
@@ -117,18 +117,18 @@ export default function InquiryForm({
 
   if (status === 'preview') {
     return (
-      <div class="rounded-2xl bg-ashista-50 border border-ashista-200 p-6 space-y-4">
-        <div class="text-lg font-extrabold text-ashista-800">
+      <div className="rounded-2xl bg-ashista-50 border border-ashista-200 p-6 space-y-4">
+        <div className="text-lg font-extrabold text-ashista-800">
           入力内容を確認しました（試作プレビュー）
         </div>
-        <p class="text-sm text-warm-800 leading-relaxed">
-          現在、HP単体試作フェーズのため、OS連携フォーム送信API（<code class="bg-white px-1.5 py-0.5 rounded border">/api/ashista/inquiries</code>）は次ステップで接続予定です。
+        <p className="text-sm text-warm-800 leading-relaxed">
+          現在、HP単体試作フェーズのため、OS連携フォーム送信API（<code className="bg-white px-1.5 py-0.5 rounded border">/api/ashista/inquiries</code>）は次ステップで接続予定です。
           お急ぎのご相談は、お電話・公式LINE、または現行受付フォームをご利用ください。
         </p>
-        <div class="flex flex-wrap gap-3">
+        <div className="flex flex-wrap gap-3">
           <a
             href={SITE.phoneHref}
-            class="px-4 py-2.5 rounded-xl bg-ashista-500 text-white text-sm font-bold"
+            className="px-4 py-2.5 rounded-xl bg-ashista-500 text-white text-sm font-bold"
           >
             📞 {SITE.phone}
           </a>
@@ -136,14 +136,14 @@ export default function InquiryForm({
             href={legacyFallbackUrl}
             target="_blank"
             rel="noopener noreferrer"
-            class="px-4 py-2.5 rounded-xl bg-white border border-warm-300 text-warm-900 text-sm font-bold hover:bg-warm-100"
+            className="px-4 py-2.5 rounded-xl bg-white border border-warm-300 text-warm-900 text-sm font-bold hover:bg-warm-100"
           >
             現行フォームを開く ↗
           </a>
           <button
             type="button"
             onClick={() => setStatus('idle')}
-            class="px-4 py-2.5 rounded-xl text-sm font-bold text-ashista-700 underline"
+            className="px-4 py-2.5 rounded-xl text-sm font-bold text-ashista-700 underline"
           >
             入力画面に戻る
           </button>
@@ -153,18 +153,18 @@ export default function InquiryForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} class="space-y-5">
-      {title && <h3 class="text-xl font-extrabold text-warm-900">{title}</h3>}
+    <form onSubmit={handleSubmit} className="space-y-5">
+      {title && <h3 className="text-xl font-extrabold text-warm-900">{title}</h3>}
 
       {errorMsg && (
-        <div class="p-4 rounded-xl bg-red-50 border border-red-200 text-sm font-bold text-red-700">
+        <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-sm font-bold text-red-700">
           {errorMsg}
         </div>
       )}
 
       <div>
-        <label class="block text-sm font-bold text-warm-900 mb-1.5">
-          お名前 <span class="text-red-600 text-xs ml-1">必須</span>
+        <label className="block text-sm font-bold text-warm-900 mb-1.5">
+          お名前 <span className="text-red-600 text-xs ml-1">必須</span>
         </label>
         <input
           type="text"
@@ -172,24 +172,24 @@ export default function InquiryForm({
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="例：大垣 花子"
-          class="w-full rounded-xl border border-warm-300 px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-ashista-500"
+          className="w-full rounded-xl border border-warm-300 px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-ashista-500"
         />
       </div>
 
       <div>
-        <label class="block text-sm font-bold text-warm-900 mb-1.5">{orgLabel}</label>
+        <label className="block text-sm font-bold text-warm-900 mb-1.5">{orgLabel}</label>
         <input
           type="text"
           value={organization}
           onChange={(e) => setOrganization(e.target.value)}
-          class="w-full rounded-xl border border-warm-300 px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-ashista-500"
+          className="w-full rounded-xl border border-warm-300 px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-ashista-500"
         />
       </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label class="block text-sm font-bold text-warm-900 mb-1.5">
-            お電話番号 <span class="text-red-600 text-xs ml-1">必須</span>
+          <label className="block text-sm font-bold text-warm-900 mb-1.5">
+            お電話番号 <span className="text-red-600 text-xs ml-1">必須</span>
           </label>
           <input
             type="tel"
@@ -197,11 +197,11 @@ export default function InquiryForm({
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             placeholder="例：090-0000-0000"
-            class="w-full rounded-xl border border-warm-300 px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-ashista-500"
+            className="w-full rounded-xl border border-warm-300 px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-ashista-500"
           />
         </div>
         <div>
-          <label class="block text-sm font-bold text-warm-900 mb-1.5">
+          <label className="block text-sm font-bold text-warm-900 mb-1.5">
             メールアドレス
           </label>
           <input
@@ -209,14 +209,14 @@ export default function InquiryForm({
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="例：example@mstcorp.info"
-            class="w-full rounded-xl border border-warm-300 px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-ashista-500"
+            className="w-full rounded-xl border border-warm-300 px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-ashista-500"
           />
         </div>
       </div>
 
       <div>
-        <label class="block text-sm font-bold text-warm-900 mb-1.5">
-          ご相談・ご依頼内容 <span class="text-red-600 text-xs ml-1">必須</span>
+        <label className="block text-sm font-bold text-warm-900 mb-1.5">
+          ご相談・ご依頼内容 <span className="text-red-600 text-xs ml-1">必須</span>
         </label>
         <textarea
           rows={5}
@@ -224,19 +224,19 @@ export default function InquiryForm({
           value={message}
           onChange={(e) => setMessage(e.target.value)}
           placeholder={messagePlaceholder}
-          class="w-full rounded-xl border border-warm-300 px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-ashista-500"
+          className="w-full rounded-xl border border-warm-300 px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-ashista-500"
         />
       </div>
 
-      <label class="flex items-start gap-2.5 text-sm text-warm-800 cursor-pointer">
+      <label className="flex items-start gap-2.5 text-sm text-warm-800 cursor-pointer">
         <input
           type="checkbox"
           checked={agreed}
           onChange={(e) => setAgreed(e.target.checked)}
-          class="mt-1 w-4 h-4 rounded border-warm-300 text-ashista-600 focus:ring-ashista-500"
+          className="mt-1 w-4 h-4 rounded border-warm-300 text-ashista-600 focus:ring-ashista-500"
         />
         <span>
-          <a href="/privacy/" target="_blank" class="text-ashista-700 font-bold underline">
+          <a href="/privacy/" target="_blank" className="text-ashista-700 font-bold underline">
             プライバシーポリシー
           </a>
           に同意の上、送信します。
@@ -246,7 +246,7 @@ export default function InquiryForm({
       <button
         type="submit"
         disabled={status === 'submitting'}
-        class="w-full py-4 px-6 rounded-2xl bg-ashista-500 hover:bg-ashista-600 disabled:opacity-60 text-white font-extrabold text-base sm:text-lg shadow-md transition-colors"
+        className="w-full py-4 px-6 rounded-2xl bg-ashista-500 hover:bg-ashista-600 disabled:opacity-60 text-white font-extrabold text-base sm:text-lg shadow-md transition-colors"
       >
         {status === 'submitting' ? '送信中...' : submitLabel}
       </button>

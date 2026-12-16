@@ -65,7 +65,7 @@ export const BLOG_POSTS: BlogPost[] = [
       '介護保険でカバーされない生活支援を補う「介護保険外サービス」の4つの種類と、その中でアシスタ大垣が担う役割・メリットを分かりやすく解説します。',
     category: '介護保険外サービスの基礎',
     publishedAt: '2025-06-09',
-    eyecatchImage: '/images/legacy/kaigoimgl8031_tp_v.jpg',
+    eyecatchImage: '/images/hero-accompany.jpg',
     keywords: ['介護保険外サービス', '生活支援サービス', '介護補助', 'アシスタ大垣'],
     bodyHtml: `
       <h2>介護保険外サービスとは？</h2>
@@ -211,9 +211,76 @@ function normalizePublishedDate(raw?: string | null): string {
   return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
 }
 
+export function sanitizeArticleBodyHtml(rawHtml: string): string {
+  const cleaned = String(rawHtml || '')
+    .replace(/<!DOCTYPE[^>]*>/gi, '')
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/<\/?(html|head|body|main|article|header|footer)\b[^>]*>/gi, '');
+
+  const BALANCED_TAGS = new Set([
+    'div',
+    'section',
+    'aside',
+    'ul',
+    'ol',
+    'blockquote',
+    'figure',
+    'table',
+    'thead',
+    'tbody',
+    'tr',
+    'td',
+    'th',
+    'p',
+  ]);
+
+  const stack: string[] = [];
+  const tokenRegex = /<\/?([a-zA-Z0-9]+)(?:\s[^<>]*?)?\/?>/g;
+  let output = '';
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = tokenRegex.exec(cleaned)) !== null) {
+    output += cleaned.slice(lastIndex, match.index);
+    const fullTag = match[0];
+    const tagName = match[1].toLowerCase();
+    const isClosing = fullTag.startsWith('</');
+    const isSelfClosing = fullTag.endsWith('/>');
+
+    if (BALANCED_TAGS.has(tagName)) {
+      if (isClosing) {
+        const idx = stack.lastIndexOf(tagName);
+        if (idx !== -1) {
+          while (stack.length > idx) {
+            const popped = stack.pop()!;
+            output += `</${popped}>`;
+          }
+        }
+        // Ignore stray unmatched closing tags so they cannot close ancestor wrappers
+      } else if (!isSelfClosing) {
+        stack.push(tagName);
+        output += fullTag;
+      } else {
+        output += fullTag;
+      }
+    } else {
+      output += fullTag;
+    }
+
+    lastIndex = tokenRegex.lastIndex;
+  }
+
+  output += cleaned.slice(lastIndex);
+  while (stack.length > 0) {
+    output += `</${stack.pop()}>`;
+  }
+  return output;
+}
+
 export function toAbsoluteImageUrl(imagePath: string, siteUrl = 'https://ashista.mstcorp.info'): string {
   const trimmed = String(imagePath || '').trim();
-  if (!trimmed) return `${siteUrl}/images/legacy/kaigoimgl8031_tp_v.jpg`;
+  if (!trimmed) return `${siteUrl}/images/hero-accompany.jpg`;
   if (/^http:\/\/ashista\.mstcorp\.info/i.test(trimmed)) {
     return trimmed.replace(/^http:\/\//i, 'https://');
   }
@@ -254,10 +321,10 @@ function mapSupabaseRowToBlogPost(row: any): BlogPost | null {
     category: String(payload.category || '大垣・西濃の暮らし情報').trim(),
     publishedAt: normalizePublishedDate(payload.publishedDate || payload.publishedAt || row?.created_at),
     updatedAt: typeof row?.updated_at === 'string' ? row.updated_at.slice(0, 10) : undefined,
-    eyecatchImage: eyecatch || '/images/legacy/kaigoimgl8031_tp_v.jpg',
+    eyecatchImage: eyecatch || '/images/hero-accompany.jpg',
     videoUrl: typeof payload.videoUrl === 'string' && payload.videoUrl.trim() ? payload.videoUrl.trim() : undefined,
     keywords,
-    bodyHtml,
+    bodyHtml: sanitizeArticleBodyHtml(bodyHtml),
   };
 }
 
@@ -327,10 +394,10 @@ async function fetchRemoteAshistaPosts(): Promise<BlogPost[]> {
               category: String(a.category || '大垣・西濃の暮らし情報'),
               publishedAt: normalizePublishedDate(a.publishedAt),
               updatedAt: typeof a.updatedAt === 'string' ? a.updatedAt.slice(0, 10) : undefined,
-              eyecatchImage: String(a.eyecatchImage || '/images/legacy/kaigoimgl8031_tp_v.jpg'),
+              eyecatchImage: String(a.eyecatchImage || '/images/hero-accompany.jpg'),
               videoUrl: a.videoUrl ? String(a.videoUrl) : undefined,
               keywords: Array.isArray(a.keywords) ? a.keywords.map(String) : [],
-              bodyHtml: String(a.bodyHtml),
+              bodyHtml: sanitizeArticleBodyHtml(String(a.bodyHtml)),
             }));
         }
       }
@@ -346,11 +413,12 @@ export async function getAllBlogPosts(): Promise<BlogPost[]> {
   const remotePosts = await fetchRemoteAshistaPosts();
   const bySlug = new Map<string, BlogPost>();
   for (const post of BLOG_POSTS) {
-    bySlug.set(post.slug, post);
+    bySlug.set(post.slug, { ...post, bodyHtml: sanitizeArticleBodyHtml(post.bodyHtml) });
   }
   for (const remote of remotePosts) {
     const existing = bySlug.get(remote.slug);
-    bySlug.set(remote.slug, existing ? { ...existing, ...remote } : remote);
+    const merged = existing ? { ...existing, ...remote } : remote;
+    bySlug.set(remote.slug, { ...merged, bodyHtml: sanitizeArticleBodyHtml(merged.bodyHtml) });
   }
   return Array.from(bySlug.values()).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
 }

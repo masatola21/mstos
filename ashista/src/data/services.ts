@@ -12,6 +12,7 @@ export interface TroubleGroup {
 export interface DailyHighlight {
   title: string;
   examples: string;
+  bullets: string[];
   anchor: string;
 }
 
@@ -19,31 +20,37 @@ export const DAILY_HIGHLIGHTS: DailyHighlight[] = [
   {
     title: '買い物付き添い・代行',
     examples: 'スーパー・ドラッグストアへの同行、重い荷物の持ち帰り、日用品の買い出し代行',
+    bullets: ['スーパー・ドラッグストアへの同行', '重い荷物の持ち帰り補助', '日用品・食料品の買い物代行'],
     anchor: '/services/#outing',
   },
   {
     title: '病院付き添い・薬受取',
     examples: '通院の同行、待合・受付サポート、診察結果のメモ、処方薬の受け取り代行',
+    bullets: ['通院の同行・受付・待合サポート', '診察内容のメモ・ご家族への共有', '薬局での処方薬受け取り代行'],
     anchor: '/services/#outing',
   },
   {
     title: '掃除・料理などの家事',
     examples: 'お部屋・水回りの掃除、洗濯、作り置き料理、ゴミ出し、同居ご家族分の家事',
+    bullets: ['お部屋・水回りのお掃除代行', 'お料理・作り置き・洗濯サポート', 'ゴミ捨て・同居ご家族分の家事'],
     anchor: '/services/#housework',
   },
   {
     title: '庭仕事・ちょっとした作業',
     examples: '草取り・庭掃除、雪かき、電球交換、高い所の荷物出し、スマホ操作のサポート',
+    bullets: ['お庭の草取り・落ち葉掃除・雪かき', '電球交換・高い所の荷物出し', 'スマホ・パソコン操作のサポート'],
     anchor: '/services/#housework',
   },
   {
     title: '生前整理・実家の片付け',
     examples: '荷物の仕分け・整理、家具の移動・模様替え、不用品整理、施設への引っ越し準備',
+    bullets: ['生前整理・思い出の品の仕分け', '家具の移動・模様替え・不用品整理', '施設入所・引っ越し荷造り補助'],
     anchor: '/services/#organizing',
   },
   {
     title: '見守り・話し相手',
     examples: '定期的な安否確認、お茶や散歩のお話し相手、囲碁・将棋、夜間の見守り',
+    bullets: ['定期的なご自宅訪問・安否確認', 'お話し相手・お散歩・囲碁や将棋', '夜間の見守り・入院荷物の受け取り'],
     anchor: '/services/#watching',
   },
 ];
