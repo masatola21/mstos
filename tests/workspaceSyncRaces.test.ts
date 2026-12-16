@@ -639,6 +639,87 @@ async function runTests() {
     console.log('  -> PASSED: Pending deletions completely preserved when RPC fails.\n');
   }
 
+  // --------------------------------------------------------------------------
+  // Test (i): customer_contracts 外部キー制約 (23503) 予防および自動リカバリ
+  // --------------------------------------------------------------------------
+  console.log('Test (i): saveRelationalMatrixWorkspace prevents and recovers from customer_contracts FK (23503) errors');
+  {
+    const userId = 'user-race-fk-23503';
+    matrixService.setActiveUserId(userId);
+    matrixService.clearPendingDeletions(userId);
+    matrixService.recordPendingDeletion(userId, 'contracts', 'legacy-cnt-del');
+
+    const clearedEngagementContractIds: any[] = [];
+    const clearedInvoiceContractIds: any[] = [];
+    const rpcPayloads: any[] = [];
+    const validCompanyIds = new Set(['comp-valid-1']);
+    const resolvedContractUuid = '12345678-1234-1234-1234-1234567890ab';
+
+    const fkMockSupabase: any = {
+      from: (table: string) => ({
+        select: () => ({
+          in: async (_col: string, vals: string[]) => {
+            if (table === 'companies') {
+              return {
+                data: vals.filter((v) => validCompanyIds.has(v)).map((id) => ({ id })),
+                error: null,
+              };
+            }
+            if (table === 'customer_contracts') {
+              return {
+                data: vals.includes('legacy-cnt-del') ? [{ id: resolvedContractUuid }] : [],
+                error: null,
+              };
+            }
+            return { data: [], error: null };
+          },
+        }),
+        update: (patch: Record<string, unknown>) => ({
+          in: async (_col: string, vals: string[]) => {
+            if (table === 'customer_service_engagements' && patch.contract_id === null) {
+              clearedEngagementContractIds.push(...vals);
+            }
+            if (table === 'customer_invoices' && patch.contract_id === null) {
+              clearedInvoiceContractIds.push(...vals);
+            }
+            return { data: null, error: null };
+          },
+        }),
+        delete: () => ({
+          in: async () => ({ data: null, error: null }),
+        }),
+      }),
+      rpc: async (fn: string, args: Record<string, unknown>) => {
+        if (fn !== 'mst_save_matrix_workspace') return { data: null, error: null };
+        rpcPayloads.push(args);
+        return { data: '2026-12-15T12:00:00Z', error: null };
+      },
+    };
+
+    const dummyWithOrphanCompany = createDummyWorkspaceData({
+      contracts: [
+        { id: 'cnt-valid', title: 'Valid', companyId: 'comp-valid-1', type: 'service_agreement', status: 'draft', amount: 10000 } as any,
+        { id: 'cnt-orphan', title: 'Orphan', companyId: 'comp-deleted-999', type: 'service_agreement', status: 'draft', amount: 20000 } as any,
+      ],
+      invoices: [
+        { id: 'inv-orphan', invoiceNumber: 'INV-1', title: 'Inv', companyId: 'comp-deleted-999', status: 'draft', amount: 10000, issueDate: '2026-12-01', dueDate: '2026-12-31' } as any,
+      ],
+    });
+
+    await saveRelationalMatrixWorkspace(userId, dummyWithOrphanCompany, fkMockSupabase);
+
+    assert(rpcPayloads.length === 1, 'Expected 1 RPC call after proactive companyId cleanup');
+    const sentContracts = rpcPayloads[0].p_contracts as any[];
+    assert(sentContracts[0].companyId === 'comp-valid-1', 'Valid companyId must be preserved');
+    assert(sentContracts[1].companyId === undefined, 'Orphaned companyId on contract must be stripped');
+    const sentInvoices = rpcPayloads[0].p_invoices as any[];
+    assert(sentInvoices[0].companyId === undefined, 'Orphaned companyId on invoice must be stripped');
+    assert(clearedEngagementContractIds.includes(resolvedContractUuid), 'Engagements contract_id must be cleared using resolved UUID');
+    assert(clearedInvoiceContractIds.includes(resolvedContractUuid), 'Invoices contract_id must be cleared using resolved UUID');
+
+    console.log('  -> PASSED: Orphaned companyId stripped and UUID-based contract FK references cleared.\n');
+  }
+
   console.log('=====================================================');
   console.log('ALL TESTS COMPLETED!');
   console.log('=====================================================');

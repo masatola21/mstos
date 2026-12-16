@@ -12,6 +12,7 @@ interface AppShellProps {
   onOpenInboxChannel?: (channel: 'line' | 'email' | 'forms') => void;
   workspaceSyncStatus: 'loading' | 'saving' | 'saved' | 'error' | 'conflict';
   workspaceSaveError?: string;
+  workspaceSyncErrorCount?: number;
   pageAssistantEmoji: string;
   onOpenQuickAiDrawer: () => void;
   onOpenGlobalSearch: () => void;
@@ -34,6 +35,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   onOpenInboxChannel,
   workspaceSyncStatus,
   workspaceSaveError,
+  workspaceSyncErrorCount,
   pageAssistantEmoji,
   onOpenQuickAiDrawer,
   onOpenGlobalSearch,
@@ -79,6 +81,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           onOpenInboxChannel={onOpenInboxChannel}
           workspaceSyncStatus={workspaceSyncStatus}
           workspaceSaveError={workspaceSaveError}
+          workspaceSyncErrorCount={workspaceSyncErrorCount}
           onOpenQuickAiDrawer={onOpenQuickAiDrawer}
           onOpenGlobalSearch={onOpenGlobalSearch}
           pageAssistantEmoji={pageAssistantEmoji}

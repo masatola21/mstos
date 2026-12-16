@@ -39,6 +39,12 @@ function createInMemorySupabase(initial: Record<string, any[]>) {
       return this;
     }
 
+    in(col: string, vals: any[]) {
+      const set = new Set(Array.isArray(vals) ? vals : []);
+      this.filters.push((row) => set.has(row?.[col]));
+      return this;
+    }
+
     order(col: string, opts?: { ascending?: boolean }) {
       this.orderCol = col;
       this.orderAsc = opts?.ascending !== false;
@@ -457,6 +463,181 @@ describe('Muse Integration API Router', () => {
         headers: { Authorization: `Bearer ${customSecret}` },
       });
       assert.equal(afterDeleteSummary.status, 503);
+    });
+  });
+
+  it('enforces read/write key scopes, mandatory approval flow, lastUsedAt tracking, /api/muse/test, and JSON 404 fallback', async () => {
+    const db = createInMemorySupabase({
+      products: [
+        {
+          id: 'prod-1',
+          owner_id: OWNER_ID,
+          name: '顧問サービス',
+          archetype: 'consulting',
+          price: 150000,
+          status: 'active',
+        },
+      ],
+      customer_contracts: [],
+      customer_invoices: [],
+      mst_ai_tasks: [],
+      mst_ai_approvals: [],
+      mst_ai_user_preferences: [
+        {
+          user_id: OWNER_ID,
+          top_goal: '売上拡大',
+          user_profile: { companyProfile: { companyName: 'MSTテスト法人', websiteUrl: 'https://corp.mstcorp.info' } },
+        },
+      ],
+      mst_ai_acquisition_records: [],
+      mst_ai_knowledge_items: [],
+      mst_ai_activity_logs: [],
+    });
+
+    const router = createMuseApiRouter({
+      supabase: db,
+      env: {},
+      resolveSystemOwnerId: async () => OWNER_ID,
+      requireAuth: (req, _res, next) => {
+        (req as any).user = { id: OWNER_ID };
+        next();
+      },
+    });
+
+    await withTestServer(router, async (baseUrl) => {
+      // Unknown /api/muse/* returns JSON 404
+      const unknownRes = await fetch(`${baseUrl}/api/muse/non-existent-route`);
+      assert.equal(unknownRes.status, 404);
+      const unknownJson: any = await unknownRes.json();
+      assert.equal(unknownJson.success, false);
+
+      // Issue read key and write key separately
+      const issueReadRes = await fetch(`${baseUrl}/api/muse/keys/issue`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scope: 'read' }),
+      });
+      assert.equal(issueReadRes.status, 200);
+      const readKeyJson: any = await issueReadRes.json();
+      assert.equal(readKeyJson.scope, 'read');
+      assert.ok(String(readKeyJson.token).startsWith('mst_muse_ro_'));
+
+      const issueWriteRes = await fetch(`${baseUrl}/api/muse/keys/issue`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scope: 'write' }),
+      });
+      assert.equal(issueWriteRes.status, 200);
+      const writeKeyJson: any = await issueWriteRes.json();
+      assert.equal(writeKeyJson.scope, 'write');
+      assert.ok(String(writeKeyJson.token).startsWith('mst_muse_rw_'));
+
+      // Status reflects both keys without hints and initial null lastUsedAt
+      const statusBefore: any = await (await fetch(`${baseUrl}/api/muse/status`)).json();
+      assert.equal(statusBefore.enabled, true);
+      assert.equal(statusBefore.hasReadKey, true);
+      assert.equal(statusBefore.hasWriteKey, true);
+      assert.equal(statusBefore.lastUsedAt, null);
+
+      // Read key works for GET summary, knowledge, articles
+      const readSummary = await fetch(`${baseUrl}/api/muse/summary`, {
+        headers: { 'X-Muse-Api-Key': readKeyJson.token },
+      });
+      assert.equal(readSummary.status, 200);
+
+      const readKnowledge = await fetch(`${baseUrl}/api/muse/knowledge`, {
+        headers: { 'X-Muse-Api-Key': readKeyJson.token },
+      });
+      assert.equal(readKnowledge.status, 200);
+
+      const readArticles = await fetch(`${baseUrl}/api/muse/articles`, {
+        headers: { 'X-Muse-Api-Key': readKeyJson.token },
+      });
+      assert.equal(readArticles.status, 200);
+
+      // Read key is rejected (403) for write endpoints
+      const readWriteAttemptArticle = await fetch(`${baseUrl}/api/muse/drafts/article`, {
+        method: 'POST',
+        headers: {
+          'X-Muse-Api-Key': readKeyJson.token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ title: '禁止テスト', body: '本文' }),
+      });
+      assert.equal(readWriteAttemptArticle.status, 403);
+
+      const readWriteAttemptKnowledge = await fetch(`${baseUrl}/api/muse/knowledge`, {
+        method: 'POST',
+        headers: {
+          'X-Muse-Api-Key': readKeyJson.token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ title: '禁止ナレッジ', content: '本文' }),
+      });
+      assert.equal(readWriteAttemptKnowledge.status, 403);
+
+      // Write key forces draft -> pending approval even if autoPublish/autoApply requested
+      const writeDraftRes = await fetch(`${baseUrl}/api/muse/drafts/article`, {
+        method: 'POST',
+        headers: {
+          'X-Muse-Api-Key': writeKeyJson.token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          title: '承認必須テスト記事',
+          body: '本文です',
+          autoPublish: true,
+          publishNow: true,
+        }),
+      });
+      assert.equal(writeDraftRes.status, 201);
+      const writeDraftJson: any = await writeDraftRes.json();
+      assert.equal(writeDraftJson.status, '下書き');
+      assert.equal(writeDraftJson.approvalStatus, 'pending');
+
+      const writeKnowRes = await fetch(`${baseUrl}/api/muse/knowledge`, {
+        method: 'POST',
+        headers: {
+          'X-Muse-Api-Key': writeKeyJson.token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          title: '承認必須ナレッジ',
+          content: 'ナレッジ内容',
+          autoApply: true,
+        }),
+      });
+      assert.equal(writeKnowRes.status, 201);
+      const writeKnowJson: any = await writeKnowRes.json();
+      assert.equal(writeKnowJson.status, 'pending_approval');
+
+      // lastUsedAt is updated and visible on /api/muse/status and /api/muse/keys
+      const statusAfter: any = await (await fetch(`${baseUrl}/api/muse/status`)).json();
+      assert.ok(statusAfter.lastUsedAt);
+      assert.ok(statusAfter.readKey.lastUsedAt);
+      assert.ok(statusAfter.writeKey.lastUsedAt);
+
+      const keysRes = await fetch(`${baseUrl}/api/muse/keys`);
+      assert.equal(keysRes.status, 200);
+      const keysJson: any = await keysRes.json();
+      assert.ok(keysJson.lastUsedAt);
+      assert.equal(keysJson.readKey.configured, true);
+      assert.equal(keysJson.writeKey.configured, true);
+
+      // Connection test works both for OS session and external X-Muse-Api-Key
+      const uiTestRes = await fetch(`${baseUrl}/api/muse/test`, { method: 'POST' });
+      assert.equal(uiTestRes.status, 200);
+      const uiTestJson: any = await uiTestRes.json();
+      assert.equal(uiTestJson.ok, true);
+
+      const extTestRes = await fetch(`${baseUrl}/api/muse/test`, {
+        method: 'POST',
+        headers: { 'X-Muse-Api-Key': readKeyJson.token },
+      });
+      assert.equal(extTestRes.status, 200);
+      const extTestJson: any = await extTestRes.json();
+      assert.equal(extTestJson.ok, true);
+      assert.equal(extTestJson.scope, 'read');
     });
   });
 });

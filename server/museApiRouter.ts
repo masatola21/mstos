@@ -44,7 +44,24 @@ const VALID_KNOWLEDGE_CATEGORIES = new Set([
 ]);
 
 const MUSE_CONFIG_RECORD_ID = 'muse_integration_config';
+const MUSE_READ_KEY_RECORD_ID = 'muse_integration_key_read';
+const MUSE_WRITE_KEY_RECORD_ID = 'muse_integration_key_write';
+const MUSE_USAGE_META_RECORD_ID = 'muse_integration_usage_meta';
 const MUSE_CONFIG_RECORD_TYPE = 'muse_config';
+
+export type MuseKeyScope = 'read' | 'write' | 'legacy';
+
+function getRecordIdForScope(scope?: string | null): string {
+  if (scope === 'read') return MUSE_READ_KEY_RECORD_ID;
+  if (scope === 'write') return MUSE_WRITE_KEY_RECORD_ID;
+  return MUSE_CONFIG_RECORD_ID;
+}
+
+function getScopeForRecordId(recordId: string, payloadScope?: unknown): MuseKeyScope {
+  if (recordId === MUSE_READ_KEY_RECORD_ID || payloadScope === 'read') return 'read';
+  if (recordId === MUSE_WRITE_KEY_RECORD_ID || payloadScope === 'write') return 'write';
+  return 'legacy';
+}
 
 function sha256Digest(value: string): Buffer {
   return createHash('sha256').update(value, 'utf8').digest();
@@ -246,6 +263,7 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
   const router = express.Router();
   const env = options.env || process.env;
   const safeHttpsChecker = options.isSafePublicHttpsUrl || defaultIsSafePublicHttpsUrl;
+  let lastEnvTokenUsedAt: string | null = null;
 
   const getDb = (): SupabaseClient | null => options.supabase || null;
 
@@ -265,10 +283,14 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
   };
 
   interface DbMuseTokenRecord {
+    recordId: string;
     userId: string;
+    scope: MuseKeyScope;
     tokenHash: string;
     tokenHint: string;
     updatedAt: string | null;
+    lastUsedAt: string | null;
+    rawPayload: Record<string, any>;
   }
 
   const getDbMuseTokenRecords = async (preferredOwnerId?: string | null): Promise<DbMuseTokenRecord[]> => {
@@ -277,11 +299,10 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
     try {
       let query = db
         .from('mst_ai_acquisition_records')
-        .select('user_id, status, payload, updated_at')
+        .select('id, user_id, status, payload, updated_at')
         .eq('record_type', MUSE_CONFIG_RECORD_TYPE)
-        .eq('id', MUSE_CONFIG_RECORD_ID)
         .eq('status', 'active')
-        .limit(10);
+        .limit(20);
       if (preferredOwnerId) {
         query = query.eq('user_id', preferredOwnerId);
       }
@@ -289,14 +310,20 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       if (error || !Array.isArray(data)) return [];
       return data
         .map((row: any) => {
+          const recordId = String(row?.id || '');
           const payload = row?.payload && typeof row.payload === 'object' ? row.payload : {};
           const tokenHash = String(payload.tokenHash || '').trim();
           if (!/^[a-f0-9]{64}$/i.test(tokenHash)) return null;
+          const scope = getScopeForRecordId(recordId, payload.scope);
           return {
+            recordId,
             userId: String(row.user_id || ''),
+            scope,
             tokenHash,
             tokenHint: String(payload.tokenHint || '****'),
             updatedAt: row.updated_at ? String(row.updated_at) : (payload.updatedAt ? String(payload.updatedAt) : null),
+            lastUsedAt: payload.lastUsedAt ? String(payload.lastUsedAt) : null,
+            rawPayload: payload,
           };
         })
         .filter((r): r is DbMuseTokenRecord => Boolean(r && r.userId));
@@ -305,7 +332,110 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
     }
   };
 
-  const requireMuseAuth: express.RequestHandler = async (req, res, next) => {
+  const getUsageMetaLastUsedAt = async (preferredOwnerId?: string | null): Promise<string | null> => {
+    const db = getDb();
+    if (!db) return lastEnvTokenUsedAt;
+    try {
+      let query = db
+        .from('mst_ai_acquisition_records')
+        .select('payload')
+        .eq('record_type', MUSE_CONFIG_RECORD_TYPE)
+        .eq('id', MUSE_USAGE_META_RECORD_ID)
+        .limit(5);
+      if (preferredOwnerId) {
+        query = query.eq('user_id', preferredOwnerId);
+      }
+      const { data } = await query;
+      const rowTime = Array.isArray(data)
+        ? data
+            .map((r: any) => (r?.payload?.lastUsedAt ? String(r.payload.lastUsedAt) : null))
+            .filter((t): t is string => Boolean(t))
+            .sort()
+            .pop() || null
+        : null;
+      if (rowTime && lastEnvTokenUsedAt) {
+        return rowTime > lastEnvTokenUsedAt ? rowTime : lastEnvTokenUsedAt;
+      }
+      return rowTime || lastEnvTokenUsedAt;
+    } catch {
+      return lastEnvTokenUsedAt;
+    }
+  };
+
+  const recordMuseKeyUsage = async (matchedRecord: DbMuseTokenRecord | null, requestedOwnerId?: string | null) => {
+    const nowIso = new Date().toISOString();
+    const db = getDb();
+    if (!matchedRecord) {
+      lastEnvTokenUsedAt = nowIso;
+      if (!db) return;
+      try {
+        const ownerId = await resolveOwnerId(requestedOwnerId);
+        if (!ownerId) return;
+        await db.from('mst_ai_acquisition_records').upsert(
+          {
+            user_id: ownerId,
+            id: MUSE_USAGE_META_RECORD_ID,
+            record_type: MUSE_CONFIG_RECORD_TYPE,
+            title: 'Muse連携最終利用メタ',
+            status: 'meta',
+            payload: { lastUsedAt: nowIso },
+            updated_at: nowIso,
+          },
+          { onConflict: 'user_id,id' },
+        );
+      } catch {
+        // non-fatal
+      }
+      return;
+    }
+    if (!db) return;
+    try {
+      await db
+        .from('mst_ai_acquisition_records')
+        .update({
+          payload: {
+            ...matchedRecord.rawPayload,
+            lastUsedAt: nowIso,
+          },
+        })
+        .eq('user_id', matchedRecord.userId)
+        .eq('id', matchedRecord.recordId);
+    } catch {
+      // non-fatal
+    }
+  };
+
+  const summarizeKeys = async (preferredOwnerId?: string | null) => {
+    const envTokens = getConfiguredMuseTokens(env);
+    const hasEnvToken = envTokens.length > 0;
+    const dbTokenRecords = await getDbMuseTokenRecords(preferredOwnerId);
+    const readRec = dbTokenRecords.find((r) => r.scope === 'read') || null;
+    const writeRec = dbTokenRecords.find((r) => r.scope === 'write') || null;
+    const legacyRec = dbTokenRecords.find((r) => r.scope === 'legacy') || null;
+    const metaLastUsedAt = await getUsageMetaLastUsedAt(preferredOwnerId);
+
+    const candidateTimestamps = [
+      readRec?.lastUsedAt,
+      writeRec?.lastUsedAt,
+      legacyRec?.lastUsedAt,
+      metaLastUsedAt,
+    ].filter((v): v is string => Boolean(v));
+    const lastUsedAt = candidateTimestamps.length > 0 ? candidateTimestamps.sort().pop() || null : null;
+
+    return {
+      hasEnvToken,
+      hasDbToken: dbTokenRecords.length > 0,
+      hasReadKey: Boolean(readRec),
+      hasWriteKey: Boolean(writeRec),
+      hasLegacyKey: Boolean(legacyRec),
+      readRec,
+      writeRec,
+      legacyRec,
+      lastUsedAt,
+    };
+  };
+
+  const requireMuseAuth = (requiredScope: 'read' | 'write' = 'read'): express.RequestHandler => async (req, res, next) => {
     const expectedTokens = getConfiguredMuseTokens(env);
     const preferredOwnerId =
       typeof req.query?.ownerId === 'string'
@@ -318,24 +448,43 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
     if (expectedTokens.length === 0 && dbTokenRecords.length === 0) {
       return res.status(503).json({
         success: false,
-        error: 'Muse API認証トークンが未設定です。OS画面のMuse連携設定または環境変数（MUSE_API_TOKEN / MUSE_WEBHOOK_SECRET）で設定してください。',
+        error: 'Muse API認証キーが未設定です。OS画面の「APIキー管理（読み取り／書き込み）」から発行してください。',
       });
     }
 
     const provided = extractMuseTokenFromRequest(req);
     if (isTokenMatch(provided, expectedTokens)) {
+      (req as any).museKeyScope = 'legacy';
+      await recordMuseKeyUsage(null, preferredOwnerId);
       return next();
     }
+
+    let matchedRecord: DbMuseTokenRecord | null = null;
     for (const rec of dbTokenRecords) {
       if (isTokenHashMatch(provided, rec.tokenHash)) {
-        (req as any).museResolvedOwnerId = rec.userId;
-        return next();
+        matchedRecord = rec;
+        break;
       }
     }
-    return res.status(401).json({
-      success: false,
-      error: 'Muse API認証に失敗しました。Authorization: Bearer または X-Muse-Api-Key を確認してください。',
-    });
+
+    if (!matchedRecord) {
+      return res.status(401).json({
+        success: false,
+        error: 'Muse API認証に失敗しました。X-Muse-Api-Key ヘッダーを確認してください。',
+      });
+    }
+
+    if (requiredScope === 'write' && matchedRecord.scope === 'read') {
+      return res.status(403).json({
+        success: false,
+        error: '読み取り専用キーでは書き込み操作を実行できません。書き込み用キーを X-Muse-Api-Key に指定してください。',
+      });
+    }
+
+    (req as any).museResolvedOwnerId = matchedRecord.userId;
+    (req as any).museKeyScope = matchedRecord.scope;
+    await recordMuseKeyUsage(matchedRecord, matchedRecord.userId);
+    return next();
   };
 
   const requireUserSession: express.RequestHandler = (req, res, next) => {
@@ -495,33 +644,44 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
 
   // 1. Public Status Endpoint (never exposes secret values or hints)
   router.get('/api/muse/status', async (_req, res) => {
-    const envTokens = getConfiguredMuseTokens(env);
-    const hasEnvToken = envTokens.length > 0;
-    const dbTokenRecords = await getDbMuseTokenRecords();
-    const hasDbToken = dbTokenRecords.length > 0;
-    const tokenConfigured = hasEnvToken || hasDbToken;
+    const keySummary = await summarizeKeys();
+    const tokenConfigured = keySummary.hasEnvToken || keySummary.hasDbToken;
     const dbConnected = Boolean(getDb());
     return res.json({
       success: true,
       enabled: tokenConfigured,
       mode: tokenConfigured ? 'configured' : 'standby',
-      hasEnvToken,
-      hasDbToken,
+      hasEnvToken: keySummary.hasEnvToken,
+      hasDbToken: keySummary.hasDbToken,
+      hasReadKey: keySummary.hasReadKey,
+      hasWriteKey: keySummary.hasWriteKey,
+      lastUsedAt: keySummary.lastUsedAt,
+      readKey: {
+        configured: keySummary.hasReadKey,
+        updatedAt: keySummary.readRec?.updatedAt || null,
+        lastUsedAt: keySummary.readRec?.lastUsedAt || null,
+      },
+      writeKey: {
+        configured: keySummary.hasWriteKey,
+        updatedAt: keySummary.writeRec?.updatedAt || null,
+        lastUsedAt: keySummary.writeRec?.lastUsedAt || null,
+      },
       dbConnected,
-      authHeaders: ['X-Muse-Api-Key', 'Authorization: Bearer <token>'],
+      authHeaders: ['X-Muse-Api-Key'],
       endpoints: [
         { method: 'GET', path: '/api/muse/status', description: '連携ステータス確認（認証不要・機密値非公開）' },
-        { method: 'GET', path: '/api/muse/summary', description: '事業KPI・商品・記事・タスク・承認待ちサマリー取得' },
-        { method: 'GET', path: '/api/muse/knowledge', description: '社内ナレッジ一覧取得' },
-        { method: 'POST', path: '/api/muse/knowledge', description: 'ナレッジ提案・登録（承認キュー経由対応）' },
-        { method: 'POST', path: '/api/muse/drafts/article', description: '公式HP記事の下書き作成＆公開承認リクエスト起票' },
-        { method: 'GET', path: '/api/muse/articles', description: '登録済み記事一覧（下書き・公開）の取得' },
+        { method: 'POST', path: '/api/muse/test', description: 'Muse連携の接続テスト（OS認証または X-Muse-Api-Key）' },
+        { method: 'GET', path: '/api/muse/summary', description: '事業KPI・商品・記事・タスク・承認待ちサマリー取得（読み取り用キー）' },
+        { method: 'GET', path: '/api/muse/knowledge', description: '社内ナレッジ一覧取得（読み取り用キー）' },
+        { method: 'POST', path: '/api/muse/knowledge', description: 'ナレッジ提案・登録・下書き→承認→実行（書き込み用キー）' },
+        { method: 'POST', path: '/api/muse/drafts/article', description: '公式HP記事の下書き作成＆公開承認リクエスト起票（書き込み用キー）' },
+        { method: 'GET', path: '/api/muse/articles', description: '登録済み記事一覧（下書き・公開）の取得（読み取り用キー）' },
       ],
     });
   });
 
   // 2. External Muse API: Business & Media Summary
-  router.get('/api/muse/summary', requireMuseAuth, async (req, res) => {
+  router.get('/api/muse/summary', requireMuseAuth('read'), async (req, res) => {
     const db = getDb();
     if (!db) {
       return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
@@ -644,7 +804,7 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
   });
 
   // 3. External Muse API: Knowledge List & Search
-  router.get('/api/muse/knowledge', requireMuseAuth, async (req, res) => {
+  router.get('/api/muse/knowledge', requireMuseAuth('read'), async (req, res) => {
     const db = getDb();
     if (!db) {
       return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
@@ -708,8 +868,8 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
     }
   });
 
-  // 4. External Muse API: Knowledge Submission (approval-queued by default)
-  router.post('/api/muse/knowledge', requireMuseAuth, async (req, res) => {
+  // 4. External Muse API: Knowledge Submission (approval-queued by default; write-scoped key always requires approval)
+  router.post('/api/muse/knowledge', requireMuseAuth('write'), async (req, res) => {
     const db = getDb();
     if (!db) {
       return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
@@ -733,7 +893,8 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       const category = normalizeKnowledgeCategory(body.category);
       const tags = splitKeywordList(body.tags);
       const knowledgeId = String(body.id || `muse-know-${Date.now()}-${randomUUID().slice(0, 6)}`).trim();
-      const autoApply = body.autoApply === true && body.requireApproval !== true;
+      const keyScope = ((req as any).museKeyScope || 'legacy') as MuseKeyScope;
+      const autoApply = keyScope !== 'write' && body.autoApply === true && body.requireApproval !== true;
       const nowMs = Date.now();
       const nowIso = new Date(nowMs).toISOString();
 
@@ -834,7 +995,7 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
   });
 
   // 5. External Muse API: List Articles (Drafts & Published)
-  router.get('/api/muse/articles', requireMuseAuth, async (req, res) => {
+  router.get('/api/muse/articles', requireMuseAuth('read'), async (req, res) => {
     const db = getDb();
     if (!db) {
       return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
@@ -995,8 +1156,9 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       );
       if (upsertArticleErr) throw upsertArticleErr;
 
-      // Immediate publish only when explicitly requested with autoPublish/publishNow === true
-      if (body.autoPublish === true || body.publishNow === true) {
+      // Immediate publish only when explicitly requested AND not using a write-scoped key (write key requires draft -> approve -> execute)
+      const keyScope = ((req as any).museKeyScope || 'legacy') as MuseKeyScope;
+      if (keyScope !== 'write' && (body.autoPublish === true || body.publishNow === true)) {
         const published = await publishArticleRecord({
           db,
           ownerId,
@@ -1110,8 +1272,8 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
     }
   }
 
-  router.post('/api/muse/drafts/article', requireMuseAuth, handleCreateArticleDraft);
-  router.post('/api/muse/articles', requireMuseAuth, handleCreateArticleDraft);
+  router.post('/api/muse/drafts/article', requireMuseAuth('write'), handleCreateArticleDraft);
+  router.post('/api/muse/articles', requireMuseAuth('write'), handleCreateArticleDraft);
 
   // 7. OS UI Endpoints (Authenticated OS User): List Pending/Recent Muse Actions & Drafts
   router.get('/api/muse/actions', requireUserSession, async (req, res) => {
@@ -1221,19 +1383,38 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         }
       }
 
-      const envTokens = getConfiguredMuseTokens(env);
-      const dbTokenRecords = await getDbMuseTokenRecords(userId);
-      const dbTokenRec = dbTokenRecords[0] || (await getDbMuseTokenRecords())[0] || null;
+      const keySummary = await summarizeKeys(userId);
+      const fallbackSummary =
+        !keySummary.hasReadKey && !keySummary.hasWriteKey && !keySummary.hasLegacyKey
+          ? await summarizeKeys()
+          : keySummary;
+
+      const primaryRec = fallbackSummary.writeRec || fallbackSummary.readRec || fallbackSummary.legacyRec;
 
       return res.json({
         success: true,
         actions: museApprovals,
         articles: museDraftArticles,
         tokenConfig: {
-          hasEnvToken: envTokens.length > 0,
-          hasDbToken: Boolean(dbTokenRec),
-          dbTokenHint: dbTokenRec?.tokenHint || null,
-          updatedAt: dbTokenRec?.updatedAt || null,
+          hasEnvToken: fallbackSummary.hasEnvToken,
+          hasDbToken: fallbackSummary.hasDbToken,
+          hasReadKey: fallbackSummary.hasReadKey,
+          hasWriteKey: fallbackSummary.hasWriteKey,
+          dbTokenHint: primaryRec?.tokenHint || null,
+          updatedAt: primaryRec?.updatedAt || null,
+          lastUsedAt: fallbackSummary.lastUsedAt,
+          readKey: {
+            configured: fallbackSummary.hasReadKey,
+            hint: fallbackSummary.readRec?.tokenHint || null,
+            updatedAt: fallbackSummary.readRec?.updatedAt || null,
+            lastUsedAt: fallbackSummary.readRec?.lastUsedAt || null,
+          },
+          writeKey: {
+            configured: fallbackSummary.hasWriteKey,
+            hint: fallbackSummary.writeRec?.tokenHint || null,
+            updatedAt: fallbackSummary.writeRec?.updatedAt || null,
+            lastUsedAt: fallbackSummary.writeRec?.lastUsedAt || null,
+          },
         },
       });
     } catch (err: any) {
@@ -1540,7 +1721,164 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
     }
   });
 
-  // 11. OS UI Endpoint: Issue / Register / Update DB-backed Muse Inbound Integration Token
+  async function issueOrSaveMuseToken(params: {
+    db: SupabaseClient;
+    userId: string;
+    scope?: string | null;
+    mode?: string | null;
+    customToken?: string | null;
+  }) {
+    const { db, userId } = params;
+    const scope = params.scope === 'read' || params.scope === 'write' ? params.scope : 'legacy';
+    const requestedMode = String(params.mode || '').trim();
+    const rawCustomToken = typeof params.customToken === 'string' ? params.customToken.trim() : '';
+
+    const isGenerate = requestedMode === 'generate' || (!requestedMode && !rawCustomToken);
+    let rawToken = '';
+    if (isGenerate) {
+      const prefix =
+        scope === 'read' ? 'mst_muse_ro_' : scope === 'write' ? 'mst_muse_rw_' : 'mst_muse_';
+      rawToken = `${prefix}${randomBytes(24).toString('hex')}`;
+    } else {
+      if (!rawCustomToken || rawCustomToken.length < 16 || rawCustomToken.length > 512) {
+        return {
+          status: 400,
+          body: { error: '安全のため、連携トークンは16文字以上512文字以下で指定してください。' },
+        };
+      }
+      if (/\s/.test(rawCustomToken)) {
+        return {
+          status: 400,
+          body: { error: '連携トークンに空白や改行を含めることはできません。' },
+        };
+      }
+      rawToken = rawCustomToken;
+    }
+
+    const nowIso = new Date().toISOString();
+    const tokenHash = sha256Hex(rawToken);
+    const tokenHint = maskTokenHint(rawToken);
+    const recordId = getRecordIdForScope(scope);
+    const recordTitle =
+      scope === 'read'
+        ? 'Muse連携APIキー（読み取り用）'
+        : scope === 'write'
+          ? 'Muse連携APIキー（書き込み用）'
+          : 'Muse連携トークン設定';
+
+    const { error: upsertErr } = await db.from('mst_ai_acquisition_records').upsert(
+      {
+        user_id: userId,
+        id: recordId,
+        record_type: MUSE_CONFIG_RECORD_TYPE,
+        title: recordTitle,
+        status: 'active',
+        payload: {
+          scope,
+          tokenHash,
+          tokenHint,
+          source: 'os_ui',
+          mode: isGenerate ? 'generated' : 'custom',
+          updatedAt: nowIso,
+          lastUsedAt: null,
+        },
+        updated_at: nowIso,
+      },
+      { onConflict: 'user_id,id' },
+    );
+    if (upsertErr) throw upsertErr;
+
+    const scopeLabel = scope === 'read' ? '読み取り用' : scope === 'write' ? '書き込み用' : '統合';
+    await appendActivityLog(db, userId, {
+      actionType: 'task_updated',
+      actor: '人間',
+      summary: isGenerate
+        ? `Muse連携APIキー（${scopeLabel}）をOS画面から発行しました（${tokenHint}）`
+        : `Muse連携トークン（${scopeLabel}）をOS画面から登録・更新しました（${tokenHint}）`,
+    });
+
+    return {
+      status: 200,
+      body: {
+        success: true,
+        scope,
+        generated: isGenerate,
+        ...(isGenerate ? { token: rawToken } : {}),
+        tokenHint,
+        updatedAt: nowIso,
+        lastUsedAt: null,
+      },
+    };
+  }
+
+  // 11. OS UI Endpoint: Get Read/Write API Key Metadata
+  router.get('/api/muse/keys', requireUserSession, async (req, res) => {
+    const db = getDb();
+    if (!db) {
+      return res.status(503).json({ error: 'DB接続が設定されていません。' });
+    }
+    try {
+      const userId = String((req as any).user?.id || '');
+      if (!userId) return res.status(401).json({ error: 'ログインが必要です。' });
+
+      const summary = await summarizeKeys(userId);
+      const effective =
+        !summary.hasReadKey && !summary.hasWriteKey && !summary.hasLegacyKey
+          ? await summarizeKeys()
+          : summary;
+
+      return res.json({
+        success: true,
+        hasEnvToken: effective.hasEnvToken,
+        lastUsedAt: effective.lastUsedAt,
+        readKey: {
+          configured: effective.hasReadKey,
+          hint: effective.readRec?.tokenHint || null,
+          updatedAt: effective.readRec?.updatedAt || null,
+          lastUsedAt: effective.readRec?.lastUsedAt || null,
+        },
+        writeKey: {
+          configured: effective.hasWriteKey,
+          hint: effective.writeRec?.tokenHint || null,
+          updatedAt: effective.writeRec?.updatedAt || null,
+          lastUsedAt: effective.writeRec?.lastUsedAt || null,
+        },
+      });
+    } catch (err: any) {
+      console.error('[Muse API] GET /api/muse/keys error:', err);
+      return res.status(500).json({ error: err?.message || 'APIキー情報の取得に失敗しました。' });
+    }
+  });
+
+  // 11b. OS UI Endpoint: Issue / Reissue Scoped Read or Write API Key
+  router.post('/api/muse/keys/issue', requireUserSession, async (req, res) => {
+    const db = getDb();
+    if (!db) {
+      return res.status(503).json({ error: 'DB接続が設定されていません。' });
+    }
+    try {
+      const userId = String((req as any).user?.id || '');
+      if (!userId) return res.status(401).json({ error: 'ログインが必要です。' });
+
+      const scope = String(req.body?.scope || '').trim();
+      if (scope !== 'read' && scope !== 'write') {
+        return res.status(400).json({ error: 'scope は read または write を指定してください。' });
+      }
+
+      const result = await issueOrSaveMuseToken({
+        db,
+        userId,
+        scope,
+        mode: 'generate',
+      });
+      return res.status(result.status).json(result.body);
+    } catch (err: any) {
+      console.error('[Muse API] POST /api/muse/keys/issue error:', err);
+      return res.status(500).json({ error: err?.message || 'APIキーの発行に失敗しました。' });
+    }
+  });
+
+  // 11c. OS UI Endpoint: Issue / Register / Update DB-backed Muse Inbound Integration Token
   router.post('/api/muse/token', requireUserSession, async (req, res) => {
     const db = getDb();
     if (!db) {
@@ -1551,66 +1889,14 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       if (!userId) return res.status(401).json({ error: 'ログインが必要です。' });
 
       const body = req.body && typeof req.body === 'object' ? req.body : {};
-      const requestedMode = String(body.mode || '').trim();
-      const rawCustomToken = typeof body.token === 'string' ? body.token.trim() : '';
-
-      const isGenerate = requestedMode === 'generate' || (!requestedMode && !rawCustomToken);
-      let rawToken = '';
-      if (isGenerate) {
-        rawToken = `mst_muse_${randomBytes(24).toString('hex')}`;
-      } else {
-        if (!rawCustomToken || rawCustomToken.length < 16 || rawCustomToken.length > 512) {
-          return res.status(400).json({
-            error: '安全のため、連携トークンは16文字以上512文字以下で指定してください。',
-          });
-        }
-        if (/\s/.test(rawCustomToken)) {
-          return res.status(400).json({
-            error: '連携トークンに空白や改行を含めることはできません。',
-          });
-        }
-        rawToken = rawCustomToken;
-      }
-
-      const nowIso = new Date().toISOString();
-      const tokenHash = sha256Hex(rawToken);
-      const tokenHint = maskTokenHint(rawToken);
-
-      const { error: upsertErr } = await db.from('mst_ai_acquisition_records').upsert(
-        {
-          user_id: userId,
-          id: MUSE_CONFIG_RECORD_ID,
-          record_type: MUSE_CONFIG_RECORD_TYPE,
-          title: 'Muse連携トークン設定',
-          status: 'active',
-          payload: {
-            tokenHash,
-            tokenHint,
-            source: 'os_ui',
-            mode: isGenerate ? 'generated' : 'custom',
-            updatedAt: nowIso,
-          },
-          updated_at: nowIso,
-        },
-        { onConflict: 'user_id,id' },
-      );
-      if (upsertErr) throw upsertErr;
-
-      await appendActivityLog(db, userId, {
-        actionType: 'task_updated',
-        actor: '人間',
-        summary: isGenerate
-          ? `Muse連携トークンをOS画面から新規発行しました（${tokenHint}）`
-          : `Muse連携トークンをOS画面から登録・更新しました（${tokenHint}）`,
+      const result = await issueOrSaveMuseToken({
+        db,
+        userId,
+        scope: typeof body.scope === 'string' ? body.scope.trim() : null,
+        mode: typeof body.mode === 'string' ? body.mode.trim() : null,
+        customToken: typeof body.token === 'string' ? body.token : null,
       });
-
-      return res.json({
-        success: true,
-        generated: isGenerate,
-        ...(isGenerate ? { token: rawToken } : {}),
-        tokenHint,
-        updatedAt: nowIso,
-      });
+      return res.status(result.status).json(result.body);
     } catch (err: any) {
       console.error('[Muse API] POST /api/muse/token error:', err);
       return res.status(500).json({ error: err?.message || 'Muse連携トークンの保存に失敗しました。' });
@@ -1627,12 +1913,20 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       const userId = String((req as any).user?.id || '');
       if (!userId) return res.status(401).json({ error: 'ログインが必要です。' });
 
-      const { error: delErr } = await db
+      const scopeParam = typeof req.query?.scope === 'string' ? req.query.scope.trim() : '';
+      let query = db
         .from('mst_ai_acquisition_records')
         .delete()
         .eq('user_id', userId)
-        .eq('record_type', MUSE_CONFIG_RECORD_TYPE)
-        .eq('id', MUSE_CONFIG_RECORD_ID);
+        .eq('record_type', MUSE_CONFIG_RECORD_TYPE);
+
+      if (scopeParam === 'read' || scopeParam === 'write') {
+        query = query.eq('id', getRecordIdForScope(scopeParam));
+      } else {
+        query = query.in('id', [MUSE_CONFIG_RECORD_ID, MUSE_READ_KEY_RECORD_ID, MUSE_WRITE_KEY_RECORD_ID]);
+      }
+
+      const { error: delErr } = await query;
       if (delErr) throw delErr;
 
       await appendActivityLog(db, userId, {
@@ -1646,6 +1940,105 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       console.error('[Muse API] DELETE /api/muse/token error:', err);
       return res.status(500).json({ error: err?.message || 'Muse連携トークンの解除に失敗しました。' });
     }
+  });
+
+  // 13. Connection Test Endpoint (Supports both OS UI user session and external X-Muse-Api-Key)
+  const handleConnectionTest: express.RequestHandler = async (req, res) => {
+    const startedAt = Date.now();
+    const museKeyHeader = extractMuseTokenFromRequest(req);
+    if (museKeyHeader) {
+      return requireMuseAuth('read')(req, res, async () => {
+        const db = getDb();
+        const ownerId = await resolveOwnerId((req as any).museResolvedOwnerId || undefined);
+        const keyScope = ((req as any).museKeyScope || 'legacy') as MuseKeyScope;
+        return res.json({
+          success: true,
+          ok: Boolean(db && ownerId),
+          authenticated: true,
+          scope: keyScope,
+          dbConnected: Boolean(db),
+          ownerResolved: Boolean(ownerId),
+          checkedAt: new Date().toISOString(),
+          latencyMs: Date.now() - startedAt,
+          message: 'X-Muse-Api-Key 認証およびデータベース接続は正常です。',
+        });
+      });
+    }
+
+    return requireUserSession(req, res, async () => {
+      const db = getDb();
+      const userId = String((req as any).user?.id || '');
+      if (!db) {
+        return res.status(503).json({
+          success: false,
+          ok: false,
+          dbConnected: false,
+          ownerResolved: false,
+          hasReadKey: false,
+          hasWriteKey: false,
+          hasEnvToken: false,
+          checkedAt: new Date().toISOString(),
+          latencyMs: Date.now() - startedAt,
+          error: 'DB接続が設定されていません。',
+        });
+      }
+      try {
+        const [productsProbe, keySummary] = await Promise.all([
+          db.from('products').select('id').eq('owner_id', userId).limit(1),
+          summarizeKeys(userId),
+        ]);
+        const effectiveKeys =
+          !keySummary.hasReadKey && !keySummary.hasWriteKey && !keySummary.hasLegacyKey
+            ? await summarizeKeys()
+            : keySummary;
+        const dbQueryOk = !productsProbe.error;
+        const hasAnyKey =
+          effectiveKeys.hasReadKey ||
+          effectiveKeys.hasWriteKey ||
+          effectiveKeys.hasLegacyKey ||
+          effectiveKeys.hasEnvToken;
+        const ok = dbQueryOk && hasAnyKey;
+        const latencyMs = Date.now() - startedAt;
+
+        return res.json({
+          success: true,
+          ok,
+          dbConnected: dbQueryOk,
+          ownerResolved: Boolean(userId),
+          hasReadKey: effectiveKeys.hasReadKey,
+          hasWriteKey: effectiveKeys.hasWriteKey,
+          hasEnvToken: effectiveKeys.hasEnvToken,
+          lastUsedAt: effectiveKeys.lastUsedAt,
+          checkedAt: new Date().toISOString(),
+          latencyMs,
+          message: !dbQueryOk
+            ? `DB接続テストに失敗しました: ${productsProbe.error?.message || 'unknown'}`
+            : !hasAnyKey
+              ? 'APIエンドポイント・DB接続は正常ですが、APIキー（読み取り用／書き込み用）が未発行です。'
+              : `接続テスト成功（DB接続OK / 読み取り用: ${effectiveKeys.hasReadKey ? '有効' : '未発行'} / 書き込み用: ${effectiveKeys.hasWriteKey ? '有効' : '未発行'}）`,
+        });
+      } catch (err: any) {
+        return res.status(500).json({
+          success: false,
+          ok: false,
+          dbConnected: false,
+          checkedAt: new Date().toISOString(),
+          latencyMs: Date.now() - startedAt,
+          error: err?.message || '接続テストに失敗しました。',
+        });
+      }
+    });
+  };
+
+  router.post('/api/muse/test', handleConnectionTest);
+  router.get('/api/muse/test', handleConnectionTest);
+
+  // 14. Explicit JSON 404 for unknown /api/muse/* routes so they never fall through to SPA HTML
+  router.use('/api/muse', (_req, res) => {
+    return res.status(404).json({
+      success: false,
+      error: '指定されたMuse連携APIエンドポイントが見つかりません。',
+    });
   });
 
   return router;

@@ -139,6 +139,7 @@ import {
 import { deleteWorkspaceAttachment, downloadWorkspaceAttachment, uploadWorkspaceAttachment } from './services/knowledgeAttachmentService';
 import { readAiChatResponse } from './utils/aiChatResponse';
 import {
+  clearContractForeignReferences,
   loadOrMigrateWorkspaceData,
   reloadWorkspaceFromCloudPurely,
   saveWorkspaceData,
@@ -433,7 +434,9 @@ function AppContent() {
   const [workspaceReady, setWorkspaceReady] = useState(false);
   const [workspaceSyncStatus, setWorkspaceSyncStatus] = useState<'loading' | 'saving' | 'saved' | 'error' | 'conflict'>('loading');
   const [workspaceSaveError, setWorkspaceSaveError] = useState('');
+  const [workspaceSyncErrorCount, setWorkspaceSyncErrorCount] = useState(0);
   const [isSyncErrorModalOpen, setIsSyncErrorModalOpen] = useState(false);
+  const [isSyncErrorDetailOpen, setIsSyncErrorDetailOpen] = useState(false);
   const [isSyncRecovering, setIsSyncRecovering] = useState(false);
 
   const refreshInboxSummary = async () => {
@@ -510,10 +513,15 @@ function AppContent() {
   // 保存コーディネーターのステータス変化とマージイベントを監視
   useEffect(() => {
     const unsubscribe = workspaceSaveCoordinator.addListener({
-      onStatusChange: (status, errorMessage) => {
+      onStatusChange: (status, errorMessage, errorCount) => {
         setWorkspaceSyncStatus(status);
         if (errorMessage !== undefined) {
           setWorkspaceSaveError(errorMessage);
+        }
+        if (status === 'saved' || status === 'loading') {
+          setWorkspaceSyncErrorCount(0);
+        } else if (status === 'error') {
+          setWorkspaceSyncErrorCount(Math.max(1, errorCount ?? 1));
         }
         // 指摘2: 競合発生時は自動同期フラグを停止
         if (status === 'conflict') {
@@ -891,6 +899,7 @@ function AppContent() {
     workspaceSyncEnabledRef.current = true;
     setWorkspaceSyncStatus('saved');
     setWorkspaceSaveError('');
+    setWorkspaceSyncErrorCount(0);
     setWorkspaceReady(true);
   };
 
@@ -907,6 +916,7 @@ function AppContent() {
         .filter(Boolean)
         .join(' ');
       setWorkspaceSyncStatus('error');
+      setWorkspaceSyncErrorCount((prev) => prev + 1);
       setWorkspaceSaveError(
         detailParts
           ? `クラウド同期に失敗しました: ${detailParts}`
@@ -2890,12 +2900,7 @@ function AppContent() {
     const supabase = getSupabase();
     if (supabase) {
       try {
-        await supabase.from('customer_service_engagements').update({ contract_id: null }).eq('contract_id', id);
-        await supabase.from('customer_contracts').delete().eq('legacy_id', id);
-        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
-        if (isUuid) {
-          await supabase.from('customer_contracts').delete().eq('id', id);
-        }
+        await clearContractForeignReferences(supabase, [id]);
       } catch {
         // ignore direct delete error
       }
@@ -3088,6 +3093,7 @@ function AppContent() {
       onOpenInboxChannel={(channel) => handleNavigateWorkspaceTab('inbox_hub', { inboxChannel: channel })}
       workspaceSyncStatus={workspaceSyncStatus}
       workspaceSaveError={workspaceSaveError}
+      workspaceSyncErrorCount={workspaceSyncErrorCount}
       pageAssistantEmoji={pageAssistantMode.avatarEmoji}
       onOpenQuickAiDrawer={() => openModalWithHistory('quick_drawer')}
       onOpenConfig={() => openModalWithHistory('config')}
@@ -3098,7 +3104,10 @@ function AppContent() {
       onOpenModelSettings={() => openModalWithHistory('model_settings')}
       onOpenGlobalSearch={() => setIsGlobalSearchOpen(true)}
       onRetrySync={handleRetrySync}
-      onOpenSyncErrorModal={() => setIsSyncErrorModalOpen(true)}
+      onOpenSyncErrorModal={() => {
+        setIsSyncErrorDetailOpen(false);
+        setIsSyncErrorModalOpen(true);
+      }}
     >
       <Suspense fallback={<ViewLoadingFallback />}>
         {/* ================= SECTION 1: MST AI経営OS ================= */}
@@ -3804,8 +3813,11 @@ function AppContent() {
       )}
       {isSyncErrorModalOpen && (
         <ModalShell
-          title="クラウド同期エラーの詳細と復旧"
-          onClose={() => setIsSyncErrorModalOpen(false)}
+          title="クラウド同期エラーの確認と復旧"
+          onClose={() => {
+            setIsSyncErrorDetailOpen(false);
+            setIsSyncErrorModalOpen(false);
+          }}
           maxWidthClass="max-w-lg"
         >
           <div className="p-6 space-y-4">
@@ -3814,15 +3826,28 @@ function AppContent() {
                 <AlertCircle className="w-5 h-5" />
               </div>
               <div className="min-w-0 flex-1">
-                <h3 className="text-base font-bold text-slate-900">クラウド同期エラー</h3>
+                <h3 className="text-base font-bold text-slate-900">
+                  同期エラー（{Math.max(1, workspaceSyncErrorCount)}件）
+                </h3>
                 <p className="mt-1 text-xs text-slate-500">
-                  データベースとの同期処理で以下のエラーが返却されました。再試行するか、ブラウザ内のキャッシュを初期化してクラウドから最新データを再取得してください。
+                  クラウドとの同期でエラーが発生しています。再試行するか、必要に応じて詳細を確認してください。
                 </p>
               </div>
             </div>
 
-            <div className="rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-800 whitespace-pre-wrap break-words font-mono">
-              {workspaceSaveError || '原因不明の同期エラーが発生しました。'}
+            <div>
+              <button
+                type="button"
+                onClick={() => setIsSyncErrorDetailOpen((prev) => !prev)}
+                className="text-xs font-semibold text-purple-700 hover:text-purple-800 underline cursor-pointer"
+              >
+                {isSyncErrorDetailOpen ? '詳細を閉じる' : '詳細を表示'}
+              </button>
+              {isSyncErrorDetailOpen && (
+                <div className="mt-2 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-800 whitespace-pre-wrap break-words font-mono">
+                  {workspaceSaveError || '原因不明の同期エラーが発生しました。'}
+                </div>
+              )}
             </div>
 
             <div className="flex flex-col gap-2 pt-1">
@@ -3846,7 +3871,10 @@ function AppContent() {
               </button>
               <button
                 type="button"
-                onClick={() => setIsSyncErrorModalOpen(false)}
+                onClick={() => {
+                  setIsSyncErrorDetailOpen(false);
+                  setIsSyncErrorModalOpen(false);
+                }}
                 className="w-full rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-600 transition cursor-pointer"
               >
                 閉じる

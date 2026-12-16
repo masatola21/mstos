@@ -37,6 +37,7 @@ interface AppHeaderProps {
   onOpenInboxChannel?: (channel: 'line' | 'email' | 'forms') => void;
   workspaceSyncStatus: 'loading' | 'saving' | 'saved' | 'error' | 'conflict';
   workspaceSaveError?: string;
+  workspaceSyncErrorCount?: number;
   onOpenQuickAiDrawer: () => void;
   pageAssistantEmoji: string;
   onOpenProfile: () => void;
@@ -53,7 +54,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   inboxAlertSummary,
   onOpenInboxChannel,
   workspaceSyncStatus,
-  workspaceSaveError,
+  workspaceSaveError: _workspaceSaveError,
+  workspaceSyncErrorCount,
   onOpenQuickAiDrawer,
   pageAssistantEmoji,
   onOpenProfile,
@@ -294,10 +296,10 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
               type="button"
               onClick={onOpenSyncErrorModal || onRetrySync}
               className="flex items-center gap-1 text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-2 py-0.5 rounded transition cursor-pointer"
-              title={`${workspaceSaveError || 'クラウド同期に失敗しました'}\n（クリックして原因確認・再試行）`}
+              title="同期エラーが発生しています（クリックして詳細を確認）"
             >
               <AlertCircle className="w-3 h-3 text-rose-500" />
-              <span>同期エラー（詳細）</span>
+              <span>同期エラー {Math.max(1, workspaceSyncErrorCount ?? 1)}件</span>
             </button>
           )}
         </div>

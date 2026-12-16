@@ -5,7 +5,7 @@ import { mergeCollectionPreservingUserEdits } from '../utils/workspaceMergeUtils
 export type WorkspaceSyncStatus = 'loading' | 'saving' | 'saved' | 'error' | 'conflict';
 
 export interface CoordinatorListener {
-  onStatusChange?: (status: WorkspaceSyncStatus, errorMessage?: string) => void;
+  onStatusChange?: (status: WorkspaceSyncStatus, errorMessage?: string, errorCount?: number) => void;
   onMergedData?: (mergedData: WorkspaceData, savingData: WorkspaceData) => void;
 }
 
@@ -98,7 +98,7 @@ export class WorkspaceSaveCoordinator {
     this.consecutiveErrorCount = 0;
     this.syncStatus = 'saved';
     this.syncError = '';
-    this.listeners.forEach((l) => l.onStatusChange?.('saved', ''));
+    this.listeners.forEach((l) => l.onStatusChange?.('saved', '', 0));
   }
 
   /**
@@ -140,7 +140,7 @@ export class WorkspaceSaveCoordinator {
   private setStatus(status: WorkspaceSyncStatus, errorMessage: string = '') {
     this.syncStatus = status;
     this.syncError = errorMessage;
-    this.listeners.forEach((l) => l.onStatusChange?.(status, errorMessage));
+    this.listeners.forEach((l) => l.onStatusChange?.(status, errorMessage, this.consecutiveErrorCount));
   }
 
   private notifyMergedData(mergedData: WorkspaceData, savingData: WorkspaceData) {

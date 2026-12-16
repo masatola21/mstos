@@ -255,6 +255,113 @@ function toSafeFiniteNumber(value: unknown, fallback: number | undefined): numbe
   return Number.isFinite(num) ? num : fallback;
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function sanitizeOrphanedCompanyReferences(
+  supabase: any,
+  contracts: ManagedContract[],
+  invoices: ManagedInvoice[],
+  fallbackClearAllOnLookupFailure = false
+): Promise<{ contracts: ManagedContract[]; invoices: ManagedInvoice[]; changed: boolean }> {
+  const companyIds = Array.from(
+    new Set(
+      [...contracts, ...invoices]
+        .map((item) => (typeof item.companyId === 'string' ? item.companyId.trim() : ''))
+        .filter((id) => id.length > 0)
+    )
+  );
+  if (companyIds.length === 0 || !supabase || typeof supabase.from !== 'function') {
+    return { contracts, invoices, changed: false };
+  }
+
+  let validCompanyIds: Set<string> | null = null;
+  try {
+    const { data, error } = await supabase.from('companies').select('id').in('id', companyIds);
+    if (!error && Array.isArray(data)) {
+      validCompanyIds = new Set(data.map((row: any) => String(row.id)));
+    }
+  } catch {
+    validCompanyIds = null;
+  }
+
+  if (!validCompanyIds && !fallbackClearAllOnLookupFailure) {
+    return { contracts, invoices, changed: false };
+  }
+
+  let changed = false;
+  const nextContracts = contracts.map((c) => {
+    const cid = typeof c.companyId === 'string' ? c.companyId.trim() : '';
+    if (!cid) return c;
+    if (!validCompanyIds || !validCompanyIds.has(cid)) {
+      changed = true;
+      const { companyId: _dropped, ...rest } = c;
+      return rest as ManagedContract;
+    }
+    return c;
+  });
+
+  const nextInvoices = invoices.map((inv) => {
+    const cid = typeof inv.companyId === 'string' ? inv.companyId.trim() : '';
+    if (!cid) return inv;
+    if (!validCompanyIds || !validCompanyIds.has(cid)) {
+      changed = true;
+      const { companyId: _dropped, ...rest } = inv;
+      return rest as ManagedInvoice;
+    }
+    return inv;
+  });
+
+  return { contracts: nextContracts, invoices: nextInvoices, changed };
+}
+
+export async function clearContractForeignReferences(
+  supabase: any,
+  contractIds: string[]
+): Promise<void> {
+  if (!supabase || typeof supabase.from !== 'function' || contractIds.length === 0) return;
+
+  const uniqueIds = Array.from(new Set(contractIds.map((id) => String(id || '').trim()).filter(Boolean)));
+  if (uniqueIds.length === 0) return;
+
+  const uuidIds = uniqueIds.filter((id) => UUID_PATTERN.test(id));
+  const resolvedUuids = new Set<string>(uuidIds);
+
+  try {
+    const { data: matchedByLegacy } = await supabase
+      .from('customer_contracts')
+      .select('id')
+      .in('legacy_id', uniqueIds);
+    if (Array.isArray(matchedByLegacy)) {
+      for (const row of matchedByLegacy) {
+        if (row?.id && UUID_PATTERN.test(String(row.id))) {
+          resolvedUuids.add(String(row.id));
+        }
+      }
+    }
+  } catch {
+    // ignore lookup error
+  }
+
+  const targetUuids = [...resolvedUuids];
+  if (targetUuids.length > 0) {
+    await runSilentSupabaseWrite(
+      supabase.from('customer_service_engagements').update({ contract_id: null }).in('contract_id', targetUuids)
+    );
+    await runSilentSupabaseWrite(
+      supabase.from('customer_invoices').update({ contract_id: null }).in('contract_id', targetUuids)
+    );
+  }
+
+  await runSilentSupabaseWrite(
+    supabase.from('customer_contracts').delete().in('legacy_id', uniqueIds)
+  );
+  if (uuidIds.length > 0) {
+    await runSilentSupabaseWrite(
+      supabase.from('customer_contracts').delete().in('id', uuidIds)
+    );
+  }
+}
+
 export async function saveRelationalMatrixWorkspace(
   userId: string,
   data: WorkspaceData,
@@ -266,19 +373,24 @@ export async function saveRelationalMatrixWorkspace(
   const sentInvoiceIds = [...pendingDeletions.invoices];
   const sentProductIds = [...pendingDeletions.products];
 
-  // 1. 契約・請求データのサニタイズ（日付フォーマット不正や同一請求書番号によるINSERT衝突の防止）
-  const sanitizedContracts: ManagedContract[] = (data.contracts || [])
-    .filter((c) => Boolean(c && c.id))
-    .map((c) => ({
+  // 1. 契約・請求データのサニタイズ（重複ID除去・日付フォーマット不正や同一請求書番号によるINSERT衝突の防止）
+  const seenContractIds = new Set<string>();
+  let sanitizedContracts: ManagedContract[] = [];
+  for (const c of data.contracts || []) {
+    if (!c || !c.id || seenContractIds.has(c.id)) continue;
+    seenContractIds.add(c.id);
+    sanitizedContracts.push({
       ...c,
+      companyId: typeof c.companyId === 'string' && c.companyId.trim() ? c.companyId.trim() : undefined,
       amount: toSafeFiniteNumber(c.amount, 0),
       startDate: normalizeIsoDateString(c.startDate),
       endDate: normalizeIsoDateString(c.endDate),
-    }));
+    });
+  }
 
   const seenNumbers = new Set<string>();
   const seenIds = new Set<string>();
-  const sanitizedInvoices: ManagedInvoice[] = [];
+  let sanitizedInvoices: ManagedInvoice[] = [];
 
   for (let i = 0; i < (data.invoices || []).length; i++) {
     const inv = data.invoices[i];
@@ -292,6 +404,7 @@ export async function saveRelationalMatrixWorkspace(
     seenNumbers.add(num);
     sanitizedInvoices.push({
       ...inv,
+      companyId: typeof inv.companyId === 'string' && inv.companyId.trim() ? inv.companyId.trim() : undefined,
       invoiceNumber: num,
       amount: toSafeFiniteNumber(inv.amount, 0),
       taxAmount: toSafeFiniteNumber(inv.taxAmount, undefined),
@@ -301,22 +414,16 @@ export async function saveRelationalMatrixWorkspace(
     });
   }
 
-  // 2. 削除対象の契約・請求は、RPC実行前にクライアントから直接DELETE（万一RPCが古い場合でも確実に削除）
+  // 1b. 既に削除・統合された会社の companyId を保持した契約/請求が 23503 外部キー制約エラーを起こさないよう事前に整合化
+  if ('from' in (supabase as any)) {
+    const sanitizedRefs = await sanitizeOrphanedCompanyReferences(supabase, sanitizedContracts, sanitizedInvoices);
+    sanitizedContracts = sanitizedRefs.contracts;
+    sanitizedInvoices = sanitizedRefs.invoices;
+  }
+
+  // 2. 削除対象の契約・請求は、RPC実行前にクライアントから直接DELETE（外部キー参照もUUIDベースで先に解除）
   if (sentContractIds.length > 0 && 'from' in (supabase as any)) {
-    for (const cid of sentContractIds) {
-      await runSilentSupabaseWrite(
-        (supabase as any).from('customer_service_engagements').update({ contract_id: null }).eq('contract_id', cid)
-      );
-      await runSilentSupabaseWrite(
-        (supabase as any).from('customer_contracts').delete().eq('legacy_id', cid)
-      );
-      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cid);
-      if (isUuid) {
-        await runSilentSupabaseWrite(
-          (supabase as any).from('customer_contracts').delete().eq('id', cid)
-        );
-      }
-    }
+    await clearContractForeignReferences(supabase, sentContractIds);
   }
 
   if (sentInvoiceIds.length > 0 && 'from' in (supabase as any)) {
@@ -324,8 +431,7 @@ export async function saveRelationalMatrixWorkspace(
       await runSilentSupabaseWrite(
         (supabase as any).from('customer_invoices').delete().eq('legacy_id', iid)
       );
-      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(iid);
-      if (isUuid) {
+      if (UUID_PATTERN.test(iid)) {
         await runSilentSupabaseWrite(
           (supabase as any).from('customer_invoices').delete().eq('id', iid)
         );
@@ -347,7 +453,42 @@ export async function saveRelationalMatrixWorkspace(
     p_deleted_invoice_ids: sentInvoiceIds,
   });
 
-  // 4. customer_invoices_owner_id_invoice_number_key (23505) の自動リカバリ
+  // 4. customer_contracts / customer_invoices 外部キー制約 (23503) の自動リカバリ
+  if (rpcResult.error) {
+    const errMsg = `${(rpcResult.error as any)?.message || ''} ${(rpcResult.error as any)?.details || ''}`;
+    const errCode = String((rpcResult.error as any)?.code || '');
+    if (errCode === '23503' || /foreign key constraint|violates foreign key/i.test(errMsg)) {
+      console.warn('[WorkspaceSave] Encountered 23503 foreign key constraint error. Running client FK recovery...');
+      if (sentContractIds.length > 0 && 'from' in (supabase as any)) {
+        await clearContractForeignReferences(supabase, sentContractIds);
+      }
+      const recoveredRefs = await sanitizeOrphanedCompanyReferences(
+        supabase,
+        sanitizedContracts,
+        sanitizedInvoices,
+        /company_id/i.test(errMsg)
+      );
+      sanitizedContracts = recoveredRefs.contracts;
+      sanitizedInvoices = recoveredRefs.invoices;
+
+      if (recoveredRefs.changed || sentContractIds.length > 0) {
+        rpcResult = await supabase.rpc('mst_save_matrix_workspace', {
+          p_user_id: userId,
+          p_products: data.products,
+          p_contracts: sanitizedContracts,
+          p_invoices: sanitizedInvoices,
+          p_tools: data.tools,
+          p_custom_lists: data.customLists,
+          p_marketing_scenarios: data.marketingScenarios,
+          p_expected_updated_at: matrixWorkspaceUpdatedAtByUser.get(userId) || null,
+          p_deleted_contract_ids: sentContractIds,
+          p_deleted_invoice_ids: sentInvoiceIds,
+        });
+      }
+    }
+  }
+
+  // 5. customer_invoices_owner_id_invoice_number_key (23505) の自動リカバリ
   if (rpcResult.error) {
     const errMsg = (rpcResult.error as any)?.message || '';
     const errCode = (rpcResult.error as any)?.code;

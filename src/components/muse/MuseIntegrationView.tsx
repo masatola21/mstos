@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
   Check,
   CheckCircle2,
   Clock,
@@ -11,7 +12,6 @@ import {
   PlugZap,
   RefreshCw,
   ShieldCheck,
-  Trash2,
   X,
   XCircle,
 } from 'lucide-react';
@@ -27,21 +27,43 @@ interface MuseEndpointDoc {
   description: string;
 }
 
+interface MuseScopedKeyPublicStatus {
+  configured: boolean;
+  updatedAt: string | null;
+  lastUsedAt: string | null;
+}
+
+interface MuseScopedKeyDetail extends MuseScopedKeyPublicStatus {
+  hint: string | null;
+}
+
 interface MuseStatusData {
   enabled: boolean;
   mode: string;
   hasEnvToken: boolean;
   hasDbToken: boolean;
+  hasReadKey: boolean;
+  hasWriteKey: boolean;
+  lastUsedAt: string | null;
+  readKey: MuseScopedKeyPublicStatus;
+  writeKey: MuseScopedKeyPublicStatus;
   dbConnected: boolean;
   authHeaders: string[];
   endpoints: MuseEndpointDoc[];
 }
 
-interface MuseTokenConfigData {
+interface MuseKeysState {
   hasEnvToken: boolean;
-  hasDbToken: boolean;
-  dbTokenHint: string | null;
-  updatedAt: string | null;
+  lastUsedAt: string | null;
+  readKey: MuseScopedKeyDetail;
+  writeKey: MuseScopedKeyDetail;
+}
+
+interface MuseTestResult {
+  ok: boolean;
+  message: string;
+  latencyMs?: number;
+  checkedAt?: string;
 }
 
 interface MuseActionItem {
@@ -88,77 +110,136 @@ interface MuseArticleItem {
   updatedAt: string;
 }
 
+function formatMuseDateTime(iso?: string | null): string {
+  if (!iso) return '未使用';
+  const parsed = Date.parse(iso);
+  if (!Number.isFinite(parsed)) return '未使用';
+  return new Date(parsed).toLocaleString('ja-JP');
+}
+
 export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
   onKnowledgeOrRuleApplied,
 }) => {
   const [status, setStatus] = useState<MuseStatusData | null>(null);
-  const [tokenConfig, setTokenConfig] = useState<MuseTokenConfigData | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [keysState, setKeysState] = useState<MuseKeysState | null>(null);
   const [actions, setActions] = useState<MuseActionItem[]>([]);
   const [articles, setArticles] = useState<MuseArticleItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [processingId, setProcessingId] = useState<string | null>(null);
-  const [activeSubTab, setActiveSubTab] = useState<'approvals' | 'articles' | 'endpoints'>('approvals');
+  const [activeSubTab, setActiveSubTab] = useState<'approvals' | 'articles' | 'api_keys' | 'endpoints'>('approvals');
   const [statusFilter, setStatusFilter] = useState<'pending' | 'all' | 'approved' | 'rejected'>('pending');
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string; url?: string } | null>(null);
 
-  const [showTokenPanel, setShowTokenPanel] = useState(false);
-  const [customTokenInput, setCustomTokenInput] = useState('');
-  const [tokenSubmitting, setTokenSubmitting] = useState(false);
-  const [generatedTokenOnce, setGeneratedTokenOnce] = useState<string | null>(null);
-  const [copiedGenerated, setCopiedGenerated] = useState(false);
-  const [confirmRevoke, setConfirmRevoke] = useState(false);
+  const [issuingScope, setIssuingScope] = useState<'read' | 'write' | null>(null);
+  const [issuedTokens, setIssuedTokens] = useState<{ read?: string; write?: string }>({});
+  const [copiedScope, setCopiedScope] = useState<'read' | 'write' | null>(null);
+  const [testingConnection, setTestingConnection] = useState(false);
+  const [testResult, setTestResult] = useState<MuseTestResult | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
+    setStatusError(null);
     try {
       const headers = await getAuthHeaders().catch(() => ({} as Record<string, string>));
-      const [statusRes, actionsRes] = await Promise.all([
+      const [statusRes, actionsRes, keysRes] = await Promise.all([
         fetch('/api/muse/status'),
         fetch('/api/muse/actions', { headers }),
+        fetch('/api/muse/keys', { headers }),
       ]);
 
-      const statusData = await statusRes.json().catch(() => ({}));
-      const enabled = Boolean(statusData?.enabled);
-      setStatus({
-        enabled,
-        mode: String(statusData?.mode || 'standby'),
-        hasEnvToken: Boolean(statusData?.hasEnvToken),
-        hasDbToken: Boolean(statusData?.hasDbToken),
-        dbConnected: Boolean(statusData?.dbConnected),
-        authHeaders: Array.isArray(statusData?.authHeaders)
-          ? statusData.authHeaders
-          : ['X-Muse-Api-Key', 'Authorization: Bearer <token>'],
-        endpoints: Array.isArray(statusData?.endpoints) ? statusData.endpoints : [],
-      });
+      if (!statusRes.ok) {
+        const errBody = await statusRes.json().catch(() => ({}));
+        setStatusError(
+          errBody?.error
+            ? String(errBody.error)
+            : `Muse連携APIに接続できません（HTTP ${statusRes.status}）`,
+        );
+        setStatus(null);
+      } else {
+        const statusData = await statusRes.json().catch(() => ({}));
+        const enabled = Boolean(statusData?.enabled);
+        setStatus({
+          enabled,
+          mode: String(statusData?.mode || 'standby'),
+          hasEnvToken: Boolean(statusData?.hasEnvToken),
+          hasDbToken: Boolean(statusData?.hasDbToken),
+          hasReadKey: Boolean(statusData?.hasReadKey),
+          hasWriteKey: Boolean(statusData?.hasWriteKey),
+          lastUsedAt: statusData?.lastUsedAt ? String(statusData.lastUsedAt) : null,
+          readKey: {
+            configured: Boolean(statusData?.readKey?.configured),
+            updatedAt: statusData?.readKey?.updatedAt ? String(statusData.readKey.updatedAt) : null,
+            lastUsedAt: statusData?.readKey?.lastUsedAt ? String(statusData.readKey.lastUsedAt) : null,
+          },
+          writeKey: {
+            configured: Boolean(statusData?.writeKey?.configured),
+            updatedAt: statusData?.writeKey?.updatedAt ? String(statusData.writeKey.updatedAt) : null,
+            lastUsedAt: statusData?.writeKey?.lastUsedAt ? String(statusData.writeKey.lastUsedAt) : null,
+          },
+          dbConnected: Boolean(statusData?.dbConnected),
+          authHeaders: Array.isArray(statusData?.authHeaders)
+            ? statusData.authHeaders
+            : ['X-Muse-Api-Key'],
+          endpoints: Array.isArray(statusData?.endpoints) ? statusData.endpoints : [],
+        });
+      }
 
-      if (!enabled) {
-        setShowTokenPanel(true);
+      let resolvedKeys: MuseKeysState | null = null;
+      if (keysRes.ok) {
+        const keysData = await keysRes.json().catch(() => ({}));
+        if (keysData && typeof keysData === 'object') {
+          resolvedKeys = {
+            hasEnvToken: Boolean(keysData.hasEnvToken),
+            lastUsedAt: keysData.lastUsedAt ? String(keysData.lastUsedAt) : null,
+            readKey: {
+              configured: Boolean(keysData.readKey?.configured),
+              hint: keysData.readKey?.hint ? String(keysData.readKey.hint) : null,
+              updatedAt: keysData.readKey?.updatedAt ? String(keysData.readKey.updatedAt) : null,
+              lastUsedAt: keysData.readKey?.lastUsedAt ? String(keysData.readKey.lastUsedAt) : null,
+            },
+            writeKey: {
+              configured: Boolean(keysData.writeKey?.configured),
+              hint: keysData.writeKey?.hint ? String(keysData.writeKey.hint) : null,
+              updatedAt: keysData.writeKey?.updatedAt ? String(keysData.writeKey.updatedAt) : null,
+              lastUsedAt: keysData.writeKey?.lastUsedAt ? String(keysData.writeKey.lastUsedAt) : null,
+            },
+          };
+        }
       }
 
       if (actionsRes.ok) {
         const actionsData = await actionsRes.json().catch(() => ({}));
         setActions(Array.isArray(actionsData?.actions) ? actionsData.actions : []);
         setArticles(Array.isArray(actionsData?.articles) ? actionsData.articles : []);
-        if (actionsData?.tokenConfig && typeof actionsData.tokenConfig === 'object') {
-          setTokenConfig({
-            hasEnvToken: Boolean(actionsData.tokenConfig.hasEnvToken),
-            hasDbToken: Boolean(actionsData.tokenConfig.hasDbToken),
-            dbTokenHint: actionsData.tokenConfig.dbTokenHint ? String(actionsData.tokenConfig.dbTokenHint) : null,
-            updatedAt: actionsData.tokenConfig.updatedAt ? String(actionsData.tokenConfig.updatedAt) : null,
-          });
+        if (!resolvedKeys && actionsData?.tokenConfig && typeof actionsData.tokenConfig === 'object') {
+          const tc = actionsData.tokenConfig;
+          resolvedKeys = {
+            hasEnvToken: Boolean(tc.hasEnvToken),
+            lastUsedAt: tc.lastUsedAt ? String(tc.lastUsedAt) : null,
+            readKey: {
+              configured: Boolean(tc.readKey?.configured),
+              hint: tc.readKey?.hint ? String(tc.readKey.hint) : null,
+              updatedAt: tc.readKey?.updatedAt ? String(tc.readKey.updatedAt) : null,
+              lastUsedAt: tc.readKey?.lastUsedAt ? String(tc.readKey.lastUsedAt) : null,
+            },
+            writeKey: {
+              configured: Boolean(tc.writeKey?.configured),
+              hint: tc.writeKey?.hint ? String(tc.writeKey.hint) : null,
+              updatedAt: tc.writeKey?.updatedAt ? String(tc.writeKey.updatedAt) : null,
+              lastUsedAt: tc.writeKey?.lastUsedAt ? String(tc.writeKey.lastUsedAt) : null,
+            },
+          };
         }
       }
+
+      if (resolvedKeys) {
+        setKeysState(resolvedKeys);
+      }
     } catch {
-      setStatus({
-        enabled: false,
-        mode: 'standby',
-        hasEnvToken: false,
-        hasDbToken: false,
-        dbConnected: false,
-        authHeaders: ['X-Muse-Api-Key', 'Authorization: Bearer <token>'],
-        endpoints: [],
-      });
+      setStatusError('Muse連携APIへの接続中に通信エラーが発生しました。');
+      setStatus(null);
     } finally {
       setLoading(false);
     }
@@ -282,122 +363,49 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
     }
   };
 
-  const handleGenerateToken = async () => {
-    setTokenSubmitting(true);
+  const handleIssueScopedKey = async (scope: 'read' | 'write') => {
+    setIssuingScope(scope);
     setNotice(null);
-    setCopiedGenerated(false);
-    setConfirmRevoke(false);
+    setCopiedScope(null);
     try {
       const headers = await getAuthHeaders();
-      const res = await fetch('/api/muse/token', {
+      const res = await fetch('/api/muse/keys/issue', {
         method: 'POST',
         headers: {
           ...headers,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ mode: 'generate' }),
+        body: JSON.stringify({ scope }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data?.error || '連携トークンの発行に失敗しました。');
+        throw new Error(data?.error || 'APIキーの発行に失敗しました。');
       }
       if (data?.token) {
-        setGeneratedTokenOnce(String(data.token));
+        setIssuedTokens((prev) => ({ ...prev, [scope]: String(data.token) }));
       }
+      const label = scope === 'read' ? '読み取り用' : '書き込み用';
       setNotice({
         type: 'success',
-        text: `新しいMuse連携トークン（${data?.tokenHint || '****'}）を発行・有効化しました。下のトークンをコピーしてMuse側へ設定してください。`,
+        text: `${label}APIキー（${data?.tokenHint || '****'}）を発行しました。表示されたキーをコピーしてMuse側へ設定してください。`,
       });
       await loadAll();
     } catch (err: any) {
       setNotice({
         type: 'error',
-        text: err?.message || '連携トークンの発行に失敗しました。',
+        text: err?.message || 'APIキーの発行に失敗しました。',
       });
     } finally {
-      setTokenSubmitting(false);
+      setIssuingScope(null);
     }
   };
 
-  const handleSaveCustomToken = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = customTokenInput.trim();
-    if (trimmed.length < 16) {
-      setNotice({
-        type: 'error',
-        text: '安全のため、連携トークンは16文字以上で入力してください。',
-      });
-      return;
-    }
-    setTokenSubmitting(true);
-    setNotice(null);
-    setGeneratedTokenOnce(null);
-    setConfirmRevoke(false);
+  const handleCopyIssuedToken = async (scope: 'read' | 'write') => {
+    const value = issuedTokens[scope];
+    if (!value) return;
     try {
-      const headers = await getAuthHeaders();
-      const res = await fetch('/api/muse/token', {
-        method: 'POST',
-        headers: {
-          ...headers,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ mode: 'custom', token: trimmed }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data?.error || '連携トークンの登録に失敗しました。');
-      }
-      setCustomTokenInput('');
-      setNotice({
-        type: 'success',
-        text: `OS側にMuse連携トークン（${data?.tokenHint || '****'}）を登録・有効化しました。`,
-      });
-      await loadAll();
-    } catch (err: any) {
-      setNotice({
-        type: 'error',
-        text: err?.message || '連携トークンの登録に失敗しました。',
-      });
-    } finally {
-      setTokenSubmitting(false);
-    }
-  };
-
-  const handleRevokeDbToken = async () => {
-    setTokenSubmitting(true);
-    setNotice(null);
-    try {
-      const headers = await getAuthHeaders();
-      const res = await fetch('/api/muse/token', {
-        method: 'DELETE',
-        headers,
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data?.error || 'OS登録トークンの解除に失敗しました。');
-      }
-      setGeneratedTokenOnce(null);
-      setConfirmRevoke(false);
-      setNotice({
-        type: 'success',
-        text: 'OS画面から登録されたMuse連携トークンを解除しました。',
-      });
-      await loadAll();
-    } catch (err: any) {
-      setNotice({
-        type: 'error',
-        text: err?.message || 'OS登録トークンの解除に失敗しました。',
-      });
-    } finally {
-      setTokenSubmitting(false);
-    }
-  };
-
-  const handleCopyGenerated = async () => {
-    if (!generatedTokenOnce) return;
-    try {
-      await navigator.clipboard.writeText(generatedTokenOnce);
-      setCopiedGenerated(true);
+      await navigator.clipboard.writeText(value);
+      setCopiedScope(scope);
     } catch {
       setNotice({
         type: 'error',
@@ -405,6 +413,50 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
       });
     }
   };
+
+  const handleConnectionTest = async () => {
+    setTestingConnection(true);
+    setTestResult(null);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/muse/test', {
+        method: 'POST',
+        headers: {
+          ...headers,
+          'Content-Type': 'application/json',
+        },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setTestResult({
+          ok: false,
+          message: String(data?.error || `接続テストに失敗しました（HTTP ${res.status}）`),
+          latencyMs: typeof data?.latencyMs === 'number' ? data.latencyMs : undefined,
+          checkedAt: data?.checkedAt ? String(data.checkedAt) : new Date().toISOString(),
+        });
+      } else {
+        setTestResult({
+          ok: Boolean(data?.ok),
+          message: String(data?.message || '接続テストが完了しました。'),
+          latencyMs: typeof data?.latencyMs === 'number' ? data.latencyMs : undefined,
+          checkedAt: data?.checkedAt ? String(data.checkedAt) : new Date().toISOString(),
+        });
+      }
+      await loadAll();
+    } catch (err: any) {
+      setTestResult({
+        ok: false,
+        message: err?.message || '接続テストの実行に失敗しました。',
+        checkedAt: new Date().toISOString(),
+      });
+    } finally {
+      setTestingConnection(false);
+    }
+  };
+
+  const effectiveLastUsedAt = keysState?.lastUsedAt || status?.lastUsedAt || null;
+  const readConfigured = Boolean(keysState?.readKey?.configured ?? status?.hasReadKey);
+  const writeConfigured = Boolean(keysState?.writeKey?.configured ?? status?.hasWriteKey);
 
   return (
     <div className="space-y-5">
@@ -436,7 +488,9 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
             <div>
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
-                  {status?.enabled ? (
+                  {statusError ? (
+                    <AlertCircle className="h-4 w-4 text-rose-600" />
+                  ) : status?.enabled ? (
                     <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                   ) : (
                     <ShieldCheck className="h-4 w-4 text-amber-600" />
@@ -445,30 +499,51 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setShowTokenPanel((prev) => !prev)}
-                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-purple-700 hover:bg-purple-50 cursor-pointer"
+                  disabled={testingConnection}
+                  onClick={() => void handleConnectionTest()}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-purple-700 hover:bg-purple-50 cursor-pointer disabled:opacity-50"
                 >
-                  <KeyRound className="h-3 w-3" />
-                  <span>{showTokenPanel ? '設定を閉じる' : status?.enabled ? '変更・再発行' : 'トークンを設定'}</span>
+                  <RefreshCw className={`h-3 w-3 ${testingConnection ? 'animate-spin' : ''}`} />
+                  <span>{testingConnection ? 'テスト中...' : '接続テスト'}</span>
                 </button>
               </div>
-              <p className="mt-1.5 text-sm font-bold text-slate-900">
+              <p className={`mt-1.5 text-sm font-bold ${statusError ? 'text-rose-700' : 'text-slate-900'}`}>
                 {loading
                   ? '確認中…'
-                  : status?.enabled
-                    ? status?.hasEnvToken && status?.hasDbToken
-                      ? '接続有効（OS登録＋環境変数）'
-                      : status?.hasDbToken
-                        ? `接続有効（OS画面で登録済${tokenConfig?.dbTokenHint ? `・${tokenConfig.dbTokenHint}` : ''}）`
-                        : '接続有効（環境変数トークン設定済）'
-                    : '待機中（未設定・保護中）'}
+                  : statusError
+                    ? 'API接続エラー'
+                    : status?.enabled
+                      ? '接続有効'
+                      : '待機中（未発行）'}
               </p>
-              <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
-                {status?.enabled
-                  ? 'Museからの送信リクエストは登録済みトークンで安全に認証されます。'
-                  : 'OS画面から連携トークンを発行・登録するか、環境変数（MUSE_API_TOKEN / MUSE_WEBHOOK_SECRET）を設定してください。'}
+              <p className="mt-1 text-[11px] leading-relaxed text-slate-600">
+                {statusError
+                  ? statusError
+                  : status?.enabled
+                    ? `読み取り用: ${readConfigured ? '設定済' : '未発行'} / 書き込み用: ${writeConfigured ? '設定済' : '未発行'}${status?.hasEnvToken ? ' / 環境変数あり' : ''}`
+                    : '「APIキー管理（読み取り／書き込み）」タブからAPIキーを発行してください。'}
+              </p>
+              <p className="mt-1.5 text-[11px] font-medium text-slate-600">
+                最後に使われた日時: <span className="font-semibold text-slate-800">{formatMuseDateTime(effectiveLastUsedAt)}</span>
               </p>
             </div>
+
+            {testResult && (
+              <div
+                className={`rounded-lg border px-2.5 py-2 text-[11px] leading-relaxed ${
+                  testResult.ok
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                    : 'border-amber-200 bg-amber-50 text-amber-900'
+                }`}
+              >
+                <div className="font-semibold">{testResult.message}</div>
+                {typeof testResult.latencyMs === 'number' && (
+                  <div className="text-[10px] opacity-80 mt-0.5">
+                    応答時間: {testResult.latencyMs}ms
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
@@ -495,137 +570,6 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
             </p>
           </div>
         </div>
-
-        {/* OS-side Inbound Integration Token Management */}
-        {showTokenPanel && (
-          <div className="mt-4 rounded-xl border border-purple-200 bg-purple-50/40 p-4 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <KeyRound className="h-4 w-4 text-purple-700" />
-                <h2 className="text-xs font-bold text-slate-900">
-                  OS画面からのMuse連携トークン登録・変更
-                </h2>
-              </div>
-              <div className="text-[11px] text-slate-600 flex items-center gap-2 flex-wrap">
-                {tokenConfig?.hasDbToken && (
-                  <span className="rounded-md bg-emerald-100 text-emerald-800 px-2 py-0.5 font-semibold">
-                    OS登録中: {tokenConfig.dbTokenHint || '****'}
-                  </span>
-                )}
-                {tokenConfig?.hasEnvToken && (
-                  <span className="rounded-md bg-blue-100 text-blue-800 px-2 py-0.5 font-semibold">
-                    環境変数設定あり
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div className="grid gap-4 md:grid-cols-2">
-              {/* Option A: Register / Overwrite existing token */}
-              <form onSubmit={handleSaveCustomToken} className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5">
-                <div className="text-xs font-bold text-slate-800">
-                  1. 既存トークンを登録・上書き変更
-                </div>
-                <p className="text-[11px] text-slate-500 leading-relaxed">
-                  すでにMuse側へ設定済みのトークンがある場合は、その文字列（16文字以上）をここへ登録するとMuse側の設定を変更せずに接続を復旧できます。保存時はSHA-256でハッシュ化され平文は残りません。
-                </p>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <input
-                    type="password"
-                    autoComplete="off"
-                    value={customTokenInput}
-                    onChange={(e) => setCustomTokenInput(e.target.value)}
-                    placeholder="16文字以上の連携トークンを入力"
-                    className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-purple-500"
-                  />
-                  <button
-                    type="submit"
-                    disabled={tokenSubmitting || customTokenInput.trim().length < 16}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 px-3.5 py-1.5 text-xs font-bold text-white transition cursor-pointer disabled:opacity-50 shrink-0"
-                  >
-                    <Check className="h-3.5 w-3.5" />
-                    <span>{tokenSubmitting ? '保存中...' : '登録・更新'}</span>
-                  </button>
-                </div>
-              </form>
-
-              {/* Option B: Issue new token */}
-              <div className="rounded-xl border border-slate-200 bg-white p-3.5 flex flex-col justify-between gap-2.5">
-                <div className="space-y-1.5">
-                  <div className="text-xs font-bold text-slate-800">
-                    2. 新しい連携トークンを発行
-                  </div>
-                  <p className="text-[11px] text-slate-500 leading-relaxed">
-                    新しいランダムトークンをサーバーで生成します。発行後に表示される文字列を一度だけコピーし、Muse側の送信設定（X-Muse-Api-Key または Bearer トークン）に貼り付けてください。
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    disabled={tokenSubmitting}
-                    onClick={() => void handleGenerateToken()}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-purple-300 bg-purple-50 hover:bg-purple-100 px-3.5 py-1.5 text-xs font-bold text-purple-800 transition cursor-pointer disabled:opacity-50"
-                  >
-                    <RefreshCw className={`h-3.5 w-3.5 ${tokenSubmitting ? 'animate-spin' : ''}`} />
-                    <span>新しいトークンを発行</span>
-                  </button>
-
-                  {tokenConfig?.hasDbToken && (
-                    confirmRevoke ? (
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          disabled={tokenSubmitting}
-                          onClick={() => void handleRevokeDbToken()}
-                          className="rounded-lg bg-rose-600 hover:bg-rose-700 px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer disabled:opacity-50"
-                        >
-                          解除を実行
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmRevoke(false)}
-                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 cursor-pointer"
-                        >
-                          キャンセル
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmRevoke(true)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 cursor-pointer"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                        <span>OS登録を解除</span>
-                      </button>
-                    )
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {generatedTokenOnce && (
-              <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3.5 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-emerald-900">
-                    新規発行トークン（この画面を閉じると再表示されません）
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyGenerated()}
-                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-3 py-1 text-[11px] font-bold text-white cursor-pointer"
-                  >
-                    <Copy className="h-3 w-3" />
-                    <span>{copiedGenerated ? 'コピー済み' : 'トークンをコピー'}</span>
-                  </button>
-                </div>
-                <code className="block rounded-lg border border-emerald-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 break-all select-all">
-                  {generatedTokenOnce}
-                </code>
-              </div>
-            )}
-          </div>
-        )}
       </div>
 
       {notice && (
@@ -653,7 +597,7 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
 
       {/* Sub Navigation Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
-        <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1">
+        <div className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1">
           <button
             type="button"
             onClick={() => setActiveSubTab('approvals')}
@@ -675,6 +619,17 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
             }`}
           >
             Muse記事一覧 ({articles.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('api_keys')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+              activeSubTab === 'api_keys'
+                ? 'bg-white text-purple-700 shadow-2xs border border-purple-200'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            APIキー管理（読み取り／書き込み）
           </button>
           <button
             type="button"
@@ -937,7 +892,148 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
         </div>
       )}
 
-      {/* Tab 3: API Spec & Auth Info */}
+      {/* Tab 3: API Key Management (Read / Write) */}
+      {activeSubTab === 'api_keys' && (
+        <div className="grid gap-4 md:grid-cols-2">
+          {/* Read-Only Key Panel */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 flex flex-col justify-between gap-4 shadow-2xs">
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <KeyRound className="h-4 w-4 text-blue-600" />
+                  <h2 className="text-sm font-bold text-slate-900">読み取り用</h2>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-bold border ${
+                    readConfigured
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-slate-50 text-slate-600 border-slate-200'
+                  }`}
+                >
+                  {readConfigured ? '設定済み' : '未発行'}
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                参照のみ許可されます（<code className="font-mono">summary</code>・<code className="font-mono">knowledge</code>・<code className="font-mono">articles</code> の取得）。書き込み操作は実行できません。
+              </p>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1 text-[11px] text-slate-600">
+                <div>
+                  認証ヘッダー: <code className="font-mono font-semibold text-slate-800">X-Muse-Api-Key</code>
+                </div>
+                <div>
+                  現在のキー: <span className="font-semibold text-slate-800">{readConfigured ? keysState?.readKey?.hint || '設定済み' : '未発行'}</span>
+                </div>
+                <div>
+                  最後に使われた日時: <span className="font-semibold text-slate-800">{formatMuseDateTime(keysState?.readKey?.lastUsedAt ?? status?.readKey?.lastUsedAt)}</span>
+                </div>
+              </div>
+
+              {issuedTokens.read && (
+                <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-emerald-900">
+                      発行された読み取り用キー（再表示されません）
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyIssuedToken('read')}
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer"
+                    >
+                      <Copy className="h-3 w-3" />
+                      <span>{copiedScope === 'read' ? 'コピー済み' : 'コピー'}</span>
+                    </button>
+                  </div>
+                  <code className="block rounded-lg border border-emerald-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 break-all select-all">
+                    {issuedTokens.read}
+                  </code>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <button
+                type="button"
+                disabled={issuingScope !== null}
+                onClick={() => void handleIssueScopedKey('read')}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 px-4 py-2 text-xs font-bold text-white shadow-2xs transition cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${issuingScope === 'read' ? 'animate-spin' : ''}`} />
+                <span>{readConfigured ? '再発行' : '発行'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Write Key Panel */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 flex flex-col justify-between gap-4 shadow-2xs">
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <KeyRound className="h-4 w-4 text-purple-600" />
+                  <h2 className="text-sm font-bold text-slate-900">書き込み用</h2>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-bold border ${
+                    writeConfigured
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-slate-50 text-slate-600 border-slate-200'
+                  }`}
+                >
+                  {writeConfigured ? '設定済み' : '未発行'}
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                下書き→承認→実行フローが必須です（<code className="font-mono">drafts/article</code>・<code className="font-mono">knowledge</code> の提案を受け付け、OS側の承認後に反映されます）。
+              </p>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1 text-[11px] text-slate-600">
+                <div>
+                  認証ヘッダー: <code className="font-mono font-semibold text-slate-800">X-Muse-Api-Key</code>
+                </div>
+                <div>
+                  現在のキー: <span className="font-semibold text-slate-800">{writeConfigured ? keysState?.writeKey?.hint || '設定済み' : '未発行'}</span>
+                </div>
+                <div>
+                  最後に使われた日時: <span className="font-semibold text-slate-800">{formatMuseDateTime(keysState?.writeKey?.lastUsedAt ?? status?.writeKey?.lastUsedAt)}</span>
+                </div>
+              </div>
+
+              {issuedTokens.write && (
+                <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-emerald-900">
+                      発行された書き込み用キー（再表示されません）
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyIssuedToken('write')}
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer"
+                    >
+                      <Copy className="h-3 w-3" />
+                      <span>{copiedScope === 'write' ? 'コピー済み' : 'コピー'}</span>
+                    </button>
+                  </div>
+                  <code className="block rounded-lg border border-emerald-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 break-all select-all">
+                    {issuedTokens.write}
+                  </code>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <button
+                type="button"
+                disabled={issuingScope !== null}
+                onClick={() => void handleIssueScopedKey('write')}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 px-4 py-2 text-xs font-bold text-white shadow-2xs transition cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${issuingScope === 'write' ? 'animate-spin' : ''}`} />
+                <span>{writeConfigured ? '再発行' : '発行'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Tab 4: API Spec & Auth Info */}
       {activeSubTab === 'endpoints' && (
         <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
           <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
@@ -945,10 +1041,8 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
             <span>Muse外部連携エンドポイント・認証方式</span>
           </div>
           <p className="text-xs text-slate-600 leading-relaxed">
-            認証は <code className="font-mono bg-slate-100 px-1.5 py-0.5 rounded">X-Muse-Api-Key: &lt;TOKEN&gt;</code> または{' '}
-            <code className="font-mono bg-slate-100 px-1.5 py-0.5 rounded">Authorization: Bearer &lt;TOKEN&gt;</code>{' '}
-            を受け付けます。上部の「OS画面からのMuse連携トークン登録・変更」で登録したトークン、またはサーバー環境変数{' '}
-            <code className="font-mono">MUSE_API_TOKEN</code> / <code className="font-mono">MUSE_WEBHOOK_SECRET</code> のどちらでも照合できます。
+            認証は <code className="font-mono bg-slate-100 px-1.5 py-0.5 rounded">X-Muse-Api-Key: &lt;API_KEY&gt;</code> ヘッダーで行います。
+            「APIキー管理（読み取り／書き込み）」タブで用途別にキーを発行して設定してください（読み取り用は参照のみ、書き込み用は下書き→承認→実行フロー必須）。
           </p>
           <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
             {(status?.endpoints || []).map((ep) => (
