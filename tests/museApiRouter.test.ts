@@ -624,11 +624,22 @@ describe('Muse Integration API Router', () => {
       assert.equal(keysJson.readKey.configured, true);
       assert.equal(keysJson.writeKey.configured, true);
 
-      // Connection test works both for OS session and external X-Muse-Api-Key
-      const uiTestRes = await fetch(`${baseUrl}/api/muse/test`, { method: 'POST' });
+      // Connection test works when OS UI sends Authorization: Bearer <Supabase JWT>
+      const uiTestRes = await fetch(`${baseUrl}/api/muse/test`, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.fake_supabase_user_jwt.signature',
+        },
+      });
       assert.equal(uiTestRes.status, 200);
       const uiTestJson: any = await uiTestRes.json();
       assert.equal(uiTestJson.ok, true);
+      assert.equal(uiTestJson.reason, 'ok');
+      assert.equal(uiTestJson.message, '接続テスト成功');
+      assert.equal(uiTestJson.readResult?.ok, true);
+      assert.equal(uiTestJson.writeResult?.ok, true);
+      assert.equal(JSON.stringify(uiTestJson).includes(readKeyJson.token), false);
+      assert.equal(JSON.stringify(uiTestJson).includes(writeKeyJson.token), false);
 
       const extTestRes = await fetch(`${baseUrl}/api/muse/test`, {
         method: 'POST',

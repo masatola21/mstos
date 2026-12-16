@@ -1942,25 +1942,54 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
     }
   });
 
+  const isMatchingConfiguredMuseKey = async (candidateToken: string, preferredOwnerId?: string): Promise<boolean> => {
+    if (!candidateToken) return false;
+    const expectedTokens = getConfiguredMuseTokens(env);
+    if (isTokenMatch(candidateToken, expectedTokens)) return true;
+    const dbTokenRecords = await getDbMuseTokenRecords(preferredOwnerId);
+    return dbTokenRecords.some((rec) => isTokenHashMatch(candidateToken, rec.tokenHash));
+  };
+
   // 13. Connection Test Endpoint (Supports both OS UI user session and external X-Muse-Api-Key)
   const handleConnectionTest: express.RequestHandler = async (req, res) => {
     const startedAt = Date.now();
-    const museKeyHeader = extractMuseTokenFromRequest(req);
-    if (museKeyHeader) {
+    const explicitMuseKey = String(req.header('x-muse-api-key') || req.header('x-api-key') || '').trim();
+    const authHeader = String(req.header('authorization') || '').trim();
+    const bearerToken = /^Bearer\s+/i.test(authHeader) ? authHeader.replace(/^Bearer\s+/i, '').trim() : '';
+
+    if (explicitMuseKey || (bearerToken && (await isMatchingConfiguredMuseKey(bearerToken)))) {
       return requireMuseAuth('read')(req, res, async () => {
         const db = getDb();
         const ownerId = await resolveOwnerId((req as any).museResolvedOwnerId || undefined);
         const keyScope = ((req as any).museKeyScope || 'legacy') as MuseKeyScope;
+        const dbOk = Boolean(db && ownerId);
         return res.json({
           success: true,
-          ok: Boolean(db && ownerId),
+          ok: dbOk,
+          reason: dbOk ? 'ok' : 'db_error',
           authenticated: true,
           scope: keyScope,
           dbConnected: Boolean(db),
           ownerResolved: Boolean(ownerId),
+          readResult: {
+            configured: true,
+            ok: dbOk,
+            status: dbOk ? 'ok' : 'db_error',
+            message: dbOk ? 'OK（X-Muse-Api-Key 認証成功）' : 'DB接続エラー',
+          },
+          writeResult: {
+            configured: keyScope !== 'read',
+            ok: dbOk && keyScope !== 'read',
+            status: !dbOk ? 'db_error' : keyScope === 'read' ? 'read_only_key' : 'ok',
+            message: !dbOk
+              ? 'DB接続エラー'
+              : keyScope === 'read'
+                ? '読み取り専用キーのため対象外'
+                : 'OK（X-Muse-Api-Key 認証成功）',
+          },
           checkedAt: new Date().toISOString(),
           latencyMs: Date.now() - startedAt,
-          message: 'X-Muse-Api-Key 認証およびデータベース接続は正常です。',
+          message: '接続テスト成功',
         });
       });
     }
@@ -1972,6 +2001,7 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         return res.status(503).json({
           success: false,
           ok: false,
+          reason: 'db_error',
           dbConnected: false,
           ownerResolved: false,
           hasReadKey: false,
@@ -1992,35 +2022,60 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
             ? await summarizeKeys()
             : keySummary;
         const dbQueryOk = !productsProbe.error;
-        const hasAnyKey =
-          effectiveKeys.hasReadKey ||
-          effectiveKeys.hasWriteKey ||
-          effectiveKeys.hasLegacyKey ||
-          effectiveKeys.hasEnvToken;
+        const hasReadAccess =
+          effectiveKeys.hasReadKey || effectiveKeys.hasLegacyKey || effectiveKeys.hasEnvToken;
+        const hasWriteAccess =
+          effectiveKeys.hasWriteKey || effectiveKeys.hasLegacyKey || effectiveKeys.hasEnvToken;
+        const hasAnyKey = hasReadAccess || hasWriteAccess;
         const ok = dbQueryOk && hasAnyKey;
         const latencyMs = Date.now() - startedAt;
+
+        const readResult = {
+          configured: hasReadAccess,
+          ok: dbQueryOk && hasReadAccess,
+          status: !dbQueryOk ? 'db_error' : hasReadAccess ? 'ok' : 'unconfigured',
+          message: !dbQueryOk
+            ? 'DB接続エラー'
+            : hasReadAccess
+              ? 'OK（保存済みキーで認証可能）'
+              : '未設定（「APIキー管理」から発行してください）',
+        };
+        const writeResult = {
+          configured: hasWriteAccess,
+          ok: dbQueryOk && hasWriteAccess,
+          status: !dbQueryOk ? 'db_error' : hasWriteAccess ? 'ok' : 'unconfigured',
+          message: !dbQueryOk
+            ? 'DB接続エラー'
+            : hasWriteAccess
+              ? 'OK（保存済みキーで認証可能・承認フロー必須）'
+              : '未設定（「APIキー管理」から発行してください）',
+        };
 
         return res.json({
           success: true,
           ok,
+          reason: !dbQueryOk ? 'db_error' : !hasAnyKey ? 'key_unconfigured' : 'ok',
           dbConnected: dbQueryOk,
           ownerResolved: Boolean(userId),
           hasReadKey: effectiveKeys.hasReadKey,
           hasWriteKey: effectiveKeys.hasWriteKey,
           hasEnvToken: effectiveKeys.hasEnvToken,
+          readResult,
+          writeResult,
           lastUsedAt: effectiveKeys.lastUsedAt,
           checkedAt: new Date().toISOString(),
           latencyMs,
           message: !dbQueryOk
             ? `DB接続テストに失敗しました: ${productsProbe.error?.message || 'unknown'}`
             : !hasAnyKey
-              ? 'APIエンドポイント・DB接続は正常ですが、APIキー（読み取り用／書き込み用）が未発行です。'
-              : `接続テスト成功（DB接続OK / 読み取り用: ${effectiveKeys.hasReadKey ? '有効' : '未発行'} / 書き込み用: ${effectiveKeys.hasWriteKey ? '有効' : '未発行'}）`,
+              ? 'キー未設定: 保存済みのAPIキーがありません。「APIキー管理（読み取り／書き込み）」タブから発行してください。'
+              : '接続テスト成功',
         });
       } catch (err: any) {
         return res.status(500).json({
           success: false,
           ok: false,
+          reason: 'db_error',
           dbConnected: false,
           checkedAt: new Date().toISOString(),
           latencyMs: Date.now() - startedAt,

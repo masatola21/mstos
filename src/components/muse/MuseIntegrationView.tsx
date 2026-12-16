@@ -59,9 +59,19 @@ interface MuseKeysState {
   writeKey: MuseScopedKeyDetail;
 }
 
+interface MuseScopeTestStatus {
+  configured: boolean;
+  ok: boolean;
+  status: string;
+  message: string;
+}
+
 interface MuseTestResult {
   ok: boolean;
+  reason: 'ok' | 'key_unconfigured' | 'auth_failed' | 'endpoint_not_found' | 'db_error' | 'network_error';
   message: string;
+  readResult?: MuseScopeTestStatus;
+  writeResult?: MuseScopeTestStatus;
   latencyMs?: number;
   checkedAt?: string;
 }
@@ -427,17 +437,73 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
         },
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
+
+      if (res.status === 404) {
         setTestResult({
           ok: false,
-          message: String(data?.error || `接続テストに失敗しました（HTTP ${res.status}）`),
+          reason: 'endpoint_not_found',
+          message: 'エンドポイント不在: Muse連携の接続テストAPI（/api/muse/test）が見つかりません（HTTP 404）。',
+          checkedAt: new Date().toISOString(),
+        });
+      } else if (res.status === 401 || res.status === 403) {
+        setTestResult({
+          ok: false,
+          reason: 'auth_failed',
+          message: `認証失敗: ${String(data?.error || 'セッションまたはAPIキーの認証に失敗しました。')}`,
+          checkedAt: new Date().toISOString(),
+        });
+      } else if (res.status === 503 && !data?.dbConnected) {
+        setTestResult({
+          ok: false,
+          reason: 'db_error',
+          message: String(data?.error || 'データベース接続が利用できません（HTTP 503）。'),
+          checkedAt: new Date().toISOString(),
+        });
+      } else if (!res.ok) {
+        setTestResult({
+          ok: false,
+          reason: 'db_error',
+          message: String(data?.error || `接続テストに失敗しました（HTTP ${res.status}）。`),
           latencyMs: typeof data?.latencyMs === 'number' ? data.latencyMs : undefined,
           checkedAt: data?.checkedAt ? String(data.checkedAt) : new Date().toISOString(),
         });
       } else {
+        const readResult: MuseScopeTestStatus | undefined =
+          data?.readResult && typeof data.readResult === 'object'
+            ? {
+                configured: Boolean(data.readResult.configured),
+                ok: Boolean(data.readResult.ok),
+                status: String(data.readResult.status || ''),
+                message: String(data.readResult.message || ''),
+              }
+            : undefined;
+        const writeResult: MuseScopeTestStatus | undefined =
+          data?.writeResult && typeof data.writeResult === 'object'
+            ? {
+                configured: Boolean(data.writeResult.configured),
+                ok: Boolean(data.writeResult.ok),
+                status: String(data.writeResult.status || ''),
+                message: String(data.writeResult.message || ''),
+              }
+            : undefined;
+        const reason =
+          data?.reason === 'key_unconfigured' || (!data?.ok && !data?.hasReadKey && !data?.hasWriteKey && !data?.hasEnvToken)
+            ? 'key_unconfigured'
+            : data?.ok
+              ? 'ok'
+              : 'db_error';
+
         setTestResult({
           ok: Boolean(data?.ok),
-          message: String(data?.message || '接続テストが完了しました。'),
+          reason,
+          message:
+            reason === 'key_unconfigured'
+              ? String(data?.message || 'キー未設定: 保存済みのAPIキーがありません。「APIキー管理（読み取り／書き込み）」タブから発行してください。')
+              : Boolean(data?.ok)
+                ? '接続テスト成功'
+                : String(data?.message || '接続テストに失敗しました。'),
+          readResult,
+          writeResult,
           latencyMs: typeof data?.latencyMs === 'number' ? data.latencyMs : undefined,
           checkedAt: data?.checkedAt ? String(data.checkedAt) : new Date().toISOString(),
         });
@@ -446,7 +512,8 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
     } catch (err: any) {
       setTestResult({
         ok: false,
-        message: err?.message || '接続テストの実行に失敗しました。',
+        reason: 'network_error',
+        message: err?.message ? `通信エラー: ${err.message}` : '接続テストの通信に失敗しました。',
         checkedAt: new Date().toISOString(),
       });
     } finally {
@@ -530,15 +597,29 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
 
             {testResult && (
               <div
-                className={`rounded-lg border px-2.5 py-2 text-[11px] leading-relaxed ${
+                className={`rounded-lg border px-2.5 py-2 text-[11px] leading-relaxed space-y-1 ${
                   testResult.ok
                     ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                    : 'border-amber-200 bg-amber-50 text-amber-900'
+                    : testResult.reason === 'key_unconfigured'
+                      ? 'border-amber-200 bg-amber-50 text-amber-900'
+                      : 'border-rose-200 bg-rose-50 text-rose-900'
                 }`}
               >
-                <div className="font-semibold">{testResult.message}</div>
+                <div className="font-bold">{testResult.message}</div>
+                {testResult.readResult && (
+                  <div className="flex items-center justify-between gap-2 text-[10px]">
+                    <span className="font-semibold">読み取り用:</span>
+                    <span>{testResult.readResult.ok ? '成功（認証可能）' : testResult.readResult.message}</span>
+                  </div>
+                )}
+                {testResult.writeResult && (
+                  <div className="flex items-center justify-between gap-2 text-[10px]">
+                    <span className="font-semibold">書き込み用:</span>
+                    <span>{testResult.writeResult.ok ? '成功（認証可能）' : testResult.writeResult.message}</span>
+                  </div>
+                )}
                 {typeof testResult.latencyMs === 'number' && (
-                  <div className="text-[10px] opacity-80 mt-0.5">
+                  <div className="text-[10px] opacity-80">
                     応答時間: {testResult.latencyMs}ms
                   </div>
                 )}
