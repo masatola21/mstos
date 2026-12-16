@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  Clock,
   Inbox,
   Mail,
   Phone,
@@ -92,7 +93,15 @@ function defaultReplyTemplate(inquiry: AshistaInquiry): { subject: string; body:
   };
 }
 
-export const AshistaInquiriesView: React.FC = () => {
+export interface AshistaInquiriesViewProps {
+  onOpenAshistaInbox?: () => void;
+  onSummaryUpdated?: () => void;
+}
+
+export const AshistaInquiriesView: React.FC<AshistaInquiriesViewProps> = ({
+  onOpenAshistaInbox,
+  onSummaryUpdated,
+}) => {
   const [inquiries, setInquiries] = useState<AshistaInquiry[]>([]);
   const [resendConfigured, setResendConfigured] = useState(true);
   const [loading, setLoading] = useState(true);
@@ -176,11 +185,51 @@ export const AshistaInquiriesView: React.FC = () => {
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.inquiry) throw new Error(data.error || '更新に失敗しました。');
       setInquiries((prev) => prev.map((i) => (i.id === data.inquiry.id ? data.inquiry : i)));
+      onSummaryUpdated?.();
       showToast('対応ステータス・社内メモを保存しました。');
     } catch (err: any) {
       setErrorMsg(err?.message || '保存に失敗しました。');
     } finally {
       setSavingMeta(false);
+    }
+  };
+
+  const handleQueueDraftForApproval = async () => {
+    if (!selectedInquiry) return;
+    if (!selectedInquiry.email) {
+      setErrorMsg('メールアドレスが未入力のため下書き登録できません。');
+      return;
+    }
+    if (!replySubject.trim() || !replyBody.trim()) {
+      setErrorMsg('返信件名と本文を入力してください。');
+      return;
+    }
+    setSendingReply(true);
+    setErrorMsg(null);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/ashista/inbox/outbox', {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          targetType: 'inquiry',
+          sourceInquiryId: selectedInquiry.id,
+          recipientName: selectedInquiry.name,
+          toEmail: selectedInquiry.email,
+          subject: replySubject.trim(),
+          bodyText: replyBody.trim(),
+          category: selectedInquiry.kind,
+          status: 'awaiting_approval',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.item) throw new Error(data.error || '承認待ちへの登録に失敗しました。');
+      onSummaryUpdated?.();
+      showToast('アシスタ受信箱の「下書き・承認・送信管理」へ承認待ちとして登録しました。');
+    } catch (err: any) {
+      setErrorMsg(err?.message || '下書き登録に失敗しました。');
+    } finally {
+      setSendingReply(false);
     }
   };
 
@@ -206,6 +255,7 @@ export const AshistaInquiriesView: React.FC = () => {
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.inquiry) throw new Error(data.error || 'メール送信に失敗しました。');
       setInquiries((prev) => prev.map((i) => (i.id === data.inquiry.id ? data.inquiry : i)));
+      onSummaryUpdated?.();
       showToast(`${selectedInquiry.email} 宛にメールを送信しました（送信元: ashista@mstcorp.info）。`);
     } catch (err: any) {
       setErrorMsg(err?.message || 'メール送信に失敗しました。');
@@ -232,14 +282,26 @@ export const AshistaInquiriesView: React.FC = () => {
             全 {inquiries.length}件（未対応 {newCount}件 · 対応中 {inProgressCount}件）
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void loadInquiries()}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          <span>再読込</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          {onOpenAshistaInbox && (
+            <button
+              type="button"
+              onClick={onOpenAshistaInbox}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 text-xs font-semibold text-white cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Inbox className="w-3.5 h-3.5" />
+              <span>アシスタ受信箱で一元管理</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => void loadInquiries()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>再読込</span>
+          </button>
+        </div>
       </div>
 
       {!resendConfigured && (
@@ -483,19 +545,30 @@ export const AshistaInquiriesView: React.FC = () => {
                       placeholder="返信本文"
                       className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs leading-relaxed focus:outline-none focus:border-orange-500"
                     />
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[11px] text-slate-500">
                         宛先：{selectedInquiry.email}（送信すると自動で署名が添付されます）
                       </span>
-                      <button
-                        type="button"
-                        onClick={handleSendReply}
-                        disabled={sendingReply || !resendConfigured}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
-                      >
-                        <Send className="w-3.5 h-3.5" />
-                        <span>{sendingReply ? '送信中...' : 'メールを送信'}</span>
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleQueueDraftForApproval()}
+                          disabled={sendingReply}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          <Clock className="w-3.5 h-3.5" />
+                          <span>下書き・承認待ちへ送る</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleSendReply}
+                          disabled={sendingReply || !resendConfigured}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>{sendingReply ? '送信中...' : 'メールを送信'}</span>
+                        </button>
+                      </div>
                     </div>
                   </>
                 )}

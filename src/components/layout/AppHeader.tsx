@@ -123,6 +123,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         return { category: '管理・その他', page: 'AI自動化ルール' };
       case 'custom_lists':
         return { category: '管理・その他', page: '配信対象セグメント' };
+      case 'ashista_inbox':
+        return { category: 'アシスタ大垣 OS', page: 'アシスタ受信箱 (ashista@mstcorp.info)' };
       case 'ashista_blog':
         return { category: 'アシスタ大垣 OS', page: 'アシスタブログ管理' };
       case 'ashista_line':

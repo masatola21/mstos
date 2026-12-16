@@ -2,12 +2,17 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  Clock,
   Copy,
+  Eye,
+  EyeOff,
   ExternalLink,
+  History,
   Image as ImageIcon,
   MessageSquareText,
   Plus,
   RefreshCw,
+  RotateCcw,
   Save,
   Trash2,
 } from 'lucide-react';
@@ -26,15 +31,36 @@ interface KeywordRule {
   enabled: boolean;
 }
 
+interface RichMenuConfig {
+  title: string;
+  chatBarText: string;
+  layout: 'grid-2x2';
+  actions: RichMenuActionItem[];
+}
+
+interface RichMenuHistoryEntry {
+  id: string;
+  actionType: 'deploy' | 'save';
+  richMenuId: string | null;
+  title: string;
+  chatBarText: string;
+  actions: RichMenuActionItem[];
+  imageUrl: string | null;
+  imagePath: string | null;
+  changeSummary: string;
+  appliedAt: string;
+}
+
 interface AshistaLineSettings {
   botUserId: string | null;
   richMenuId: string | null;
-  richMenuConfig: {
-    title: string;
-    chatBarText: string;
-    layout: 'grid-2x2';
-    actions: RichMenuActionItem[];
-  };
+  richMenuConfig: RichMenuConfig;
+  richMenuImageUrl: string | null;
+  richMenuImagePath: string | null;
+  richMenuAppliedAt: string | null;
+  appliedRichMenuConfig: RichMenuConfig | null;
+  appliedRichMenuImageUrl: string | null;
+  richMenuHistory: RichMenuHistoryEntry[];
   greetingEnabled: boolean;
   greetingMessage: string;
   afterHoursEnabled: boolean;
@@ -55,6 +81,19 @@ interface AshistaLineStatusResponse {
 }
 
 const GRID_2X2_BOUNDS = getRichMenuLayoutAreas('grid-2x2');
+
+function formatDateTimeJp(iso?: string | null): string {
+  if (!iso) return '—';
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return '—';
+  return dt.toLocaleString('ja-JP', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
 
 export const AshistaLineManagerView: React.FC = () => {
   const [statusData, setStatusData] = useState<AshistaLineStatusResponse | null>(null);
@@ -77,6 +116,10 @@ export const AshistaLineManagerView: React.FC = () => {
   const [imageBase64, setImageBase64] = useState('');
   const [imageMimeType, setImageMimeType] = useState<'image/png' | 'image/jpeg' | ''>('');
   const [imagePreviewUrl, setImagePreviewUrl] = useState('');
+  const [imageLoadFailed, setImageLoadFailed] = useState(false);
+  const [appliedImageLoadFailed, setAppliedImageLoadFailed] = useState(false);
+  const [showEditorOverlay, setShowEditorOverlay] = useState(false);
+  const [showAppliedOverlay, setShowAppliedOverlay] = useState(false);
 
   // Auto-reply Form
   const [greetingEnabled, setGreetingEnabled] = useState(true);
@@ -101,6 +144,12 @@ export const AshistaLineManagerView: React.FC = () => {
         if (Array.isArray(s.richMenuConfig?.actions) && s.richMenuConfig.actions.length === 4) {
           setActions(s.richMenuConfig.actions);
         }
+        const persistedImage = s.richMenuImageUrl || s.appliedRichMenuImageUrl || '';
+        setImagePreviewUrl(persistedImage);
+        setImageLoadFailed(false);
+        setAppliedImageLoadFailed(false);
+        setImageBase64('');
+        setImageMimeType('');
         setGreetingEnabled(s.greetingEnabled);
         setGreetingMessage(s.greetingMessage || '');
         setAfterHoursEnabled(s.afterHoursEnabled);
@@ -143,6 +192,7 @@ export const AshistaLineManagerView: React.FC = () => {
       setImageBase64(base64);
       setImageMimeType(mime);
       setImagePreviewUrl(result);
+      setImageLoadFailed(false);
       setErrorMsg(null);
     };
     reader.readAsDataURL(file);
@@ -170,7 +220,7 @@ export const AshistaLineManagerView: React.FC = () => {
       showToast(
         data.deployedToLine
           ? `4枠リッチメニューをLINE公式アカウント（@436zbvpf）へ反映しました（ID: ${data.richMenuId}）。`
-          : data.warning || 'リッチメニュー設定を保存しました。',
+          : data.warning || 'リッチメニュー設定と履歴を保存しました。',
       );
       await loadStatus();
     } catch (err: any) {
@@ -178,6 +228,21 @@ export const AshistaLineManagerView: React.FC = () => {
     } finally {
       setSavingRichMenu(false);
     }
+  };
+
+  const handleLoadHistoryToEditor = (entry: RichMenuHistoryEntry) => {
+    setMenuTitle(entry.title || 'アシスタ大垣 公式メニュー');
+    setChatBarText(entry.chatBarText || 'メニューを開く');
+    if (Array.isArray(entry.actions) && entry.actions.length === 4) {
+      setActions(entry.actions);
+    }
+    if (entry.imageUrl) {
+      setImagePreviewUrl(entry.imageUrl);
+      setImageLoadFailed(false);
+    }
+    setImageBase64('');
+    setImageMimeType('');
+    showToast(`${formatDateTimeJp(entry.appliedAt)} の設定を編集欄へ読み込みました。`);
   };
 
   const handleSaveAutoReply = async () => {
@@ -225,6 +290,11 @@ export const AshistaLineManagerView: React.FC = () => {
       ? `${window.location.origin}/api/ashista/line/webhook`
       : '/api/ashista/line/webhook';
 
+  const currentSettings = statusData?.settings;
+  const activeConfig = currentSettings?.appliedRichMenuConfig || (currentSettings?.richMenuId ? currentSettings.richMenuConfig : null);
+  const activeImageUrl = currentSettings?.appliedRichMenuImageUrl || (currentSettings?.richMenuId ? currentSettings.richMenuImageUrl : null);
+  const historyList = Array.isArray(currentSettings?.richMenuHistory) ? currentSettings.richMenuHistory : [];
+
   return (
     <div className="space-y-5">
       {/* Header & Connection Status */}
@@ -238,7 +308,7 @@ export const AshistaLineManagerView: React.FC = () => {
             </div>
             <h1 className="text-xl font-bold text-slate-900 mt-0.5">アシスタ公式LINE管理</h1>
             <p className="text-xs text-slate-500 mt-1">
-              4枠リッチメニューと自動返信（友だち追加あいさつ・時間外応答・キーワード応答）を管理します。
+              4枠リッチメニューの適用確認・画像保存・反映履歴と、自動返信ルールを管理します。
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -310,18 +380,18 @@ export const AshistaLineManagerView: React.FC = () => {
         <button
           type="button"
           onClick={() => setActiveTab('rich_menu')}
-          className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-colors cursor-pointer ${
+          className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
             activeTab === 'rich_menu'
               ? 'border-orange-600 text-orange-700'
               : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
-          4枠リッチメニュー設定
+          4枠リッチメニュー設定・履歴
         </button>
         <button
           type="button"
           onClick={() => setActiveTab('auto_reply')}
-          className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-colors cursor-pointer ${
+          className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
             activeTab === 'auto_reply'
               ? 'border-orange-600 text-orange-700'
               : 'border-transparent text-slate-500 hover:text-slate-800'
@@ -333,153 +403,362 @@ export const AshistaLineManagerView: React.FC = () => {
 
       {/* Tab 1: 4-slot Rich Menu */}
       {activeTab === 'rich_menu' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* Left: Preview */}
-          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold text-slate-900">4分割（2×2）プレビュー</h2>
-              <span className="text-[11px] text-slate-500 tabular-nums">2500 × 1686 px</span>
-            </div>
-
-            <div className="relative w-full aspect-[2500/1686] rounded-lg overflow-hidden border border-slate-300 bg-slate-100">
-              {imagePreviewUrl ? (
-                <img src={imagePreviewUrl} alt="リッチメニュー画像" className="w-full h-full object-cover" />
-              ) : (
-                <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 text-xs gap-1">
-                  <ImageIcon className="w-6 h-6" />
-                  <span>画像未選択（LINE反映時にアップロード）</span>
+        <div className="space-y-5">
+          {/* Currently Deployed Visual Confirmation Panel */}
+          <div className="bg-white border border-slate-200 rounded-xl p-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-100">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="inline-block w-2 h-2 rounded-full bg-[#06C755]" />
+                  <h2 className="text-sm font-bold text-slate-900">現在LINEに適用中のリッチメニュー</h2>
                 </div>
+                <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                  {currentSettings?.richMenuId
+                    ? `最終LINE反映日時: ${formatDateTimeJp(currentSettings.richMenuAppliedAt || currentSettings.updatedAt)} · リッチメニューID: ${currentSettings.richMenuId}`
+                    : 'まだLINE公式アカウントへ反映されていません。「保存してLINEへ反映」を実行するとここに実際の画面イメージが表示されます。'}
+                </p>
+              </div>
+              {activeImageUrl && (
+                <button
+                  type="button"
+                  onClick={() => setShowAppliedOverlay((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto"
+                >
+                  {showAppliedOverlay ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  <span>{showAppliedOverlay ? 'タップ枠ガイドを隠す' : 'タップ枠ガイドを重ねる'}</span>
+                </button>
               )}
-
-              {GRID_2X2_BOUNDS.map((bounds, idx) => {
-                const style = getRichMenuCellStylePercent(bounds);
-                const act = actions[idx];
-                return (
-                  <div
-                    key={idx}
-                    style={style}
-                    className="absolute border border-orange-400/80 bg-white/70 backdrop-blur-[1px] flex flex-col items-center justify-center p-2 text-center"
-                  >
-                    <span className="text-[11px] font-bold text-slate-900 line-clamp-1">
-                      {idx + 1}. {act?.label || '未設定'}
-                    </span>
-                    <span className="text-[10px] text-slate-600 line-clamp-1 mt-0.5">
-                      {act?.type === 'uri' ? 'URLリンク' : 'メッセージ送信'}
-                    </span>
-                  </div>
-                );
-              })}
             </div>
 
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer">
-                <ImageIcon className="w-3.5 h-3.5" />
-                <span>画像を選択（PNG/JPEG · 1MB以下）</span>
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg"
-                  onChange={handleMenuImageChange}
-                  className="hidden"
-                />
-              </label>
-              {statusData?.settings?.richMenuId && (
-                <span className="text-[11px] text-slate-500 font-mono truncate">
-                  適用中: {statusData.settings.richMenuId}
+            {currentSettings?.richMenuId && activeConfig ? (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-4 items-start">
+                {/* Actual Deployed Phone-like Preview */}
+                <div className="lg:col-span-5">
+                  <div className="border border-slate-300 rounded-xl overflow-hidden bg-slate-100 shadow-xs">
+                    <div className="relative w-full aspect-[2500/1686] bg-slate-100">
+                      {activeImageUrl && !appliedImageLoadFailed ? (
+                        <img
+                          src={activeImageUrl}
+                          alt="現在LINEに適用中のリッチメニュー"
+                          referrerPolicy="no-referrer"
+                          onError={() => setAppliedImageLoadFailed(true)}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 text-xs gap-1 px-4 text-center">
+                          <ImageIcon className="w-6 h-6" />
+                          <span>適用中メニュー画像を読み込めませんでした（画像を選択して再反映してください）</span>
+                        </div>
+                      )}
+
+                      {showAppliedOverlay &&
+                        GRID_2X2_BOUNDS.map((bounds, idx) => {
+                          const style = getRichMenuCellStylePercent(bounds);
+                          const act = activeConfig.actions[idx];
+                          return (
+                            <div
+                              key={idx}
+                              style={style}
+                              className="absolute border border-dashed border-orange-500 bg-slate-900/20 flex flex-col justify-between p-2"
+                            >
+                              <span className="self-start rounded bg-slate-900/80 text-white px-1.5 py-0.5 text-[10px] font-bold tabular-nums">
+                                枠{idx + 1}: {act?.label}
+                              </span>
+                            </div>
+                          );
+                        })}
+                    </div>
+                    <div className="bg-white border-t border-slate-200 px-3 py-2 text-center text-xs font-semibold text-slate-700">
+                      {activeConfig.chatBarText}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Active Menu Details */}
+                <div className="lg:col-span-7 space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                    <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2">
+                      <div className="text-[11px] text-slate-500">管理名</div>
+                      <div className="font-bold text-slate-900 mt-0.5 truncate">{activeConfig.title}</div>
+                    </div>
+                    <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2">
+                      <div className="text-[11px] text-slate-500">下部バー表示</div>
+                      <div className="font-bold text-slate-900 mt-0.5 truncate">{activeConfig.chatBarText}</div>
+                    </div>
+                    <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2">
+                      <div className="text-[11px] text-slate-500">最終反映日時</div>
+                      <div className="font-bold text-slate-900 mt-0.5 tabular-nums">
+                        {formatDateTimeJp(currentSettings.richMenuAppliedAt || currentSettings.updatedAt)}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {activeConfig.actions.map((act, idx) => (
+                      <div key={idx} className="rounded-lg border border-slate-200 px-3 py-2 bg-white text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-slate-800">
+                            枠{idx + 1} · {act.label}
+                          </span>
+                          <span className="text-[10px] font-semibold text-slate-500 shrink-0">
+                            {act.type === 'uri' ? 'URLリンク' : 'メッセージ'}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-600 truncate mt-1" title={act.value}>
+                          {act.value}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="pt-4 text-xs text-slate-500">
+                下のエディタで画像と4枠のアクションを設定し、「保存してLINEへ反映」をクリックしてください。
+              </div>
+            )}
+          </div>
+
+          {/* Editor Grid */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Left: Editor Preview */}
+            <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">編集プレビュー（2×2）</h2>
+                  <span className="text-[11px] text-slate-500 tabular-nums">推奨サイズ: 2500 × 1686 px</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowEditorOverlay((prev) => !prev)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  {showEditorOverlay ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                  <span>{showEditorOverlay ? '枠ガイド非表示' : '枠ガイド表示'}</span>
+                </button>
+              </div>
+
+              <div className="relative w-full aspect-[2500/1686] rounded-lg overflow-hidden border border-slate-300 bg-slate-100">
+                {imagePreviewUrl && !imageLoadFailed ? (
+                  <img
+                    src={imagePreviewUrl}
+                    alt="編集中のリッチメニュー画像"
+                    referrerPolicy="no-referrer"
+                    onError={() => setImageLoadFailed(true)}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 text-xs gap-1">
+                    <ImageIcon className="w-6 h-6" />
+                    <span>画像未選択（PNG / JPEG をアップロード）</span>
+                  </div>
+                )}
+
+                {showEditorOverlay &&
+                  GRID_2X2_BOUNDS.map((bounds, idx) => {
+                    const style = getRichMenuCellStylePercent(bounds);
+                    const act = actions[idx];
+                    return (
+                      <div
+                        key={idx}
+                        style={style}
+                        className="absolute border border-dashed border-orange-500 bg-white/55 backdrop-blur-[1px] flex flex-col items-center justify-center p-2 text-center"
+                      >
+                        <span className="text-[11px] font-bold text-slate-900 line-clamp-1">
+                          {idx + 1}. {act?.label || '未設定'}
+                        </span>
+                        <span className="text-[10px] text-slate-700 line-clamp-1 mt-0.5">
+                          {act?.type === 'uri' ? 'URLリンク' : 'メッセージ送信'}
+                        </span>
+                      </div>
+                    );
+                  })}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0">
+                  <ImageIcon className="w-3.5 h-3.5" />
+                  <span>{imagePreviewUrl ? '画像を変更（1MB以下）' : '画像を選択（PNG/JPEG · 1MB以下）'}</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg"
+                    onChange={handleMenuImageChange}
+                    className="hidden"
+                  />
+                </label>
+                <span className="text-[11px] text-slate-500">
+                  {imageBase64
+                    ? '新しい画像を選択中（保存・反映時に保存されます）'
+                    : imagePreviewUrl
+                      ? '保存済み画像を保持中（テキスト変更のみでも再反映可）'
+                      : '画像未保存'}
                 </span>
-              )}
+              </div>
+            </div>
+
+            {/* Right: 4 Slot Fields */}
+            <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">メニュー管理名</label>
+                  <input
+                    type="text"
+                    value={menuTitle}
+                    onChange={(e) => setMenuTitle(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:border-orange-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">下部バー表示（最大14文字）</label>
+                  <input
+                    type="text"
+                    maxLength={14}
+                    value={chatBarText}
+                    onChange={(e) => setChatBarText(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:border-orange-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {actions.map((act, idx) => (
+                  <div key={idx} className="rounded-lg border border-slate-200 bg-slate-50/50 p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-800">枠 {idx + 1}（{idx < 2 ? '上段' : '下段'}{idx % 2 === 0 ? '左' : '右'}）</span>
+                      <select
+                        value={act.type}
+                        onChange={(e) => {
+                          const nextType = e.target.value === 'message' ? 'message' : 'uri';
+                          setActions((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, type: nextType } : item)),
+                          );
+                        }}
+                        className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px]"
+                      >
+                        <option value="uri">URLを開く</option>
+                        <option value="message">テキスト送信</option>
+                      </select>
+                    </div>
+                    <input
+                      type="text"
+                      maxLength={20}
+                      value={act.label}
+                      onChange={(e) =>
+                        setActions((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, label: e.target.value } : item)),
+                        )
+                      }
+                      placeholder="ボタンラベル（20文字以内）"
+                      className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={act.value}
+                      onChange={(e) =>
+                        setActions((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, value: e.target.value } : item)),
+                        )
+                      }
+                      placeholder={act.type === 'uri' ? 'https://ashista.mstcorp.info/...' : '送信メッセージ'}
+                      className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => void handleSaveRichMenu(false)}
+                  disabled={savingRichMenu}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>設定だけ保存</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleSaveRichMenu(true)}
+                  disabled={savingRichMenu || !statusData?.tokenConfigured}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <MessageSquareText className="w-3.5 h-3.5" />
+                  <span>{savingRichMenu ? '反映中...' : '保存してLINEへ反映'}</span>
+                </button>
+              </div>
             </div>
           </div>
 
-          {/* Right: 4 Slot Fields */}
-          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">メニュー管理名</label>
-                <input
-                  type="text"
-                  value={menuTitle}
-                  onChange={(e) => setMenuTitle(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:border-orange-500"
-                />
+          {/* Deployment / Change History List */}
+          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <History className="w-4 h-4 text-slate-600" />
+                <h2 className="text-sm font-bold text-slate-900">リッチメニュー設定・反映履歴</h2>
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">下部バー表示（最大14文字）</label>
-                <input
-                  type="text"
-                  maxLength={14}
-                  value={chatBarText}
-                  onChange={(e) => setChatBarText(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:border-orange-500"
-                />
-              </div>
+              <span className="text-[11px] text-slate-500 tabular-nums">全 {historyList.length} 件</span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {actions.map((act, idx) => (
-                <div key={idx} className="rounded-lg border border-slate-200 bg-slate-50/50 p-3 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-800">枠 {idx + 1}（{idx < 2 ? '上段' : '下段'}{idx % 2 === 0 ? '左' : '右'}）</span>
-                    <select
-                      value={act.type}
-                      onChange={(e) => {
-                        const nextType = e.target.value === 'message' ? 'message' : 'uri';
-                        setActions((prev) =>
-                          prev.map((item, i) => (i === idx ? { ...item, type: nextType } : item)),
-                        );
-                      }}
-                      className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px]"
-                    >
-                      <option value="uri">URLを開く</option>
-                      <option value="message">テキスト送信</option>
-                    </select>
-                  </div>
-                  <input
-                    type="text"
-                    maxLength={20}
-                    value={act.label}
-                    onChange={(e) =>
-                      setActions((prev) =>
-                        prev.map((item, i) => (i === idx ? { ...item, label: e.target.value } : item)),
-                      )
-                    }
-                    placeholder="ボタンラベル（20文字以内）"
-                    className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                  />
-                  <input
-                    type="text"
-                    value={act.value}
-                    onChange={(e) =>
-                      setActions((prev) =>
-                        prev.map((item, i) => (i === idx ? { ...item, value: e.target.value } : item)),
-                      )
-                    }
-                    placeholder={act.type === 'uri' ? 'https://ashista.mstcorp.info/...' : '送信メッセージ'}
-                    className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                  />
-                </div>
-              ))}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => void handleSaveRichMenu(false)}
-                disabled={savingRichMenu}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span>設定だけ保存</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleSaveRichMenu(true)}
-                disabled={savingRichMenu || !statusData?.tokenConfigured}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <MessageSquareText className="w-3.5 h-3.5" />
-                <span>{savingRichMenu ? '反映中...' : '保存してLINEへ反映'}</span>
-              </button>
-            </div>
+            {historyList.length === 0 ? (
+              <div className="rounded-lg bg-slate-50 border border-slate-200 px-4 py-6 text-center text-xs text-slate-500">
+                まだ保存・反映履歴がありません。設定を保存またはLINEへ反映すると、日時・リッチメニューID・変更内容が記録されます。
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-200 border border-slate-200 rounded-lg overflow-hidden">
+                {historyList.map((entry) => {
+                  const isCurrentActive = Boolean(
+                    entry.richMenuId && currentSettings?.richMenuId && entry.richMenuId === currentSettings.richMenuId && entry.actionType === 'deploy',
+                  );
+                  return (
+                    <div key={entry.id} className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70">
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className="w-20 aspect-[2500/1686] rounded border border-slate-200 bg-slate-100 overflow-hidden shrink-0">
+                          {entry.imageUrl ? (
+                            <img
+                              src={entry.imageUrl}
+                              alt={entry.title}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center text-slate-300">
+                              <ImageIcon className="w-4 h-4" />
+                            </div>
+                          )}
+                        </div>
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
+                            <span className="inline-flex items-center gap-1 font-semibold text-slate-900 tabular-nums">
+                              <Clock className="w-3.5 h-3.5 text-slate-400" />
+                              {formatDateTimeJp(entry.appliedAt)}
+                            </span>
+                            <span className={`font-semibold ${entry.actionType === 'deploy' ? 'text-emerald-700' : 'text-slate-600'}`}>
+                              {entry.actionType === 'deploy' ? 'LINE反映' : '設定保存'}
+                            </span>
+                            {isCurrentActive && (
+                              <span className="text-[11px] font-bold text-[#06C755]">● 現在適用中</span>
+                            )}
+                          </div>
+                          <div className="text-xs font-bold text-slate-800 truncate">{entry.title}</div>
+                          <div className="text-xs text-slate-600">{entry.changeSummary}</div>
+                          <div className="text-[11px] text-slate-500 font-mono truncate">
+                            ID: {entry.richMenuId || '（未発行）'} · 下部バー: {entry.chatBarText}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleLoadHistoryToEditor(entry)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-center"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>編集欄へ読込</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}

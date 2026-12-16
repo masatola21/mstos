@@ -58,6 +58,7 @@ interface AppSidebarProps {
   onSwitchWorkspaceMode: (mode: WorkspaceMode) => void;
   pendingApprovalsCount: number;
   inboxAttentionCount?: number;
+  ashistaAttentionCount?: number;
   isOpenMobile: boolean;
   onCloseMobile: () => void;
   onOpenConfig: () => void;
@@ -75,6 +76,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   onSwitchWorkspaceMode,
   pendingApprovalsCount,
   inboxAttentionCount = 0,
+  ashistaAttentionCount = 0,
   isOpenMobile,
   onCloseMobile,
   onOpenConfig,
@@ -316,6 +318,31 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
             >
               <MessageCircle className={`w-4 h-4 shrink-0 ${currentTab === 'ashista_line' ? 'text-orange-600' : 'text-slate-400'}`} />
               <span className="text-left">アシスタ公式LINE（リッチメニュー・自動返信）</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleItemClick('ashista_inbox')}
+              onMouseEnter={() => preloadTabChunk('ashista_inbox')}
+              onFocus={() => preloadTabChunk('ashista_inbox')}
+              className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                currentTab === 'ashista_inbox'
+                  ? 'bg-orange-50 text-orange-800 font-bold border border-orange-200 shadow-2xs'
+                  : 'text-slate-700 hover:bg-slate-100/80 hover:text-slate-900'
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <Inbox className={`w-4 h-4 shrink-0 ${currentTab === 'ashista_inbox' ? 'text-orange-600' : 'text-slate-400'}`} />
+                <div className="text-left min-w-0">
+                  <div className="truncate">アシスタ受信箱</div>
+                  <div className="text-[10px] font-normal text-slate-500 truncate">ashista@mstcorp.info</div>
+                </div>
+              </div>
+              {ashistaAttentionCount > 0 && (
+                <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-rose-100 text-rose-800 border border-rose-200 tabular-nums shrink-0">
+                  {ashistaAttentionCount > 99 ? '99+' : ashistaAttentionCount}
+                </span>
+              )}
             </button>
 
             <button

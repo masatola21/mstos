@@ -8,6 +8,18 @@ import {
   RICH_MENU_WIDTH,
   type RichMenuActionItem,
 } from '../src/utils/lineRichMenuLayouts.js';
+import {
+  ALLOWED_ARTICLE_IMAGE_MIME_TYPES,
+  MAX_ARTICLE_IMAGE_BYTES,
+  OWN_MEDIA_IMAGES_BUCKET,
+} from '../src/utils/articleImageUpload.js';
+import {
+  EMAIL_ATTACHMENTS_BUCKET,
+  fetchResendReceivingAttachments,
+  ingestAndStoreInboundAttachments,
+  normalizeContentId,
+  type StoredInboundAttachmentMeta,
+} from './inboundEmailAttachments.js';
 
 export const ASHISTA_SITE_URL = 'https://ashista.mstcorp.info';
 export const ASHISTA_ARTICLE_RECORD_TYPE = 'ashista_article';
@@ -15,6 +27,9 @@ export const ASHISTA_SETTINGS_RECORD_TYPE = 'ashista_settings';
 export const ASHISTA_SETTINGS_RECORD_ID = 'ashista_site_settings';
 export const ASHISTA_LINE_FALLBACK_RECORD_TYPE = 'ashista_line_config';
 export const ASHISTA_LINE_FALLBACK_RECORD_ID = 'ashista_line_settings';
+export const ASHISTA_EMAIL_MESSAGE_RECORD_TYPE = 'ashista_email_message';
+export const ASHISTA_EMAIL_OUTBOX_RECORD_TYPE = 'ashista_email_outbox';
+export const ASHISTA_EMAIL_BLOCKLIST_RECORD_TYPE = 'ashista_email_blocklist';
 
 export const ASHISTA_SENDER_EMAIL = 'ashista@mstcorp.info';
 export const ASHISTA_SENDER_DISPLAY = 'アシスタ大垣 <ashista@mstcorp.info>';
@@ -96,16 +111,107 @@ export interface AshistaRichMenuConfig {
   actions: RichMenuActionItem[];
 }
 
+export interface AshistaRichMenuHistoryEntry {
+  id: string;
+  actionType: 'deploy' | 'save';
+  richMenuId: string | null;
+  title: string;
+  chatBarText: string;
+  actions: RichMenuActionItem[];
+  imageUrl: string | null;
+  imagePath: string | null;
+  changeSummary: string;
+  appliedAt: string;
+}
+
 export interface AshistaLineSettingsDto {
   botUserId: string | null;
   richMenuId: string | null;
   richMenuConfig: AshistaRichMenuConfig;
+  richMenuImageUrl: string | null;
+  richMenuImagePath: string | null;
+  richMenuAppliedAt: string | null;
+  appliedRichMenuConfig: AshistaRichMenuConfig | null;
+  appliedRichMenuImageUrl: string | null;
+  richMenuHistory: AshistaRichMenuHistoryEntry[];
   greetingEnabled: boolean;
   greetingMessage: string;
   afterHoursEnabled: boolean;
   afterHoursMessage: string;
   keywordRules: AshistaLineKeywordRule[];
   updatedAt: string | null;
+}
+
+export type AshistaEmailCategory =
+  | 'unassigned'
+  | 'care_manager'
+  | 'recruit'
+  | 'contact'
+  | 'vendor'
+  | 'archive'
+  | 'spam';
+
+export type AshistaEmailStatus = 'new' | 'in_progress' | 'done';
+
+export interface AshistaEmailMessageDto {
+  id: string;
+  ownerId: string;
+  providerEmailId: string;
+  fromEmail: string;
+  toEmails: string[];
+  subject: string;
+  textBody?: string;
+  htmlBody?: string;
+  resolvedHtmlBody?: string;
+  attachments?: StoredInboundAttachmentMeta[];
+  category: AshistaEmailCategory;
+  status: AshistaEmailStatus;
+  isRead: boolean;
+  readAt: string | null;
+  memo: string;
+  repliedAt: string | null;
+  receivedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type AshistaOutboxStatus =
+  | 'draft'
+  | 'awaiting_approval'
+  | 'approved'
+  | 'sent'
+  | 'failed'
+  | 'canceled';
+
+export interface AshistaEmailOutboxDto {
+  id: string;
+  ownerId: string;
+  targetType: 'email' | 'inquiry' | 'direct';
+  sourceEmailId: string | null;
+  sourceInquiryId: string | null;
+  recipientName: string;
+  toEmail: string;
+  subject: string;
+  bodyText: string;
+  category: string;
+  status: AshistaOutboxStatus;
+  approvalNote: string;
+  approvedAt: string | null;
+  approvedBy: string | null;
+  sentAt: string | null;
+  providerMessageId: string | null;
+  errorMessage: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AshistaEmailBlocklistRuleDto {
+  id: string;
+  ownerId: string;
+  pattern: string;
+  matchType: 'exact' | 'domain';
+  reason: string;
+  createdAt: string;
 }
 
 export interface AshistaInquiryReplyHistoryItem {
@@ -144,6 +250,9 @@ export function sanitizeAshistaMediaUrl(raw?: unknown): string {
   const s = String(raw || '').trim();
   if (!s) return '';
   if (s.startsWith('/') && !s.startsWith('//')) {
+    return s;
+  }
+  if (/^data:image\/(png|jpeg|jpg|webp);base64,[a-zA-Z0-9+/=]+$/i.test(s)) {
     return s;
   }
   try {
@@ -325,6 +434,12 @@ export function createDefaultAshistaLineSettings(): AshistaLineSettingsDto {
     botUserId: null,
     richMenuId: null,
     richMenuConfig: createDefaultAshistaRichMenuConfig(),
+    richMenuImageUrl: null,
+    richMenuImagePath: null,
+    richMenuAppliedAt: null,
+    appliedRichMenuConfig: null,
+    appliedRichMenuImageUrl: null,
+    richMenuHistory: [],
     greetingEnabled: true,
     greetingMessage: createDefaultAshistaGreetingMessage(),
     afterHoursEnabled: true,
@@ -841,20 +956,64 @@ function isMissingTableError(error: any): boolean {
   return code === '42P01' || code === 'PGRST205' || msg.includes('does not exist') || msg.includes('could not find the table');
 }
 
+function isMissingColumnError(error: any): boolean {
+  const msg = String(error?.message || '').toLowerCase();
+  const code = String(error?.code || '').toUpperCase();
+  return (
+    code === '42703' ||
+    code === 'PGRST204' ||
+    msg.includes('schema cache') ||
+    (msg.includes('column') && msg.includes('does not exist'))
+  );
+}
+
+function normalizeRichMenuConfig(rawRich: any, fallback: AshistaRichMenuConfig): AshistaRichMenuConfig {
+  const obj = rawRich && typeof rawRich === 'object' ? rawRich : {};
+  const rawActions = Array.isArray(obj.actions) ? obj.actions : [];
+  const actions: RichMenuActionItem[] = fallback.actions.map((fb, idx) => {
+    const candidate = rawActions[idx];
+    if (!candidate || typeof candidate !== 'object') return fb;
+    const type = candidate.type === 'message' ? 'message' : 'uri';
+    const label = String(candidate.label || fb.label).trim().slice(0, 20) || fb.label;
+    const value = String(candidate.value || fb.value).trim().slice(0, 1000) || fb.value;
+    return { type, label, value };
+  });
+  return {
+    title: String(obj.title || fallback.title).trim().slice(0, 300),
+    chatBarText: String(obj.chatBarText || fallback.chatBarText).trim().slice(0, 14),
+    layout: 'grid-2x2',
+    actions,
+  };
+}
+
+function normalizeRichMenuHistory(rawHistory: any, fallbackConfig: AshistaRichMenuConfig): AshistaRichMenuHistoryEntry[] {
+  if (!Array.isArray(rawHistory)) return [];
+  return rawHistory
+    .filter((entry) => entry && typeof entry === 'object')
+    .slice(0, 40)
+    .map((entry: any, idx: number) => ({
+      id: String(entry.id || `rm-hist-${idx}`),
+      actionType: entry.actionType === 'save' ? 'save' : 'deploy',
+      richMenuId: entry.richMenuId ? String(entry.richMenuId) : null,
+      title: String(entry.title || fallbackConfig.title).slice(0, 300),
+      chatBarText: String(entry.chatBarText || fallbackConfig.chatBarText).slice(0, 14),
+      actions: normalizeRichMenuConfig({ actions: entry.actions }, fallbackConfig).actions,
+      imageUrl: sanitizeAshistaMediaUrl(entry.imageUrl) || null,
+      imagePath: entry.imagePath ? String(entry.imagePath) : null,
+      changeSummary: String(entry.changeSummary || '').slice(0, 500),
+      appliedAt: String(entry.appliedAt || new Date().toISOString()),
+    }));
+}
+
 function normalizeAshistaLineSettingsRow(row: any): AshistaLineSettingsDto {
   const def = createDefaultAshistaLineSettings();
   if (!row || typeof row !== 'object') return def;
 
-  const rawRich = row.rich_menu_config && typeof row.rich_menu_config === 'object' ? row.rich_menu_config : {};
-  const rawActions = Array.isArray(rawRich.actions) ? rawRich.actions : [];
-  const actions: RichMenuActionItem[] = def.richMenuConfig.actions.map((fallback, idx) => {
-    const candidate = rawActions[idx];
-    if (!candidate || typeof candidate !== 'object') return fallback;
-    const type = candidate.type === 'message' ? 'message' : 'uri';
-    const label = String(candidate.label || fallback.label).trim().slice(0, 20) || fallback.label;
-    const value = String(candidate.value || fallback.value).trim().slice(0, 1000) || fallback.value;
-    return { type, label, value };
-  });
+  const richMenuConfig = normalizeRichMenuConfig(row.rich_menu_config, def.richMenuConfig);
+  const appliedRichMenuConfig =
+    row.applied_rich_menu_config && typeof row.applied_rich_menu_config === 'object'
+      ? normalizeRichMenuConfig(row.applied_rich_menu_config, richMenuConfig)
+      : null;
 
   const rawRules = Array.isArray(row.keyword_rules) ? row.keyword_rules : [];
   const keywordRules: AshistaLineKeywordRule[] = rawRules.length > 0
@@ -871,15 +1030,23 @@ function normalizeAshistaLineSettingsRow(row: any): AshistaLineSettingsDto {
         .filter((r: AshistaLineKeywordRule) => r.keywords.length > 0 || r.replyMessage)
     : def.keywordRules;
 
+  const richMenuImageUrl = sanitizeAshistaMediaUrl(row.rich_menu_image_url) || null;
+  const appliedRichMenuImageUrl = sanitizeAshistaMediaUrl(row.applied_rich_menu_image_url) || null;
+
   return {
     botUserId: row.bot_user_id ? String(row.bot_user_id) : null,
     richMenuId: row.rich_menu_id ? String(row.rich_menu_id) : null,
-    richMenuConfig: {
-      title: String(rawRich.title || def.richMenuConfig.title).trim().slice(0, 300),
-      chatBarText: String(rawRich.chatBarText || def.richMenuConfig.chatBarText).trim().slice(0, 14),
-      layout: 'grid-2x2',
-      actions,
-    },
+    richMenuConfig,
+    richMenuImageUrl: richMenuImageUrl || appliedRichMenuImageUrl,
+    richMenuImagePath: row.rich_menu_image_path ? String(row.rich_menu_image_path) : null,
+    richMenuAppliedAt: row.rich_menu_applied_at ? String(row.rich_menu_applied_at) : null,
+    appliedRichMenuConfig:
+      appliedRichMenuConfig ||
+      (row.rich_menu_id && row.rich_menu_config && typeof row.rich_menu_config === 'object'
+        ? richMenuConfig
+        : null),
+    appliedRichMenuImageUrl: appliedRichMenuImageUrl || (row.rich_menu_id ? richMenuImageUrl : null),
+    richMenuHistory: normalizeRichMenuHistory(row.rich_menu_history, def.richMenuConfig),
     greetingEnabled: row.greeting_enabled !== false,
     greetingMessage: typeof row.greeting_message === 'string' && row.greeting_message.trim()
       ? row.greeting_message
@@ -893,16 +1060,53 @@ function normalizeAshistaLineSettingsRow(row: any): AshistaLineSettingsDto {
   };
 }
 
-export async function getAshistaLineSettings(db: SupabaseClient, ownerId?: string | null): Promise<AshistaLineSettingsDto> {
-  if (ownerId) {
+function mergeAshistaLineSettings(
+  primary: AshistaLineSettingsDto,
+  mirror: AshistaLineSettingsDto | null,
+): AshistaLineSettingsDto {
+  if (!mirror) return primary;
+  const primaryHasExt = Boolean(
+    primary.richMenuImageUrl || primary.appliedRichMenuImageUrl || primary.richMenuHistory.length > 0,
+  );
+  if (primaryHasExt && primary.richMenuHistory.length >= mirror.richMenuHistory.length) {
+    return primary;
+  }
+  return {
+    ...primary,
+    richMenuImageUrl: primary.richMenuImageUrl || mirror.richMenuImageUrl,
+    richMenuImagePath: primary.richMenuImagePath || mirror.richMenuImagePath,
+    richMenuAppliedAt: primary.richMenuAppliedAt || mirror.richMenuAppliedAt,
+    appliedRichMenuConfig: primary.appliedRichMenuConfig || mirror.appliedRichMenuConfig,
+    appliedRichMenuImageUrl: primary.appliedRichMenuImageUrl || mirror.appliedRichMenuImageUrl,
+    richMenuHistory:
+      primary.richMenuHistory.length >= mirror.richMenuHistory.length
+        ? primary.richMenuHistory
+        : mirror.richMenuHistory,
+  };
+}
+
+export async function getAshistaLineSettings(
+  db: SupabaseClient,
+  ownerIdOrIds?: string | string[] | null,
+): Promise<AshistaLineSettingsDto> {
+  const ownerIds = Array.isArray(ownerIdOrIds)
+    ? ownerIdOrIds.map((v) => String(v || '').trim()).filter(Boolean)
+    : ownerIdOrIds
+      ? [String(ownerIdOrIds).trim()]
+      : [];
+
+  let primaryDto: AshistaLineSettingsDto | null = null;
+  if (ownerIds.length > 0) {
     const { data, error } = await db
       .from('ashista_line_settings')
       .select('*')
-      .eq('owner_id', ownerId)
+      .in('owner_id', ownerIds)
+      .order('updated_at', { ascending: false })
+      .limit(1)
       .maybeSingle();
 
     if (!error) {
-      if (data) return normalizeAshistaLineSettingsRow(data);
+      if (data) primaryDto = normalizeAshistaLineSettingsRow(data);
     } else if (!isMissingTableError(error)) {
       throw error;
     }
@@ -912,25 +1116,36 @@ export async function getAshistaLineSettings(db: SupabaseClient, ownerId?: strin
       .select('*')
       .limit(1)
       .maybeSingle();
-    if (!error && data) return normalizeAshistaLineSettingsRow(data);
+    if (!error && data) primaryDto = normalizeAshistaLineSettingsRow(data);
   }
 
-  // Fallback to isolated mst_ai_acquisition_records config if migration wasn't applied yet
-  let fbQuery = db
-    .from('mst_ai_acquisition_records')
-    .select('payload, updated_at')
-    .eq('record_type', ASHISTA_LINE_FALLBACK_RECORD_TYPE)
-    .eq('id', ASHISTA_LINE_FALLBACK_RECORD_ID)
-    .limit(1);
-  if (ownerId) {
-    fbQuery = fbQuery.eq('user_id', ownerId);
+  let mirrorDto: AshistaLineSettingsDto | null = null;
+  try {
+    let fbQuery = db
+      .from('mst_ai_acquisition_records')
+      .select('payload, updated_at')
+      .eq('record_type', ASHISTA_LINE_FALLBACK_RECORD_TYPE)
+      .eq('id', ASHISTA_LINE_FALLBACK_RECORD_ID)
+      .limit(1);
+    if (ownerIds.length > 0) {
+      fbQuery = fbQuery.in('user_id', ownerIds);
+    }
+    const { data: fbRow } = await fbQuery.maybeSingle();
+    if (fbRow?.payload) {
+      mirrorDto = normalizeAshistaLineSettingsRow({
+        ...fbRow.payload,
+        updated_at: fbRow.updated_at,
+      });
+    }
+  } catch {
+    // non-fatal when mirror table isn't initialized in unit tests
   }
-  const { data: fbRow } = await fbQuery.maybeSingle();
-  if (fbRow?.payload) {
-    return normalizeAshistaLineSettingsRow({
-      ...fbRow.payload,
-      updated_at: fbRow.updated_at,
-    });
+
+  if (primaryDto) {
+    return mergeAshistaLineSettings(primaryDto, mirrorDto);
+  }
+  if (mirrorDto) {
+    return mirrorDto;
   }
   return createDefaultAshistaLineSettings();
 }
@@ -941,7 +1156,7 @@ async function persistAshistaLineSettings(
   settings: AshistaLineSettingsDto,
 ): Promise<AshistaLineSettingsDto> {
   const nowIso = new Date().toISOString();
-  const rowPayload = {
+  const basePayload: Record<string, any> = {
     owner_id: ownerId,
     bot_user_id: settings.botUserId,
     rich_menu_id: settings.richMenuId,
@@ -953,36 +1168,351 @@ async function persistAshistaLineSettings(
     keyword_rules: settings.keywordRules,
     updated_at: nowIso,
   };
+  const extendedPayload: Record<string, any> = {
+    ...basePayload,
+    rich_menu_image_url: settings.richMenuImageUrl,
+    rich_menu_image_path: settings.richMenuImagePath,
+    rich_menu_applied_at: settings.richMenuAppliedAt,
+    applied_rich_menu_config: settings.appliedRichMenuConfig,
+    applied_rich_menu_image_url: settings.appliedRichMenuImageUrl,
+    rich_menu_history: settings.richMenuHistory.slice(0, 40),
+  };
+
+  let primarySaved: AshistaLineSettingsDto | null = null;
+  let needMirrorSave = false;
 
   const { data, error } = await db
     .from('ashista_line_settings')
-    .upsert(rowPayload, { onConflict: 'owner_id' })
+    .upsert(extendedPayload, { onConflict: 'owner_id' })
     .select('*')
     .single();
 
   if (!error && data) {
-    return normalizeAshistaLineSettingsRow(data);
-  }
-
-  if (error && !isMissingTableError(error)) {
+    primarySaved = normalizeAshistaLineSettingsRow(data);
+  } else if (error && isMissingColumnError(error)) {
+    needMirrorSave = true;
+    const retry = await db
+      .from('ashista_line_settings')
+      .upsert(basePayload, { onConflict: 'owner_id' })
+      .select('*')
+      .single();
+    if (!retry.error && retry.data) {
+      primarySaved = normalizeAshistaLineSettingsRow({
+        ...retry.data,
+        ...extendedPayload,
+      });
+    } else if (retry.error && !isMissingTableError(retry.error)) {
+      throw retry.error;
+    }
+  } else if (error && isMissingTableError(error)) {
+    needMirrorSave = true;
+  } else if (error) {
     throw error;
   }
 
-  // Fallback persistence (strictly ashista_line_config record type)
-  await db.from('mst_ai_acquisition_records').upsert(
-    {
-      user_id: ownerId,
-      id: ASHISTA_LINE_FALLBACK_RECORD_ID,
-      record_type: ASHISTA_LINE_FALLBACK_RECORD_TYPE,
-      title: 'アシスタ公式LINE設定',
-      status: 'active',
-      payload: rowPayload,
-      updated_at: nowIso,
-    },
-    { onConflict: 'user_id,id' },
-  );
+  if (needMirrorSave || primarySaved?.richMenuImageUrl !== settings.richMenuImageUrl) {
+    try {
+      await db.from('mst_ai_acquisition_records').upsert(
+        {
+          user_id: ownerId,
+          id: ASHISTA_LINE_FALLBACK_RECORD_ID,
+          record_type: ASHISTA_LINE_FALLBACK_RECORD_TYPE,
+          title: 'アシスタ公式LINE設定',
+          status: 'active',
+          payload: extendedPayload,
+          updated_at: nowIso,
+        },
+        { onConflict: 'user_id,id' },
+      );
+    } catch {
+      // non-fatal
+    }
+  }
 
-  return { ...settings, updatedAt: nowIso };
+  return primarySaved ? mergeAshistaLineSettings(primarySaved, { ...settings, updatedAt: nowIso }) : { ...settings, updatedAt: nowIso };
+}
+
+async function storeAshistaRichMenuImage(params: {
+  db: SupabaseClient;
+  ownerId: string;
+  imageBuffer: Buffer;
+  mimeType: 'image/png' | 'image/jpeg';
+}): Promise<{ imageUrl: string; imagePath: string | null }> {
+  const { db, ownerId, imageBuffer, mimeType } = params;
+  const ext = mimeType === 'image/jpeg' ? 'jpg' : 'png';
+  const safeUser = ownerId.replace(/[^a-zA-Z0-9_-]/g, '') || 'ashista';
+  const storagePath = `${safeUser}/ashista-rich-menu/${Date.now()}-${randomUUID().slice(0, 8)}.${ext}`;
+
+  if ((db as any)?.storage && typeof (db as any).storage.from === 'function') {
+    try {
+      let uploadRes = await db.storage
+        .from(OWN_MEDIA_IMAGES_BUCKET)
+        .upload(storagePath, imageBuffer, { contentType: mimeType, upsert: false });
+
+      if (uploadRes.error && /bucket.*not.*found|not found/i.test(uploadRes.error.message || '')) {
+        const { error: bucketErr } = await db.storage.createBucket(OWN_MEDIA_IMAGES_BUCKET, {
+          public: true,
+          fileSizeLimit: MAX_ARTICLE_IMAGE_BYTES,
+          allowedMimeTypes: [...ALLOWED_ARTICLE_IMAGE_MIME_TYPES],
+        });
+        if (!bucketErr || /already exists/i.test(bucketErr.message || '')) {
+          uploadRes = await db.storage
+            .from(OWN_MEDIA_IMAGES_BUCKET)
+            .upload(storagePath, imageBuffer, { contentType: mimeType, upsert: false });
+        }
+      }
+
+      if (!uploadRes.error) {
+        const { data: pubData } = db.storage.from(OWN_MEDIA_IMAGES_BUCKET).getPublicUrl(storagePath);
+        if (pubData?.publicUrl) {
+          return { imageUrl: pubData.publicUrl, imagePath: storagePath };
+        }
+      }
+    } catch {
+      // Fallback to persisted data URL below
+    }
+  }
+
+  return {
+    imageUrl: `data:${mimeType};base64,${imageBuffer.toString('base64')}`,
+    imagePath: null,
+  };
+}
+
+function detectImageMimeType(buf: Buffer): 'image/png' | 'image/jpeg' | null {
+  if (buf.length >= 8 && buf.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
+    return 'image/png';
+  }
+  if (buf.length >= 3 && buf[0] === 255 && buf[1] === 216 && buf[2] === 255) {
+    return 'image/jpeg';
+  }
+  return null;
+}
+
+async function resolveExistingRichMenuImageBytes(params: {
+  db: SupabaseClient;
+  imagePath: string | null;
+  imageUrl: string | null;
+  isSafeHttpsChecker?: (urlStr: string) => { safe: boolean; reason?: string };
+}): Promise<{ buffer: Buffer; mimeType: 'image/png' | 'image/jpeg' } | null> {
+  const { db, imagePath, imageUrl, isSafeHttpsChecker } = params;
+
+  if (imageUrl && imageUrl.startsWith('data:image/')) {
+    const m = imageUrl.match(/^data:(image\/(?:png|jpeg|jpg));base64,(.+)$/i);
+    if (m) {
+      const buffer = Buffer.from(m[2], 'base64');
+      const detected = detectImageMimeType(buffer);
+      if (detected && buffer.length <= 1024 * 1024) {
+        return { buffer, mimeType: detected };
+      }
+    }
+  }
+
+  if (imagePath && (db as any)?.storage && typeof (db as any).storage.from === 'function') {
+    try {
+      const dl = await db.storage.from(OWN_MEDIA_IMAGES_BUCKET).download(imagePath);
+      if (!dl.error && dl.data) {
+        const arr = await dl.data.arrayBuffer();
+        const buffer = Buffer.from(arr);
+        const detected = detectImageMimeType(buffer);
+        if (detected && buffer.length <= 1024 * 1024) {
+          return { buffer, mimeType: detected };
+        }
+      }
+    } catch {
+      // try URL fallback
+    }
+  }
+
+  if (imageUrl && imageUrl.startsWith('https://')) {
+    const safe = isSafeHttpsChecker ? isSafeHttpsChecker(imageUrl) : { safe: true };
+    if (safe.safe) {
+      try {
+        const resp = await fetch(imageUrl, { signal: AbortSignal.timeout(8000) });
+        if (resp.ok) {
+          const arr = await resp.arrayBuffer();
+          const buffer = Buffer.from(arr);
+          const detected = detectImageMimeType(buffer);
+          if (detected && buffer.length <= 1024 * 1024) {
+            return { buffer, mimeType: detected };
+          }
+        }
+      } catch {
+        // non-fatal
+      }
+    }
+  }
+
+  return null;
+}
+
+function buildRichMenuChangeSummary(params: {
+  prevConfig: AshistaRichMenuConfig | null;
+  nextConfig: AshistaRichMenuConfig;
+  imageUpdated: boolean;
+  actionType: 'deploy' | 'save';
+}): string {
+  const { prevConfig, nextConfig, imageUpdated, actionType } = params;
+  const changes: string[] = [];
+
+  if (!prevConfig) {
+    changes.push(actionType === 'deploy' ? '初回リッチメニューをLINEへ反映' : '初回設定を保存');
+  } else {
+    if (imageUpdated) changes.push('メニュー画像を更新');
+    if (prevConfig.title !== nextConfig.title) changes.push(`管理名変更（${nextConfig.title}）`);
+    if (prevConfig.chatBarText !== nextConfig.chatBarText) changes.push(`下部バー変更（${nextConfig.chatBarText}）`);
+    const changedSlots: number[] = [];
+    for (let i = 0; i < 4; i += 1) {
+      const a = prevConfig.actions[i];
+      const b = nextConfig.actions[i];
+      if (!a || !b || a.type !== b.type || a.label !== b.label || a.value !== b.value) {
+        changedSlots.push(i + 1);
+      }
+    }
+    if (changedSlots.length > 0) {
+      changes.push(`枠${changedSlots.join('・')}の設定を変更`);
+    }
+  }
+
+  if (changes.length === 0) {
+    changes.push(actionType === 'deploy' ? '現行設定を再反映' : '設定を上書き保存');
+  }
+  const suffix = actionType === 'deploy' ? '【LINE反映】' : '【設定保存のみ】';
+  return `${suffix} ${changes.join(' / ')}`;
+}
+
+export async function syncAshistaAppliedRichMenuFromLineIfNeeded(params: {
+  db: SupabaseClient;
+  ownerId: string;
+  accessToken: string;
+  settings: AshistaLineSettingsDto;
+}): Promise<AshistaLineSettingsDto> {
+  const { db, ownerId, accessToken, settings } = params;
+  if (!accessToken) return settings;
+  if (settings.appliedRichMenuImageUrl && settings.appliedRichMenuConfig && settings.richMenuId) {
+    return settings;
+  }
+
+  let activeMenuId = settings.richMenuId;
+  if (!activeMenuId) {
+    try {
+      const defaultRes = await fetch('https://api.line.me/v2/bot/user/all/richmenu', {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (defaultRes.ok) {
+        const defaultBody = (await defaultRes.json().catch(() => ({}))) as { richMenuId?: string };
+        if (defaultBody.richMenuId) activeMenuId = defaultBody.richMenuId;
+      }
+    } catch {
+      // non-fatal
+    }
+  }
+
+  if (!activeMenuId) return settings;
+
+  let nextAppliedConfig = settings.appliedRichMenuConfig || settings.richMenuConfig;
+  let nextImageUrl = settings.appliedRichMenuImageUrl || settings.richMenuImageUrl;
+  let nextImagePath = settings.richMenuImagePath;
+  let hydrated = false;
+
+  if (!settings.appliedRichMenuConfig || !settings.richMenuId) {
+    try {
+      const metaRes = await fetch(`https://api.line.me/v2/bot/richmenu/${encodeURIComponent(activeMenuId)}`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (metaRes.ok) {
+        const meta = (await metaRes.json().catch(() => ({}))) as any;
+        const areas = Array.isArray(meta?.areas) ? meta.areas : [];
+        if (areas.length === 4) {
+          const actions: RichMenuActionItem[] = areas.map((area: any, idx: number) => {
+            const act = area?.action || {};
+            const fallback = nextAppliedConfig.actions[idx] || createDefaultAshistaRichMenuConfig().actions[idx];
+            if (act.type === 'message') {
+              return {
+                type: 'message',
+                label: String(act.label || fallback.label).slice(0, 20),
+                value: String(act.text || fallback.value).slice(0, 1000),
+              };
+            }
+            return {
+              type: 'uri',
+              label: String(act.label || fallback.label).slice(0, 20),
+              value: String(act.uri || fallback.value).slice(0, 1000),
+            };
+          });
+          nextAppliedConfig = {
+            title: String(meta?.name || nextAppliedConfig.title).slice(0, 300),
+            chatBarText: String(meta?.chatBarText || nextAppliedConfig.chatBarText).slice(0, 14),
+            layout: 'grid-2x2',
+            actions,
+          };
+          hydrated = true;
+        }
+      }
+    } catch {
+      // non-fatal
+    }
+  }
+
+  if (!nextImageUrl) {
+    try {
+      const imgRes = await fetch(
+        `https://api-data.line.me/v2/bot/richmenu/${encodeURIComponent(activeMenuId)}/content`,
+        { headers: { Authorization: `Bearer ${accessToken}` } },
+      );
+      if (imgRes.ok) {
+        const arr = await imgRes.arrayBuffer();
+        const buf = Buffer.from(arr);
+        const detected = detectImageMimeType(buf);
+        if (detected && buf.length > 0 && buf.length <= 1024 * 1024) {
+          const stored = await storeAshistaRichMenuImage({
+            db,
+            ownerId,
+            imageBuffer: buf,
+            mimeType: detected,
+          });
+          nextImageUrl = stored.imageUrl;
+          nextImagePath = stored.imagePath;
+          hydrated = true;
+        }
+      }
+    } catch {
+      // non-fatal
+    }
+  }
+
+  if (!hydrated) return settings;
+
+  const nowIso = settings.richMenuAppliedAt || settings.updatedAt || new Date().toISOString();
+  const nextHistory =
+    settings.richMenuHistory.length > 0
+      ? settings.richMenuHistory
+      : [
+          {
+            id: `rm-sync-${Date.now()}`,
+            actionType: 'deploy' as const,
+            richMenuId: activeMenuId,
+            title: nextAppliedConfig.title,
+            chatBarText: nextAppliedConfig.chatBarText,
+            actions: nextAppliedConfig.actions,
+            imageUrl: nextImageUrl,
+            imagePath: nextImagePath,
+            changeSummary: '【LINE同期】LINE公式アカウント上の適用中メニューを取得',
+            appliedAt: nowIso,
+          },
+        ];
+
+  return persistAshistaLineSettings(db, ownerId, {
+    ...settings,
+    richMenuId: activeMenuId,
+    richMenuConfig: settings.richMenuConfig || nextAppliedConfig,
+    richMenuImageUrl: settings.richMenuImageUrl || nextImageUrl,
+    richMenuImagePath: settings.richMenuImagePath || nextImagePath,
+    richMenuAppliedAt: settings.richMenuAppliedAt || nowIso,
+    appliedRichMenuConfig: nextAppliedConfig,
+    appliedRichMenuImageUrl: nextImageUrl,
+    richMenuHistory: nextHistory,
+  });
 }
 
 export async function saveAshistaLineAutoReplySettings(
@@ -1038,13 +1568,14 @@ export async function saveAndDeployAshistaRichMenu(params: {
   imageBase64?: string;
   imageMimeType?: 'image/png' | 'image/jpeg' | '';
   deployToLineApi?: boolean;
+  isSafeHttpsChecker?: (urlStr: string) => { safe: boolean; reason?: string };
 }): Promise<{
   settings: AshistaLineSettingsDto;
   deployedToLine: boolean;
   richMenuId: string | null;
   warning?: string;
 }> {
-  const { db, ownerId, accessToken, deployToLineApi = true } = params;
+  const { db, ownerId, accessToken, deployToLineApi = true, isSafeHttpsChecker } = params;
   const title = String(params.title || '').trim().slice(0, 300);
   const chatBarText = String(params.chatBarText || '').trim().slice(0, 14);
   if (!title || !chatBarText) {
@@ -1088,11 +1619,52 @@ export async function saveAndDeployAshistaRichMenu(params: {
     actions: validatedActions,
   };
 
-  const hasImage = Boolean(params.imageBase64 && params.imageMimeType);
+  let uploadedImageBuffer: Buffer | null = null;
+  let uploadedImageMime: 'image/png' | 'image/jpeg' | null = null;
+  let nextImageUrl = current.richMenuImageUrl;
+  let nextImagePath = current.richMenuImagePath;
+  const hasNewUpload = Boolean(params.imageBase64 && params.imageMimeType);
+
+  if (hasNewUpload) {
+    const mime = params.imageMimeType === 'image/jpeg' ? 'image/jpeg' : 'image/png';
+    const imageBuffer = Buffer.from(String(params.imageBase64), 'base64');
+    const detected = detectImageMimeType(imageBuffer);
+    if (!imageBuffer.length || imageBuffer.length > 1024 * 1024 || detected !== mime) {
+      throw new Error('リッチメニュー画像は1MB以下の有効なPNGまたはJPEGを指定してください。');
+    }
+    const stored = await storeAshistaRichMenuImage({ db, ownerId, imageBuffer, mimeType: mime });
+    uploadedImageBuffer = imageBuffer;
+    uploadedImageMime = mime;
+    nextImageUrl = stored.imageUrl;
+    nextImagePath = stored.imagePath;
+  }
+
+  const nowIso = new Date().toISOString();
+
   if (!deployToLineApi || !accessToken) {
+    const historyEntry: AshistaRichMenuHistoryEntry = {
+      id: `rm-save-${Date.now()}-${randomUUID().slice(0, 6)}`,
+      actionType: 'save',
+      richMenuId: current.richMenuId,
+      title: updatedConfig.title,
+      chatBarText: updatedConfig.chatBarText,
+      actions: updatedConfig.actions,
+      imageUrl: nextImageUrl,
+      imagePath: nextImagePath,
+      changeSummary: buildRichMenuChangeSummary({
+        prevConfig: current.richMenuConfig,
+        nextConfig: updatedConfig,
+        imageUpdated: hasNewUpload,
+        actionType: 'save',
+      }),
+      appliedAt: nowIso,
+    };
     const saved = await persistAshistaLineSettings(db, ownerId, {
       ...current,
       richMenuConfig: updatedConfig,
+      richMenuImageUrl: nextImageUrl,
+      richMenuImagePath: nextImagePath,
+      richMenuHistory: [historyEntry, ...current.richMenuHistory].slice(0, 40),
     });
     return {
       settings: saved,
@@ -1104,16 +1676,22 @@ export async function saveAndDeployAshistaRichMenu(params: {
     };
   }
 
-  if (!hasImage) {
-    throw new Error('LINE公式アカウントへ反映するには、2500×1686（1MB以下のPNGまたはJPEG）のメニュー画像を選択してください。');
+  // Reuse stored image bytes if user edited labels/URLs without picking a new image file
+  if (!uploadedImageBuffer || !uploadedImageMime) {
+    const reused = await resolveExistingRichMenuImageBytes({
+      db,
+      imagePath: current.richMenuImagePath,
+      imageUrl: current.richMenuImageUrl || current.appliedRichMenuImageUrl,
+      isSafeHttpsChecker,
+    });
+    if (reused) {
+      uploadedImageBuffer = reused.buffer;
+      uploadedImageMime = reused.mimeType;
+    }
   }
 
-  const mime = params.imageMimeType === 'image/jpeg' ? 'image/jpeg' : 'image/png';
-  const imageBuffer = Buffer.from(String(params.imageBase64), 'base64');
-  const isPng = imageBuffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
-  const isJpeg = imageBuffer[0] === 255 && imageBuffer[1] === 216 && imageBuffer[2] === 255;
-  if (!imageBuffer.length || imageBuffer.length > 1024 * 1024 || (mime === 'image/png' && !isPng) || (mime === 'image/jpeg' && !isJpeg)) {
-    throw new Error('リッチメニュー画像は1MB以下の有効なPNGまたはJPEGを指定してください。');
+  if (!uploadedImageBuffer || !uploadedImageMime) {
+    throw new Error('LINE公式アカウントへ反映するには、2500×1686（1MB以下のPNGまたはJPEG）のメニュー画像を選択してください。');
   }
 
   // 1. Create rich menu
@@ -1145,9 +1723,9 @@ export async function saveAndDeployAshistaRichMenu(params: {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${accessToken}`,
-        'Content-Type': mime,
+        'Content-Type': uploadedImageMime,
       },
-      body: imageBuffer,
+      body: new Uint8Array(uploadedImageBuffer),
     },
   );
   if (!uploadResp.ok) {
@@ -1180,10 +1758,34 @@ export async function saveAndDeployAshistaRichMenu(params: {
     }).catch(() => undefined);
   }
 
+  const historyEntry: AshistaRichMenuHistoryEntry = {
+    id: `rm-dep-${Date.now()}-${randomUUID().slice(0, 6)}`,
+    actionType: 'deploy',
+    richMenuId: newRichMenuId,
+    title: updatedConfig.title,
+    chatBarText: updatedConfig.chatBarText,
+    actions: updatedConfig.actions,
+    imageUrl: nextImageUrl,
+    imagePath: nextImagePath,
+    changeSummary: buildRichMenuChangeSummary({
+      prevConfig: current.appliedRichMenuConfig || (current.richMenuId ? current.richMenuConfig : null),
+      nextConfig: updatedConfig,
+      imageUpdated: hasNewUpload,
+      actionType: 'deploy',
+    }),
+    appliedAt: nowIso,
+  };
+
   const saved = await persistAshistaLineSettings(db, ownerId, {
     ...current,
     richMenuId: newRichMenuId,
     richMenuConfig: updatedConfig,
+    richMenuImageUrl: nextImageUrl,
+    richMenuImagePath: nextImagePath,
+    richMenuAppliedAt: nowIso,
+    appliedRichMenuConfig: updatedConfig,
+    appliedRichMenuImageUrl: nextImageUrl,
+    richMenuHistory: [historyEntry, ...current.richMenuHistory].slice(0, 40),
   });
 
   return {
@@ -1322,6 +1924,7 @@ async function sendAshistaResendEmail(params: {
   to: string[];
   subject: string;
   text: string;
+  headers?: Record<string, string>;
 }): Promise<{ ok: boolean; id?: string; error?: string }> {
   const cleanKey = String(params.resendApiKey || '').trim();
   if (!cleanKey) {
@@ -1340,6 +1943,7 @@ async function sendAshistaResendEmail(params: {
       subject: params.subject,
       text: params.text,
       html: formatPlainTextToEmailHtml(params.text),
+      ...(params.headers ? { headers: params.headers } : {}),
     }),
   });
   const body = (await resp.json().catch(() => ({}))) as { id?: string; message?: string };
@@ -1457,7 +2061,7 @@ export async function createAshistaInquiry(params: {
     '【内容】',
     message,
     '',
-    'OS管理画面の「アシスタ問い合わせ・応募一覧」からステータス管理・個別メール返信が行えます。',
+    'OS管理画面の「アシスタ受信箱」および「アシスタ問い合わせ・応募一覧」からステータス管理・下書き承認・個別メール返信が行えます。',
   ].join('\n');
 
   const res2 = await sendAshistaResendEmail({
@@ -1465,6 +2069,7 @@ export async function createAshistaInquiry(params: {
     to: [adminEmail],
     subject: `【アシスタ大垣 新着】${kind === 'recruit' ? '応募' : kind === 'care_manager' ? 'ケアマネ依頼' : '相談'}: ${name} 様`,
     text: adminBody,
+    headers: { 'X-Ashista-System-Alert': '1' },
   }).catch(() => ({ ok: false }));
   adminSent = res2.ok;
 
@@ -1476,13 +2081,14 @@ export async function createAshistaInquiry(params: {
 
 export async function listAshistaInquiries(
   db: SupabaseClient,
-  ownerId: string,
+  ownerIdOrIds: string | string[],
   filters?: { kind?: string; status?: string },
 ): Promise<AshistaInquiryDto[]> {
+  const ownerIds = Array.isArray(ownerIdOrIds) ? ownerIdOrIds : [ownerIdOrIds];
   let query = db
     .from('ashista_inquiries')
     .select('*')
-    .eq('owner_id', ownerId)
+    .in('owner_id', ownerIds)
     .order('created_at', { ascending: false })
     .limit(200);
 
@@ -1500,10 +2106,11 @@ export async function listAshistaInquiries(
 
 export async function updateAshistaInquiry(
   db: SupabaseClient,
-  ownerId: string,
+  ownerIdOrIds: string | string[],
   inquiryId: string,
   patch: { status?: AshistaInquiryStatus; memo?: string },
 ): Promise<AshistaInquiryDto> {
+  const ownerIds = Array.isArray(ownerIdOrIds) ? ownerIdOrIds : [ownerIdOrIds];
   const updateFields: Record<string, any> = {
     updated_at: new Date().toISOString(),
   };
@@ -1517,7 +2124,7 @@ export async function updateAshistaInquiry(
   const { data, error } = await db
     .from('ashista_inquiries')
     .update(updateFields)
-    .eq('owner_id', ownerId)
+    .in('owner_id', ownerIds)
     .eq('id', inquiryId)
     .select('*')
     .maybeSingle();
@@ -1530,13 +2137,14 @@ export async function updateAshistaInquiry(
 export async function replyToAshistaInquiry(params: {
   db: SupabaseClient;
   ownerId: string;
+  ownerIds?: string[];
   inquiryId: string;
   subject: string;
   body: string;
   markStatus?: AshistaInquiryStatus;
   env?: Record<string, string | undefined>;
 }): Promise<{ inquiry: AshistaInquiryDto; resendMessageId?: string }> {
-  const { db, ownerId, inquiryId, env = process.env } = params;
+  const { db, ownerId, ownerIds = [ownerId], inquiryId, env = process.env } = params;
   const subject = String(params.subject || '').trim().slice(0, 200);
   const body = String(params.body || '').trim().slice(0, 10000);
   if (!subject || !body) {
@@ -1553,7 +2161,7 @@ export async function replyToAshistaInquiry(params: {
   const { data: existing, error: fetchErr } = await db
     .from('ashista_inquiries')
     .select('*')
-    .eq('owner_id', ownerId)
+    .in('owner_id', ownerIds)
     .eq('id', inquiryId)
     .maybeSingle();
 
@@ -1610,14 +2218,1229 @@ export async function replyToAshistaInquiry(params: {
       reply_history: nextHistory,
       updated_at: nowIso,
     })
-    .eq('owner_id', ownerId)
+    .in('owner_id', ownerIds)
     .eq('id', inquiryId)
     .select('*')
     .single();
 
   if (updateErr) throw updateErr;
+
+  // Record direct send into ashista_email_outbox for unified audit/history
+  try {
+    await insertAshistaOutboxRecord(db, {
+      id: `outbox-${Date.now()}-${randomUUID().slice(0, 6)}`,
+      ownerId: existing.owner_id || ownerId,
+      targetType: 'inquiry',
+      sourceEmailId: null,
+      sourceInquiryId: inquiryId,
+      recipientName: String(existing.name || ''),
+      toEmail: targetEmail,
+      subject,
+      bodyText: body,
+      category: String(existing.kind || 'contact'),
+      status: 'sent',
+      approvalNote: '問い合わせ一覧から直接送信',
+      approvedAt: nowIso,
+      approvedBy: 'direct',
+      sentAt: nowIso,
+      providerMessageId: sent.id || null,
+      errorMessage: null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+  } catch {
+    // non-fatal
+  }
+
   return {
     inquiry: mapAshistaInquiryRow(updated),
     resendMessageId: sent.id,
   };
 }
+
+// =========================================================================
+// Ashista Dedicated Email Inbox, Triage, Blocklist & Approval Outbox
+// Strictly isolated from MST CRM/Inbox (ashista@mstcorp.info only)
+// =========================================================================
+
+const VALID_ASHISTA_EMAIL_CATEGORIES: AshistaEmailCategory[] = [
+  'unassigned',
+  'care_manager',
+  'recruit',
+  'contact',
+  'vendor',
+  'archive',
+  'spam',
+];
+const VALID_ASHISTA_EMAIL_STATUSES: AshistaEmailStatus[] = ['new', 'in_progress', 'done'];
+const VALID_ASHISTA_OUTBOX_STATUSES: AshistaOutboxStatus[] = [
+  'draft',
+  'awaiting_approval',
+  'approved',
+  'sent',
+  'failed',
+  'canceled',
+];
+
+export function extractPlainEmailAddress(raw: string): string {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const match = s.match(/<([^>]+)>/) || s.match(/([^\s<>,"']+@[^\s<>,"']+)/);
+  return (match ? match[1] : s).trim().toLowerCase();
+}
+
+export function isAshistaInboundAddress(recipientRaw: string, configuredAddress = ASHISTA_SENDER_EMAIL): boolean {
+  const addr = extractPlainEmailAddress(recipientRaw);
+  if (!addr) return false;
+  return addr === String(configuredAddress || ASHISTA_SENDER_EMAIL).trim().toLowerCase();
+}
+
+export function isAshistaSystemSelfAlert(params: {
+  fromEmail: string;
+  subject: string;
+  headers?: any;
+}): boolean {
+  const sender = extractPlainEmailAddress(params.fromEmail);
+  if (sender !== ASHISTA_SENDER_EMAIL) return false;
+  const headers = params.headers && typeof params.headers === 'object' ? params.headers : {};
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() === 'x-ashista-system-alert' && String(v || '').trim() === '1') {
+      return true;
+    }
+  }
+  return String(params.subject || '').trim().startsWith('【アシスタ大垣 新着】');
+}
+
+export function autoCategorizeAshistaEmail(params: {
+  fromEmail: string;
+  subject: string;
+  textBody: string;
+}): AshistaEmailCategory {
+  const haystack = `${params.fromEmail}\n${params.subject}\n${params.textBody}`.toLowerCase();
+  if (/(応募|履歴書|求人|面接|採用|スタッフ募集)/.test(haystack)) {
+    return 'recruit';
+  }
+  if (/(ケアマネ|居宅|介護支援|包括支援|ケアプラン|担当者会議)/.test(haystack)) {
+    return 'care_manager';
+  }
+  if (/(請求書|領収書|振込|契約|見積|resend|cloudflare|ドメイン|取引)/.test(haystack)) {
+    return 'vendor';
+  }
+  if (/(相談|利用|見学|買い物|通院|片付け|草刈)/.test(haystack)) {
+    return 'contact';
+  }
+  return 'unassigned';
+}
+
+function mapAshistaEmailRow(row: any, includeBody = false): AshistaEmailMessageDto {
+  const p = row?.payload && typeof row.payload === 'object' ? row.payload : row || {};
+  const category = VALID_ASHISTA_EMAIL_CATEGORIES.includes(p.category) ? p.category : 'unassigned';
+  const status = VALID_ASHISTA_EMAIL_STATUSES.includes(p.status) ? p.status : 'new';
+  const dto: AshistaEmailMessageDto = {
+    id: String(row.id || p.id),
+    ownerId: String(row.owner_id || row.user_id || p.ownerId || ''),
+    providerEmailId: String(p.provider_email_id || p.providerEmailId || ''),
+    fromEmail: String(p.from_email || p.fromEmail || ''),
+    toEmails: Array.isArray(p.to_emails) ? p.to_emails : Array.isArray(p.toEmails) ? p.toEmails : [],
+    subject: String(p.subject || ''),
+    category,
+    status,
+    isRead: Boolean(p.is_read ?? p.isRead),
+    readAt: p.read_at || p.readAt ? String(p.read_at || p.readAt) : null,
+    memo: String(p.memo || ''),
+    repliedAt: p.replied_at || p.repliedAt ? String(p.replied_at || p.repliedAt) : null,
+    receivedAt: String(p.received_at || p.receivedAt || row.created_at || new Date().toISOString()),
+    createdAt: String(row.created_at || p.createdAt || new Date().toISOString()),
+    updatedAt: String(row.updated_at || p.updatedAt || row.created_at || new Date().toISOString()),
+  };
+  if (includeBody) {
+    dto.textBody = String(p.text_body ?? p.textBody ?? '');
+    dto.htmlBody = String(p.html_body ?? p.htmlBody ?? '');
+    dto.attachments = Array.isArray(p.attachments) ? p.attachments : [];
+  }
+  return dto;
+}
+
+function mapAshistaOutboxRow(row: any): AshistaEmailOutboxDto {
+  const p = row?.payload && typeof row.payload === 'object' ? row.payload : row || {};
+  const status = VALID_ASHISTA_OUTBOX_STATUSES.includes(p.status) ? p.status : 'draft';
+  const targetType = ['email', 'inquiry', 'direct'].includes(p.target_type || p.targetType)
+    ? ((p.target_type || p.targetType) as 'email' | 'inquiry' | 'direct')
+    : 'direct';
+  return {
+    id: String(row.id || p.id),
+    ownerId: String(row.owner_id || row.user_id || p.ownerId || ''),
+    targetType,
+    sourceEmailId: p.source_email_id || p.sourceEmailId ? String(p.source_email_id || p.sourceEmailId) : null,
+    sourceInquiryId: p.source_inquiry_id || p.sourceInquiryId ? String(p.source_inquiry_id || p.sourceInquiryId) : null,
+    recipientName: String(p.recipient_name ?? p.recipientName ?? ''),
+    toEmail: String(p.to_email ?? p.toEmail ?? ''),
+    subject: String(p.subject ?? ''),
+    bodyText: String(p.body_text ?? p.bodyText ?? ''),
+    category: String(p.category ?? 'contact'),
+    status,
+    approvalNote: String(p.approval_note ?? p.approvalNote ?? ''),
+    approvedAt: p.approved_at || p.approvedAt ? String(p.approved_at || p.approvedAt) : null,
+    approvedBy: p.approved_by || p.approvedBy ? String(p.approved_by || p.approvedBy) : null,
+    sentAt: p.sent_at || p.sentAt ? String(p.sent_at || p.sentAt) : null,
+    providerMessageId: p.provider_message_id || p.providerMessageId ? String(p.provider_message_id || p.providerMessageId) : null,
+    errorMessage: p.error_message || p.errorMessage ? String(p.error_message || p.errorMessage) : null,
+    createdAt: String(row.created_at || p.createdAt || new Date().toISOString()),
+    updatedAt: String(row.updated_at || p.updatedAt || row.created_at || new Date().toISOString()),
+  };
+}
+
+function mapAshistaBlocklistRow(row: any): AshistaEmailBlocklistRuleDto {
+  const p = row?.payload && typeof row.payload === 'object' ? row.payload : row || {};
+  return {
+    id: String(row.id || p.id),
+    ownerId: String(row.owner_id || row.user_id || p.ownerId || ''),
+    pattern: String(p.pattern || '').trim().toLowerCase(),
+    matchType: p.match_type === 'domain' || p.matchType === 'domain' ? 'domain' : 'exact',
+    reason: String(p.reason || ''),
+    createdAt: String(row.created_at || p.createdAt || new Date().toISOString()),
+  };
+}
+
+async function resolveAshistaEmailAttachmentsAndHtml(params: {
+  db: SupabaseClient;
+  row: any;
+  apiKey: string;
+}): Promise<{ resolvedHtmlBody: string; attachments: StoredInboundAttachmentMeta[] }> {
+  const p = params.row?.payload && typeof params.row.payload === 'object' ? params.row.payload : params.row || {};
+  const storedList: StoredInboundAttachmentMeta[] = Array.isArray(p.attachments) ? p.attachments : [];
+  const providerEmailId = String(p.provider_email_id || p.providerEmailId || '').trim();
+  const list =
+    storedList.length > 0
+      ? storedList
+      : providerEmailId && !providerEmailId.startsWith('sim-') && params.apiKey
+        ? await fetchResendReceivingAttachments(providerEmailId, params.apiKey).then((items) =>
+            items.map((a) => ({
+              id: a.id,
+              filename: a.filename,
+              content_type: a.content_type,
+              content_id: a.content_id,
+              size: Number(a.size || 0),
+              download_url: a.download_url,
+            })),
+          )
+        : [];
+
+  let resolvedHtml = String(p.html_body ?? p.htmlBody ?? '');
+  for (const att of list) {
+    const cid = normalizeContentId(att.content_id);
+    if (cid && resolvedHtml) {
+      const apiUrl = `/api/ashista/inbox/emails/${encodeURIComponent(String(params.row.id))}/attachments/${encodeURIComponent(att.id)}?inline=1`;
+      const escapedCid = cid.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      resolvedHtml = resolvedHtml.replace(new RegExp(`cid:${escapedCid}`, 'gi'), apiUrl);
+    }
+  }
+
+  return { resolvedHtmlBody: resolvedHtml, attachments: list };
+}
+
+export async function listAshistaBlocklist(
+  db: SupabaseClient,
+  ownerIds: string[],
+): Promise<AshistaEmailBlocklistRuleDto[]> {
+  const { data, error } = await db
+    .from('ashista_email_blocklist')
+    .select('*')
+    .in('owner_id', ownerIds)
+    .order('created_at', { ascending: false })
+    .limit(200);
+
+  if (!error) {
+    return (Array.isArray(data) ? data : []).map(mapAshistaBlocklistRow);
+  }
+  if (!isMissingTableError(error)) throw error;
+
+  const fb = await db
+    .from('mst_ai_acquisition_records')
+    .select('id, user_id, payload, created_at')
+    .in('user_id', ownerIds)
+    .eq('record_type', ASHISTA_EMAIL_BLOCKLIST_RECORD_TYPE)
+    .order('created_at', { ascending: false })
+    .limit(200);
+  if (fb.error) throw fb.error;
+  return (Array.isArray(fb.data) ? fb.data : []).map(mapAshistaBlocklistRow);
+}
+
+export async function addAshistaBlocklistRule(
+  db: SupabaseClient,
+  ownerId: string,
+  input: { pattern: string; matchType?: 'exact' | 'domain'; reason?: string },
+): Promise<AshistaEmailBlocklistRuleDto> {
+  const rawPattern = String(input.pattern || '').trim().toLowerCase();
+  if (!rawPattern) throw new Error('ブロック対象のメールアドレスまたはドメインを入力してください。');
+  const matchType: 'exact' | 'domain' =
+    input.matchType === 'domain' || rawPattern.startsWith('@') ? 'domain' : 'exact';
+  const pattern = matchType === 'domain' && !rawPattern.startsWith('@') ? `@${rawPattern}` : rawPattern;
+  const reason = String(input.reason || '').trim().slice(0, 300);
+  const id = `ashista-blk-${Date.now()}-${randomUUID().slice(0, 6)}`;
+  const nowIso = new Date().toISOString();
+
+  const { data, error } = await db
+    .from('ashista_email_blocklist')
+    .upsert(
+      {
+        owner_id: ownerId,
+        pattern,
+        match_type: matchType,
+        reason,
+      },
+      { onConflict: 'owner_id,pattern' },
+    )
+    .select('*')
+    .single();
+
+  if (!error && data) {
+    return mapAshistaBlocklistRow(data);
+  }
+  if (error && !isMissingTableError(error)) throw error;
+
+  const payload = { id, ownerId, pattern, match_type: matchType, reason, createdAt: nowIso };
+  const fb = await db
+    .from('mst_ai_acquisition_records')
+    .upsert(
+      {
+        user_id: ownerId,
+        id,
+        record_type: ASHISTA_EMAIL_BLOCKLIST_RECORD_TYPE,
+        title: pattern,
+        status: 'active',
+        payload,
+        updated_at: nowIso,
+      },
+      { onConflict: 'user_id,id' },
+    )
+    .select('*')
+    .single();
+  if (fb.error) throw fb.error;
+  return mapAshistaBlocklistRow(fb.data);
+}
+
+export async function removeAshistaBlocklistRule(
+  db: SupabaseClient,
+  ownerIds: string[],
+  ruleId: string,
+): Promise<{ deleted: boolean }> {
+  const { error } = await db
+    .from('ashista_email_blocklist')
+    .delete()
+    .in('owner_id', ownerIds)
+    .eq('id', ruleId);
+  if (!error) return { deleted: true };
+  if (!isMissingTableError(error)) throw error;
+
+  const fb = await db
+    .from('mst_ai_acquisition_records')
+    .delete()
+    .in('user_id', ownerIds)
+    .eq('record_type', ASHISTA_EMAIL_BLOCKLIST_RECORD_TYPE)
+    .eq('id', ruleId);
+  if (fb.error) throw fb.error;
+  return { deleted: true };
+}
+
+function matchesAshistaBlocklist(senderEmail: string, rules: AshistaEmailBlocklistRuleDto[]): boolean {
+  const cleanSender = extractPlainEmailAddress(senderEmail);
+  if (!cleanSender) return false;
+  const domainPart = cleanSender.includes('@') ? `@${cleanSender.split('@')[1]}` : '';
+  return rules.some((rule) => {
+    const p = rule.pattern.toLowerCase();
+    if (!p) return false;
+    if (rule.matchType === 'domain' || p.startsWith('@')) {
+      const checkDomain = p.startsWith('@') ? p : `@${p}`;
+      return cleanSender.endsWith(checkDomain) || domainPart === checkDomain;
+    }
+    return cleanSender === p;
+  });
+}
+
+export async function ingestAshistaInboundEmail(params: {
+  db: SupabaseClient;
+  ownerId: string;
+  providerEmailId: string;
+  fromEmail: string;
+  toEmails: string[];
+  subject: string;
+  textBody: string;
+  htmlBody: string;
+  receivedAt?: string;
+  headers?: any;
+  inlineAttachments?: any[];
+  resendApiKey?: string;
+}): Promise<{
+  saved: boolean;
+  isNew: boolean;
+  skippedReason?: 'system_alert' | 'blocked';
+  message?: AshistaEmailMessageDto;
+}> {
+  const { db, ownerId, providerEmailId, fromEmail, toEmails, subject, textBody, htmlBody } = params;
+  if (isAshistaSystemSelfAlert({ fromEmail, subject, headers: params.headers })) {
+    return { saved: false, isNew: false, skippedReason: 'system_alert' };
+  }
+
+  const blocklist = await listAshistaBlocklist(db, [ownerId]).catch(() => []);
+  if (matchesAshistaBlocklist(fromEmail, blocklist)) {
+    return { saved: false, isNew: false, skippedReason: 'blocked' };
+  }
+
+  let ingestedAttachments: { storedMeta: StoredInboundAttachmentMeta[] } = { storedMeta: [] };
+  if ((Array.isArray(params.inlineAttachments) && params.inlineAttachments.length > 0) || (params.resendApiKey && providerEmailId && !providerEmailId.startsWith('sim-'))) {
+    try {
+      const attRes = await ingestAndStoreInboundAttachments({
+        supabase: db,
+        ownerId: `${ownerId}/ashista`,
+        providerEmailId,
+        apiKey: params.resendApiKey || '',
+        inlineAttachments: params.inlineAttachments,
+      });
+      ingestedAttachments = { storedMeta: attRes.storedMeta };
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  const receivedAt = params.receivedAt || nowIso;
+  const cleanFrom = String(fromEmail || '').slice(0, 320);
+  const cleanSubject = String(subject || '').slice(0, 998);
+  const cleanText = String(textBody || '').slice(0, 200000);
+  const cleanHtml = String(htmlBody || '').slice(0, 1000000);
+  const category = autoCategorizeAshistaEmail({
+    fromEmail: cleanFrom,
+    subject: cleanSubject,
+    textBody: cleanText,
+  });
+
+  // Primary table path
+  const existingRes = await db
+    .from('ashista_email_messages')
+    .select('id, owner_id, provider_email_id, from_email, to_emails, subject, category, status, is_read, read_at, memo, replied_at, received_at, created_at, updated_at')
+    .eq('owner_id', ownerId)
+    .eq('provider_email_id', providerEmailId)
+    .maybeSingle();
+
+  if (!existingRes.error) {
+    if (existingRes.data) {
+      return { saved: true, isNew: false, message: mapAshistaEmailRow(existingRes.data, false) };
+    }
+    const { data: inserted, error: insertErr } = await db
+      .from('ashista_email_messages')
+      .insert({
+        owner_id: ownerId,
+        provider_email_id: providerEmailId,
+        from_email: cleanFrom,
+        to_emails: toEmails,
+        subject: cleanSubject,
+        text_body: cleanText,
+        html_body: cleanHtml,
+        attachments: ingestedAttachments.storedMeta,
+        category,
+        status: 'new',
+        is_read: false,
+        memo: '',
+        received_at: receivedAt,
+      })
+      .select('*')
+      .single();
+
+    if (!insertErr && inserted) {
+      return { saved: true, isNew: true, message: mapAshistaEmailRow(inserted, true) };
+    }
+    if (insertErr && !isMissingTableError(insertErr)) {
+      throw insertErr;
+    }
+  } else if (!isMissingTableError(existingRes.error)) {
+    throw existingRes.error;
+  }
+
+  // Fallback path (mst_ai_acquisition_records)
+  const existingFb = await db
+    .from('mst_ai_acquisition_records')
+    .select('*')
+    .eq('user_id', ownerId)
+    .eq('record_type', ASHISTA_EMAIL_MESSAGE_RECORD_TYPE);
+
+  if (existingFb.error) throw existingFb.error;
+  const dup = (existingFb.data || []).find(
+    (r: any) => String(r?.payload?.provider_email_id || '') === providerEmailId,
+  );
+  if (dup) {
+    return { saved: true, isNew: false, message: mapAshistaEmailRow(dup, false) };
+  }
+
+  const fbId = `ashista-mail-${Date.now()}-${randomUUID().slice(0, 6)}`;
+  const payload = {
+    id: fbId,
+    ownerId,
+    provider_email_id: providerEmailId,
+    from_email: cleanFrom,
+    to_emails: toEmails,
+    subject: cleanSubject,
+    text_body: cleanText,
+    html_body: cleanHtml,
+    attachments: ingestedAttachments.storedMeta,
+    category,
+    status: 'new',
+    is_read: false,
+    read_at: null,
+    memo: '',
+    replied_at: null,
+    received_at: receivedAt,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+  const insFb = await db
+    .from('mst_ai_acquisition_records')
+    .insert({
+      user_id: ownerId,
+      id: fbId,
+      record_type: ASHISTA_EMAIL_MESSAGE_RECORD_TYPE,
+      title: cleanSubject || '(件名なし)',
+      status: 'new',
+      payload,
+      created_at: receivedAt,
+      updated_at: nowIso,
+    })
+    .select('*')
+    .single();
+  if (insFb.error) throw insFb.error;
+  return { saved: true, isNew: true, message: mapAshistaEmailRow(insFb.data, true) };
+}
+
+export async function listAshistaEmails(
+  db: SupabaseClient,
+  ownerIds: string[],
+  filters?: { category?: string; status?: string; unreadOnly?: boolean; q?: string },
+): Promise<AshistaEmailMessageDto[]> {
+  let rows: AshistaEmailMessageDto[] = [];
+
+  let query = db
+    .from('ashista_email_messages')
+    .select('id, owner_id, provider_email_id, from_email, to_emails, subject, category, status, is_read, read_at, memo, replied_at, received_at, created_at, updated_at')
+    .in('owner_id', ownerIds)
+    .order('received_at', { ascending: false })
+    .limit(200);
+
+  if (filters?.category && filters.category !== 'all' && VALID_ASHISTA_EMAIL_CATEGORIES.includes(filters.category as any)) {
+    query = query.eq('category', filters.category);
+  }
+  if (filters?.status && filters.status !== 'all' && VALID_ASHISTA_EMAIL_STATUSES.includes(filters.status as any)) {
+    query = query.eq('status', filters.status);
+  }
+
+  const { data, error } = await query;
+  if (!error) {
+    rows = (Array.isArray(data) ? data : []).map((r) => mapAshistaEmailRow(r, false));
+  } else if (isMissingTableError(error)) {
+    const fb = await db
+      .from('mst_ai_acquisition_records')
+      .select('id, user_id, payload, created_at, updated_at')
+      .in('user_id', ownerIds)
+      .eq('record_type', ASHISTA_EMAIL_MESSAGE_RECORD_TYPE)
+      .order('updated_at', { ascending: false })
+      .limit(200);
+    if (fb.error) throw fb.error;
+    rows = (Array.isArray(fb.data) ? fb.data : [])
+      .map((r) => mapAshistaEmailRow(r, false))
+      .sort((a, b) => new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime());
+    if (filters?.category && filters.category !== 'all') {
+      rows = rows.filter((m) => m.category === filters.category);
+    }
+    if (filters?.status && filters.status !== 'all') {
+      rows = rows.filter((m) => m.status === filters.status);
+    }
+  } else {
+    throw error;
+  }
+
+  if (filters?.unreadOnly) {
+    rows = rows.filter((m) => !m.isRead);
+  }
+  if (filters?.q && filters.q.trim()) {
+    const q = filters.q.trim().toLowerCase();
+    rows = rows.filter(
+      (m) =>
+        m.subject.toLowerCase().includes(q) ||
+        m.fromEmail.toLowerCase().includes(q) ||
+        m.memo.toLowerCase().includes(q),
+    );
+  }
+  return rows;
+}
+
+export async function getAshistaEmailDetail(
+  db: SupabaseClient,
+  ownerIds: string[],
+  emailId: string,
+  opts?: { markRead?: boolean; resendApiKey?: string },
+): Promise<AshistaEmailMessageDto | null> {
+  let rawRow: any = null;
+  let usingFallback = false;
+
+  const { data, error } = await db
+    .from('ashista_email_messages')
+    .select('*')
+    .in('owner_id', ownerIds)
+    .eq('id', emailId)
+    .maybeSingle();
+
+  if (!error) {
+    rawRow = data;
+  } else if (isMissingTableError(error)) {
+    usingFallback = true;
+    const fb = await db
+      .from('mst_ai_acquisition_records')
+      .select('*')
+      .in('user_id', ownerIds)
+      .eq('record_type', ASHISTA_EMAIL_MESSAGE_RECORD_TYPE)
+      .eq('id', emailId)
+      .maybeSingle();
+    if (fb.error) throw fb.error;
+    rawRow = fb.data;
+  } else {
+    throw error;
+  }
+
+  if (!rawRow) return null;
+
+  const dto = mapAshistaEmailRow(rawRow, true);
+  if (opts?.markRead && !dto.isRead) {
+    const nowIso = new Date().toISOString();
+    dto.isRead = true;
+    dto.readAt = nowIso;
+    if (!usingFallback) {
+      await db
+        .from('ashista_email_messages')
+        .update({ is_read: true, read_at: nowIso, updated_at: nowIso })
+        .in('owner_id', ownerIds)
+        .eq('id', emailId);
+    } else {
+      const nextPayload = { ...(rawRow.payload || {}), is_read: true, read_at: nowIso, updatedAt: nowIso };
+      await db
+        .from('mst_ai_acquisition_records')
+        .update({ payload: nextPayload, updated_at: nowIso })
+        .in('user_id', ownerIds)
+        .eq('id', emailId);
+    }
+  }
+
+  const resolved = await resolveAshistaEmailAttachmentsAndHtml({
+    db,
+    row: rawRow,
+    apiKey: opts?.resendApiKey || '',
+  });
+  dto.resolvedHtmlBody = resolved.resolvedHtmlBody;
+  dto.attachments = resolved.attachments;
+  return dto;
+}
+
+export async function updateAshistaEmail(
+  db: SupabaseClient,
+  ownerIds: string[],
+  emailId: string,
+  patch: {
+    category?: AshistaEmailCategory;
+    status?: AshistaEmailStatus;
+    memo?: string;
+    isRead?: boolean;
+  },
+): Promise<AshistaEmailMessageDto> {
+  const nowIso = new Date().toISOString();
+  const updateFields: Record<string, any> = { updated_at: nowIso };
+  if (patch.category && VALID_ASHISTA_EMAIL_CATEGORIES.includes(patch.category)) {
+    updateFields.category = patch.category;
+  }
+  if (patch.status && VALID_ASHISTA_EMAIL_STATUSES.includes(patch.status)) {
+    updateFields.status = patch.status;
+  }
+  if (typeof patch.memo === 'string') {
+    updateFields.memo = patch.memo.slice(0, 5000);
+  }
+  if (typeof patch.isRead === 'boolean') {
+    updateFields.is_read = patch.isRead;
+    updateFields.read_at = patch.isRead ? nowIso : null;
+  }
+
+  const { data, error } = await db
+    .from('ashista_email_messages')
+    .update(updateFields)
+    .in('owner_id', ownerIds)
+    .eq('id', emailId)
+    .select('*')
+    .maybeSingle();
+
+  if (!error) {
+    if (!data) throw new Error('対象の受信メールが見つかりません。');
+    return mapAshistaEmailRow(data, true);
+  }
+  if (!isMissingTableError(error)) throw error;
+
+  const fbFind = await db
+    .from('mst_ai_acquisition_records')
+    .select('*')
+    .in('user_id', ownerIds)
+    .eq('record_type', ASHISTA_EMAIL_MESSAGE_RECORD_TYPE)
+    .eq('id', emailId)
+    .maybeSingle();
+  if (fbFind.error) throw fbFind.error;
+  if (!fbFind.data) throw new Error('対象の受信メールが見つかりません。');
+
+  const nextPayload = { ...(fbFind.data.payload || {}), ...updateFields };
+  const fbUp = await db
+    .from('mst_ai_acquisition_records')
+    .update({
+      status: updateFields.status || fbFind.data.status,
+      payload: nextPayload,
+      updated_at: nowIso,
+    })
+    .in('user_id', ownerIds)
+    .eq('id', emailId)
+    .select('*')
+    .single();
+  if (fbUp.error) throw fbUp.error;
+  return mapAshistaEmailRow(fbUp.data, true);
+}
+
+export async function markAshistaEmailsReadState(
+  db: SupabaseClient,
+  ownerIds: string[],
+  ids: string[],
+  isRead: boolean,
+): Promise<{ updated: number }> {
+  const cleanIds = ids.map((id) => String(id || '').trim()).filter(Boolean).slice(0, 200);
+  if (cleanIds.length === 0) return { updated: 0 };
+  const nowIso = new Date().toISOString();
+
+  const { error } = await db
+    .from('ashista_email_messages')
+    .update({ is_read: isRead, read_at: isRead ? nowIso : null, updated_at: nowIso })
+    .in('owner_id', ownerIds)
+    .in('id', cleanIds);
+
+  if (!error) return { updated: cleanIds.length };
+  if (!isMissingTableError(error)) throw error;
+
+  for (const id of cleanIds) {
+    await updateAshistaEmail(db, ownerIds, id, { isRead }).catch(() => undefined);
+  }
+  return { updated: cleanIds.length };
+}
+
+export async function batchTriageAshistaEmails(
+  db: SupabaseClient,
+  ownerIds: string[],
+  ids: string[],
+  patch: { category?: AshistaEmailCategory; status?: AshistaEmailStatus },
+): Promise<{ updated: number }> {
+  const cleanIds = ids.map((id) => String(id || '').trim()).filter(Boolean).slice(0, 200);
+  if (cleanIds.length === 0) return { updated: 0 };
+  const nowIso = new Date().toISOString();
+  const updateFields: Record<string, any> = { updated_at: nowIso };
+  if (patch.category && VALID_ASHISTA_EMAIL_CATEGORIES.includes(patch.category)) {
+    updateFields.category = patch.category;
+  }
+  if (patch.status && VALID_ASHISTA_EMAIL_STATUSES.includes(patch.status)) {
+    updateFields.status = patch.status;
+  }
+  if (Object.keys(updateFields).length <= 1) return { updated: 0 };
+
+  const { error } = await db
+    .from('ashista_email_messages')
+    .update(updateFields)
+    .in('owner_id', ownerIds)
+    .in('id', cleanIds);
+
+  if (!error) return { updated: cleanIds.length };
+  if (!isMissingTableError(error)) throw error;
+
+  for (const id of cleanIds) {
+    await updateAshistaEmail(db, ownerIds, id, patch).catch(() => undefined);
+  }
+  return { updated: cleanIds.length };
+}
+
+export async function deleteAshistaEmails(
+  db: SupabaseClient,
+  ownerIds: string[],
+  ids: string[],
+): Promise<{ deleted: number }> {
+  const cleanIds = ids.map((id) => String(id || '').trim()).filter(Boolean).slice(0, 200);
+  if (cleanIds.length === 0) return { deleted: 0 };
+
+  const { error } = await db
+    .from('ashista_email_messages')
+    .delete()
+    .in('owner_id', ownerIds)
+    .in('id', cleanIds);
+
+  if (!error) return { deleted: cleanIds.length };
+  if (!isMissingTableError(error)) throw error;
+
+  const fb = await db
+    .from('mst_ai_acquisition_records')
+    .delete()
+    .in('user_id', ownerIds)
+    .eq('record_type', ASHISTA_EMAIL_MESSAGE_RECORD_TYPE)
+    .in('id', cleanIds);
+  if (fb.error) throw fb.error;
+  return { deleted: cleanIds.length };
+}
+
+async function insertAshistaOutboxRecord(db: SupabaseClient, item: AshistaEmailOutboxDto): Promise<AshistaEmailOutboxDto> {
+  const rowPayload = {
+    owner_id: item.ownerId,
+    target_type: item.targetType,
+    source_email_id: item.sourceEmailId,
+    source_inquiry_id: item.sourceInquiryId,
+    recipient_name: item.recipientName,
+    to_email: item.toEmail,
+    subject: item.subject,
+    body_text: item.bodyText,
+    category: item.category,
+    status: item.status,
+    approval_note: item.approvalNote,
+    approved_at: item.approvedAt,
+    approved_by: item.approvedBy,
+    sent_at: item.sentAt,
+    provider_message_id: item.providerMessageId,
+    error_message: item.errorMessage,
+    updated_at: item.updatedAt,
+  };
+  const { data, error } = await db
+    .from('ashista_email_outbox')
+    .insert(rowPayload)
+    .select('*')
+    .single();
+  if (!error && data) {
+    return mapAshistaOutboxRow(data);
+  }
+  if (error && !isMissingTableError(error)) throw error;
+
+  const fb = await db
+    .from('mst_ai_acquisition_records')
+    .insert({
+      user_id: item.ownerId,
+      id: item.id,
+      record_type: ASHISTA_EMAIL_OUTBOX_RECORD_TYPE,
+      title: item.subject || '(件名なし)',
+      status: item.status,
+      payload: { ...rowPayload, id: item.id, ownerId: item.ownerId, createdAt: item.createdAt },
+      updated_at: item.updatedAt,
+    })
+    .select('*')
+    .single();
+  if (fb.error) throw fb.error;
+  return mapAshistaOutboxRow(fb.data);
+}
+
+export async function listAshistaOutbox(
+  db: SupabaseClient,
+  ownerIds: string[],
+  filters?: { status?: string },
+): Promise<AshistaEmailOutboxDto[]> {
+  let query = db
+    .from('ashista_email_outbox')
+    .select('*')
+    .in('owner_id', ownerIds)
+    .order('updated_at', { ascending: false })
+    .limit(200);
+  if (filters?.status && filters.status !== 'all' && VALID_ASHISTA_OUTBOX_STATUSES.includes(filters.status as any)) {
+    query = query.eq('status', filters.status);
+  }
+  const { data, error } = await query;
+  if (!error) {
+    return (Array.isArray(data) ? data : []).map(mapAshistaOutboxRow);
+  }
+  if (!isMissingTableError(error)) throw error;
+
+  const fb = await db
+    .from('mst_ai_acquisition_records')
+    .select('*')
+    .in('user_id', ownerIds)
+    .eq('record_type', ASHISTA_EMAIL_OUTBOX_RECORD_TYPE)
+    .order('updated_at', { ascending: false })
+    .limit(200);
+  if (fb.error) throw fb.error;
+  let items = (Array.isArray(fb.data) ? fb.data : []).map(mapAshistaOutboxRow);
+  if (filters?.status && filters.status !== 'all') {
+    items = items.filter((i) => i.status === filters.status);
+  }
+  return items;
+}
+
+async function findAshistaOutboxById(
+  db: SupabaseClient,
+  ownerIds: string[],
+  outboxId: string,
+): Promise<{ item: AshistaEmailOutboxDto; usingFallback: boolean; rawRow: any } | null> {
+  const { data, error } = await db
+    .from('ashista_email_outbox')
+    .select('*')
+    .in('owner_id', ownerIds)
+    .eq('id', outboxId)
+    .maybeSingle();
+
+  if (!error) {
+    return data ? { item: mapAshistaOutboxRow(data), usingFallback: false, rawRow: data } : null;
+  }
+  if (!isMissingTableError(error)) throw error;
+
+  const fb = await db
+    .from('mst_ai_acquisition_records')
+    .select('*')
+    .in('user_id', ownerIds)
+    .eq('record_type', ASHISTA_EMAIL_OUTBOX_RECORD_TYPE)
+    .eq('id', outboxId)
+    .maybeSingle();
+  if (fb.error) throw fb.error;
+  return fb.data ? { item: mapAshistaOutboxRow(fb.data), usingFallback: true, rawRow: fb.data } : null;
+}
+
+async function updateAshistaOutboxRecord(
+  db: SupabaseClient,
+  ownerIds: string[],
+  outboxId: string,
+  usingFallback: boolean,
+  rawRow: any,
+  patch: Record<string, any>,
+): Promise<AshistaEmailOutboxDto> {
+  const nowIso = new Date().toISOString();
+  const nextFields: Record<string, any> = { ...patch, updated_at: nowIso };
+  if (!usingFallback) {
+    const { data, error } = await db
+      .from('ashista_email_outbox')
+      .update(nextFields)
+      .in('owner_id', ownerIds)
+      .eq('id', outboxId)
+      .select('*')
+      .single();
+    if (error) throw error;
+    return mapAshistaOutboxRow(data);
+  }
+  const nextPayload = { ...(rawRow?.payload || {}), ...nextFields };
+  const fb = await db
+    .from('mst_ai_acquisition_records')
+    .update({
+      title: nextFields.subject || rawRow?.title || '(件名なし)',
+      status: nextFields.status || rawRow?.status || 'draft',
+      payload: nextPayload,
+      updated_at: nowIso,
+    })
+    .in('user_id', ownerIds)
+    .eq('id', outboxId)
+    .select('*')
+    .single();
+  if (fb.error) throw fb.error;
+  return mapAshistaOutboxRow(fb.data);
+}
+
+export async function saveAshistaOutboxDraft(params: {
+  db: SupabaseClient;
+  primaryOwnerId: string;
+  ownerIds: string[];
+  input: {
+    id?: string;
+    targetType?: 'email' | 'inquiry' | 'direct';
+    sourceEmailId?: string | null;
+    sourceInquiryId?: string | null;
+    recipientName?: string;
+    toEmail: string;
+    subject: string;
+    bodyText: string;
+    category?: string;
+    status?: 'draft' | 'awaiting_approval';
+    approvalNote?: string;
+  };
+}): Promise<AshistaEmailOutboxDto> {
+  const { db, primaryOwnerId, ownerIds, input } = params;
+  const toEmail = extractPlainEmailAddress(input.toEmail);
+  if (!toEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(toEmail)) {
+    throw new Error('有効な宛先メールアドレスを入力してください。');
+  }
+  const subject = String(input.subject || '').trim().slice(0, 200);
+  const bodyText = String(input.bodyText || '').trim().slice(0, 20000);
+  if (!subject || !bodyText) {
+    throw new Error('件名と本文を入力してください。');
+  }
+  const nextStatus: AshistaOutboxStatus =
+    input.status === 'awaiting_approval' ? 'awaiting_approval' : 'draft';
+  const targetType = ['email', 'inquiry', 'direct'].includes(String(input.targetType || ''))
+    ? (input.targetType as 'email' | 'inquiry' | 'direct')
+    : input.sourceEmailId
+      ? 'email'
+      : input.sourceInquiryId
+        ? 'inquiry'
+        : 'direct';
+  const nowIso = new Date().toISOString();
+
+  if (input.id) {
+    const found = await findAshistaOutboxById(db, ownerIds, input.id);
+    if (found) {
+      if (found.item.status === 'sent') {
+        throw new Error('送信済みのメールは編集できません。');
+      }
+      return updateAshistaOutboxRecord(db, ownerIds, input.id, found.usingFallback, found.rawRow, {
+        target_type: targetType,
+        source_email_id: input.sourceEmailId ?? found.item.sourceEmailId,
+        source_inquiry_id: input.sourceInquiryId ?? found.item.sourceInquiryId,
+        recipient_name: String(input.recipientName ?? found.item.recipientName).trim().slice(0, 120),
+        to_email: toEmail,
+        subject,
+        body_text: bodyText,
+        category: String(input.category ?? found.item.category).trim().slice(0, 60),
+        status: nextStatus,
+        approval_note: String(input.approvalNote ?? found.item.approvalNote).trim().slice(0, 500),
+      });
+    }
+  }
+
+  return insertAshistaOutboxRecord(db, {
+    id: `outbox-${Date.now()}-${randomUUID().slice(0, 6)}`,
+    ownerId: primaryOwnerId,
+    targetType,
+    sourceEmailId: input.sourceEmailId || null,
+    sourceInquiryId: input.sourceInquiryId || null,
+    recipientName: String(input.recipientName || '').trim().slice(0, 120),
+    toEmail,
+    subject,
+    bodyText,
+    category: String(input.category || 'contact').trim().slice(0, 60),
+    status: nextStatus,
+    approvalNote: String(input.approvalNote || '').trim().slice(0, 500),
+    approvedAt: null,
+    approvedBy: null,
+    sentAt: null,
+    providerMessageId: null,
+    errorMessage: null,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+}
+
+export async function transitionAshistaOutboxStatus(params: {
+  db: SupabaseClient;
+  ownerIds: string[];
+  outboxId: string;
+  action: 'submit_for_approval' | 'approve' | 'return_to_draft' | 'cancel';
+  actorEmail?: string;
+  approvalNote?: string;
+}): Promise<AshistaEmailOutboxDto> {
+  const { db, ownerIds, outboxId, action, actorEmail, approvalNote } = params;
+  const found = await findAshistaOutboxById(db, ownerIds, outboxId);
+  if (!found) {
+    throw new Error('対象の下書き・送信予定が見つかりません。');
+  }
+  if (found.item.status === 'sent') {
+    throw new Error('送信済みのメールのステータスは変更できません。');
+  }
+
+  const nowIso = new Date().toISOString();
+  const patch: Record<string, any> = {};
+  if (typeof approvalNote === 'string') {
+    patch.approval_note = approvalNote.trim().slice(0, 500);
+  }
+
+  if (action === 'submit_for_approval') {
+    patch.status = 'awaiting_approval';
+  } else if (action === 'approve') {
+    patch.status = 'approved';
+    patch.approved_at = nowIso;
+    patch.approved_by = actorEmail || 'admin';
+  } else if (action === 'return_to_draft') {
+    patch.status = 'draft';
+    patch.approved_at = null;
+    patch.approved_by = null;
+  } else if (action === 'cancel') {
+    patch.status = 'canceled';
+  } else {
+    throw new Error('不正な承認操作です。');
+  }
+
+  return updateAshistaOutboxRecord(db, ownerIds, outboxId, found.usingFallback, found.rawRow, patch);
+}
+
+export async function sendAshistaOutboxItem(params: {
+  db: SupabaseClient;
+  ownerIds: string[];
+  outboxId: string;
+  approveAndSend?: boolean;
+  actorEmail?: string;
+  markSourceStatus?: AshistaEmailStatus;
+  env?: Record<string, string | undefined>;
+}): Promise<{ outboxItem: AshistaEmailOutboxDto; resendMessageId?: string }> {
+  const { db, ownerIds, outboxId, approveAndSend = false, actorEmail, env = process.env } = params;
+  const found = await findAshistaOutboxById(db, ownerIds, outboxId);
+  if (!found) {
+    const err = new Error('対象の送信項目が見つかりません。') as Error & { statusCode?: number };
+    err.statusCode = 404;
+    throw err;
+  }
+  const item = found.item;
+  if (item.status === 'sent' || item.status === 'canceled') {
+    throw new Error(`現在のステータス（${item.status}）からは送信できません。`);
+  }
+  if (item.status !== 'approved' && item.status !== 'failed' && !approveAndSend) {
+    throw new Error('送信前に承認が必要です（「承認する」または「承認して送信」を実行してください）。');
+  }
+
+  const resendKey = String(env.RESEND_API_KEY || '').trim();
+  if (!resendKey) {
+    const err = new Error('メール送信サービス（RESEND_API_KEY）が未設定です。') as Error & { statusCode?: number };
+    err.statusCode = 503;
+    throw err;
+  }
+
+  const nowIso = new Date().toISOString();
+  const sent = await sendAshistaResendEmail({
+    resendApiKey: resendKey,
+    to: [item.toEmail],
+    subject: item.subject,
+    text: item.bodyText,
+  });
+
+  if (!sent.ok) {
+    await updateAshistaOutboxRecord(db, ownerIds, outboxId, found.usingFallback, found.rawRow, {
+      status: 'failed',
+      error_message: sent.error || 'メール送信に失敗しました。',
+    }).catch(() => undefined);
+    throw new Error(sent.error || 'メール送信に失敗しました。');
+  }
+
+  const updatedOutbox = await updateAshistaOutboxRecord(db, ownerIds, outboxId, found.usingFallback, found.rawRow, {
+    status: 'sent',
+    approved_at: item.approvedAt || nowIso,
+    approved_by: item.approvedBy || actorEmail || 'admin',
+    sent_at: nowIso,
+    provider_message_id: sent.id || null,
+    error_message: null,
+  });
+
+  // Update linked email or inquiry status + history
+  if (item.sourceEmailId) {
+    try {
+      const targetEmail = await getAshistaEmailDetail(db, ownerIds, item.sourceEmailId);
+      if (targetEmail) {
+        const nextEmailStatus: AshistaEmailStatus =
+          params.markSourceStatus && VALID_ASHISTA_EMAIL_STATUSES.includes(params.markSourceStatus)
+            ? params.markSourceStatus
+            : targetEmail.status === 'new'
+              ? 'in_progress'
+              : targetEmail.status;
+        await updateAshistaEmail(db, ownerIds, item.sourceEmailId, {
+          status: nextEmailStatus,
+          isRead: true,
+        });
+        await db
+          .from('ashista_email_messages')
+          .update({ replied_at: nowIso, updated_at: nowIso })
+          .in('owner_id', ownerIds)
+          .eq('id', item.sourceEmailId)
+          .then(() => undefined, () => undefined);
+      }
+    } catch {
+      // non-fatal
+    }
+  }
+
+  if (item.sourceInquiryId) {
+    try {
+      const { data: inqRow } = await db
+        .from('ashista_inquiries')
+        .select('*')
+        .in('owner_id', ownerIds)
+        .eq('id', item.sourceInquiryId)
+        .maybeSingle();
+      if (inqRow) {
+        const prevHist = Array.isArray(inqRow.reply_history) ? inqRow.reply_history : [];
+        const nextHist: AshistaInquiryReplyHistoryItem[] = [
+          ...prevHist,
+          {
+            id: sent.id || `reply-${Date.now()}`,
+            subject: item.subject,
+            body: item.bodyText,
+            toEmail: item.toEmail,
+            sentAt: nowIso,
+          },
+        ];
+        const nextInqStatus: AshistaInquiryStatus =
+          params.markSourceStatus && VALID_ASHISTA_EMAIL_STATUSES.includes(params.markSourceStatus)
+            ? params.markSourceStatus
+            : inqRow.status === 'new'
+              ? 'in_progress'
+              : inqRow.status;
+        await db
+          .from('ashista_inquiries')
+          .update({
+            status: nextInqStatus,
+            replied_at: nowIso,
+            last_reply_subject: item.subject,
+            last_reply_body: item.bodyText,
+            reply_history: nextHist,
+            updated_at: nowIso,
+          })
+          .in('owner_id', ownerIds)
+          .eq('id', item.sourceInquiryId);
+      }
+    } catch {
+      // non-fatal
+    }
+  }
+
+  return { outboxItem: updatedOutbox, resendMessageId: sent.id };
+}
+
+export async function deleteAshistaOutboxItem(
+  db: SupabaseClient,
+  ownerIds: string[],
+  outboxId: string,
+): Promise<{ deleted: boolean }> {
+  const { error } = await db
+    .from('ashista_email_outbox')
+    .delete()
+    .in('owner_id', ownerIds)
+    .eq('id', outboxId);
+  if (!error) return { deleted: true };
+  if (!isMissingTableError(error)) throw error;
+
+  const fb = await db
+    .from('mst_ai_acquisition_records')
+    .delete()
+    .in('user_id', ownerIds)
+    .eq('record_type', ASHISTA_EMAIL_OUTBOX_RECORD_TYPE)
+    .eq('id', outboxId);
+  if (fb.error) throw fb.error;
+  return { deleted: true };
+}
+
+export async function getAshistaInboxSummary(
+  db: SupabaseClient,
+  ownerIds: string[],
+): Promise<{
+  connectedAddress: string;
+  unreadEmailCount: number;
+  totalEmailCount: number;
+  newInquiryCount: number;
+  pendingApprovalCount: number;
+  approvedReadyCount: number;
+}> {
+  const [emails, inquiries, outbox] = await Promise.all([
+    listAshistaEmails(db, ownerIds).catch(() => []),
+    listAshistaInquiries(db, ownerIds).catch(() => []),
+    listAshistaOutbox(db, ownerIds).catch(() => []),
+  ]);
+
+  return {
+    connectedAddress: ASHISTA_SENDER_EMAIL,
+    unreadEmailCount: emails.filter((e) => !e.isRead && e.category !== 'spam').length,
+    totalEmailCount: emails.length,
+    newInquiryCount: inquiries.filter((i) => i.status === 'new').length,
+    pendingApprovalCount: outbox.filter((o) => o.status === 'awaiting_approval').length,
+    approvedReadyCount: outbox.filter((o) => o.status === 'approved').length,
+  };
+}
+
+export { EMAIL_ATTACHMENTS_BUCKET };

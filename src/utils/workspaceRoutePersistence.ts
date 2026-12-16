@@ -56,6 +56,7 @@ const VALID_TABS = new Set<string>([
   'ai_tasks',
   'automations',
   'muse_integration',
+  'ashista_inbox',
   'ashista_blog',
   'ashista_line',
   'ashista_inquiries',
@@ -65,7 +66,12 @@ export type WorkspaceMode = 'mst' | 'ashista';
 const WORKSPACE_MODE_STORAGE_KEY = 'mst_workspace_mode';
 
 export function isAshistaWorkspaceTab(tab?: string | null): boolean {
-  return tab === 'ashista_blog' || tab === 'ashista_line' || tab === 'ashista_inquiries';
+  return (
+    tab === 'ashista_inbox' ||
+    tab === 'ashista_blog' ||
+    tab === 'ashista_line' ||
+    tab === 'ashista_inquiries'
+  );
 }
 
 export function getSavedWorkspaceMode(initialTab?: string | null): WorkspaceMode {

@@ -12,6 +12,7 @@ interface AppShellProps {
   onSwitchWorkspaceMode: (mode: WorkspaceMode) => void;
   pendingApprovalsCount: number;
   inboxAlertSummary?: InboxAlertSummary;
+  ashistaAttentionCount?: number;
   onOpenInboxChannel?: (channel: 'line' | 'email' | 'forms') => void;
   workspaceSyncStatus: 'loading' | 'saving' | 'saved' | 'error' | 'conflict';
   workspaceSaveError?: string;
@@ -37,6 +38,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   onSwitchWorkspaceMode,
   pendingApprovalsCount,
   inboxAlertSummary,
+  ashistaAttentionCount = 0,
   onOpenInboxChannel,
   workspaceSyncStatus,
   workspaceSaveError,
@@ -66,6 +68,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         onSwitchWorkspaceMode={onSwitchWorkspaceMode}
         pendingApprovalsCount={pendingApprovalsCount}
         inboxAttentionCount={getInboxUnreadBadgeCount(inboxAlertSummary)}
+        ashistaAttentionCount={ashistaAttentionCount}
         isOpenMobile={isOpenMobile}
         onCloseMobile={() => setIsOpenMobile(false)}
         onOpenConfig={onOpenConfig}

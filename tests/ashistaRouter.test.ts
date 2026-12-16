@@ -6,7 +6,9 @@ import http from 'node:http';
 import { createAshistaApiRouter, createAshistaWebhookRouter } from '../server/ashistaRouter';
 import {
   ASHISTA_ARTICLE_RECORD_TYPE,
+  ingestAshistaInboundEmail,
   isAshistaAfterHoursJst,
+  isAshistaInboundAddress,
   processAshistaLineWebhookEvent,
   verifyLineWebhookSignature,
 } from '../server/ashistaService';
@@ -730,5 +732,410 @@ describe('Ashista Ogaki OS Router, Webhook, Inquiries & Strict Isolation', () =>
         assert.equal(lineUpdateJson.settings.greetingMessage, '新しいあいさつメッセージです。');
       },
     );
+  });
+
+  it('persists Ashista rich menu images across reloads, records change history, reuses stored image, and hydrates from LINE API', async () => {
+    const db = createInMemorySupabase({
+      ashista_line_settings: [],
+      mst_ai_acquisition_records: [],
+    });
+
+    const tinyPngBytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    );
+    const tinyPngBase64 = tinyPngBytes.toString('base64');
+
+    let richMenuCounter = 0;
+    const lineApiCalls: string[] = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: any, init?: any) => {
+      const url = typeof input === 'string' ? input : String(input?.url || '');
+      if (url.startsWith('http://127.0.0.1:')) {
+        return originalFetch(input, init);
+      }
+      lineApiCalls.push(`${init?.method || 'GET'} ${url}`);
+      if (url === 'https://api.line.me/v2/bot/richmenu' && init?.method === 'POST') {
+        richMenuCounter += 1;
+        return new Response(JSON.stringify({ richMenuId: `richmenu-ashista-${richMenuCounter}` }), {
+          status: 200,
+        });
+      }
+      if (url.startsWith('https://api-data.line.me/v2/bot/richmenu/') && url.endsWith('/content')) {
+        if (init?.method === 'POST') {
+          return new Response('{}', { status: 200 });
+        }
+        return new Response(tinyPngBytes, {
+          status: 200,
+          headers: { 'content-type': 'image/png' },
+        });
+      }
+      if (url.startsWith('https://api.line.me/v2/bot/richmenu/') && (!init?.method || init?.method === 'GET')) {
+        return new Response(
+          JSON.stringify({
+            richMenuId: 'richmenu-hydrated-from-line',
+            name: 'LINE側既存メニュー',
+            chatBarText: '既存メニュー',
+            areas: [
+              { action: { type: 'uri', label: '利用案内', uri: 'https://ashista.mstcorp.info/services/' } },
+              { action: { type: 'uri', label: '料金表', uri: 'https://ashista.mstcorp.info/pricing/' } },
+              { action: { type: 'message', label: '相談する', text: '相談したいです' } },
+              { action: { type: 'uri', label: 'お問合せ', uri: 'https://ashista.mstcorp.info/contact/' } },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/v2/bot/user/all/richmenu/')) {
+        return new Response('{}', { status: 200 });
+      }
+      if (url === 'https://api.line.me/v2/bot/info') {
+        return new Response(JSON.stringify({ displayName: 'アシスタ大垣', basicId: '@436zbvpf' }), { status: 200 });
+      }
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      const apiRouter = createAshistaApiRouter({
+        supabase: db,
+        requireAuth: (req, _res, next) => {
+          (req as any).user = { id: OWNER_ID };
+          next();
+        },
+        resolveSystemOwnerId: async () => OWNER_ID,
+        env: {
+          ASHISTA_LINE_CHANNEL_SECRET: LINE_SECRET,
+          ASHISTA_LINE_CHANNEL_ACCESS_TOKEN: LINE_TOKEN,
+        },
+      });
+
+      await withTestApp(
+        (app) => {
+          app.use(express.json());
+          app.use(apiRouter);
+        },
+        async (baseUrl) => {
+          const actions4 = [
+            { type: 'uri', label: '依頼一覧を見る', value: 'https://ashista.mstcorp.info/services/' },
+            { type: 'uri', label: '料金・支払方法', value: 'https://ashista.mstcorp.info/pricing/' },
+            { type: 'message', label: '利用相談・予約', value: '利用の相談をしたいです' },
+            { type: 'uri', label: 'お問い合わせ', value: 'https://ashista.mstcorp.info/contact/' },
+          ];
+
+          // 1) Initial deploy with image upload
+          const deploy1 = await fetch(`${baseUrl}/api/ashista/line/rich-menu`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              title: '春キャンペーンメニュー',
+              chatBarText: 'メニューを開く',
+              actions: actions4,
+              imageBase64: tinyPngBase64,
+              imageMimeType: 'image/png',
+              deployToLineApi: true,
+            }),
+          });
+          assert.equal(deploy1.status, 200);
+          const deploy1Json: any = await deploy1.json();
+          assert.equal(deploy1Json.richMenuId, 'richmenu-ashista-1');
+          assert.ok(deploy1Json.settings.richMenuImageUrl?.startsWith('data:image/png;base64,'));
+          assert.ok(deploy1Json.settings.appliedRichMenuImageUrl?.startsWith('data:image/png;base64,'));
+          assert.ok(deploy1Json.settings.richMenuAppliedAt);
+          assert.equal(deploy1Json.settings.richMenuHistory.length, 1);
+
+          // 2) Simulated page reload via GET /api/ashista/line/status still keeps preview & active menu
+          const reloadStatusRes = await fetch(`${baseUrl}/api/ashista/line/status`);
+          assert.equal(reloadStatusRes.status, 200);
+          const reloadJson: any = await reloadStatusRes.json();
+          assert.equal(reloadJson.settings.richMenuId, 'richmenu-ashista-1');
+          assert.ok(reloadJson.settings.richMenuImageUrl?.startsWith('data:image/png;base64,'));
+          assert.equal(reloadJson.settings.appliedRichMenuConfig.title, '春キャンペーンメニュー');
+          assert.equal(reloadJson.settings.richMenuHistory.length, 1);
+          assert.equal(reloadJson.settings.richMenuHistory[0].actionType, 'deploy');
+
+          // 3) Re-deploy label edit WITHOUT re-uploading image -> server reuses stored image and records diff summary
+          const updatedActions = [
+            { type: 'uri', label: '買い物・家事代行', value: 'https://ashista.mstcorp.info/services/' },
+            ...actions4.slice(1),
+          ];
+          const deploy2 = await fetch(`${baseUrl}/api/ashista/line/rich-menu`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              title: '初夏メニュー改訂',
+              chatBarText: 'メニューを開く',
+              actions: updatedActions,
+              deployToLineApi: true,
+            }),
+          });
+          assert.equal(deploy2.status, 200);
+          const deploy2Json: any = await deploy2.json();
+          assert.equal(deploy2Json.richMenuId, 'richmenu-ashista-2');
+          assert.equal(deploy2Json.settings.richMenuHistory.length, 2);
+          assert.ok(deploy2Json.settings.richMenuHistory[0].changeSummary.includes('管理名変更'));
+          assert.ok(deploy2Json.settings.richMenuHistory[0].changeSummary.includes('枠1'));
+
+          // 4) Pre-existing row with rich_menu_id but missing applied image hydrates from LINE API on status fetch
+          db.tables.ashista_line_settings = [
+            {
+              owner_id: OWNER_ID,
+              rich_menu_id: 'richmenu-hydrated-from-line',
+              rich_menu_config: null,
+              rich_menu_image_url: null,
+              applied_rich_menu_image_url: null,
+              applied_rich_menu_config: null,
+              rich_menu_history: [],
+            },
+          ];
+          db.tables.mst_ai_acquisition_records = [];
+          const hydrateRes = await fetch(`${baseUrl}/api/ashista/line/status`);
+          assert.equal(hydrateRes.status, 200);
+          const hydrateJson: any = await hydrateRes.json();
+          assert.ok(hydrateJson.settings.appliedRichMenuImageUrl?.startsWith('data:image/png;base64,'));
+          assert.equal(hydrateJson.settings.appliedRichMenuConfig.title, 'LINE側既存メニュー');
+          assert.ok(lineApiCalls.some((c) => c.includes('/richmenu-hydrated-from-line/content')));
+        },
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('isolates ashista@mstcorp.info inbox from MST CRM, handles CID/attachments securely, and enforces draft->approval->send', async () => {
+    const db = createInMemorySupabase({
+      ashista_email_messages: [],
+      ashista_email_outbox: [],
+      ashista_email_blocklist: [],
+      ashista_inquiries: [],
+      email_inbox_messages: [],
+      communication_outbox: [],
+      contacts: [],
+      leads: [],
+      deals: [],
+    });
+
+    assert.equal(isAshistaInboundAddress('ashista@mstcorp.info'), true);
+    assert.equal(isAshistaInboundAddress('アシスタ <ASHISTA@mstcorp.info>'), true);
+    assert.equal(isAshistaInboundAddress('info@mstcorp.info'), false);
+
+    const pngBytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    );
+    const sentEmails: any[] = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: any, init?: any) => {
+      const url = typeof input === 'string' ? input : String(input?.url || '');
+      if (url.startsWith('http://127.0.0.1:')) {
+        return originalFetch(input, init);
+      }
+      if (url === 'https://api.resend.com/emails' && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body || '{}'));
+        sentEmails.push(body);
+        return new Response(JSON.stringify({ id: `resend-ashista-${sentEmails.length}` }), { status: 200 });
+      }
+      if (url === 'https://mock-cdn.example/banner.png') {
+        return new Response(pngBytes, { status: 200, headers: { 'content-type': 'image/png' } });
+      }
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      const apiRouter = createAshistaApiRouter({
+        supabase: db,
+        requireAuth: (req, _res, next) => {
+          (req as any).user = { id: OWNER_ID, email: 'approver@mstcorp.info' };
+          next();
+        },
+        resolveSystemOwnerId: async () => OWNER_ID,
+        env: {
+          RESEND_API_KEY: 're_ashista_test_123',
+        },
+      });
+
+      await withTestApp(
+        (app) => {
+          app.use(express.json());
+          app.use(apiRouter);
+        },
+        async (baseUrl) => {
+          // 1) Self-notification loop email (X-Ashista-System-Alert: 1) must be skipped
+          const selfAlertRes = await ingestAshistaInboundEmail({
+            db,
+            ownerId: OWNER_ID,
+            providerEmailId: 'prov-self-alert-1',
+            fromEmail: 'ashista@mstcorp.info',
+            toEmails: ['ashista@mstcorp.info'],
+            subject: '【アシスタ大垣通知】新着お問い合わせ',
+            textBody: 'internal alert',
+            htmlBody: '',
+            headers: { 'X-Ashista-System-Alert': '1' },
+          });
+          assert.equal(selfAlertRes.skippedReason, 'system_alert');
+
+          // 2) Add blocklist rule & verify blocked sender is rejected
+          const blkRes = await fetch(`${baseUrl}/api/ashista/inbox/blocklist`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pattern: 'spam@bad.example', matchType: 'exact', reason: '迷惑メール' }),
+          });
+          assert.equal(blkRes.status, 201);
+
+          const blockedRes = await ingestAshistaInboundEmail({
+            db,
+            ownerId: OWNER_ID,
+            providerEmailId: 'prov-blocked-1',
+            fromEmail: 'spam@bad.example',
+            toEmails: ['ashista@mstcorp.info'],
+            subject: '広告のお知らせ',
+            textBody: 'spam',
+            htmlBody: '',
+          });
+          assert.equal(blockedRes.skippedReason, 'blocked');
+
+          // 3) Valid customer email directly to ashista@mstcorp.info with CID image + attachment
+          const validIngest = await ingestAshistaInboundEmail({
+            db,
+            ownerId: OWNER_ID,
+            providerEmailId: 'prov-care-1',
+            fromEmail: 'care-ogaki@example.jp',
+            toEmails: ['ashista@mstcorp.info'],
+            subject: '大垣市の通院付き添い依頼について',
+            textBody: 'ケアマネジャーの佐藤です。来週から定期利用をご相談したいです。',
+            htmlBody: '<p>ケアマネジャーの佐藤です。</p><img src="cid:banner-1" />',
+            inlineAttachments: [
+              {
+                id: 'att-banner-1',
+                filename: '../../evil<banner>.png',
+                content_type: 'image/png',
+                content_id: 'banner-1',
+                download_url: 'https://mock-cdn.example/banner.png',
+              },
+            ],
+          });
+          assert.equal(validIngest.saved, true);
+          assert.equal(validIngest.message?.category, 'care_manager');
+
+          // 4) List emails & fetch detail (resolves cid: & marks read)
+          const listRes = await fetch(`${baseUrl}/api/ashista/inbox/emails`);
+          assert.equal(listRes.status, 200);
+          const listJson: any = await listRes.json();
+          assert.equal(listJson.connectedAddress, 'ashista@mstcorp.info');
+          assert.equal(listJson.messages.length, 1);
+          assert.equal(listJson.messages[0].isRead, false);
+
+          const emailId = listJson.messages[0].id;
+          const detailRes = await fetch(`${baseUrl}/api/ashista/inbox/emails/${emailId}`);
+          assert.equal(detailRes.status, 200);
+          const detailJson: any = await detailRes.json();
+          assert.equal(detailJson.message.isRead, true);
+          assert.ok(
+            detailJson.message.resolvedHtmlBody.includes(`/api/ashista/inbox/emails/${emailId}/attachments/att-banner-1?inline=1`),
+          );
+
+          // 5) Attachment security headers
+          const attRes = await fetch(
+            `${baseUrl}/api/ashista/inbox/emails/${emailId}/attachments/att-banner-1`,
+          );
+          assert.equal(attRes.status, 200);
+          assert.equal(attRes.headers.get('content-security-policy'), "default-src 'none'");
+          assert.equal(attRes.headers.get('x-content-type-options'), 'nosniff');
+
+          // 6) Triage update (category, status, memo)
+          const patchRes = await fetch(`${baseUrl}/api/ashista/inbox/emails/${emailId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              category: 'care_manager',
+              status: 'in_progress',
+              memo: '明日午前中に折り返し電話予定',
+            }),
+          });
+          assert.equal(patchRes.status, 200);
+          const patchJson: any = await patchRes.json();
+          assert.equal(patchJson.message.memo, '明日午前中に折り返し電話予定');
+
+          // 7) Outbox: Draft -> Cannot send unapproved -> Submit -> Approve -> Send
+          const draftRes = await fetch(`${baseUrl}/api/ashista/inbox/outbox`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              targetType: 'email',
+              sourceEmailId: emailId,
+              recipientName: '佐藤',
+              toEmail: 'care-ogaki@example.jp',
+              subject: 'Re: 大垣市の通院付き添い依頼について',
+              bodyText: '佐藤様\nご連絡ありがとうございます。来週火曜日10時からお伺い可能です。',
+              status: 'draft',
+            }),
+          });
+          assert.equal(draftRes.status, 201);
+          const draftJson: any = await draftRes.json();
+          const outboxId = draftJson.item.id;
+          assert.equal(draftJson.item.status, 'draft');
+
+          // Must reject sending unapproved draft when approveAndSend is false
+          const unapprovedSendRes = await fetch(`${baseUrl}/api/ashista/inbox/outbox/${outboxId}/send`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ approveAndSend: false }),
+          });
+          assert.equal(unapprovedSendRes.status, 400);
+
+          // Submit for approval
+          const submitRes = await fetch(`${baseUrl}/api/ashista/inbox/outbox/${outboxId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'submit_for_approval' }),
+          });
+          assert.equal(submitRes.status, 200);
+          const submitJson: any = await submitRes.json();
+          assert.equal(submitJson.item.status, 'awaiting_approval');
+
+          // Approve
+          const approveRes = await fetch(`${baseUrl}/api/ashista/inbox/outbox/${outboxId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'approve', approvalNote: '内容確認OK' }),
+          });
+          assert.equal(approveRes.status, 200);
+          const approveJson: any = await approveRes.json();
+          assert.equal(approveJson.item.status, 'approved');
+          assert.equal(approveJson.item.approvedBy, 'approver@mstcorp.info');
+
+          // Execute send now that it is approved
+          const sendRes = await fetch(`${baseUrl}/api/ashista/inbox/outbox/${outboxId}/send`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ approveAndSend: false, markSourceStatus: 'done' }),
+          });
+          assert.equal(sendRes.status, 200);
+          const sendJson: any = await sendRes.json();
+          assert.equal(sendJson.item.status, 'sent');
+          assert.equal(sentEmails.length, 1);
+          assert.equal(sentEmails[0].from, 'アシスタ大垣 <ashista@mstcorp.info>');
+          assert.equal(sentEmails[0].reply_to, 'ashista@mstcorp.info');
+          assert.deepEqual(sentEmails[0].to, ['care-ogaki@example.jp']);
+
+          // Summary reflects clean isolated counts
+          const sumRes = await fetch(`${baseUrl}/api/ashista/inbox/summary`);
+          assert.equal(sumRes.status, 200);
+          const sumJson: any = await sumRes.json();
+          assert.equal(sumJson.connectedAddress, 'ashista@mstcorp.info');
+          assert.equal(sumJson.totalEmailCount, 1);
+          assert.equal(sumJson.unreadEmailCount, 0);
+          assert.equal(sumJson.pendingApprovalCount, 0);
+
+          // Strict MST isolation check: zero writes to any MST core CRM/Inbox tables
+          assert.equal(db.tables.email_inbox_messages.length, 0);
+          assert.equal(db.tables.communication_outbox.length, 0);
+          assert.equal(db.tables.contacts.length, 0);
+          assert.equal(db.tables.leads.length, 0);
+          assert.equal(db.tables.deals.length, 0);
+        },
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });

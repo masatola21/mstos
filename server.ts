@@ -15,6 +15,11 @@ import { parseIcalendar } from './server/icalParser.js';
 import { createMuseApiRouter } from './server/museApiRouter.js';
 import { createAshistaApiRouter, createAshistaWebhookRouter } from './server/ashistaRouter.js';
 import {
+  ASHISTA_SENDER_EMAIL,
+  ingestAshistaInboundEmail,
+  isAshistaInboundAddress,
+} from './server/ashistaService.js';
+import {
   EMAIL_ATTACHMENTS_BUCKET,
   downloadResendAttachmentBytes,
   fetchResendReceivingAttachments,
@@ -4715,6 +4720,64 @@ app.post('/api/email/webhook', express.raw({ type: 'application/json', limit: '2
   ].filter((v): v is string => typeof v === 'string' && Boolean(v.trim())).map((v: string) => v.trim().toLowerCase());
   const recipients = Array.from(new Set(rawToList));
   if (!emailId || recipients.length === 0) return res.status(400).json({ error: '受信メールの識別情報がありません。' });
+
+  const ashistaInboundAddr = String(process.env.ASHISTA_INBOUND_EMAIL || ASHISTA_SENDER_EMAIL).trim().toLowerCase();
+  const ashistaRecipients = recipients.filter((r: string) => isAshistaInboundAddress(r, ashistaInboundAddr));
+  const mstRecipients = recipients.filter((r: string) => !isAshistaInboundAddress(r, ashistaInboundAddr));
+
+  const apiKey = process.env.RESEND_API_KEY || '';
+  let prefetchedMessage: any = null;
+  const fetchResendInboundMessage = async (): Promise<any> => {
+    if (prefetchedMessage) return prefetchedMessage;
+    if (!apiKey) {
+      throw Object.assign(new Error('RESEND_API_KEY が設定されていません。'), { statusCode: 503 });
+    }
+    const emailResponse = await fetch('https://api.resend.com/emails/receiving/' + encodeURIComponent(emailId), {
+      headers: { Authorization: 'Bearer ' + apiKey },
+    });
+    const emailResult = await emailResponse.json().catch(() => ({})) as any;
+    if (!emailResponse.ok) {
+      throw Object.assign(new Error(emailResult.message || '受信本文を取得できません。'), { statusCode: 502 });
+    }
+    prefetchedMessage = emailResult.data && typeof emailResult.data === 'object' ? emailResult.data : emailResult;
+    return prefetchedMessage;
+  };
+
+  if (ashistaRecipients.length > 0) {
+    try {
+      const ashistaMsg = await fetchResendInboundMessage();
+      const ashistaOwnerId = await resolveSystemOwnerId();
+      if (ashistaOwnerId) {
+        await ingestAshistaInboundEmail({
+          db: lineSupabase,
+          ownerId: ashistaOwnerId,
+          providerEmailId: emailId,
+          fromEmail: String(ashistaMsg.from || event.data?.from || ''),
+          toEmails: recipients,
+          subject: String(ashistaMsg.subject || event.data?.subject || ''),
+          textBody: String(ashistaMsg.text || ''),
+          htmlBody: String(ashistaMsg.html || ''),
+          receivedAt: ashistaMsg.created_at || event.data?.created_at || new Date().toISOString(),
+          headers: ashistaMsg.headers || event.data?.headers,
+          inlineAttachments: ashistaMsg.attachments || event.data?.attachments,
+          resendApiKey: apiKey,
+        });
+      }
+    } catch (ashistaErr: any) {
+      const status = Number(ashistaErr?.statusCode || 0);
+      if (status === 502 || status === 503) {
+        return res.status(status).json({ error: ashistaErr.message });
+      }
+      console.error('[ResendWebhook] Ashista inbound routing error:', ashistaErr?.message || ashistaErr);
+      if (mstRecipients.length === 0) {
+        return res.status(500).json({ error: 'アシスタ受信箱へのメール保存に失敗しました。' });
+      }
+    }
+    if (mstRecipients.length === 0) {
+      return res.sendStatus(200);
+    }
+  }
+
   let integrations: any[] | null = null;
   const fullIntegRes = await lineSupabase
     .from('email_channel_integrations')
@@ -4745,7 +4808,7 @@ app.post('/api/email/webhook', express.raw({ type: 'application/json', limit: '2
 
   let matched = (integrations || []).filter((entry: any) => {
     const entryAddr = String(entry.inbound_address || '').toLowerCase();
-    return recipients.some((r: string) => r === entryAddr || r.endsWith('.resend.app') || r.includes('mstcorp.info') || entryAddr.includes('mstcorp.info'));
+    return mstRecipients.some((r: string) => r === entryAddr || r.endsWith('.resend.app') || r.includes('mstcorp.info') || entryAddr.includes('mstcorp.info'));
   });
   if (!matched.length) {
     if (integrations && integrations.length > 0) {
@@ -4769,7 +4832,7 @@ app.post('/api/email/webhook', express.raw({ type: 'application/json', limit: '2
       if (fallbackOwnerId) {
         matched = [{
           owner_id: fallbackOwnerId,
-          inbound_address: recipients[0] || 'default',
+          inbound_address: mstRecipients[0] || 'default',
           backup_forward_address: null,
           backup_forward_enabled: false,
         }];
@@ -4778,16 +4841,16 @@ app.post('/api/email/webhook', express.raw({ type: 'application/json', limit: '2
   }
 
   if (!matched.length) {
-    console.warn('[ResendWebhook] No owner available to receive inbound email. Recipients:', recipients);
+    console.warn('[ResendWebhook] No owner available to receive inbound email. Recipients:', mstRecipients);
     return res.sendStatus(202);
   }
 
-  const apiKey = process.env.RESEND_API_KEY || '';
-  if (!apiKey) return res.status(503).json({ error: 'RESEND_API_KEY が設定されていません。' });
-  const emailResponse = await fetch('https://api.resend.com/emails/receiving/' + encodeURIComponent(emailId), { headers: { Authorization: 'Bearer ' + apiKey } });
-  const emailResult = await emailResponse.json().catch(() => ({})) as any;
-  if (!emailResponse.ok) return res.status(502).json({ error: emailResult.message || '受信本文を取得できません。' });
-  const message = emailResult.data && typeof emailResult.data === 'object' ? emailResult.data : emailResult;
+  let message: any;
+  try {
+    message = await fetchResendInboundMessage();
+  } catch (fetchErr: any) {
+    return res.status(Number(fetchErr?.statusCode || 502)).json({ error: fetchErr?.message || '受信本文を取得できません。' });
+  }
 
   for (const integration of matched) {
     // 迷惑メール・拒否リスト判定（合致した場合は受信箱保存・バックアップ転送を自動ブロック）
@@ -5098,6 +5161,7 @@ app.use(
     supabase: lineSupabase,
     requireAuth,
     resolveSystemOwnerId,
+    resolveWorkspaceOwnerIds,
     isSafePublicHttpsUrl,
   }),
 );

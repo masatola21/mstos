@@ -49,6 +49,7 @@ const ContactsLineHub = React.lazy(() => import('./components/ContactsLineHub').
 const IntegratedCalendarWorkspace = React.lazy(() => tabLoaders.IntegratedCalendarWorkspace().then((m) => ({ default: m.IntegratedCalendarWorkspace })));
 const UnifiedInboxView = React.lazy(() => tabLoaders.UnifiedInboxView().then((m) => ({ default: m.UnifiedInboxView })));
 const MuseIntegrationView = React.lazy(() => tabLoaders.MuseIntegrationView().then((m) => ({ default: m.MuseIntegrationView })));
+const AshistaInboxView = React.lazy(() => tabLoaders.AshistaInboxView().then((m) => ({ default: m.AshistaInboxView })));
 const AshistaBlogManagerView = React.lazy(() => tabLoaders.AshistaBlogManagerView().then((m) => ({ default: m.AshistaBlogManagerView })));
 const AshistaLineManagerView = React.lazy(() => tabLoaders.AshistaLineManagerView().then((m) => ({ default: m.AshistaLineManagerView })));
 const AshistaInquiriesView = React.lazy(() => tabLoaders.AshistaInquiriesView().then((m) => ({ default: m.AshistaInquiriesView })));
@@ -323,6 +324,7 @@ function AppContent() {
       case 'ai_knowledge': return '社内ナレッジ保管庫';
       case 'automations': return 'AI自動化ルール';
       case 'muse_integration': return 'Muse連携API・承認';
+      case 'ashista_inbox': return 'アシスタ受信箱 (ashista@mstcorp.info)';
       case 'ashista_blog': return 'アシスタブログ管理';
       case 'ashista_line': return 'アシスタ公式LINE';
       case 'ashista_inquiries': return 'アシスタ問い合わせ・応募一覧';
@@ -348,6 +350,7 @@ function AppContent() {
     totalUnreadCount: 0,
     totalAttentionCount: 0,
   });
+  const [ashistaAttentionCount, setAshistaAttentionCount] = useState<number>(0);
   const inboxBaselineReadyRef = useRef(false);
   const lastSeenLineEventIdRef = useRef<string>('');
   const lastSeenEmailUnreadRef = useRef<number>(0);
@@ -514,10 +517,28 @@ function AppContent() {
     }
   };
 
+  const refreshAshistaInboxSummary = async () => {
+    if (!user) return;
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/ashista/inbox/summary', { headers });
+      if (!res.ok) return;
+      const data = await res.json();
+      const count =
+        Number(data.unreadEmailCount || 0) +
+        Number(data.newInquiryCount || 0) +
+        Number(data.pendingApprovalCount || 0);
+      setAshistaAttentionCount((prev) => (prev === count ? prev : count));
+    } catch {
+      // non-blocking
+    }
+  };
+
   useEffect(() => {
     if (!user || !workspaceReady) return;
     inboxBaselineReadyRef.current = false;
     void refreshInboxSummary();
+    void refreshAshistaInboxSummary();
     const onUpdated = () => {
       void refreshInboxSummary();
     };
@@ -528,6 +549,7 @@ function AppContent() {
   }, [user?.id, workspaceReady]);
 
   useVisiblePolling(refreshInboxSummary, 45_000, Boolean(user && workspaceReady));
+  useVisiblePolling(refreshAshistaInboxSummary, 45_000, Boolean(user && workspaceReady));
 
   const workspaceSyncEnabledRef = useRef(false);
 
@@ -3125,6 +3147,7 @@ function AppContent() {
       onSwitchWorkspaceMode={handleSwitchWorkspaceMode}
       pendingApprovalsCount={approvals.filter((a) => a.status === 'pending').length}
       inboxAlertSummary={inboxAlertSummary}
+      ashistaAttentionCount={ashistaAttentionCount}
       onOpenInboxChannel={(channel) => handleNavigateWorkspaceTab('inbox_hub', { inboxChannel: channel })}
       workspaceSyncStatus={workspaceSyncStatus}
       workspaceSaveError={workspaceSaveError}
@@ -3831,9 +3854,17 @@ function AppContent() {
           />
         )}
 
+        {currentTab === 'ashista_inbox' && (
+          <AshistaInboxView onSummaryUpdated={() => void refreshAshistaInboxSummary()} />
+        )}
         {currentTab === 'ashista_blog' && <AshistaBlogManagerView />}
         {currentTab === 'ashista_line' && <AshistaLineManagerView />}
-        {currentTab === 'ashista_inquiries' && <AshistaInquiriesView />}
+        {currentTab === 'ashista_inquiries' && (
+          <AshistaInquiriesView
+            onOpenAshistaInbox={() => handleNavigateWorkspaceTab('ashista_inbox')}
+            onSummaryUpdated={() => void refreshAshistaInboxSummary()}
+          />
+        )}
 
 
       {/* Global Modals */}
