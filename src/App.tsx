@@ -52,7 +52,6 @@ const MuseIntegrationView = React.lazy(() => tabLoaders.MuseIntegrationView().th
 const AshistaInboxView = React.lazy(() => tabLoaders.AshistaInboxView().then((m) => ({ default: m.AshistaInboxView })));
 const AshistaBlogManagerView = React.lazy(() => tabLoaders.AshistaBlogManagerView().then((m) => ({ default: m.AshistaBlogManagerView })));
 const AshistaLineManagerView = React.lazy(() => tabLoaders.AshistaLineManagerView().then((m) => ({ default: m.AshistaLineManagerView })));
-const AshistaInquiriesView = React.lazy(() => tabLoaders.AshistaInquiriesView().then((m) => ({ default: m.AshistaInquiriesView })));
 const QuickPresidentDrawer = React.lazy(() => import('./components/matrix/QuickPresidentDrawer').then((m) => ({ default: m.QuickPresidentDrawer })));
 const GlobalSearchModal = React.lazy(() => import('./components/common/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal })));
 import { SendDrawerProvider, useSendDrawer } from './context/SendDrawerContext';
@@ -324,10 +323,11 @@ function AppContent() {
       case 'ai_knowledge': return '社内ナレッジ保管庫';
       case 'automations': return 'AI自動化ルール';
       case 'muse_integration': return 'Muse連携API・承認';
-      case 'ashista_inbox': return 'アシスタ受信箱 (ashista@mstcorp.info)';
+      case 'ashista_inbox':
+      case 'ashista_inquiries':
+        return 'アシスタ受信箱（メール・問い合わせ統合）';
       case 'ashista_blog': return 'アシスタブログ管理';
       case 'ashista_line': return 'アシスタ公式LINE';
-      case 'ashista_inquiries': return 'アシスタ問い合わせ・応募一覧';
       case 'communication_send':
       case 'deal_invitations':
       case 'customer_meeting_invitations':
@@ -3854,17 +3854,11 @@ function AppContent() {
           />
         )}
 
-        {currentTab === 'ashista_inbox' && (
+        {(currentTab === 'ashista_inbox' || currentTab === 'ashista_inquiries') && (
           <AshistaInboxView onSummaryUpdated={() => void refreshAshistaInboxSummary()} />
         )}
         {currentTab === 'ashista_blog' && <AshistaBlogManagerView />}
         {currentTab === 'ashista_line' && <AshistaLineManagerView />}
-        {currentTab === 'ashista_inquiries' && (
-          <AshistaInquiriesView
-            onOpenAshistaInbox={() => handleNavigateWorkspaceTab('ashista_inbox')}
-            onSummaryUpdated={() => void refreshAshistaInboxSummary()}
-          />
-        )}
 
 
       {/* Global Modals */}

@@ -9,9 +9,11 @@ import {
   ingestAshistaInboundEmail,
   isAshistaAfterHoursJst,
   isAshistaInboundAddress,
+  isAshistaInboundPayload,
   processAshistaLineWebhookEvent,
   verifyLineWebhookSignature,
 } from '../server/ashistaService';
+import { prepareAshistaEmailPayload } from '../src/utils/ashistaEmailSignature';
 import { createMuseApiRouter } from '../server/museApiRouter';
 
 function createInMemorySupabase(initial: Record<string, any[]>) {
@@ -1132,6 +1134,181 @@ describe('Ashista Ogaki OS Router, Webhook, Inquiries & Strict Isolation', () =>
           assert.equal(db.tables.contacts.length, 0);
           assert.equal(db.tables.leads.length, 0);
           assert.equal(db.tables.deals.length, 0);
+
+          // Unified Ashista signature must be present in BOTH text and html sent payloads without duplication
+          assert.ok(sentEmails[0].text.includes('アシスタ大垣｜高齢者生活支援サービス（有限会社MST）'));
+          assert.ok(sentEmails[0].text.includes('〒503-0981 岐阜県大垣市桧町127番地'));
+          assert.ok(sentEmails[0].text.includes('TEL: 090-6807-3419（平日 9:00〜18:00）'));
+          assert.ok(sentEmails[0].text.includes('HP: https://ashista.mstcorp.info'));
+          assert.ok(sentEmails[0].text.includes('Mail: ashista@mstcorp.info'));
+          assert.ok(sentEmails[0].html.includes('アシスタ大垣｜高齢者生活支援サービス（有限会社MST）'));
+          assert.ok(sentEmails[0].html.includes('岐阜県大垣市桧町127番地'));
+        },
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('auto-attaches unified Ashista signature cleanly without double-appending, detects forwarded inbound headers, exposes unconnected diagnostics, and syncs only Ashista emails from Resend', async () => {
+    const preSignedDraft = prepareAshistaEmailPayload(
+      'お世話になります。\n\n--------------------------------------------------\nアシスタ大垣｜高齢者生活支援サービス（有限会社MST）\n〒503-0981 岐阜県大垣市桧町127番地\nTEL: 090-6807-3419（平日 9:00〜18:00）\nHP: https://ashista.mstcorp.info\nMail: ashista@mstcorp.info\n--------------------------------------------------',
+    );
+    assert.equal(preSignedDraft.bodyWithoutSignature, 'お世話になります。');
+    assert.equal(preSignedDraft.text.match(/岐阜県大垣市桧町127番地/g)?.length, 1);
+    assert.equal(preSignedDraft.html.match(/岐阜県大垣市桧町127番地/g)?.length, 1);
+
+    assert.equal(
+      isAshistaInboundPayload({
+        recipients: ['random-forward@example.com'],
+        headers: { 'X-Forwarded-To': 'ashista@mstcorp.info' },
+      }),
+      true,
+    );
+    assert.equal(
+      isAshistaInboundPayload({
+        recipients: ['ashista+inbound@abc123.resend.app'],
+      }),
+      true,
+    );
+    assert.equal(
+      isAshistaInboundPayload({
+        recipients: ['contact@mstcorp.info'],
+        headers: { 'X-Forwarded-To': 'info@mstcorp.info' },
+      }),
+      false,
+    );
+
+    const db = createInMemorySupabase({
+      ashista_email_messages: [],
+      ashista_email_blocklist: [],
+      email_inbox_messages: [],
+      contacts: [],
+    });
+
+    // 1) Without RESEND_API_KEY, diagnostics must report 'unconnected'
+    const unconfiguredRouter = createAshistaApiRouter({
+      supabase: db,
+      requireAuth: (req, _res, next) => {
+        (req as any).user = { id: OWNER_ID };
+        next();
+      },
+      resolveSystemOwnerId: async () => OWNER_ID,
+      env: {},
+    });
+
+    await withTestApp(
+      (app) => {
+        app.use(express.json());
+        app.use(unconfiguredRouter);
+      },
+      async (baseUrl) => {
+        const diagRes = await fetch(`${baseUrl}/api/ashista/inbox/diagnostics?skipDns=1`);
+        assert.equal(diagRes.status, 200);
+        const diagJson: any = await diagRes.json();
+        assert.equal(diagJson.diagnostics.connectionStatus, 'unconnected');
+        assert.equal(diagJson.diagnostics.resendApiKeyConfigured, false);
+        assert.ok(
+          diagJson.diagnostics.envRequirements.some((e: any) => e.key === 'RESEND_API_KEY' && e.required && !e.configured),
+        );
+      },
+    );
+
+    // 2) With RESEND_API_KEY, sync-resend imports ONLY ashista@mstcorp.info / forwarded emails
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: any, init?: any) => {
+      const url = typeof input === 'string' ? input : String(input?.url || '');
+      if (url.startsWith('http://127.0.0.1:')) {
+        return originalFetch(input, init);
+      }
+      if (url.startsWith('https://api.resend.com/emails/receiving?limit=')) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: 'recv-ashista-direct-1',
+                from: 'family@example.jp',
+                to: ['ashista@mstcorp.info'],
+                subject: '大垣市の買い物支援の相談',
+                created_at: '2026-12-16T08:00:00Z',
+              },
+              {
+                id: 'recv-mst-core-ignored',
+                from: 'sales-prospect@example.jp',
+                to: ['contact@mstcorp.info'],
+                subject: 'MST営業案件のお問い合わせ',
+                created_at: '2026-12-16T08:01:00Z',
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url === 'https://api.resend.com/emails/receiving/recv-ashista-direct-1') {
+        return new Response(
+          JSON.stringify({
+            id: 'recv-ashista-direct-1',
+            from: 'family@example.jp',
+            to: ['ashista@mstcorp.info'],
+            subject: '大垣市の買い物支援の相談',
+            text: '直接メールのテスト送信です。',
+            html: '<p>直接メールのテスト送信です。</p>',
+            created_at: '2026-12-16T08:00:00Z',
+          }),
+          { status: 200 },
+        );
+      }
+      if (url === 'https://api.resend.com/emails/receiving/recv-mst-core-ignored') {
+        return new Response(
+          JSON.stringify({
+            id: 'recv-mst-core-ignored',
+            from: 'sales-prospect@example.jp',
+            to: ['contact@mstcorp.info'],
+            subject: 'MST営業案件のお問い合わせ',
+            text: 'MST宛てメール',
+            created_at: '2026-12-16T08:01:00Z',
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      const configuredRouter = createAshistaApiRouter({
+        supabase: db,
+        requireAuth: (req, _res, next) => {
+          (req as any).user = { id: OWNER_ID };
+          next();
+        },
+        resolveSystemOwnerId: async () => OWNER_ID,
+        env: {
+          RESEND_API_KEY: 're_test_sync_123',
+        },
+      });
+
+      await withTestApp(
+        (app) => {
+          app.use(express.json());
+          app.use(configuredRouter);
+        },
+        async (baseUrl) => {
+          const syncRes = await fetch(`${baseUrl}/api/ashista/inbox/sync-resend`, {
+            method: 'POST',
+          });
+          assert.equal(syncRes.status, 200);
+          const syncJson: any = await syncRes.json();
+          assert.equal(syncJson.fetchedCount, 2);
+          assert.equal(syncJson.importedCount, 1);
+          assert.equal(syncJson.skippedOtherCount, 1);
+          assert.equal(syncJson.messages[0].providerEmailId, 'recv-ashista-direct-1');
+          assert.equal(db.tables.email_inbox_messages.length, 0);
+
+          // After importing a real external email, diagnostics marks connection as 'connected'
+          const diagAfterRes = await fetch(`${baseUrl}/api/ashista/inbox/diagnostics?skipDns=1`);
+          const diagAfterJson: any = await diagAfterRes.json();
+          assert.equal(diagAfterJson.diagnostics.connectionStatus, 'connected');
+          assert.equal(diagAfterJson.diagnostics.hasExternalInboundEmail, true);
         },
       );
     } finally {

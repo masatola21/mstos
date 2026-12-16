@@ -21,7 +21,6 @@ export const tabLoaders = {
   AshistaInboxView: () => import('../components/ashista/AshistaInboxView'),
   AshistaBlogManagerView: () => import('../components/ashista/AshistaBlogManagerView'),
   AshistaLineManagerView: () => import('../components/ashista/AshistaLineManagerView'),
-  AshistaInquiriesView: () => import('../components/ashista/AshistaInquiriesView'),
 };
 
 const TAB_TO_LOADER: Record<string, () => Promise<unknown>> = {
@@ -56,7 +55,7 @@ const TAB_TO_LOADER: Record<string, () => Promise<unknown>> = {
   ashista_inbox: tabLoaders.AshistaInboxView,
   ashista_blog: tabLoaders.AshistaBlogManagerView,
   ashista_line: tabLoaders.AshistaLineManagerView,
-  ashista_inquiries: tabLoaders.AshistaInquiriesView,
+  ashista_inquiries: tabLoaders.AshistaInboxView,
 };
 
 const preloadedTabs = new Set<string>();

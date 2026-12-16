@@ -26,6 +26,7 @@ const LEGACY_TAB_ALIASES: Record<string, UnifiedNavTab> = {
   calendar: 'unified_calendar',
   tasks: 'ai_tasks',
   knowledge: 'ai_knowledge',
+  ashista_inquiries: 'ashista_inbox',
 };
 
 const VALID_TABS = new Set<string>([
@@ -59,7 +60,6 @@ const VALID_TABS = new Set<string>([
   'ashista_inbox',
   'ashista_blog',
   'ashista_line',
-  'ashista_inquiries',
 ]);
 
 export type WorkspaceMode = 'mst' | 'ashista';
@@ -69,8 +69,7 @@ export function isAshistaWorkspaceTab(tab?: string | null): boolean {
   return (
     tab === 'ashista_inbox' ||
     tab === 'ashista_blog' ||
-    tab === 'ashista_line' ||
-    tab === 'ashista_inquiries'
+    tab === 'ashista_line'
   );
 }
 

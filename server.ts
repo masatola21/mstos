@@ -18,6 +18,7 @@ import {
   ASHISTA_SENDER_EMAIL,
   ingestAshistaInboundEmail,
   isAshistaInboundAddress,
+  isAshistaInboundPayload,
 } from './server/ashistaService.js';
 import {
   EMAIL_ATTACHMENTS_BUCKET,
@@ -4722,8 +4723,9 @@ app.post('/api/email/webhook', express.raw({ type: 'application/json', limit: '2
   if (!emailId || recipients.length === 0) return res.status(400).json({ error: '受信メールの識別情報がありません。' });
 
   const ashistaInboundAddr = String(process.env.ASHISTA_INBOUND_EMAIL || ASHISTA_SENDER_EMAIL).trim().toLowerCase();
-  const ashistaRecipients = recipients.filter((r: string) => isAshistaInboundAddress(r, ashistaInboundAddr));
-  const mstRecipients = recipients.filter((r: string) => !isAshistaInboundAddress(r, ashistaInboundAddr));
+  const isEventAshista = (addr: string) => isAshistaInboundAddress(addr, ashistaInboundAddr);
+  let ashistaRecipients = recipients.filter(isEventAshista);
+  let mstRecipients = recipients.filter((r: string) => !isEventAshista(r));
 
   const apiKey = process.env.RESEND_API_KEY || '';
   let prefetchedMessage: any = null;
@@ -4742,6 +4744,27 @@ app.post('/api/email/webhook', express.raw({ type: 'application/json', limit: '2
     prefetchedMessage = emailResult.data && typeof emailResult.data === 'object' ? emailResult.data : emailResult;
     return prefetchedMessage;
   };
+
+  if (ashistaRecipients.length === 0 && isAshistaInboundPayload({ recipients, headers: event.data?.headers, configuredAddress: ashistaInboundAddr })) {
+    ashistaRecipients = [ASHISTA_SENDER_EMAIL];
+    mstRecipients = [];
+  }
+
+  if (ashistaRecipients.length === 0 && apiKey) {
+    try {
+      const inspectMsg = await fetchResendInboundMessage();
+      const extraTo = [
+        ...recipients,
+        ...(Array.isArray(inspectMsg?.to) ? inspectMsg.to : [inspectMsg?.to]),
+      ].filter((v): v is string => typeof v === 'string' && Boolean(v.trim()));
+      if (isAshistaInboundPayload({ recipients: extraTo, headers: inspectMsg?.headers, configuredAddress: ashistaInboundAddr })) {
+        ashistaRecipients = [ASHISTA_SENDER_EMAIL];
+        mstRecipients = extraTo.filter((r: string) => !isEventAshista(r) && r !== ASHISTA_SENDER_EMAIL);
+      }
+    } catch {
+      // let main path surface 502/503 if needed
+    }
+  }
 
   if (ashistaRecipients.length > 0) {
     try {

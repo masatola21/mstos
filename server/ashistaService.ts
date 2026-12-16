@@ -1,7 +1,9 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { promises as dnsPromises } from 'node:dns';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { buildReadableArticleSlug } from '../src/utils/articleSlug.js';
 import { splitKeywordList } from '../src/utils/articleSeoPolicy.js';
+import { prepareAshistaEmailPayload } from '../src/utils/ashistaEmailSignature.js';
 import {
   getRichMenuLayoutAreas,
   RICH_MENU_HEIGHT,
@@ -1925,11 +1927,16 @@ async function sendAshistaResendEmail(params: {
   subject: string;
   text: string;
   headers?: Record<string, string>;
-}): Promise<{ ok: boolean; id?: string; error?: string }> {
+  skipSignature?: boolean;
+}): Promise<{ ok: boolean; id?: string; error?: string; sentText?: string }> {
   const cleanKey = String(params.resendApiKey || '').trim();
   if (!cleanKey) {
     return { ok: false, error: 'RESEND_API_KEY未設定' };
   }
+  const prepared = prepareAshistaEmailPayload(params.text, {
+    senderEmail: ASHISTA_SENDER_EMAIL,
+    skipSignature: params.skipSignature,
+  });
   const resp = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: {
@@ -1941,8 +1948,8 @@ async function sendAshistaResendEmail(params: {
       to: params.to,
       reply_to: ASHISTA_SENDER_EMAIL,
       subject: params.subject,
-      text: params.text,
-      html: formatPlainTextToEmailHtml(params.text),
+      text: prepared.text,
+      html: prepared.html,
       ...(params.headers ? { headers: params.headers } : {}),
     }),
   });
@@ -1950,7 +1957,7 @@ async function sendAshistaResendEmail(params: {
   if (!resp.ok) {
     return { ok: false, error: body.message || `Resend HTTP ${resp.status}` };
   }
-  return { ok: true, id: body.id };
+  return { ok: true, id: body.id, sentText: prepared.text };
 }
 
 function inquiryKindLabel(kind: AshistaInquiryKind): string {
@@ -2070,6 +2077,7 @@ export async function createAshistaInquiry(params: {
     subject: `【アシスタ大垣 新着】${kind === 'recruit' ? '応募' : kind === 'care_manager' ? 'ケアマネ依頼' : '相談'}: ${name} 様`,
     text: adminBody,
     headers: { 'X-Ashista-System-Alert': '1' },
+    skipSignature: true,
   }).catch(() => ({ ok: false }));
   adminSent = res2.ok;
 
@@ -2289,10 +2297,63 @@ export function extractPlainEmailAddress(raw: string): string {
   return (match ? match[1] : s).trim().toLowerCase();
 }
 
-export function isAshistaInboundAddress(recipientRaw: string, configuredAddress = ASHISTA_SENDER_EMAIL): boolean {
+export function isAshistaInboundAddress(
+  recipientRaw: string,
+  configuredAddress = ASHISTA_SENDER_EMAIL,
+): boolean {
   const addr = extractPlainEmailAddress(recipientRaw);
   if (!addr) return false;
-  return addr === String(configuredAddress || ASHISTA_SENDER_EMAIL).trim().toLowerCase();
+  const targets = String(configuredAddress || ASHISTA_SENDER_EMAIL)
+    .split(',')
+    .map((entry) => extractPlainEmailAddress(entry))
+    .filter(Boolean);
+  if (targets.includes(addr)) return true;
+  if (/^ashista(\+[^@]+)?@([a-z0-9-]+\.)*resend\.app$/i.test(addr)) return true;
+  return false;
+}
+
+export function extractForwardedHeaderAddresses(headers: any): string[] {
+  if (!headers || typeof headers !== 'object') return [];
+  const headerKeys = new Set([
+    'to',
+    'delivered-to',
+    'x-forwarded-to',
+    'x-original-to',
+    'envelope-to',
+    'resent-to',
+  ]);
+  const candidates: string[] = [];
+  if (Array.isArray(headers)) {
+    for (const entry of headers) {
+      const name = String(entry?.name || '').trim().toLowerCase();
+      if (headerKeys.has(name) && entry?.value) {
+        candidates.push(...String(entry.value).split(','));
+      }
+    }
+  } else {
+    for (const [k, v] of Object.entries(headers)) {
+      if (!headerKeys.has(k.toLowerCase())) continue;
+      if (Array.isArray(v)) candidates.push(...v.map((item) => String(item || '')));
+      else if (v) candidates.push(...String(v).split(','));
+    }
+  }
+  return Array.from(
+    new Set(candidates.map((c) => extractPlainEmailAddress(c)).filter(Boolean)),
+  );
+}
+
+export function isAshistaInboundPayload(params: {
+  recipients?: string[];
+  headers?: any;
+  configuredAddress?: string;
+}): boolean {
+  const cfg = params.configuredAddress || ASHISTA_SENDER_EMAIL;
+  const recipients = Array.isArray(params.recipients) ? params.recipients : [];
+  if (recipients.some((r) => isAshistaInboundAddress(r, cfg))) {
+    return true;
+  }
+  const forwarded = extractForwardedHeaderAddresses(params.headers);
+  return forwarded.some((r) => isAshistaInboundAddress(r, cfg));
 }
 
 export function isAshistaSystemSelfAlert(params: {
@@ -3440,6 +3501,302 @@ export async function getAshistaInboxSummary(
     newInquiryCount: inquiries.filter((i) => i.status === 'new').length,
     pendingApprovalCount: outbox.filter((o) => o.status === 'awaiting_approval').length,
     approvedReadyCount: outbox.filter((o) => o.status === 'approved').length,
+  };
+}
+
+export interface AshistaEmailDiagnosticsResult {
+  connectedAddress: string;
+  domain: string;
+  webhookUrl: string;
+  connectionStatus: 'unconnected' | 'partial' | 'connected';
+  statusLabel: string;
+  resendApiKeyConfigured: boolean;
+  resendWebhookSecretConfigured: boolean;
+  ashistaInboundEmailEnvConfigured: boolean;
+  adminAlertEmail: string;
+  mxRecords: Array<{ exchange: string; priority: number }>;
+  mxLookupError: string | null;
+  isWebLifeMx: boolean;
+  isResendMx: boolean;
+  hasExternalInboundEmail: boolean;
+  externalInboundCount: number;
+  lastExternalInboundAt: string | null;
+  issues: string[];
+  envRequirements: Array<{
+    key: string;
+    required: boolean;
+    configured: boolean;
+    purpose: string;
+    exampleValue: string;
+  }>;
+  setupSteps: string[];
+}
+
+export async function getAshistaEmailDiagnostics(params: {
+  db: SupabaseClient;
+  ownerIds: string[];
+  webhookUrl: string;
+  env?: Record<string, string | undefined>;
+  skipDnsLookup?: boolean;
+}): Promise<AshistaEmailDiagnosticsResult> {
+  const { db, ownerIds, webhookUrl, env = process.env, skipDnsLookup = false } = params;
+  const rawConfiguredInbound = String(env.ASHISTA_INBOUND_EMAIL || '').trim();
+  const connectedAddress =
+    rawConfiguredInbound
+      .split(',')
+      .map((s) => extractPlainEmailAddress(s))
+      .find(Boolean) || ASHISTA_SENDER_EMAIL;
+  const domain = connectedAddress.split('@')[1] || 'mstcorp.info';
+
+  const resendApiKeyConfigured = Boolean(String(env.RESEND_API_KEY || '').trim());
+  const resendWebhookSecretConfigured = Boolean(String(env.RESEND_WEBHOOK_SECRET || '').trim());
+  const ashistaInboundEmailEnvConfigured = Boolean(rawConfiguredInbound);
+  const adminAlertEmail = String(env.ASHISTA_ADMIN_EMAIL || ASHISTA_SENDER_EMAIL).trim();
+
+  let mxRecords: Array<{ exchange: string; priority: number }> = [];
+  let mxLookupError: string | null = null;
+  if (!skipDnsLookup) {
+    try {
+      const resolved = await Promise.race([
+        dnsPromises.resolveMx(domain),
+        new Promise<never>((_resolve, reject) =>
+          setTimeout(() => reject(new Error('MX参照がタイムアウトしました')), 3000),
+        ),
+      ]);
+      mxRecords = Array.isArray(resolved) ? resolved : [];
+    } catch (err: any) {
+      mxLookupError = err?.message || 'MXレコードを取得できませんでした';
+    }
+  }
+
+  const isWebLifeMx = mxRecords.some((r) => String(r.exchange || '').toLowerCase().includes('weblife.me'));
+  const isResendMx = mxRecords.some((r) => {
+    const ex = String(r.exchange || '').toLowerCase();
+    return ex.includes('resend.com') || ex.includes('amazonses.com') || ex.includes('inbound-smtp');
+  });
+
+  const emails = await listAshistaEmails(db, ownerIds).catch(() => []);
+  const externalEmails = emails.filter((e) => !String(e.providerEmailId || '').startsWith('sim-'));
+  const hasExternalInboundEmail = externalEmails.length > 0;
+  const lastExternalInboundAt = externalEmails[0]?.receivedAt || null;
+
+  const issues: string[] = [];
+  if (!resendApiKeyConfigured) {
+    issues.push('環境変数 RESEND_API_KEY が未設定のため、メール送信およびResend受信本文の取得ができません。');
+  }
+  if (!resendWebhookSecretConfigured) {
+    issues.push('環境変数 RESEND_WEBHOOK_SECRET が未設定です（本番では署名検証のため設定を推奨）。');
+  }
+  if (isWebLifeMx && !hasExternalInboundEmail) {
+    issues.push(
+      `${domain} のMXレコードがWebLife（BiNDupメール: ${mxRecords.map((r) => r.exchange).join(', ')}）を向いているため、${connectedAddress} に送られた外部メールはOSに届いていません。`,
+    );
+  } else if (!isResendMx && !hasExternalInboundEmail) {
+    issues.push(
+      `外部メールの到達先（MX / Resend Inbound転送 / Webhook）が未確認です（MX: ${
+        mxRecords.length > 0 ? mxRecords.map((r) => r.exchange).join(', ') : mxLookupError || '未検出'
+      }）。`,
+    );
+  }
+
+  let connectionStatus: 'unconnected' | 'partial' | 'connected' = 'unconnected';
+  let statusLabel = '未接続';
+  if (!resendApiKeyConfigured) {
+    connectionStatus = 'unconnected';
+    statusLabel = '未接続（RESEND_API_KEY未設定）';
+  } else if (hasExternalInboundEmail || (isResendMx && resendWebhookSecretConfigured)) {
+    connectionStatus = 'connected';
+    statusLabel = '接続済み（送受信可能）';
+  } else if (isWebLifeMx) {
+    connectionStatus = 'unconnected';
+    statusLabel = '未接続（MXがWebLife向き・転送未到達）';
+  } else if (isResendMx) {
+    connectionStatus = 'partial';
+    statusLabel = '一部設定済み（Webhook秘密鍵または受信テスト未完了）';
+  } else {
+    connectionStatus = 'unconnected';
+    statusLabel = '未接続（受信ルート未設定）';
+  }
+
+  const envRequirements = [
+    {
+      key: 'RESEND_API_KEY',
+      required: true,
+      configured: resendApiKeyConfigured,
+      purpose: 'メール送信・Resend受信本文取得・受信メール同期APIの認証キー',
+      exampleValue: 're_xxxxxxxxxxxxxxxxx',
+    },
+    {
+      key: 'RESEND_WEBHOOK_SECRET',
+      required: false,
+      configured: resendWebhookSecretConfigured,
+      purpose: 'Resend Webhook（email.received）のSvix署名検証用シークレット',
+      exampleValue: 'whsec_xxxxxxxxxxxxxxxxx',
+    },
+    {
+      key: 'ASHISTA_INBOUND_EMAIL',
+      required: false,
+      configured: ashistaInboundEmailEnvConfigured,
+      purpose: 'アシスタ受信箱へ振り分ける宛先（未指定時は ashista@mstcorp.info + @*.resend.app）',
+      exampleValue: 'ashista@mstcorp.info,ashista@inbound.mstcorp.info',
+    },
+    {
+      key: 'ASHISTA_ADMIN_EMAIL',
+      required: false,
+      configured: Boolean(String(env.ASHISTA_ADMIN_EMAIL || '').trim()),
+      purpose: 'HPフォーム問い合わせ受信時の管理者通知先（未指定時は ashista@mstcorp.info）',
+      exampleValue: 'ashista@mstcorp.info',
+    },
+  ];
+
+  const setupSteps = [
+    '1. サーバー環境変数に RESEND_API_KEY（必須）と RESEND_WEBHOOK_SECRET（推奨）を設定してください。',
+    `2. Resend管理画面の Webhooks に「${webhookUrl}」を登録し、イベント「email.received」を有効化してください。`,
+    isWebLifeMx
+      ? `3. ${domain} は現在WebLife（BiNDup）がメールサーバーのため、WebLife管理画面で「${connectedAddress}」宛メールを Resend の受信アドレス（例: ashista@<domain-id>.resend.app）へ自動転送設定するか、Resend Receiving用サブドメイン（例: inbound.${domain}）のMXレコードを設定してください。`
+      : `3. Resendの Receiving 画面で受信ドメイン（${domain} またはサブドメイン）を有効化し、MXレコードとWebhookの接続後「Resendから受信同期」で確認してください。`,
+  ];
+
+  return {
+    connectedAddress,
+    domain,
+    webhookUrl,
+    connectionStatus,
+    statusLabel,
+    resendApiKeyConfigured,
+    resendWebhookSecretConfigured,
+    ashistaInboundEmailEnvConfigured,
+    adminAlertEmail,
+    mxRecords,
+    mxLookupError,
+    isWebLifeMx,
+    isResendMx,
+    hasExternalInboundEmail,
+    externalInboundCount: externalEmails.length,
+    lastExternalInboundAt,
+    issues,
+    envRequirements,
+    setupSteps,
+  };
+}
+
+export async function syncAshistaInboundFromResend(params: {
+  db: SupabaseClient;
+  ownerId: string;
+  env?: Record<string, string | undefined>;
+}): Promise<{
+  fetchedCount: number;
+  importedCount: number;
+  skippedOtherCount: number;
+  messages: AshistaEmailMessageDto[];
+}> {
+  const { db, ownerId, env = process.env } = params;
+  const apiKey = String(env.RESEND_API_KEY || '').trim();
+  if (!apiKey) {
+    const err = new Error('RESEND_API_KEY が未設定のため、Resendから受信同期できません。') as Error & {
+      statusCode?: number;
+    };
+    err.statusCode = 503;
+    throw err;
+  }
+
+  const listResp = await fetch('https://api.resend.com/emails/receiving?limit=50', {
+    headers: { Authorization: `Bearer ${apiKey}` },
+  });
+  const listJson = (await listResp.json().catch(() => ({}))) as { data?: any[]; message?: string };
+  if (!listResp.ok) {
+    const err = new Error(listJson.message || `Resend Receiving APIエラー (${listResp.status})`) as Error & {
+      statusCode?: number;
+    };
+    err.statusCode = 502;
+    throw err;
+  }
+
+  const rawItems = Array.isArray(listJson.data) ? listJson.data : [];
+  const configuredInbound = String(env.ASHISTA_INBOUND_EMAIL || ASHISTA_SENDER_EMAIL).trim();
+  const imported: AshistaEmailMessageDto[] = [];
+  let skippedOtherCount = 0;
+
+  for (const summary of rawItems) {
+    const emailId = String(summary?.id || '').trim();
+    if (!emailId) continue;
+
+    const toCandidates = [
+      ...(Array.isArray(summary?.to) ? summary.to : [summary?.to]),
+      ...(Array.isArray(summary?.received_for) ? summary.received_for : [summary?.received_for]),
+    ]
+      .filter((v): v is string => typeof v === 'string' && Boolean(v.trim()))
+      .map((v) => v.trim().toLowerCase());
+
+    let detail: any = summary;
+    let matchesAshista = isAshistaInboundPayload({
+      recipients: toCandidates,
+      headers: summary?.headers,
+      configuredAddress: configuredInbound,
+    });
+
+    if (!matchesAshista || !summary?.text) {
+      try {
+        const detResp = await fetch(`https://api.resend.com/emails/receiving/${encodeURIComponent(emailId)}`, {
+          headers: { Authorization: `Bearer ${apiKey}` },
+        });
+        if (detResp.ok) {
+          const detJson = (await detResp.json().catch(() => ({}))) as any;
+          detail = detJson?.data && typeof detJson.data === 'object' ? detJson.data : detJson;
+          const detailTo = [
+            ...toCandidates,
+            ...(Array.isArray(detail?.to) ? detail.to : [detail?.to]),
+          ]
+            .filter((v): v is string => typeof v === 'string' && Boolean(v.trim()))
+            .map((v) => v.trim().toLowerCase());
+          matchesAshista = isAshistaInboundPayload({
+            recipients: detailTo,
+            headers: detail?.headers,
+            configuredAddress: configuredInbound,
+          });
+        }
+      } catch {
+        // continue with summary
+      }
+    }
+
+    if (!matchesAshista) {
+      skippedOtherCount += 1;
+      continue;
+    }
+
+    const finalTo = Array.from(
+      new Set([
+        ...toCandidates,
+        ...(Array.isArray(detail?.to) ? detail.to : [detail?.to]),
+      ].filter((v): v is string => typeof v === 'string' && Boolean(v.trim()))),
+    );
+
+    const res = await ingestAshistaInboundEmail({
+      db,
+      ownerId,
+      providerEmailId: emailId,
+      fromEmail: String(detail?.from || summary?.from || ''),
+      toEmails: finalTo.length > 0 ? finalTo : [ASHISTA_SENDER_EMAIL],
+      subject: String(detail?.subject || summary?.subject || ''),
+      textBody: String(detail?.text || ''),
+      htmlBody: String(detail?.html || ''),
+      receivedAt: String(detail?.created_at || summary?.created_at || new Date().toISOString()),
+      headers: detail?.headers,
+      inlineAttachments: detail?.attachments,
+      resendApiKey: apiKey,
+    });
+
+    if (res.saved && res.isNew && res.message) {
+      imported.push(res.message);
+    }
+  }
+
+  return {
+    fetchedCount: rawItems.length,
+    importedCount: imported.length,
+    skippedOtherCount,
+    messages: imported,
   };
 }
 

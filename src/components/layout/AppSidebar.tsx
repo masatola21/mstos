@@ -335,7 +335,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 <Inbox className={`w-4 h-4 shrink-0 ${currentTab === 'ashista_inbox' ? 'text-orange-600' : 'text-slate-400'}`} />
                 <div className="text-left min-w-0">
                   <div className="truncate">アシスタ受信箱</div>
-                  <div className="text-[10px] font-normal text-slate-500 truncate">ashista@mstcorp.info</div>
+                  <div className="text-[10px] font-normal text-slate-500 truncate">ashista@mstcorp.info · 問い合わせ統合</div>
                 </div>
               </div>
               {ashistaAttentionCount > 0 && (
@@ -343,21 +343,6 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                   {ashistaAttentionCount > 99 ? '99+' : ashistaAttentionCount}
                 </span>
               )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleItemClick('ashista_inquiries')}
-              onMouseEnter={() => preloadTabChunk('ashista_inquiries')}
-              onFocus={() => preloadTabChunk('ashista_inquiries')}
-              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
-                currentTab === 'ashista_inquiries'
-                  ? 'bg-orange-50 text-orange-800 font-bold border border-orange-200 shadow-2xs'
-                  : 'text-slate-700 hover:bg-slate-100/80 hover:text-slate-900'
-              }`}
-            >
-              <Mail className={`w-4 h-4 shrink-0 ${currentTab === 'ashista_inquiries' ? 'text-orange-600' : 'text-slate-400'}`} />
-              <span className="text-left">アシスタ問い合わせ・応募一覧</span>
             </button>
 
             <div className="pt-4 mt-4 border-t border-slate-100 px-2">

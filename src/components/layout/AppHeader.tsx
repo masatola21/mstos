@@ -124,13 +124,12 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
       case 'custom_lists':
         return { category: '管理・その他', page: '配信対象セグメント' };
       case 'ashista_inbox':
-        return { category: 'アシスタ大垣 OS', page: 'アシスタ受信箱 (ashista@mstcorp.info)' };
+      case 'ashista_inquiries':
+        return { category: 'アシスタ大垣 OS', page: 'アシスタ受信箱（メール・問い合わせ統合）' };
       case 'ashista_blog':
         return { category: 'アシスタ大垣 OS', page: 'アシスタブログ管理' };
       case 'ashista_line':
         return { category: 'アシスタ大垣 OS', page: 'アシスタ公式LINE（リッチメニュー・自動返信）' };
-      case 'ashista_inquiries':
-        return { category: 'アシスタ大垣 OS', page: 'アシスタ問い合わせ・応募一覧' };
       default:
         return { category: 'MST AI経営OS', page: '営業Dashboard' };
     }

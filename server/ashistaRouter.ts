@@ -20,6 +20,7 @@ import {
   deleteAshistaOutboxItem,
   getAshistaDeployHookConfig,
   getAshistaEmailDetail,
+  getAshistaEmailDiagnostics,
   getAshistaInboxSummary,
   getAshistaLineSettings,
   ingestAshistaInboundEmail,
@@ -39,6 +40,7 @@ import {
   saveAshistaOutboxDraft,
   sendAshistaOutboxItem,
   syncAshistaAppliedRichMenuFromLineIfNeeded,
+  syncAshistaInboundFromResend,
   transitionAshistaOutboxStatus,
   triggerAshistaCloudflareDeploy,
   updateAshistaEmail,
@@ -639,11 +641,54 @@ export function createAshistaApiRouter(options: AshistaRouterOptions = {}): expr
         success: true,
         ...summary,
         resendConfigured: Boolean(String(env.RESEND_API_KEY || '').trim()),
+        webhookSecretConfigured: Boolean(String(env.RESEND_WEBHOOK_SECRET || '').trim()),
         inboundAddress: String(env.ASHISTA_INBOUND_EMAIL || ASHISTA_SENDER_EMAIL).trim(),
       });
     } catch (err: any) {
       console.error('[Ashista API] GET /api/ashista/inbox/summary error:', err);
       return res.status(500).json({ error: err?.message || '受信箱サマリの取得に失敗しました。' });
+    }
+  });
+
+  router.get('/api/ashista/inbox/diagnostics', requireUserSession, async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ error: 'DB接続が設定されていません。' });
+    try {
+      const userId = String((req as any).user?.id || '');
+      const ownerIds = await getOwnerIds(userId);
+      const protocol = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+      const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'os.mstcorp.info').split(',')[0].trim();
+      const publicBase = String(env.PUBLIC_APP_URL || '').trim().replace(/\/+$/, '');
+      const webhookUrl = publicBase ? `${publicBase}/api/email/webhook` : `${protocol}://${host}/api/email/webhook`;
+      const diagnostics = await getAshistaEmailDiagnostics({
+        db,
+        ownerIds,
+        webhookUrl,
+        env,
+        skipDnsLookup: req.query?.skipDns === '1',
+      });
+      return res.json({ success: true, diagnostics });
+    } catch (err: any) {
+      console.error('[Ashista API] GET /api/ashista/inbox/diagnostics error:', err);
+      return res.status(500).json({ error: err?.message || '接続診断の取得に失敗しました。' });
+    }
+  });
+
+  router.post('/api/ashista/inbox/sync-resend', requireUserSession, async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ error: 'DB接続が設定されていません。' });
+    try {
+      const userId = String((req as any).user?.id || '');
+      const result = await syncAshistaInboundFromResend({
+        db,
+        ownerId: userId,
+        env,
+      });
+      return res.json({ success: true, ...result });
+    } catch (err: any) {
+      const code = Number(err?.statusCode || 0);
+      const status = code >= 400 && code < 600 ? code : 500;
+      return res.status(status).json({ error: err?.message || 'Resendからの受信同期に失敗しました。' });
     }
   });
 
