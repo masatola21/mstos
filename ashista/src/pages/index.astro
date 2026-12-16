@@ -204,8 +204,213 @@ const latestPosts = await getLatestPosts(3);
     </div>
   </section>
 
-  <!-- 4. 料金要点（2択表示＋共通注記＋FAQ導線） -->
-  <section class="py-14 sm:py-20 bg-white">
+  <!-- 4. 選ばれる理由 ＋ こういう流れで頼めます（料金体系の上） -->
+  <section id="reasons" class="py-14 sm:py-20 bg-warm-100 border-b border-warm-200">
+    <div class="max-w-6xl mx-auto px-4">
+      <div class="text-center max-w-2xl mx-auto mb-10">
+        <p class="text-xs sm:text-sm font-bold text-ashista-700">選ばれる4つのポイント</p>
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900 mt-1 mb-3 text-balance">
+          アシスタ大垣が選ばれる理由
+        </h2>
+        <p class="text-base text-warm-700">
+          介護保険では届かない日常の困りごとを、わかりやすく続けやすい仕組みで支えます。
+        </p>
+      </div>
+
+      <!-- 4つの差別化ポイント -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5 mb-10">
+        <!-- 01 低価格 -->
+        <div class="bg-white rounded-3xl p-6 sm:p-7 border border-warm-200 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="flex items-baseline gap-2.5 mb-2">
+              <span class="text-sm font-extrabold text-ashista-600 tabular-nums">01.</span>
+              <h3 class="text-lg sm:text-xl font-extrabold text-warm-900">
+                続けやすい低価格・明朗会計
+              </h3>
+            </div>
+            <p class="text-sm sm:text-base text-warm-700 mb-3">
+              必要な時間だけ無理なく頼める料金設計です。
+            </p>
+            <ul class="space-y-1.5 text-sm sm:text-base text-warm-800">
+              <li class="flex items-start gap-2">
+                <span class="text-ashista-500 font-bold" aria-hidden="true">✓</span>
+                <span class="tabular-nums">定期・お試し <strong class="font-extrabold text-warm-900">1,400円/30分〜</strong></span>
+              </li>
+              <li class="flex items-start gap-2">
+                <span class="text-ashista-500 font-bold" aria-hidden="true">✓</span>
+                <span class="tabular-nums">最低60分から（以降30分単位）</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <span class="text-ashista-500 font-bold" aria-hidden="true">✓</span>
+                <span>大垣市内の交通費は無料</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- 02 使いやすさ -->
+        <div class="bg-white rounded-3xl p-6 sm:p-7 border border-warm-200 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="flex items-baseline gap-2.5 mb-2">
+              <span class="text-sm font-extrabold text-ashista-600 tabular-nums">02.</span>
+              <h3 class="text-lg sm:text-xl font-extrabold text-warm-900">
+                認定不要で気軽に使える
+              </h3>
+            </div>
+            <p class="text-sm sm:text-base text-warm-700 mb-3">
+              手続きの負担なく、思い立ったときにすぐ相談できます。
+            </p>
+            <ul class="space-y-1.5 text-sm sm:text-base text-warm-800">
+              <li class="flex items-start gap-2">
+                <span class="text-ashista-500 font-bold" aria-hidden="true">✓</span>
+                <span>介護保険の認定なしでも利用可能</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <span class="text-ashista-500 font-bold" aria-hidden="true">✓</span>
+                <span>公式LINEから24時間気軽に相談</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <span class="text-ashista-500 font-bold" aria-hidden="true">✓</span>
+                <span>必要なときだけのスポット利用も可</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- 03 家族への報告 -->
+        <div class="bg-white rounded-3xl p-6 sm:p-7 border border-warm-200 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="flex items-baseline gap-2.5 mb-2">
+              <span class="text-sm font-extrabold text-ashista-600 tabular-nums">03.</span>
+              <h3 class="text-lg sm:text-xl font-extrabold text-warm-900">
+                ご家族・ケアマネへ丁寧にご報告
+              </h3>
+            </div>
+            <p class="text-sm sm:text-base text-warm-700 mb-3">
+              訪問して終わりにせず、暮らしの様子をしっかり共有します。
+            </p>
+            <ul class="space-y-1.5 text-sm sm:text-base text-warm-800">
+              <li class="flex items-start gap-2">
+                <span class="text-ashista-500 font-bold" aria-hidden="true">✓</span>
+                <span>訪問後の様子をご家族へご報告（追加料金なし）</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <span class="text-ashista-500 font-bold" aria-hidden="true">✓</span>
+                <span>離れて暮らす親御さんの変化も把握できる</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <span class="text-ashista-500 font-bold" aria-hidden="true">✓</span>
+                <span>ケアマネジャー様向けには報告書PDFを送付</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- 04 地域密着 -->
+        <div class="bg-white rounded-3xl p-6 sm:p-7 border border-warm-200 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="flex items-baseline gap-2.5 mb-2">
+              <span class="text-sm font-extrabold text-ashista-600 tabular-nums">04.</span>
+              <h3 class="text-lg sm:text-xl font-extrabold text-warm-900">
+                大垣・西濃に密着した幅広い支援
+              </h3>
+            </div>
+            <p class="text-sm sm:text-base text-warm-700 mb-3">
+              地元の暮らしを熟知したスタッフが日常の困りごとに寄り添います。
+            </p>
+            <ul class="space-y-1.5 text-sm sm:text-base text-warm-800">
+              <li class="flex items-start gap-2">
+                <span class="text-ashista-500 font-bold" aria-hidden="true">✓</span>
+                <span>大垣市・西濃エリア（2市9町）に対応</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <span class="text-ashista-500 font-bold" aria-hidden="true">✓</span>
+                <span>買い物・病院付き添い・家事・見守りまで一括対応</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <span class="text-ashista-500 font-bold" aria-hidden="true">✓</span>
+                <span>同居家族分の家事やちょっとした作業も依頼OK</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- こういう流れで頼めます（4ステップ） -->
+      <div class="bg-white rounded-3xl p-6 sm:p-8 border border-warm-200 shadow-sm">
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6">
+          <div>
+            <h3 class="text-xl sm:text-2xl font-extrabold text-warm-900">
+              こういう流れで頼めます
+            </h3>
+            <p class="text-sm sm:text-base text-warm-700 mt-1">
+              初めての方でも、4ステップで無理なく始められます。
+            </p>
+          </div>
+          <a
+            href="/flow/"
+            class="text-sm font-bold text-ashista-700 hover:underline whitespace-nowrap shrink-0"
+          >
+            詳しいご利用の流れ・FAQを見る →
+          </a>
+        </div>
+
+        <ol class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <li class="relative bg-warm-50 rounded-2xl p-5 border border-warm-200 flex flex-col">
+            <div class="flex items-center justify-between mb-2.5">
+              <div class="flex items-center gap-2.5">
+                <span class="w-7 h-7 rounded-xl bg-ashista-500 text-white text-sm font-extrabold flex items-center justify-center shrink-0 tabular-nums">1</span>
+                <span class="text-base font-extrabold text-warm-900">相談</span>
+              </div>
+              <span class="hidden lg:inline text-ashista-500 font-bold text-sm" aria-hidden="true">→</span>
+            </div>
+            <p class="text-xs sm:text-sm text-warm-700 leading-relaxed">
+              LINE・お電話・Webフォームから、まずは困りごとをお気軽にご相談ください。
+            </p>
+          </li>
+
+          <li class="relative bg-warm-50 rounded-2xl p-5 border border-warm-200 flex flex-col">
+            <div class="flex items-center justify-between mb-2.5">
+              <div class="flex items-center gap-2.5">
+                <span class="w-7 h-7 rounded-xl bg-ashista-500 text-white text-sm font-extrabold flex items-center justify-center shrink-0 tabular-nums">2</span>
+                <span class="text-base font-extrabold text-warm-900">ヒアリング</span>
+              </div>
+              <span class="hidden lg:inline text-ashista-500 font-bold text-sm" aria-hidden="true">→</span>
+            </div>
+            <p class="text-xs sm:text-sm text-warm-700 leading-relaxed">
+              ご希望内容や日時・お身体の状況をお伺いし、担当メンバーを調整します。
+            </p>
+          </li>
+
+          <li class="relative bg-warm-50 rounded-2xl p-5 border border-warm-200 flex flex-col">
+            <div class="flex items-center justify-between mb-2.5">
+              <div class="flex items-center gap-2.5">
+                <span class="w-7 h-7 rounded-xl bg-ashista-500 text-white text-sm font-extrabold flex items-center justify-center shrink-0 tabular-nums">3</span>
+                <span class="text-base font-extrabold text-warm-900">お試し</span>
+              </div>
+              <span class="hidden lg:inline text-ashista-500 font-bold text-sm" aria-hidden="true">→</span>
+            </div>
+            <p class="text-xs sm:text-sm text-warm-700 leading-relaxed">
+              初回お試し（1,400円/30分・最低60分〜）で、相性やサポート内容を体験。
+            </p>
+          </li>
+
+          <li class="relative bg-warm-50 rounded-2xl p-5 border border-warm-200 flex flex-col">
+            <div class="flex items-center gap-2.5 mb-2.5">
+              <span class="w-7 h-7 rounded-xl bg-ashista-500 text-white text-sm font-extrabold flex items-center justify-center shrink-0 tabular-nums">4</span>
+              <span class="text-base font-extrabold text-warm-900">定期利用</span>
+            </div>
+            <p class="text-xs sm:text-sm text-warm-700 leading-relaxed">
+              ご納得いただけたら定期利用へ。必要なときだけのスポット利用も可能です。
+            </p>
+          </li>
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. 料金要点（2択表示＋共通注記＋FAQ導線） -->
+  <section id="pricing" class="py-14 sm:py-20 bg-white">
     <div class="max-w-5xl mx-auto px-4">
       <div class="text-center max-w-2xl mx-auto mb-10">
         <span class="text-xs sm:text-sm font-bold text-ashista-600 tracking-wider">PRICING</span>
