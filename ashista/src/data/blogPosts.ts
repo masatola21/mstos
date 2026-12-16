@@ -214,9 +214,26 @@ function normalizePublishedDate(raw?: string | null): string {
 export function sanitizeArticleBodyHtml(rawHtml: string): string {
   const cleaned = String(rawHtml || '')
     .replace(/<!DOCTYPE[^>]*>/gi, '')
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
+    .replace(/<(script|style|template|noscript|textarea|title)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/gi, '')
     .replace(/<\/?(html|head|body|main|article|header|footer)\b[^>]*>/gi, '');
+
+  const VOID_TAGS = new Set([
+    'area',
+    'base',
+    'br',
+    'col',
+    'embed',
+    'hr',
+    'img',
+    'input',
+    'link',
+    'meta',
+    'param',
+    'source',
+    'track',
+    'wbr',
+  ]);
 
   const BALANCED_TAGS = new Set([
     'div',
@@ -224,15 +241,40 @@ export function sanitizeArticleBodyHtml(rawHtml: string): string {
     'aside',
     'ul',
     'ol',
+    'li',
+    'dl',
+    'dt',
+    'dd',
     'blockquote',
     'figure',
+    'figcaption',
     'table',
     'thead',
     'tbody',
+    'tfoot',
     'tr',
     'td',
     'th',
     'p',
+    'pre',
+    'code',
+    'details',
+    'summary',
+    'form',
+    'a',
+    'strong',
+    'em',
+    'b',
+    'i',
+    'u',
+    's',
+    'span',
+    'h1',
+    'h2',
+    'h3',
+    'h4',
+    'h5',
+    'h6',
   ]);
 
   const stack: string[] = [];
@@ -246,7 +288,7 @@ export function sanitizeArticleBodyHtml(rawHtml: string): string {
     const fullTag = match[0];
     const tagName = match[1].toLowerCase();
     const isClosing = fullTag.startsWith('</');
-    const isSelfClosing = fullTag.endsWith('/>');
+    const isSelfClosing = fullTag.endsWith('/>') || VOID_TAGS.has(tagName);
 
     if (BALANCED_TAGS.has(tagName)) {
       if (isClosing) {

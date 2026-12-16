@@ -6,6 +6,7 @@ import http from 'node:http';
 import { createAshistaApiRouter, createAshistaWebhookRouter } from '../server/ashistaRouter';
 import {
   ASHISTA_ARTICLE_RECORD_TYPE,
+  extractForwardedHeaderAddresses,
   ingestAshistaInboundEmail,
   isAshistaAfterHoursJst,
   isAshistaInboundAddress,
@@ -19,6 +20,7 @@ import {
 import { ensureLeadFromInboundEmail } from '../server/funnelOrchestration';
 import { prepareAshistaEmailPayload } from '../src/utils/ashistaEmailSignature';
 import { createMuseApiRouter } from '../server/museApiRouter';
+import { sanitizeArticleBodyHtml } from '../ashista/src/data/blogPosts';
 
 function createInMemorySupabase(initial: Record<string, any[]>) {
   const tables: Record<string, any[]> = {};
@@ -1619,5 +1621,34 @@ describe('Ashista Ogaki OS Router, Webhook, Inquiries & Strict Isolation', () =>
     assert.equal(crmRes.created, false);
     assert.equal(db.tables.contacts.length, 0);
     assert.equal(db.tables.leads.length, 0);
+
+    // WebLife / Postfix forwarding headers (Received ... for <ashista@mstcorp.info>, X-Delivered-To, X-Envelope-To)
+    const receivedOnlyHeaders = {
+      Received: 'from mail.example.jp by bs-mail-mta01.weblife.me with ESMTPS id 12345 for <ashista@mstcorp.info>; Wed, 16 Dec 2026 10:00:00 +0900',
+    };
+    assert.ok(extractForwardedHeaderAddresses(receivedOnlyHeaders).includes('ashista@mstcorp.info'));
+    assert.equal(
+      isAshistaInboundPayload({
+        recipients: ['inbound@abc.resend.app'],
+        headers: receivedOnlyHeaders,
+        configuredAddress: 'ashista@mstcorp.info',
+      }),
+      true,
+    );
+    assert.equal(
+      isAshistaInboundPayload({
+        recipients: ['inbound@abc.resend.app'],
+        headers: [{ name: 'X-Envelope-To', value: 'contact@mstcorp.info, ashista@mstcorp.info' }],
+      }),
+      true,
+    );
+
+    // Ashista blog HTML sanitizer closes unclosed links/comments/blocks so post-article footer blocks are never hidden
+    const sanitizedBlog = sanitizeArticleBodyHtml(
+      '<p>本文<a href="https://example.com">リンク<!-- 未閉じコメント<style>body{display:none}',
+    );
+    assert.ok(!sanitizedBlog.includes('display:none'));
+    assert.ok(!sanitizedBlog.includes('<!--'));
+    assert.ok(sanitizedBlog.endsWith('</a></p>'));
   });
 });

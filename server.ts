@@ -13669,9 +13669,13 @@ app.get('/api/inbox/summary', requireAuth, async (req, res) => {
       receivedAt: string;
     } | null = null;
 
+    let sawAshistaLeakInSummary = false;
     if (!emailRes.error && Array.isArray(emailRes.data)) {
       for (const em of emailRes.data as any[]) {
-        if (isAshistaMstInboxRow(em, ashistaInboundAddr)) continue;
+        if (isAshistaMstInboxRow(em, ashistaInboundAddr)) {
+          sawAshistaLeakInSummary = true;
+          continue;
+        }
         if (em.is_read !== true) {
           emailUnread += 1;
           emailUnreadCandidates.push({
@@ -13688,6 +13692,9 @@ app.get('/api/inbox/summary', requireAuth, async (req, res) => {
           }
         }
       }
+    }
+    if (sawAshistaLeakInSummary) {
+      void purgeAshistaEmailsFromMstInbox(lineSupabase, ashistaInboundAddr).catch(() => {});
     }
 
     const formsTotal = Number(subTotalRes.count || 0);
@@ -13777,6 +13784,12 @@ app.post('/api/inbox/email/simulate-inbound', requireAuth, async (req, res) => {
   const toEmail = typeof req.body?.toEmail === 'string' && req.body.toEmail.trim()
     ? req.body.toEmail.trim().toLowerCase()
     : 'contact@mstcorp.info';
+  const ashistaInboundAddr = String(process.env.ASHISTA_INBOUND_EMAIL || ASHISTA_SENDER_EMAIL).trim().toLowerCase();
+  if (isAshistaInboundAddress(toEmail, ashistaInboundAddr)) {
+    return res.status(400).json({
+      error: 'ashista@mstcorp.info 宛てのテスト受信はアシスタ受信箱側から実行してください（MST受信箱には混在させません）。',
+    });
+  }
   const subject = typeof req.body?.subject === 'string' && req.body.subject.trim()
     ? req.body.subject.trim()
     : '【テスト受信】業務改善のお問い合わせ';

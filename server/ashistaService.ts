@@ -2340,29 +2340,55 @@ export function extractForwardedHeaderAddresses(headers: any): string[] {
     'cc',
     'bcc',
     'delivered-to',
+    'x-delivered-to',
     'x-forwarded-to',
     'x-original-to',
     'envelope-to',
+    'x-envelope-to',
+    'original-recipient',
+    'x-original-recipient',
+    'apparently-to',
+    'x-rcpt-to',
     'resent-to',
   ]);
+  const extractAllFromText = (raw: string): string[] => {
+    const matches = String(raw || '').match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi);
+    return matches ? matches.map((m) => m.trim().toLowerCase()) : [];
+  };
+  const extractForFromReceived = (raw: string): string[] => {
+    const found: string[] = [];
+    const re = /\bfor\s+<?([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})>?/gi;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(String(raw || ''))) !== null) {
+      if (m[1]) found.push(m[1].trim().toLowerCase());
+    }
+    return found;
+  };
   const candidates: string[] = [];
+  const processEntry = (nameRaw: string, valRaw: unknown) => {
+    const name = String(nameRaw || '').trim().toLowerCase();
+    const values = Array.isArray(valRaw) ? valRaw : [valRaw];
+    if (name === 'received') {
+      for (const v of values) {
+        if (v) candidates.push(...extractForFromReceived(String(v)));
+      }
+      return;
+    }
+    if (!headerKeys.has(name)) return;
+    for (const v of values) {
+      if (v) candidates.push(...extractAllFromText(String(v)));
+    }
+  };
   if (Array.isArray(headers)) {
     for (const entry of headers) {
-      const name = String(entry?.name || '').trim().toLowerCase();
-      if (headerKeys.has(name) && entry?.value) {
-        candidates.push(...String(entry.value).split(','));
-      }
+      if (entry) processEntry(entry.name, entry.value);
     }
   } else {
     for (const [k, v] of Object.entries(headers)) {
-      if (!headerKeys.has(k.toLowerCase())) continue;
-      if (Array.isArray(v)) candidates.push(...v.map((item) => String(item || '')));
-      else if (v) candidates.push(...String(v).split(','));
+      processEntry(k, v);
     }
   }
-  return Array.from(
-    new Set(candidates.map((c) => extractPlainEmailAddress(c)).filter(Boolean)),
-  );
+  return Array.from(new Set(candidates.filter(Boolean)));
 }
 
 export function isAshistaInboundPayload(params: {
