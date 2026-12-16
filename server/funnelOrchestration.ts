@@ -989,11 +989,25 @@ export async function ensureLeadFromInboundEmail(
     textBody?: string | null;
     ownerId?: string | null;
     ownerEmail?: string | null;
+    toEmails?: string[] | null;
     inboxMessageId?: string | null;
   },
 ): Promise<{ created: boolean; leadId: string | null; contactId: string | null }> {
   const ownerId = String(params.ownerId || '').trim();
   if (!ownerId) return { created: false, leadId: null, contactId: null };
+
+  const toList = Array.isArray(params.toEmails) ? params.toEmails : [];
+  if (
+    toList.some((raw) => {
+      const addr = String(raw || '').trim().toLowerCase();
+      return (
+        addr.includes('ashista@mstcorp.info') ||
+        /ashista(\+[^@]+)?@([a-z0-9-]+\.)*resend\.app/i.test(addr)
+      );
+    })
+  ) {
+    return { created: false, leadId: null, contactId: null };
+  }
 
   const decision = shouldAutoCreateLeadFromInboundEmail({
     fromRaw: params.fromRaw,

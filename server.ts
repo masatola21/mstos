@@ -16,9 +16,12 @@ import { createMuseApiRouter } from './server/museApiRouter.js';
 import { createAshistaApiRouter, createAshistaWebhookRouter } from './server/ashistaRouter.js';
 import {
   ASHISTA_SENDER_EMAIL,
+  extractForwardedHeaderAddresses,
   ingestAshistaInboundEmail,
   isAshistaInboundAddress,
   isAshistaInboundPayload,
+  isAshistaMstInboxRow,
+  purgeAshistaEmailsFromMstInbox,
 } from './server/ashistaService.js';
 import {
   EMAIL_ATTACHMENTS_BUCKET,
@@ -4718,14 +4721,19 @@ app.post('/api/email/webhook', express.raw({ type: 'application/json', limit: '2
   const rawToList = [
     ...(Array.isArray(event.data?.to) ? event.data.to : [event.data?.to]),
     ...(Array.isArray(event.data?.received_for) ? event.data.received_for : [event.data?.received_for]),
+    ...(Array.isArray(event.data?.cc) ? event.data.cc : [event.data?.cc]),
+    ...(Array.isArray(event.data?.bcc) ? event.data.bcc : [event.data?.bcc]),
   ].filter((v): v is string => typeof v === 'string' && Boolean(v.trim())).map((v: string) => v.trim().toLowerCase());
   const recipients = Array.from(new Set(rawToList));
   if (!emailId || recipients.length === 0) return res.status(400).json({ error: '受信メールの識別情報がありません。' });
 
   const ashistaInboundAddr = String(process.env.ASHISTA_INBOUND_EMAIL || ASHISTA_SENDER_EMAIL).trim().toLowerCase();
   const isEventAshista = (addr: string) => isAshistaInboundAddress(addr, ashistaInboundAddr);
-  let ashistaRecipients = recipients.filter(isEventAshista);
-  let mstRecipients = recipients.filter((r: string) => !isEventAshista(r));
+  let isAshistaOnlyEmail = isAshistaInboundPayload({
+    recipients,
+    headers: event.data?.headers,
+    configuredAddress: ashistaInboundAddr,
+  });
 
   const apiKey = process.env.RESEND_API_KEY || '';
   let prefetchedMessage: any = null;
@@ -4745,38 +4753,57 @@ app.post('/api/email/webhook', express.raw({ type: 'application/json', limit: '2
     return prefetchedMessage;
   };
 
-  if (ashistaRecipients.length === 0 && isAshistaInboundPayload({ recipients, headers: event.data?.headers, configuredAddress: ashistaInboundAddr })) {
-    ashistaRecipients = [ASHISTA_SENDER_EMAIL];
-    mstRecipients = [];
-  }
-
-  if (ashistaRecipients.length === 0 && apiKey) {
+  if (!isAshistaOnlyEmail && apiKey) {
     try {
       const inspectMsg = await fetchResendInboundMessage();
       const extraTo = [
         ...recipients,
         ...(Array.isArray(inspectMsg?.to) ? inspectMsg.to : [inspectMsg?.to]),
+        ...(Array.isArray(inspectMsg?.cc) ? inspectMsg.cc : [inspectMsg?.cc]),
+        ...(Array.isArray(inspectMsg?.bcc) ? inspectMsg.bcc : [inspectMsg?.bcc]),
+        ...(Array.isArray(inspectMsg?.received_for) ? inspectMsg.received_for : [inspectMsg?.received_for]),
       ].filter((v): v is string => typeof v === 'string' && Boolean(v.trim()));
       if (isAshistaInboundPayload({ recipients: extraTo, headers: inspectMsg?.headers, configuredAddress: ashistaInboundAddr })) {
-        ashistaRecipients = [ASHISTA_SENDER_EMAIL];
-        mstRecipients = extraTo.filter((r: string) => !isEventAshista(r) && r !== ASHISTA_SENDER_EMAIL);
+        isAshistaOnlyEmail = true;
       }
     } catch {
       // let main path surface 502/503 if needed
     }
   }
 
-  if (ashistaRecipients.length > 0) {
+  // 宛先に ashista@mstcorp.info（またはアシスタ受信アドレス）を含むメールは
+  // アシスタ受信箱のみへ格納し、MST受信箱・CRMには一切混入させない。
+  if (isAshistaOnlyEmail) {
     try {
       const ashistaMsg = await fetchResendInboundMessage();
       const ashistaOwnerId = await resolveSystemOwnerId();
       if (ashistaOwnerId) {
+        const ashistaWorkspaceOwnerIds = await resolveWorkspaceOwnerIds(ashistaOwnerId);
+        const rawMsgTo = Array.isArray(ashistaMsg?.to)
+          ? ashistaMsg.to
+          : ashistaMsg?.to
+            ? [ashistaMsg.to]
+            : [];
+        const rawMsgCc = Array.isArray(ashistaMsg?.cc)
+          ? ashistaMsg.cc
+          : ashistaMsg?.cc
+            ? [ashistaMsg.cc]
+            : [];
+        const forwardedHeaderTo = extractForwardedHeaderAddresses(ashistaMsg?.headers || event.data?.headers);
+        const combinedToEmails = Array.from(
+          new Set(
+            [...recipients, ...rawMsgTo, ...rawMsgCc, ...forwardedHeaderTo]
+              .map((v) => String(v || '').trim().toLowerCase())
+              .filter(Boolean),
+          ),
+        );
         await ingestAshistaInboundEmail({
           db: lineSupabase,
           ownerId: ashistaOwnerId,
+          ownerIds: ashistaWorkspaceOwnerIds,
           providerEmailId: emailId,
           fromEmail: String(ashistaMsg.from || event.data?.from || ''),
-          toEmails: recipients,
+          toEmails: combinedToEmails.length > 0 ? combinedToEmails : [ASHISTA_SENDER_EMAIL],
           subject: String(ashistaMsg.subject || event.data?.subject || ''),
           textBody: String(ashistaMsg.text || ''),
           htmlBody: String(ashistaMsg.html || ''),
@@ -4784,22 +4811,21 @@ app.post('/api/email/webhook', express.raw({ type: 'application/json', limit: '2
           headers: ashistaMsg.headers || event.data?.headers,
           inlineAttachments: ashistaMsg.attachments || event.data?.attachments,
           resendApiKey: apiKey,
+          env: process.env,
         });
       }
+      return res.sendStatus(200);
     } catch (ashistaErr: any) {
       const status = Number(ashistaErr?.statusCode || 0);
       if (status === 502 || status === 503) {
         return res.status(status).json({ error: ashistaErr.message });
       }
       console.error('[ResendWebhook] Ashista inbound routing error:', ashistaErr?.message || ashistaErr);
-      if (mstRecipients.length === 0) {
-        return res.status(500).json({ error: 'アシスタ受信箱へのメール保存に失敗しました。' });
-      }
-    }
-    if (mstRecipients.length === 0) {
-      return res.sendStatus(200);
+      return res.status(500).json({ error: 'アシスタ受信箱へのメール保存に失敗しました。' });
     }
   }
+
+  const mstRecipients = recipients.filter((r: string) => !isEventAshista(r));
 
   let integrations: any[] | null = null;
   const fullIntegRes = await lineSupabase
@@ -4873,6 +4899,57 @@ app.post('/api/email/webhook', express.raw({ type: 'application/json', limit: '2
     message = await fetchResendInboundMessage();
   } catch (fetchErr: any) {
     return res.status(Number(fetchErr?.statusCode || 502)).json({ error: fetchErr?.message || '受信本文を取得できません。' });
+  }
+
+  // 二重防御: 本文取得後の宛先・CC・転送ヘッダーに ashista@mstcorp.info が含まれる場合もMST受信箱/CRMへは入れない
+  const fetchedRecipientsForGuard = [
+    ...recipients,
+    ...(Array.isArray(message?.to) ? message.to : [message?.to]),
+    ...(Array.isArray(message?.cc) ? message.cc : [message?.cc]),
+    ...(Array.isArray(message?.bcc) ? message.bcc : [message?.bcc]),
+    ...(Array.isArray(message?.received_for) ? message.received_for : [message?.received_for]),
+  ].filter((v): v is string => typeof v === 'string' && Boolean(v.trim()));
+  if (
+    isAshistaInboundPayload({
+      recipients: fetchedRecipientsForGuard,
+      headers: message?.headers || event.data?.headers,
+      configuredAddress: ashistaInboundAddr,
+    })
+  ) {
+    try {
+      const ashistaOwnerId = await resolveSystemOwnerId();
+      if (ashistaOwnerId) {
+        const ashistaWorkspaceOwnerIds = await resolveWorkspaceOwnerIds(ashistaOwnerId);
+        const forwardedHeaderTo = extractForwardedHeaderAddresses(message?.headers || event.data?.headers);
+        const combinedToEmails = Array.from(
+          new Set(
+            [...fetchedRecipientsForGuard, ...forwardedHeaderTo]
+              .map((v) => String(v || '').trim().toLowerCase())
+              .filter(Boolean),
+          ),
+        );
+        await ingestAshistaInboundEmail({
+          db: lineSupabase,
+          ownerId: ashistaOwnerId,
+          ownerIds: ashistaWorkspaceOwnerIds,
+          providerEmailId: emailId,
+          fromEmail: String(message.from || event.data?.from || ''),
+          toEmails: combinedToEmails.length > 0 ? combinedToEmails : [ASHISTA_SENDER_EMAIL],
+          subject: String(message.subject || event.data?.subject || ''),
+          textBody: String(message.text || ''),
+          htmlBody: String(message.html || ''),
+          receivedAt: message.created_at || event.data?.created_at || new Date().toISOString(),
+          headers: message.headers || event.data?.headers,
+          inlineAttachments: message.attachments || event.data?.attachments,
+          resendApiKey: apiKey,
+          env: process.env,
+        });
+      }
+      return res.sendStatus(200);
+    } catch (ashistaGuardErr: any) {
+      console.error('[ResendWebhook] Ashista post-fetch routing error:', ashistaGuardErr?.message || ashistaGuardErr);
+      return res.status(500).json({ error: 'アシスタ受信箱へのメール保存に失敗しました。' });
+    }
   }
 
   for (const integration of matched) {
@@ -5107,6 +5184,7 @@ app.post('/api/email/webhook', express.raw({ type: 'application/json', limit: '2
           textBody: rawBodyForTimeRex,
           ownerId: webhookOwnerId,
           ownerEmail: integration.inbound_address,
+          toEmails: fetchedRecipientsForGuard,
           inboxMessageId: savedMessageId,
         });
       } catch (emailLeadErr: any) {
@@ -12513,48 +12591,50 @@ app.get('/api/inbox/email/messages', requireAuth, async (req, res) => {
     const since = sinceRaw && !Number.isNaN(Date.parse(sinceRaw)) ? new Date(sinceRaw).toISOString() : '';
     const withSince = (query: any) => (since ? query.gte('received_at', since) : query);
 
+    const ashistaInboundAddr = String(process.env.ASHISTA_INBOUND_EMAIL || ASHISTA_SENDER_EMAIL).trim().toLowerCase();
+
     if (countOnly) {
       const workspaceOwnerIds = await resolveWorkspaceOwnerIds(user.id);
       const ownerFilter = `owner_id.in.(${workspaceOwnerIds.join(',')}),owner_id.is.null`;
 
-      let countRes = await lineSupabase
+      let hasIsReadCol = true;
+      let rowsRes = await lineSupabase
         .from('email_inbox_messages')
-        .select('id', { count: 'exact', head: true })
-        .or(ownerFilter);
-      if (countRes.error || (countRes.count || 0) === 0) {
-        const fbCount = await lineSupabase.from('email_inbox_messages').select('id', { count: 'exact', head: true });
-        if (!fbCount.error && (countRes.error || (fbCount.count || 0) > 0)) {
-          countRes = fbCount;
-        }
-      }
-      if (countRes.error) throw new Error(countRes.error.message);
-
-      let unreadCount: number | null = null;
-      try {
-        let unreadRowsRes = await lineSupabase
+        .select('id,to_emails,is_read')
+        .or(ownerFilter)
+        .order('received_at', { ascending: false })
+        .limit(1000);
+      if (rowsRes.error) {
+        hasIsReadCol = false;
+        rowsRes = (await lineSupabase
           .from('email_inbox_messages')
-          .select('id,is_read')
+          .select('id,to_emails')
           .or(ownerFilter)
           .order('received_at', { ascending: false })
-          .limit(1000);
-        if (unreadRowsRes.error || !Array.isArray(unreadRowsRes.data) || unreadRowsRes.data.length === 0) {
-          const fbUnread = await lineSupabase
-            .from('email_inbox_messages')
-            .select('id,is_read')
-            .order('received_at', { ascending: false })
-            .limit(1000);
-          if (!fbUnread.error && Array.isArray(fbUnread.data)) {
-            unreadRowsRes = fbUnread;
-          }
-        }
-        if (!unreadRowsRes.error && Array.isArray(unreadRowsRes.data)) {
-          unreadCount = unreadRowsRes.data.filter((row: any) => row.is_read !== true).length;
-        }
-      } catch {
-        // is_read カラム未適用環境では null のまま返し、フロント側のフォールバックに任せる
+          .limit(1000)) as any;
       }
+      if (!rowsRes.error && Array.isArray(rowsRes.data) && rowsRes.data.length === 0) {
+        const fb = await lineSupabase
+          .from('email_inbox_messages')
+          .select(hasIsReadCol ? 'id,to_emails,is_read' : 'id,to_emails')
+          .order('received_at', { ascending: false })
+          .limit(1000);
+        if (!fb.error && Array.isArray(fb.data) && fb.data.length > 0) {
+          rowsRes = fb as any;
+        }
+      }
+      if (rowsRes.error) throw new Error(rowsRes.error.message);
 
-      return res.json({ success: true, count: countRes.count || 0, unreadCount });
+      const allRows = Array.isArray(rowsRes.data) ? (rowsRes.data as any[]) : [];
+      const mstRows = allRows.filter((row) => !isAshistaMstInboxRow(row, ashistaInboundAddr));
+      if (mstRows.length < allRows.length) {
+        void purgeAshistaEmailsFromMstInbox(lineSupabase, ashistaInboundAddr).catch(() => {});
+      }
+      const unreadCount = hasIsReadCol
+        ? mstRows.filter((row: any) => row.is_read !== true).length
+        : null;
+
+      return res.json({ success: true, count: mstRows.length, unreadCount });
     }
 
     // 1 & 2. 設定情報とメッセージ一覧を並列取得（カラム欠落・未登録時はフォールバック）
@@ -12640,7 +12720,13 @@ app.get('/api/inbox/email/messages', requireAuth, async (req, res) => {
       return (fallbackRes.data || []).map((m: any) => ({ ...m, backup_status: 'skipped', backup_error: null }));
     })();
 
-    const [settings, messages] = await Promise.all([loadSettingsPromise, loadMessagesPromise]);
+    const [settings, rawMessages] = await Promise.all([loadSettingsPromise, loadMessagesPromise]);
+    const messages = (Array.isArray(rawMessages) ? rawMessages : []).filter(
+      (m: any) => !isAshistaMstInboxRow(m, ashistaInboundAddr),
+    );
+    if (messages.length < (Array.isArray(rawMessages) ? rawMessages.length : 0)) {
+      void purgeAshistaEmailsFromMstInbox(lineSupabase, ashistaInboundAddr).catch(() => {});
+    }
     const { inboundAddress, backupForwardAddress, backupForwardEnabled } = settings;
 
     if (messagesOnly) {
@@ -12668,11 +12754,12 @@ app.get('/api/inbox/email/messages/:id', requireAuth, async (req, res) => {
   if (!id) return res.status(400).json({ error: 'メールIDが指定されていません。' });
 
   try {
+    const ashistaInboundAddr = String(process.env.ASHISTA_INBOUND_EMAIL || ASHISTA_SENDER_EMAIL).trim().toLowerCase();
     const workspaceOwnerIds = await resolveWorkspaceOwnerIds(user.id);
     const ownerFilter = `owner_id.in.(${workspaceOwnerIds.join(',')}),owner_id.is.null`;
     let result = await lineSupabase
       .from('email_inbox_messages')
-      .select('id,owner_id,provider_email_id,text_body,html_body,attachments')
+      .select('id,owner_id,provider_email_id,to_emails,text_body,html_body,attachments')
       .eq('id', id)
       .or(ownerFilter)
       .maybeSingle();
@@ -12680,14 +12767,16 @@ app.get('/api/inbox/email/messages/:id', requireAuth, async (req, res) => {
     if (result.error && (result.error.code === 'PGRST204' || result.error.message?.includes('attachments') || result.error.message?.includes('schema cache'))) {
       result = await lineSupabase
         .from('email_inbox_messages')
-        .select('id,owner_id,provider_email_id,text_body,html_body')
+        .select('id,owner_id,provider_email_id,to_emails,text_body,html_body')
         .eq('id', id)
         .or(ownerFilter)
         .maybeSingle() as any;
     }
 
     if (result.error) throw new Error(result.error.message);
-    if (!result.data) return res.status(404).json({ error: 'メールが見つかりません。' });
+    if (!result.data || isAshistaMstInboxRow(result.data as any, ashistaInboundAddr)) {
+      return res.status(404).json({ error: 'メールが見つかりません。' });
+    }
 
     if (req.query.markRead !== '0') {
       void Promise.resolve(
@@ -13437,17 +13526,18 @@ app.get('/api/inbox/summary', requireAuth, async (req, res) => {
       return q;
     };
 
+    const ashistaInboundAddr = String(process.env.ASHISTA_INBOUND_EMAIL || ASHISTA_SENDER_EMAIL).trim().toLowerCase();
     const fetchSummaryEmailMessages = async () => {
       let q = await lineSupabase!
         .from('email_inbox_messages')
-        .select('id,from_email,subject,received_at,is_read')
+        .select('id,from_email,to_emails,subject,received_at,is_read')
         .or(ownerFilter)
         .order('received_at', { ascending: false })
         .limit(200);
       if (q.error) {
         const noIsRead = await lineSupabase!
           .from('email_inbox_messages')
-          .select('id,from_email,subject,received_at')
+          .select('id,from_email,to_emails,subject,received_at')
           .or(ownerFilter)
           .order('received_at', { ascending: false })
           .limit(200);
@@ -13456,13 +13546,13 @@ app.get('/api/inbox/summary', requireAuth, async (req, res) => {
       if (q.error || !Array.isArray(q.data) || q.data.length === 0) {
         let fb = await lineSupabase!
           .from('email_inbox_messages')
-          .select('id,from_email,subject,received_at,is_read')
+          .select('id,from_email,to_emails,subject,received_at,is_read')
           .order('received_at', { ascending: false })
           .limit(200);
         if (fb.error) {
           fb = (await lineSupabase!
             .from('email_inbox_messages')
-            .select('id,from_email,subject,received_at')
+            .select('id,from_email,to_emails,subject,received_at')
             .order('received_at', { ascending: false })
             .limit(200)) as any;
         }
@@ -13581,6 +13671,7 @@ app.get('/api/inbox/summary', requireAuth, async (req, res) => {
 
     if (!emailRes.error && Array.isArray(emailRes.data)) {
       for (const em of emailRes.data as any[]) {
+        if (isAshistaMstInboxRow(em, ashistaInboundAddr)) continue;
         if (em.is_read !== true) {
           emailUnread += 1;
           emailUnreadCandidates.push({
@@ -16839,9 +16930,10 @@ app.post('/api/timerex/sync-inbox-history', requireAuth, async (req, res) => {
   const user = (req as any).user;
 
   try {
+    const ashistaInboundAddr = String(process.env.ASHISTA_INBOUND_EMAIL || ASHISTA_SENDER_EMAIL).trim().toLowerCase();
     const { data: messages, error: msgError } = await lineSupabase
       .from('email_inbox_messages')
-      .select('id, from_email, subject, text_body, html_body, received_at')
+      .select('id, from_email, to_emails, subject, text_body, html_body, received_at')
       .or(`owner_id.eq.${user.id},owner_id.is.null`)
       .order('received_at', { ascending: false })
       .limit(200);
@@ -16850,7 +16942,9 @@ app.post('/api/timerex/sync-inbox-history', requireAuth, async (req, res) => {
 
     const todayJstStr = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const ownerHostEmail = user?.email ? [String(user.email).toLowerCase()] : [];
-    const chronologicalMessages = [...(messages || [])].reverse();
+    const chronologicalMessages = [...(messages || [])]
+      .filter((msg) => !isAshistaMstInboxRow(msg, ashistaInboundAddr))
+      .reverse();
 
     let detectedCount = 0;
     let syncedCount = 0;

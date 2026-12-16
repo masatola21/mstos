@@ -17,9 +17,11 @@ import {
 } from '../src/utils/articleImageUpload.js';
 import {
   EMAIL_ATTACHMENTS_BUCKET,
+  downloadResendAttachmentBytes,
   fetchResendReceivingAttachments,
   ingestAndStoreInboundAttachments,
   normalizeContentId,
+  type DownloadedInboundAttachment,
   type StoredInboundAttachmentMeta,
 } from './inboundEmailAttachments.js';
 
@@ -27,6 +29,8 @@ export const ASHISTA_SITE_URL = 'https://ashista.mstcorp.info';
 export const ASHISTA_ARTICLE_RECORD_TYPE = 'ashista_article';
 export const ASHISTA_SETTINGS_RECORD_TYPE = 'ashista_settings';
 export const ASHISTA_SETTINGS_RECORD_ID = 'ashista_site_settings';
+export const ASHISTA_EMAIL_BACKUP_SETTINGS_RECORD_ID = 'ashista_email_backup_settings';
+export const ASHISTA_EMAIL_BACKUP_STATE_RECORD_TYPE = 'ashista_email_backup_state';
 export const ASHISTA_LINE_FALLBACK_RECORD_TYPE = 'ashista_line_config';
 export const ASHISTA_LINE_FALLBACK_RECORD_ID = 'ashista_line_settings';
 export const ASHISTA_EMAIL_MESSAGE_RECORD_TYPE = 'ashista_email_message';
@@ -35,6 +39,7 @@ export const ASHISTA_EMAIL_BLOCKLIST_RECORD_TYPE = 'ashista_email_blocklist';
 
 export const ASHISTA_SENDER_EMAIL = 'ashista@mstcorp.info';
 export const ASHISTA_SENDER_DISPLAY = 'アシスタ大垣 <ashista@mstcorp.info>';
+export const DEFAULT_ASHISTA_BACKUP_EMAIL = 'mst.shikumikaizen@gmail.com';
 
 export const ASHISTA_BUSINESS_RULES = {
   brandName: 'アシスタ大垣',
@@ -154,6 +159,7 @@ export type AshistaEmailCategory =
   | 'spam';
 
 export type AshistaEmailStatus = 'new' | 'in_progress' | 'done';
+export type AshistaEmailBackupStatus = 'sent' | 'failed' | 'skipped' | 'pending';
 
 export interface AshistaEmailMessageDto {
   id: string;
@@ -173,8 +179,17 @@ export interface AshistaEmailMessageDto {
   memo: string;
   repliedAt: string | null;
   receivedAt: string;
+  backupStatus?: AshistaEmailBackupStatus;
+  backupError?: string | null;
+  backupSentAt?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface AshistaEmailBackupSettingsDto {
+  backupForwardAddress: string;
+  backupForwardEnabled: boolean;
+  source: 'ashista_db' | 'automation_controls' | 'memory' | 'env' | 'mst_fallback' | 'default';
 }
 
 export type AshistaOutboxStatus =
@@ -2303,10 +2318,16 @@ export function isAshistaInboundAddress(
 ): boolean {
   const addr = extractPlainEmailAddress(recipientRaw);
   if (!addr) return false;
-  const targets = String(configuredAddress || ASHISTA_SENDER_EMAIL)
-    .split(',')
-    .map((entry) => extractPlainEmailAddress(entry))
-    .filter(Boolean);
+  const targets = Array.from(
+    new Set(
+      [
+        ASHISTA_SENDER_EMAIL,
+        ...String(configuredAddress || ASHISTA_SENDER_EMAIL)
+          .split(',')
+          .map((entry) => extractPlainEmailAddress(entry)),
+      ].filter(Boolean),
+    ),
+  );
   if (targets.includes(addr)) return true;
   if (/^ashista(\+[^@]+)?@([a-z0-9-]+\.)*resend\.app$/i.test(addr)) return true;
   return false;
@@ -2316,6 +2337,8 @@ export function extractForwardedHeaderAddresses(headers: any): string[] {
   if (!headers || typeof headers !== 'object') return [];
   const headerKeys = new Set([
     'to',
+    'cc',
+    'bcc',
     'delivered-to',
     'x-forwarded-to',
     'x-original-to',
@@ -2356,6 +2379,136 @@ export function isAshistaInboundPayload(params: {
   return forwarded.some((r) => isAshistaInboundAddress(r, cfg));
 }
 
+export function isAshistaMstInboxRow(
+  row: { to_emails?: any; toEmails?: any } | null | undefined,
+  configuredAddress = ASHISTA_SENDER_EMAIL,
+): boolean {
+  if (!row || typeof row !== 'object') return false;
+  const rawList = row.to_emails ?? row.toEmails;
+  const recipients = Array.isArray(rawList)
+    ? rawList.map((v) => String(v || ''))
+    : typeof rawList === 'string'
+      ? rawList.split(',')
+      : [];
+  return recipients.some((addr) => isAshistaInboundAddress(addr, configuredAddress));
+}
+
+export async function purgeAshistaEmailsFromMstInbox(
+  db: SupabaseClient,
+  configuredAddress = ASHISTA_SENDER_EMAIL,
+): Promise<{ migratedCount: number; deletedCount: number }> {
+  let rows: any[] = [];
+  try {
+    let q = await db
+      .from('email_inbox_messages')
+      .select('id, owner_id, provider_email_id, from_email, to_emails, subject, text_body, html_body, attachments, is_read, read_at, received_at, created_at')
+      .order('received_at', { ascending: false })
+      .limit(500);
+    if (q.error && isMissingColumnError(q.error)) {
+      q = (await db
+        .from('email_inbox_messages')
+        .select('id, owner_id, provider_email_id, from_email, to_emails, subject, text_body, html_body, received_at, created_at')
+        .order('received_at', { ascending: false })
+        .limit(500)) as any;
+    }
+    if (q.error || !Array.isArray(q.data)) {
+      return { migratedCount: 0, deletedCount: 0 };
+    }
+    rows = q.data.filter((row: any) => isAshistaMstInboxRow(row, configuredAddress));
+  } catch {
+    return { migratedCount: 0, deletedCount: 0 };
+  }
+
+  if (rows.length === 0) {
+    return { migratedCount: 0, deletedCount: 0 };
+  }
+
+  let migratedCount = 0;
+  let deletedCount = 0;
+
+  for (const row of rows) {
+    const ownerId = String(row.owner_id || '').trim();
+    const providerEmailId = String(row.provider_email_id || `mst-migrated-${row.id}`).trim();
+    const toEmails = Array.isArray(row.to_emails) ? row.to_emails : [ASHISTA_SENDER_EMAIL];
+    const fromEmail = String(row.from_email || '');
+    const subject = String(row.subject || '');
+    const textBody = String(row.text_body || '');
+    const htmlBody = String(row.html_body || '');
+    const receivedAt = String(row.received_at || row.created_at || new Date().toISOString());
+
+    let ensuredInAshista = false;
+
+    if (ownerId) {
+      try {
+        const existingPrimary = await db
+          .from('ashista_email_messages')
+          .select('id')
+          .eq('provider_email_id', providerEmailId)
+          .limit(1)
+          .maybeSingle();
+
+        if (!existingPrimary.error) {
+          if (existingPrimary.data) {
+            ensuredInAshista = true;
+          } else {
+            const category = autoCategorizeAshistaEmail({ fromEmail, subject, textBody });
+            const baseInsert: Record<string, any> = {
+              owner_id: ownerId,
+              provider_email_id: providerEmailId,
+              from_email: fromEmail.slice(0, 320),
+              to_emails: toEmails,
+              subject: subject.slice(0, 998),
+              text_body: textBody.slice(0, 200000),
+              html_body: htmlBody.slice(0, 1000000),
+              attachments: Array.isArray(row.attachments) ? row.attachments : [],
+              category,
+              status: 'new',
+              is_read: Boolean(row.is_read),
+              read_at: row.read_at || null,
+              memo: '',
+              received_at: receivedAt,
+              backup_status: 'pending',
+            };
+            let ins = await db.from('ashista_email_messages').insert(baseInsert).select('id').maybeSingle();
+            if (ins.error && isMissingColumnError(ins.error)) {
+              const { backup_status: _bs, ...legacyInsert } = baseInsert;
+              ins = await db.from('ashista_email_messages').insert(legacyInsert).select('id').maybeSingle();
+            }
+            if (!ins.error || ins.error.code === '23505') {
+              ensuredInAshista = true;
+              if (!ins.error) migratedCount += 1;
+            }
+          }
+        }
+      } catch {
+        // try fallback table below
+      }
+    }
+
+    if (ensuredInAshista || !ownerId) {
+      try {
+        const del = await db.from('email_inbox_messages').delete().eq('id', row.id);
+        if (!del.error) deletedCount += 1;
+      } catch {
+        // non-fatal
+      }
+    }
+  }
+
+  return { migratedCount, deletedCount };
+}
+
+function hasHeaderFlag(headers: any, targetNames: string[]): boolean {
+  if (!headers || typeof headers !== 'object') return false;
+  const targets = new Set(targetNames.map((n) => n.toLowerCase()));
+  if (Array.isArray(headers)) {
+    return headers.some(
+      (entry) => typeof entry?.name === 'string' && targets.has(entry.name.trim().toLowerCase()),
+    );
+  }
+  return Object.keys(headers).some((k) => targets.has(k.trim().toLowerCase()));
+}
+
 export function isAshistaSystemSelfAlert(params: {
   fromEmail: string;
   subject: string;
@@ -2363,13 +2516,17 @@ export function isAshistaSystemSelfAlert(params: {
 }): boolean {
   const sender = extractPlainEmailAddress(params.fromEmail);
   if (sender !== ASHISTA_SENDER_EMAIL) return false;
-  const headers = params.headers && typeof params.headers === 'object' ? params.headers : {};
-  for (const [k, v] of Object.entries(headers)) {
-    if (k.toLowerCase() === 'x-ashista-system-alert' && String(v || '').trim() === '1') {
-      return true;
-    }
+  if (
+    hasHeaderFlag(params.headers, [
+      'x-ashista-system-alert',
+      'x-ashista-backup-copy',
+      'x-mst-backup-copy',
+    ])
+  ) {
+    return true;
   }
-  return String(params.subject || '').trim().startsWith('【アシスタ大垣 新着】');
+  const subj = String(params.subject || '').trim();
+  return subj.startsWith('【アシスタ大垣 新着】') || subj.startsWith('【アシスタ控え');
 }
 
 export function autoCategorizeAshistaEmail(params: {
@@ -2393,10 +2550,19 @@ export function autoCategorizeAshistaEmail(params: {
   return 'unassigned';
 }
 
+function normalizeAshistaBackupStatus(raw: unknown): AshistaEmailBackupStatus {
+  const s = String(raw || '').trim();
+  if (s === 'sent' || s === 'failed' || s === 'skipped' || s === 'pending') return s;
+  return 'skipped';
+}
+
 function mapAshistaEmailRow(row: any, includeBody = false): AshistaEmailMessageDto {
   const p = row?.payload && typeof row.payload === 'object' ? row.payload : row || {};
   const category = VALID_ASHISTA_EMAIL_CATEGORIES.includes(p.category) ? p.category : 'unassigned';
   const status = VALID_ASHISTA_EMAIL_STATUSES.includes(p.status) ? p.status : 'new';
+  const rawBackupStatus = p.backup_status ?? p.backupStatus;
+  const rawBackupError = p.backup_error ?? p.backupError;
+  const rawBackupSentAt = p.backup_sent_at ?? p.backupSentAt;
   const dto: AshistaEmailMessageDto = {
     id: String(row.id || p.id),
     ownerId: String(row.owner_id || row.user_id || p.ownerId || ''),
@@ -2411,6 +2577,9 @@ function mapAshistaEmailRow(row: any, includeBody = false): AshistaEmailMessageD
     memo: String(p.memo || ''),
     repliedAt: p.replied_at || p.repliedAt ? String(p.replied_at || p.repliedAt) : null,
     receivedAt: String(p.received_at || p.receivedAt || row.created_at || new Date().toISOString()),
+    backupStatus: normalizeAshistaBackupStatus(rawBackupStatus),
+    backupError: rawBackupError ? String(rawBackupError) : null,
+    backupSentAt: rawBackupSentAt ? String(rawBackupSentAt) : null,
     createdAt: String(row.created_at || p.createdAt || new Date().toISOString()),
     updatedAt: String(row.updated_at || p.updatedAt || row.created_at || new Date().toISOString()),
   };
@@ -2420,6 +2589,587 @@ function mapAshistaEmailRow(row: any, includeBody = false): AshistaEmailMessageD
     dto.attachments = Array.isArray(p.attachments) ? p.attachments : [];
   }
   return dto;
+}
+
+const memoryAshistaBackupSettings: Record<string, { address: string; enabled: boolean }> = {};
+const memoryAshistaBackupState: Record<string, { status: AshistaEmailBackupStatus; error: string | null; sentAt: string | null }> = {};
+
+function isValidEmailFormat(addr: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(addr || '').trim());
+}
+
+export async function getAshistaEmailBackupSettings(
+  db: SupabaseClient | null,
+  ownerIdOrIds: string | string[],
+  env: Record<string, string | undefined> = process.env,
+): Promise<AshistaEmailBackupSettingsDto> {
+  const ownerIds = (Array.isArray(ownerIdOrIds) ? ownerIdOrIds : [ownerIdOrIds])
+    .map((id) => String(id || '').trim())
+    .filter(Boolean);
+  const envAddress = String(env.ASHISTA_BACKUP_EMAIL || '').trim().toLowerCase();
+  const envEnabledRaw = String(env.ASHISTA_BACKUP_ENABLED || '').trim().toLowerCase();
+  const defaultEnabled = envEnabledRaw !== 'false';
+
+  if (db && ownerIds.length > 0) {
+    // 1. Primary isolated Ashista settings in mst_ai_acquisition_records
+    try {
+      const { data, error } = await db
+        .from('mst_ai_acquisition_records')
+        .select('payload, updated_at')
+        .in('user_id', ownerIds)
+        .eq('record_type', ASHISTA_SETTINGS_RECORD_TYPE)
+        .eq('id', ASHISTA_EMAIL_BACKUP_SETTINGS_RECORD_ID)
+        .order('updated_at', { ascending: false })
+        .limit(1);
+
+      if (!error && Array.isArray(data) && data[0]?.payload && typeof data[0].payload === 'object') {
+        const p = data[0].payload;
+        const addr = String(p.backupForwardAddress || p.address || '').trim().toLowerCase();
+        if (addr || typeof p.backupForwardEnabled === 'boolean' || typeof p.enabled === 'boolean') {
+          return {
+            backupForwardAddress: addr || envAddress || DEFAULT_ASHISTA_BACKUP_EMAIL,
+            backupForwardEnabled:
+              typeof p.backupForwardEnabled === 'boolean'
+                ? p.backupForwardEnabled
+                : typeof p.enabled === 'boolean'
+                  ? p.enabled
+                  : defaultEnabled,
+            source: 'ashista_db',
+          };
+        }
+      }
+    } catch {
+      // ignore and continue fallback chain
+    }
+
+    // 2. Fallback: automation_controls
+    try {
+      const targetIds = ownerIds.map((id) => `ashista_email_backup_forward_${id}`);
+      const { data } = await db
+        .from('automation_controls')
+        .select('reason, paused')
+        .in('id', targetIds)
+        .limit(1);
+
+      if (Array.isArray(data) && data[0]?.reason) {
+        const parsed = typeof data[0].reason === 'string' ? JSON.parse(data[0].reason) : data[0].reason;
+        const addr = String(parsed?.address || '').trim().toLowerCase();
+        return {
+          backupForwardAddress: addr || envAddress || DEFAULT_ASHISTA_BACKUP_EMAIL,
+          backupForwardEnabled:
+            data[0].paused !== undefined ? !data[0].paused : Boolean(parsed?.enabled ?? defaultEnabled),
+          source: 'automation_controls',
+        };
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // 3. In-memory cache
+  for (const oid of ownerIds) {
+    if (memoryAshistaBackupSettings[oid]) {
+      return {
+        backupForwardAddress: memoryAshistaBackupSettings[oid].address || DEFAULT_ASHISTA_BACKUP_EMAIL,
+        backupForwardEnabled: memoryAshistaBackupSettings[oid].enabled,
+        source: 'memory',
+      };
+    }
+  }
+
+  // 4. Env override
+  if (envAddress && isValidEmailFormat(envAddress)) {
+    return {
+      backupForwardAddress: envAddress,
+      backupForwardEnabled: defaultEnabled,
+      source: 'env',
+    };
+  }
+
+  // 5. Fallback to MST's configured backup address if set (address only; enabled defaults to true so Ashista emails always keep Gmail copy)
+  if (db && ownerIds.length > 0) {
+    try {
+      const { data } = await db
+        .from('email_channel_integrations')
+        .select('backup_forward_address')
+        .in('owner_id', ownerIds)
+        .limit(1);
+      const mstAddr = String(data?.[0]?.backup_forward_address || '').trim().toLowerCase();
+      if (mstAddr && isValidEmailFormat(mstAddr)) {
+        return {
+          backupForwardAddress: mstAddr,
+          backupForwardEnabled: defaultEnabled,
+          source: 'mst_fallback',
+        };
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  return {
+    backupForwardAddress: DEFAULT_ASHISTA_BACKUP_EMAIL,
+    backupForwardEnabled: defaultEnabled,
+    source: 'default',
+  };
+}
+
+export async function saveAshistaEmailBackupSettings(
+  db: SupabaseClient | null,
+  ownerId: string,
+  input: { backupForwardAddress?: string; backupForwardEnabled?: boolean },
+): Promise<AshistaEmailBackupSettingsDto> {
+  const cleanOwnerId = String(ownerId || '').trim();
+  const rawAddr = typeof input.backupForwardAddress === 'string' ? input.backupForwardAddress.trim().toLowerCase() : '';
+  const finalAddress = rawAddr || DEFAULT_ASHISTA_BACKUP_EMAIL;
+  const finalEnabled = typeof input.backupForwardEnabled === 'boolean' ? input.backupForwardEnabled : true;
+
+  if ((rawAddr || finalEnabled) && !isValidEmailFormat(finalAddress)) {
+    throw new Error('控え転送先のメールアドレスを正しく入力してください。');
+  }
+
+  const nowIso = new Date().toISOString();
+  let source: AshistaEmailBackupSettingsDto['source'] = 'memory';
+
+  if (db && cleanOwnerId) {
+    try {
+      const { error } = await db.from('mst_ai_acquisition_records').upsert(
+        {
+          user_id: cleanOwnerId,
+          id: ASHISTA_EMAIL_BACKUP_SETTINGS_RECORD_ID,
+          record_type: ASHISTA_SETTINGS_RECORD_TYPE,
+          title: 'アシスタ受信箱 Gmail控え自動転送設定',
+          status: finalEnabled ? 'active' : 'paused',
+          payload: {
+            backupForwardAddress: finalAddress,
+            backupForwardEnabled: finalEnabled,
+            updatedAt: nowIso,
+          },
+          updated_at: nowIso,
+        },
+        { onConflict: 'user_id,id' },
+      );
+      if (!error) source = 'ashista_db';
+    } catch {
+      // fallback below
+    }
+
+    try {
+      await db.from('automation_controls').upsert(
+        {
+          id: `ashista_email_backup_forward_${cleanOwnerId}`,
+          target: 'send',
+          paused: !finalEnabled,
+          reason: JSON.stringify({ address: finalAddress, enabled: finalEnabled }),
+          updated_by: cleanOwnerId,
+          updated_at: nowIso,
+        },
+        { onConflict: 'id' },
+      );
+      if (source === 'memory') source = 'automation_controls';
+    } catch {
+      // ignore
+    }
+  }
+
+  if (cleanOwnerId) {
+    memoryAshistaBackupSettings[cleanOwnerId] = {
+      address: finalAddress,
+      enabled: finalEnabled,
+    };
+  }
+
+  return {
+    backupForwardAddress: finalAddress,
+    backupForwardEnabled: finalEnabled,
+    source,
+  };
+}
+
+export function shouldForwardAshistaInboundEmail(options: {
+  senderEmail: string;
+  backupForwardAddress?: string | null;
+  backupForwardEnabled?: boolean;
+  osSenderEmail?: string;
+  subject?: string;
+  headers?: any;
+  textBody?: string;
+}): { shouldForward: boolean; reason?: string } {
+  const {
+    senderEmail,
+    backupForwardAddress,
+    backupForwardEnabled,
+    osSenderEmail = ASHISTA_SENDER_EMAIL,
+    subject = '',
+    headers,
+  } = options;
+
+  if (!backupForwardEnabled) {
+    return { shouldForward: false, reason: 'アシスタ控え転送が無効に設定されています' };
+  }
+
+  const cleanForward = String(backupForwardAddress || '').trim().toLowerCase();
+  if (!cleanForward || !isValidEmailFormat(cleanForward)) {
+    return { shouldForward: false, reason: '転送先メールアドレスが未設定または無効です' };
+  }
+
+  const cleanSender = extractPlainEmailAddress(senderEmail);
+  if (!cleanSender || !isValidEmailFormat(cleanSender)) {
+    return { shouldForward: false, reason: '差出人アドレスが不明または不正です' };
+  }
+
+  // Loop prevention 1: sender matches backup destination
+  if (cleanSender === cleanForward) {
+    return { shouldForward: false, reason: '差出人がバックアップ先アドレスと一致するためループ防止によりスキップ' };
+  }
+
+  // Loop prevention 2: sender matches Ashista sender address
+  const cleanOsSender = extractPlainEmailAddress(osSenderEmail || ASHISTA_SENDER_EMAIL);
+  if (cleanOsSender && cleanSender === cleanOsSender) {
+    return { shouldForward: false, reason: '差出人がアシスタ送信元アドレスと一致するためループ防止によりスキップ' };
+  }
+
+  // Loop prevention 3: noreply / daemon / system addresses
+  if (
+    /^(no-?reply|mailer-daemon|postmaster|daemon|notifications?|bounce|auto-reply)@/i.test(cleanSender) ||
+    /noreply/i.test(cleanSender)
+  ) {
+    return { shouldForward: false, reason: '差出人がシステム/配信専用アドレス（noreply等）のためスキップ' };
+  }
+
+  // Loop prevention 4: backup copy / system alert headers
+  if (
+    hasHeaderFlag(headers, [
+      'x-ashista-backup-copy',
+      'x-mst-backup-copy',
+      'x-ashista-system-alert',
+    ])
+  ) {
+    return { shouldForward: false, reason: '控え転送ヘッダー（X-Ashista-Backup-Copy等）を検出したためループ防止によりスキップ' };
+  }
+
+  // Exclude bounce & unsubscribe confirmation emails
+  const lowerSubject = String(subject || '').toLowerCase();
+  if (
+    /delivery status notification|undelivered mail|failure notice|returned mail|mail delivery subsystem|mail failure|delivery failure/i.test(
+      lowerSubject,
+    ) ||
+    /配信停止完了|オプトアウト完了|登録解除完了|unsubscribe confirmation|unsubscribe successful/i.test(lowerSubject)
+  ) {
+    return { shouldForward: false, reason: '不達または配信停止の通知メールのためスキップ' };
+  }
+
+  return { shouldForward: true };
+}
+
+async function updateAshistaEmailBackupState(
+  db: SupabaseClient | null,
+  ownerId: string,
+  messageId: string,
+  state: { status: AshistaEmailBackupStatus; error: string | null; sentAt: string | null },
+  usedFallbackTable?: boolean,
+): Promise<void> {
+  if (!messageId) return;
+  memoryAshistaBackupState[messageId] = state;
+  if (!db) return;
+
+  const nowIso = new Date().toISOString();
+  if (!usedFallbackTable) {
+    try {
+      const { error } = await db
+        .from('ashista_email_messages')
+        .update({
+          backup_status: state.status,
+          backup_error: state.error,
+          backup_sent_at: state.sentAt,
+          updated_at: nowIso,
+        })
+        .eq('id', messageId);
+
+      if (!error) return;
+      if (!isMissingTableError(error) && !isMissingColumnError(error)) {
+        return;
+      }
+      if (isMissingColumnError(error)) {
+        // Table exists but backup columns not migrated yet -> persist state record in mst_ai_acquisition_records
+        await db.from('mst_ai_acquisition_records').upsert(
+          {
+            user_id: ownerId,
+            id: `ashista_backup_state_${messageId}`,
+            record_type: ASHISTA_EMAIL_BACKUP_STATE_RECORD_TYPE,
+            title: `Backup state: ${state.status}`,
+            status: state.status,
+            payload: {
+              messageId,
+              backup_status: state.status,
+              backup_error: state.error,
+              backup_sent_at: state.sentAt,
+              updatedAt: nowIso,
+            },
+            updated_at: nowIso,
+          },
+          { onConflict: 'user_id,id' },
+        );
+        return;
+      }
+    } catch {
+      // fall through to fallback table check
+    }
+  }
+
+  // Fallback table (mst_ai_acquisition_records)
+  try {
+    const fb = await db
+      .from('mst_ai_acquisition_records')
+      .select('id, payload')
+      .eq('record_type', ASHISTA_EMAIL_MESSAGE_RECORD_TYPE)
+      .eq('id', messageId)
+      .maybeSingle();
+    if (fb.data) {
+      const nextPayload = {
+        ...(fb.data.payload || {}),
+        backup_status: state.status,
+        backup_error: state.error,
+        backup_sent_at: state.sentAt,
+        updatedAt: nowIso,
+      };
+      await db
+        .from('mst_ai_acquisition_records')
+        .update({ payload: nextPayload, updated_at: nowIso })
+        .eq('id', messageId);
+    }
+  } catch {
+    // non-fatal
+  }
+}
+
+export async function executeAshistaEmailBackupForward(params: {
+  db: SupabaseClient | null;
+  ownerId: string;
+  messageId: string;
+  providerEmailId?: string;
+  fromEmail: string;
+  toEmails: string[];
+  subject: string;
+  textBody?: string;
+  htmlBody?: string;
+  receivedAt: string;
+  category?: AshistaEmailCategory;
+  attachments?: Array<
+    | DownloadedInboundAttachment
+    | {
+        id?: string;
+        filename?: string;
+        name?: string;
+        content_type?: string;
+        content_id?: string | null;
+        size?: number;
+        content?: string;
+        download_url?: string | null;
+        storage_path?: string | null;
+      }
+  >;
+  backupForwardAddress: string;
+  resendApiKey?: string;
+  usedFallbackTable?: boolean;
+}): Promise<{ success: boolean; resendMessageId?: string; error?: string }> {
+  const emailKey = String(params.resendApiKey || '').trim();
+  if (!emailKey) {
+    const errorMsg = 'RESEND_API_KEY が未設定です。';
+    await updateAshistaEmailBackupState(
+      params.db,
+      params.ownerId,
+      params.messageId,
+      { status: 'failed', error: errorMsg, sentAt: null },
+      params.usedFallbackTable,
+    );
+    return { success: false, error: errorMsg };
+  }
+
+  const cleanReplyTo = extractPlainEmailAddress(params.fromEmail) || ASHISTA_SENDER_EMAIL;
+
+  let rawAttachments: any[] = Array.isArray(params.attachments) ? params.attachments : [];
+  if (
+    rawAttachments.length === 0 &&
+    params.providerEmailId &&
+    !params.providerEmailId.startsWith('sim-')
+  ) {
+    try {
+      rawAttachments = await fetchResendReceivingAttachments(params.providerEmailId, emailKey);
+    } catch {
+      rawAttachments = [];
+    }
+  }
+
+  const forwardAttachments: Array<{
+    filename: string;
+    content: string;
+    content_type?: string;
+    content_id?: string;
+  }> = [];
+  let totalAttachmentBytes = 0;
+  const MAX_FORWARD_TOTAL_BYTES = 25 * 1024 * 1024;
+
+  for (const att of rawAttachments) {
+    const filename = att.filename || att.name || 'attachment';
+    let base64Content = '';
+    if (Buffer.isBuffer(att.buffer)) {
+      base64Content = att.buffer.toString('base64');
+    } else if (typeof att.content === 'string') {
+      base64Content = att.content;
+    }
+    let contentType = att.content_type || undefined;
+
+    if (!base64Content && att.storage_path && params.db && (params.db as any).storage) {
+      try {
+        const { data: blobData } = await params.db.storage
+          .from(EMAIL_ATTACHMENTS_BUCKET)
+          .download(att.storage_path);
+        if (blobData) {
+          const buf = Buffer.from(await blobData.arrayBuffer());
+          base64Content = buf.toString('base64');
+          contentType = contentType || blobData.type || undefined;
+        }
+      } catch {
+        // try resend fallback
+      }
+    }
+
+    if (!base64Content && (att.download_url || (params.providerEmailId && att.id))) {
+      const bin = await downloadResendAttachmentBytes(
+        params.providerEmailId || '',
+        {
+          id: att.id || filename,
+          filename,
+          content_type: contentType || 'application/octet-stream',
+          content_id: att.content_id || null,
+          download_url: att.download_url || null,
+        },
+        emailKey,
+        10 * 1024 * 1024,
+      );
+      if (bin) {
+        base64Content = bin.buffer.toString('base64');
+        contentType = contentType || bin.contentType;
+      }
+    }
+
+    if (base64Content) {
+      const approxBytes = Math.floor((base64Content.length * 3) / 4);
+      if (totalAttachmentBytes + approxBytes <= MAX_FORWARD_TOTAL_BYTES) {
+        totalAttachmentBytes += approxBytes;
+        const cleanCid = normalizeContentId(att.content_id);
+        forwardAttachments.push({
+          filename,
+          content: base64Content,
+          ...(contentType ? { content_type: contentType } : {}),
+          ...(cleanCid ? { content_id: cleanCid } : {}),
+        });
+      }
+    }
+  }
+
+  const attachmentNames =
+    rawAttachments.length > 0
+      ? rawAttachments.map((a) => a.filename || a.name || '名称不明ファイル').join(', ')
+      : 'なし';
+
+  const dateStr = params.receivedAt
+    ? new Date(params.receivedAt).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })
+    : new Date().toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' });
+
+  const toDisplay = params.toEmails && params.toEmails.length > 0 ? params.toEmails.join(', ') : ASHISTA_SENDER_EMAIL;
+
+  const headerBlock = [
+    '【アシスタ受信箱・受信メール控え】',
+    '受信区分: アシスタ大垣（ashista@mstcorp.info）※MST受信箱とは別管理',
+    `差出人: ${params.fromEmail}`,
+    `宛先: ${toDisplay}`,
+    `受信日時: ${dateStr}`,
+    `添付ファイル: ${attachmentNames}`,
+    '--------------------------------------------------',
+    '',
+  ].join('\n');
+
+  const rawBody =
+    params.textBody || (params.htmlBody ? params.htmlBody.replace(/<[^>]*>/g, ' ') : '(本文なし)');
+  const fullText = headerBlock + rawBody;
+  const forwardSubject = `【アシスタ控え】${params.subject || '(件名なし)'}`;
+
+  const trimmedHtml = (params.htmlBody || '').trim();
+  const fullHtml = trimmedHtml
+    ? `<div style="font-family:sans-serif;font-size:12px;color:#431407;background:#fff7ed;border:1px solid #fdba74;border-left:4px solid #ea580c;border-radius:8px;padding:12px 14px;margin-bottom:16px;">
+        <div style="margin-bottom:4px;"><strong>【アシスタ受信箱・受信メール控え】</strong> <span style="display:inline-block;background:#ea580c;color:#ffffff;font-size:10px;font-weight:bold;padding:1px 6px;border-radius:4px;">アシスタ大垣専用</span></div>
+        <div>受信区分: アシスタ大垣（${escapeHtml(ASHISTA_SENDER_EMAIL)}）※MST受信箱とは別枠</div>
+        <div>差出人: ${escapeHtml(params.fromEmail)}</div>
+        <div>宛先: ${escapeHtml(toDisplay)}</div>
+        <div>受信日時: ${escapeHtml(dateStr)}</div>
+        <div>添付ファイル: ${escapeHtml(attachmentNames)}</div>
+      </div>${trimmedHtml}`
+    : undefined;
+
+  try {
+    const resendPayload: Record<string, unknown> = {
+      from: ASHISTA_SENDER_DISPLAY,
+      to: [params.backupForwardAddress.trim()],
+      subject: forwardSubject,
+      text: fullText,
+      reply_to: cleanReplyTo,
+      headers: {
+        'X-Ashista-Backup-Copy': '1',
+        'X-MST-Backup-Copy': '1',
+        'X-Ashista-System-Alert': '1',
+      },
+    };
+    if (fullHtml) {
+      resendPayload.html = fullHtml;
+    }
+    if (forwardAttachments.length > 0) {
+      resendPayload.attachments = forwardAttachments;
+    }
+
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${emailKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(resendPayload),
+    });
+
+    const result = (await response.json().catch(() => ({}))) as { id?: string; message?: string };
+    if (!response.ok || !result.id) {
+      const errorMsg = result.message || `Resend送信エラー (HTTP ${response.status})`;
+      await updateAshistaEmailBackupState(
+        params.db,
+        params.ownerId,
+        params.messageId,
+        { status: 'failed', error: errorMsg, sentAt: null },
+        params.usedFallbackTable,
+      );
+      return { success: false, error: errorMsg };
+    }
+
+    const sentAt = new Date().toISOString();
+    await updateAshistaEmailBackupState(
+      params.db,
+      params.ownerId,
+      params.messageId,
+      { status: 'sent', error: null, sentAt },
+      params.usedFallbackTable,
+    );
+    return { success: true, resendMessageId: result.id };
+  } catch (err: any) {
+    const errorMsg = err?.message || 'アシスタ控え転送中にネットワークエラーが発生しました。';
+    await updateAshistaEmailBackupState(
+      params.db,
+      params.ownerId,
+      params.messageId,
+      { status: 'failed', error: errorMsg, sentAt: null },
+      params.usedFallbackTable,
+    );
+    return { success: false, error: errorMsg };
+  }
 }
 
 function mapAshistaOutboxRow(row: any): AshistaEmailOutboxDto {
@@ -2622,6 +3372,7 @@ function matchesAshistaBlocklist(senderEmail: string, rules: AshistaEmailBlockli
 export async function ingestAshistaInboundEmail(params: {
   db: SupabaseClient;
   ownerId: string;
+  ownerIds?: string[];
   providerEmailId: string;
   fromEmail: string;
   toEmails: string[];
@@ -2632,24 +3383,36 @@ export async function ingestAshistaInboundEmail(params: {
   headers?: any;
   inlineAttachments?: any[];
   resendApiKey?: string;
+  env?: Record<string, string | undefined>;
 }): Promise<{
   saved: boolean;
   isNew: boolean;
   skippedReason?: 'system_alert' | 'blocked';
   message?: AshistaEmailMessageDto;
+  backupDecision?: { shouldForward: boolean; reason?: string };
+  backupResult?: { success: boolean; resendMessageId?: string; error?: string };
 }> {
   const { db, ownerId, providerEmailId, fromEmail, toEmails, subject, textBody, htmlBody } = params;
+  const workspaceOwnerIds = Array.from(
+    new Set([ownerId, ...(Array.isArray(params.ownerIds) ? params.ownerIds : [])].filter(Boolean)),
+  );
   if (isAshistaSystemSelfAlert({ fromEmail, subject, headers: params.headers })) {
     return { saved: false, isNew: false, skippedReason: 'system_alert' };
   }
 
-  const blocklist = await listAshistaBlocklist(db, [ownerId]).catch(() => []);
+  const blocklist = await listAshistaBlocklist(db, workspaceOwnerIds).catch(() => []);
   if (matchesAshistaBlocklist(fromEmail, blocklist)) {
     return { saved: false, isNew: false, skippedReason: 'blocked' };
   }
 
-  let ingestedAttachments: { storedMeta: StoredInboundAttachmentMeta[] } = { storedMeta: [] };
-  if ((Array.isArray(params.inlineAttachments) && params.inlineAttachments.length > 0) || (params.resendApiKey && providerEmailId && !providerEmailId.startsWith('sim-'))) {
+  let ingestedAttachments: { storedMeta: StoredInboundAttachmentMeta[]; downloaded: DownloadedInboundAttachment[] } = {
+    storedMeta: [],
+    downloaded: [],
+  };
+  if (
+    (Array.isArray(params.inlineAttachments) && params.inlineAttachments.length > 0) ||
+    (params.resendApiKey && providerEmailId && !providerEmailId.startsWith('sim-'))
+  ) {
     try {
       const attRes = await ingestAndStoreInboundAttachments({
         supabase: db,
@@ -2658,7 +3421,7 @@ export async function ingestAshistaInboundEmail(params: {
         apiKey: params.resendApiKey || '',
         inlineAttachments: params.inlineAttachments,
       });
-      ingestedAttachments = { storedMeta: attRes.storedMeta };
+      ingestedAttachments = { storedMeta: attRes.storedMeta, downloaded: attRes.downloaded };
     } catch {
       // Non-fatal
     }
@@ -2676,6 +3439,10 @@ export async function ingestAshistaInboundEmail(params: {
     textBody: cleanText,
   });
 
+  let savedMessage: AshistaEmailMessageDto | null = null;
+  let isNew = false;
+  let usedFallbackTable = false;
+
   // Primary table path
   const existingRes = await db
     .from('ashista_email_messages')
@@ -2688,30 +3455,44 @@ export async function ingestAshistaInboundEmail(params: {
     if (existingRes.data) {
       return { saved: true, isNew: false, message: mapAshistaEmailRow(existingRes.data, false) };
     }
-    const { data: inserted, error: insertErr } = await db
+    const baseInsert: Record<string, any> = {
+      owner_id: ownerId,
+      provider_email_id: providerEmailId,
+      from_email: cleanFrom,
+      to_emails: toEmails,
+      subject: cleanSubject,
+      text_body: cleanText,
+      html_body: cleanHtml,
+      attachments: ingestedAttachments.storedMeta,
+      category,
+      status: 'new',
+      is_read: false,
+      memo: '',
+      received_at: receivedAt,
+      backup_status: 'pending',
+    };
+
+    let { data: inserted, error: insertErr } = await db
       .from('ashista_email_messages')
-      .insert({
-        owner_id: ownerId,
-        provider_email_id: providerEmailId,
-        from_email: cleanFrom,
-        to_emails: toEmails,
-        subject: cleanSubject,
-        text_body: cleanText,
-        html_body: cleanHtml,
-        attachments: ingestedAttachments.storedMeta,
-        category,
-        status: 'new',
-        is_read: false,
-        memo: '',
-        received_at: receivedAt,
-      })
+      .insert(baseInsert)
       .select('*')
       .single();
 
-    if (!insertErr && inserted) {
-      return { saved: true, isNew: true, message: mapAshistaEmailRow(inserted, true) };
+    if (insertErr && isMissingColumnError(insertErr)) {
+      const { backup_status: _bs, ...legacyInsert } = baseInsert;
+      const retry = await db
+        .from('ashista_email_messages')
+        .insert(legacyInsert)
+        .select('*')
+        .single();
+      inserted = retry.data;
+      insertErr = retry.error;
     }
-    if (insertErr && !isMissingTableError(insertErr)) {
+
+    if (!insertErr && inserted) {
+      savedMessage = mapAshistaEmailRow(inserted, true);
+      isNew = true;
+    } else if (insertErr && !isMissingTableError(insertErr)) {
       throw insertErr;
     }
   } else if (!isMissingTableError(existingRes.error)) {
@@ -2719,57 +3500,179 @@ export async function ingestAshistaInboundEmail(params: {
   }
 
   // Fallback path (mst_ai_acquisition_records)
-  const existingFb = await db
-    .from('mst_ai_acquisition_records')
-    .select('*')
-    .eq('user_id', ownerId)
-    .eq('record_type', ASHISTA_EMAIL_MESSAGE_RECORD_TYPE);
+  if (!savedMessage) {
+    usedFallbackTable = true;
+    const existingFb = await db
+      .from('mst_ai_acquisition_records')
+      .select('*')
+      .eq('user_id', ownerId)
+      .eq('record_type', ASHISTA_EMAIL_MESSAGE_RECORD_TYPE);
 
-  if (existingFb.error) throw existingFb.error;
-  const dup = (existingFb.data || []).find(
-    (r: any) => String(r?.payload?.provider_email_id || '') === providerEmailId,
-  );
-  if (dup) {
-    return { saved: true, isNew: false, message: mapAshistaEmailRow(dup, false) };
+    if (existingFb.error) throw existingFb.error;
+    const dup = (existingFb.data || []).find(
+      (r: any) => String(r?.payload?.provider_email_id || '') === providerEmailId,
+    );
+    if (dup) {
+      return { saved: true, isNew: false, message: mapAshistaEmailRow(dup, false) };
+    }
+
+    const fbId = `ashista-mail-${Date.now()}-${randomUUID().slice(0, 6)}`;
+    const payload = {
+      id: fbId,
+      ownerId,
+      provider_email_id: providerEmailId,
+      from_email: cleanFrom,
+      to_emails: toEmails,
+      subject: cleanSubject,
+      text_body: cleanText,
+      html_body: cleanHtml,
+      attachments: ingestedAttachments.storedMeta,
+      category,
+      status: 'new',
+      is_read: false,
+      read_at: null,
+      memo: '',
+      replied_at: null,
+      received_at: receivedAt,
+      backup_status: 'pending',
+      backup_error: null,
+      backup_sent_at: null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    const insFb = await db
+      .from('mst_ai_acquisition_records')
+      .insert({
+        user_id: ownerId,
+        id: fbId,
+        record_type: ASHISTA_EMAIL_MESSAGE_RECORD_TYPE,
+        title: cleanSubject || '(件名なし)',
+        status: 'new',
+        payload,
+        created_at: receivedAt,
+        updated_at: nowIso,
+      })
+      .select('*')
+      .single();
+    if (insFb.error) throw insFb.error;
+    savedMessage = mapAshistaEmailRow(insFb.data, true);
+    isNew = true;
   }
 
-  const fbId = `ashista-mail-${Date.now()}-${randomUUID().slice(0, 6)}`;
-  const payload = {
-    id: fbId,
-    ownerId,
-    provider_email_id: providerEmailId,
-    from_email: cleanFrom,
-    to_emails: toEmails,
-    subject: cleanSubject,
-    text_body: cleanText,
-    html_body: cleanHtml,
-    attachments: ingestedAttachments.storedMeta,
-    category,
-    status: 'new',
-    is_read: false,
-    read_at: null,
-    memo: '',
-    replied_at: null,
-    received_at: receivedAt,
-    createdAt: nowIso,
-    updatedAt: nowIso,
+  // Backup forward to Gmail (non-fatal if email delivery fails; only for newly saved inbound messages)
+  let backupDecision: { shouldForward: boolean; reason?: string } | undefined;
+  let backupResult: { success: boolean; resendMessageId?: string; error?: string } | undefined;
+
+  if (isNew && savedMessage) {
+    try {
+      const backupSettings = await getAshistaEmailBackupSettings(db, workspaceOwnerIds, params.env);
+      backupDecision = shouldForwardAshistaInboundEmail({
+        senderEmail: cleanFrom,
+        backupForwardAddress: backupSettings.backupForwardAddress,
+        backupForwardEnabled: backupSettings.backupForwardEnabled,
+        osSenderEmail: ASHISTA_SENDER_EMAIL,
+        subject: cleanSubject,
+        headers: params.headers,
+        textBody: cleanText,
+      });
+
+      if (backupDecision.shouldForward && backupSettings.backupForwardAddress) {
+        backupResult = await executeAshistaEmailBackupForward({
+          db,
+          ownerId,
+          messageId: savedMessage.id,
+          providerEmailId,
+          fromEmail: cleanFrom,
+          toEmails,
+          subject: cleanSubject,
+          textBody: cleanText,
+          htmlBody: cleanHtml,
+          receivedAt,
+          category,
+          attachments:
+            ingestedAttachments.downloaded.length > 0
+              ? ingestedAttachments.downloaded
+              : params.inlineAttachments,
+          backupForwardAddress: backupSettings.backupForwardAddress,
+          resendApiKey: params.resendApiKey,
+          usedFallbackTable,
+        });
+        savedMessage.backupStatus = backupResult.success ? 'sent' : 'failed';
+        savedMessage.backupError = backupResult.success ? null : backupResult.error || '控え転送に失敗しました';
+        savedMessage.backupSentAt = backupResult.success ? new Date().toISOString() : null;
+      } else {
+        const skipReason = backupDecision.reason || null;
+        await updateAshistaEmailBackupState(
+          db,
+          ownerId,
+          savedMessage.id,
+          { status: 'skipped', error: skipReason, sentAt: null },
+          usedFallbackTable,
+        );
+        savedMessage.backupStatus = 'skipped';
+        savedMessage.backupError = skipReason;
+        savedMessage.backupSentAt = null;
+      }
+    } catch (fwdErr: any) {
+      const errMsg = fwdErr?.message || 'アシスタ控え転送処理中にエラーが発生しました';
+      await updateAshistaEmailBackupState(
+        db,
+        ownerId,
+        savedMessage.id,
+        { status: 'failed', error: errMsg, sentAt: null },
+        usedFallbackTable,
+      );
+      savedMessage.backupStatus = 'failed';
+      savedMessage.backupError = errMsg;
+      backupResult = { success: false, error: errMsg };
+    }
+  }
+
+  return {
+    saved: true,
+    isNew,
+    message: savedMessage,
+    backupDecision,
+    backupResult,
   };
-  const insFb = await db
-    .from('mst_ai_acquisition_records')
-    .insert({
-      user_id: ownerId,
-      id: fbId,
-      record_type: ASHISTA_EMAIL_MESSAGE_RECORD_TYPE,
-      title: cleanSubject || '(件名なし)',
-      status: 'new',
-      payload,
-      created_at: receivedAt,
-      updated_at: nowIso,
-    })
-    .select('*')
-    .single();
-  if (insFb.error) throw insFb.error;
-  return { saved: true, isNew: true, message: mapAshistaEmailRow(insFb.data, true) };
+}
+
+async function hydrateFallbackBackupStates(
+  db: SupabaseClient,
+  ownerIds: string[],
+  rows: AshistaEmailMessageDto[],
+): Promise<void> {
+  if (rows.length === 0) return;
+  try {
+    const { data } = await db
+      .from('mst_ai_acquisition_records')
+      .select('payload')
+      .in('user_id', ownerIds)
+      .eq('record_type', ASHISTA_EMAIL_BACKUP_STATE_RECORD_TYPE)
+      .limit(200);
+    const byMsgId = new Map<string, any>();
+    for (const r of Array.isArray(data) ? data : []) {
+      const p = r?.payload;
+      if (p?.messageId) byMsgId.set(String(p.messageId), p);
+    }
+    for (const row of rows) {
+      const fb = byMsgId.get(row.id) || memoryAshistaBackupState[row.id];
+      if (fb) {
+        row.backupStatus = normalizeAshistaBackupStatus(fb.backup_status ?? fb.status);
+        row.backupError = fb.backup_error ?? fb.error ?? null;
+        row.backupSentAt = fb.backup_sent_at ?? fb.sentAt ?? null;
+      }
+    }
+  } catch {
+    for (const row of rows) {
+      const mem = memoryAshistaBackupState[row.id];
+      if (mem) {
+        row.backupStatus = mem.status;
+        row.backupError = mem.error;
+        row.backupSentAt = mem.sentAt;
+      }
+    }
+  }
 }
 
 export async function listAshistaEmails(
@@ -2778,24 +3681,40 @@ export async function listAshistaEmails(
   filters?: { category?: string; status?: string; unreadOnly?: boolean; q?: string },
 ): Promise<AshistaEmailMessageDto[]> {
   let rows: AshistaEmailMessageDto[] = [];
+  const baseCols =
+    'id, owner_id, provider_email_id, from_email, to_emails, subject, category, status, is_read, read_at, memo, replied_at, received_at, created_at, updated_at';
+  const fullCols = `${baseCols}, backup_status, backup_error, backup_sent_at`;
 
-  let query = db
-    .from('ashista_email_messages')
-    .select('id, owner_id, provider_email_id, from_email, to_emails, subject, category, status, is_read, read_at, memo, replied_at, received_at, created_at, updated_at')
-    .in('owner_id', ownerIds)
-    .order('received_at', { ascending: false })
-    .limit(200);
+  const buildPrimaryQuery = (cols: string) => {
+    let query = db
+      .from('ashista_email_messages')
+      .select(cols)
+      .in('owner_id', ownerIds)
+      .order('received_at', { ascending: false })
+      .limit(200);
+    if (filters?.category && filters.category !== 'all' && VALID_ASHISTA_EMAIL_CATEGORIES.includes(filters.category as any)) {
+      query = query.eq('category', filters.category);
+    }
+    if (filters?.status && filters.status !== 'all' && VALID_ASHISTA_EMAIL_STATUSES.includes(filters.status as any)) {
+      query = query.eq('status', filters.status);
+    }
+    return query;
+  };
 
-  if (filters?.category && filters.category !== 'all' && VALID_ASHISTA_EMAIL_CATEGORIES.includes(filters.category as any)) {
-    query = query.eq('category', filters.category);
+  let { data, error } = await buildPrimaryQuery(fullCols);
+  let missingBackupCols = false;
+  if (error && isMissingColumnError(error)) {
+    missingBackupCols = true;
+    const retry = await buildPrimaryQuery(baseCols);
+    data = retry.data;
+    error = retry.error;
   }
-  if (filters?.status && filters.status !== 'all' && VALID_ASHISTA_EMAIL_STATUSES.includes(filters.status as any)) {
-    query = query.eq('status', filters.status);
-  }
 
-  const { data, error } = await query;
   if (!error) {
     rows = (Array.isArray(data) ? data : []).map((r) => mapAshistaEmailRow(r, false));
+    if (missingBackupCols) {
+      await hydrateFallbackBackupStates(db, ownerIds, rows);
+    }
   } else if (isMissingTableError(error)) {
     const fb = await db
       .from('mst_ai_acquisition_records')
@@ -2896,7 +3815,149 @@ export async function getAshistaEmailDetail(
   });
   dto.resolvedHtmlBody = resolved.resolvedHtmlBody;
   dto.attachments = resolved.attachments;
+  if (!usingFallback && rawRow.backup_status === undefined) {
+    await hydrateFallbackBackupStates(db, ownerIds, [dto]);
+  }
   return dto;
+}
+
+export async function retryAshistaEmailBackupForward(params: {
+  db: SupabaseClient;
+  ownerId: string;
+  ownerIds: string[];
+  emailId: string;
+  backupForwardAddress?: string;
+  resendApiKey?: string;
+  env?: Record<string, string | undefined>;
+}): Promise<{
+  success: boolean;
+  resendMessageId?: string;
+  error?: string;
+  message: AshistaEmailMessageDto;
+}> {
+  const { db, ownerId, ownerIds, emailId, env = process.env } = params;
+  const email = await getAshistaEmailDetail(db, ownerIds, emailId, {
+    markRead: false,
+    resendApiKey: params.resendApiKey,
+  });
+  if (!email) {
+    const err = new Error('対象の受信メールが見つかりません。') as Error & { statusCode?: number };
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const settings = await getAshistaEmailBackupSettings(db, ownerIds, env);
+  const targetAddress =
+    typeof params.backupForwardAddress === 'string' && params.backupForwardAddress.trim()
+      ? params.backupForwardAddress.trim().toLowerCase()
+      : settings.backupForwardAddress;
+
+  if (!targetAddress || !isValidEmailFormat(targetAddress)) {
+    throw new Error('有効な控え転送先メールアドレスが設定されていません。');
+  }
+
+  const result = await executeAshistaEmailBackupForward({
+    db,
+    ownerId: email.ownerId || ownerId,
+    messageId: email.id,
+    providerEmailId: email.providerEmailId,
+    fromEmail: email.fromEmail,
+    toEmails: email.toEmails,
+    subject: email.subject,
+    textBody: email.textBody,
+    htmlBody: email.htmlBody,
+    receivedAt: email.receivedAt,
+    category: email.category,
+    attachments: email.attachments,
+    backupForwardAddress: targetAddress,
+    resendApiKey: params.resendApiKey || String(env.RESEND_API_KEY || '').trim(),
+  });
+
+  email.backupStatus = result.success ? 'sent' : 'failed';
+  email.backupError = result.success ? null : result.error || '控え転送の再送に失敗しました';
+  email.backupSentAt = result.success ? new Date().toISOString() : null;
+
+  return {
+    success: result.success,
+    resendMessageId: result.resendMessageId,
+    error: result.error,
+    message: email,
+  };
+}
+
+export async function sendAshistaBackupForwardTestEmail(params: {
+  db: SupabaseClient | null;
+  ownerIds: string[];
+  targetAddress?: string;
+  resendApiKey?: string;
+  env?: Record<string, string | undefined>;
+}): Promise<{ success: boolean; resendMessageId?: string; targetAddress: string }> {
+  const { db, ownerIds, env = process.env } = params;
+  const emailKey = String(params.resendApiKey || env.RESEND_API_KEY || '').trim();
+  if (!emailKey) {
+    const err = new Error('RESEND_API_KEY が未設定です。') as Error & { statusCode?: number };
+    err.statusCode = 503;
+    throw err;
+  }
+
+  let targetAddress =
+    typeof params.targetAddress === 'string' && params.targetAddress.trim()
+      ? params.targetAddress.trim().toLowerCase()
+      : '';
+  if (!targetAddress) {
+    const settings = await getAshistaEmailBackupSettings(db, ownerIds, env);
+    targetAddress = settings.backupForwardAddress;
+  }
+  if (!targetAddress || !isValidEmailFormat(targetAddress)) {
+    throw new Error('有効な控え転送先メールアドレスを指定してください。');
+  }
+
+  const dateStr = new Date().toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' });
+  const testBody = [
+    '【アシスタ受信箱・受信メール控え（テスト送信）】',
+    '受信区分: アシスタ大垣（ashista@mstcorp.info）※MST受信箱とは別管理',
+    `転送先アドレス: ${targetAddress}`,
+    `送信日時: ${dateStr}`,
+    '--------------------------------------------------',
+    '',
+    'これはアシスタ受信箱のGmail控え自動転送機能の動作確認テストメールです。',
+    '',
+    'WebLifeからResendへ転送された ashista@mstcorp.info 宛のメールがアシスタ受信箱に保存された際、',
+    'OS側からこのアドレスへ「【アシスタ控え】＋ 元の件名」で自動コピーが送信されます。',
+    '送信元は「アシスタ大垣 <ashista@mstcorp.info>」となるため、MST受信箱の控え（【控え】）と混ざりません。',
+    'コピーされたメールに「返信」すると、元の差出人（reply_to）宛てに返信されます。',
+    '',
+    '--------------------------------------------------',
+    'アシスタ大垣｜高齢者生活支援サービス（有限会社MST）',
+    'https://ashista.mstcorp.info',
+  ].join('\n');
+
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${emailKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      from: ASHISTA_SENDER_DISPLAY,
+      to: [targetAddress],
+      subject: '【アシスタ控え・テスト送信】アシスタ受信メール控え転送の動作確認',
+      text: testBody,
+      reply_to: ASHISTA_SENDER_EMAIL,
+      headers: {
+        'X-Ashista-Backup-Copy': '1',
+        'X-MST-Backup-Copy': '1',
+        'X-Ashista-System-Alert': '1',
+      },
+    }),
+  });
+
+  const result = (await response.json().catch(() => ({}))) as { id?: string; message?: string };
+  if (!response.ok || !result.id) {
+    throw new Error(result.message || `テストメールの送信に失敗しました (HTTP ${response.status})`);
+  }
+
+  return { success: true, resendMessageId: result.id, targetAddress };
 }
 
 export async function updateAshistaEmail(
@@ -3514,6 +4575,8 @@ export interface AshistaEmailDiagnosticsResult {
   resendWebhookSecretConfigured: boolean;
   ashistaInboundEmailEnvConfigured: boolean;
   adminAlertEmail: string;
+  backupForwardEnabled: boolean;
+  backupForwardAddress: string;
   mxRecords: Array<{ exchange: string; priority: number }>;
   mxLookupError: string | null;
   isWebLifeMx: boolean;
@@ -3552,6 +4615,7 @@ export async function getAshistaEmailDiagnostics(params: {
   const resendWebhookSecretConfigured = Boolean(String(env.RESEND_WEBHOOK_SECRET || '').trim());
   const ashistaInboundEmailEnvConfigured = Boolean(rawConfiguredInbound);
   const adminAlertEmail = String(env.ASHISTA_ADMIN_EMAIL || ASHISTA_SENDER_EMAIL).trim();
+  const backupSettings = await getAshistaEmailBackupSettings(db, ownerIds, env);
 
   let mxRecords: Array<{ exchange: string; priority: number }> = [];
   let mxLookupError: string | null = null;
@@ -3623,7 +4687,7 @@ export async function getAshistaEmailDiagnostics(params: {
       key: 'RESEND_API_KEY',
       required: true,
       configured: resendApiKeyConfigured,
-      purpose: 'メール送信・Resend受信本文取得・受信メール同期APIの認証キー',
+      purpose: 'メール送信・Resend受信本文取得・Gmail控え転送・受信メール同期APIの認証キー',
       exampleValue: 're_xxxxxxxxxxxxxxxxx',
     },
     {
@@ -3641,6 +4705,13 @@ export async function getAshistaEmailDiagnostics(params: {
       exampleValue: 'ashista@mstcorp.info,ashista@inbound.mstcorp.info',
     },
     {
+      key: 'ASHISTA_BACKUP_EMAIL',
+      required: false,
+      configured: Boolean(String(env.ASHISTA_BACKUP_EMAIL || '').trim()),
+      purpose: 'アシスタ受信メールのGmail控え転送先の既定値（画面設定が優先、未指定時は mst.shikumikaizen@gmail.com）',
+      exampleValue: 'mst.shikumikaizen@gmail.com',
+    },
+    {
       key: 'ASHISTA_ADMIN_EMAIL',
       required: false,
       configured: Boolean(String(env.ASHISTA_ADMIN_EMAIL || '').trim()),
@@ -3655,6 +4726,7 @@ export async function getAshistaEmailDiagnostics(params: {
     isWebLifeMx
       ? `3. ${domain} は現在WebLife（BiNDup）がメールサーバーのため、WebLife管理画面で「${connectedAddress}」宛メールを Resend の受信アドレス（例: ashista@<domain-id>.resend.app）へ自動転送設定するか、Resend Receiving用サブドメイン（例: inbound.${domain}）のMXレコードを設定してください。`
       : `3. Resendの Receiving 画面で受信ドメイン（${domain} またはサブドメイン）を有効化し、MXレコードとWebhookの接続後「Resendから受信同期」で確認してください。`,
+    `4. WebLife転送によりGmailに控えが残らない場合でも、OS側の「Gmail控え自動転送（${backupSettings.backupForwardEnabled ? `ON: ${backupSettings.backupForwardAddress}` : '現在OFF'}）」により、受信時に「【アシスタ控え】＋件名」（送信元: アシスタ大垣 <${ASHISTA_SENDER_EMAIL}>）で自動送信され、MST側とは混ざりません。`,
   ];
 
   return {
@@ -3667,6 +4739,8 @@ export async function getAshistaEmailDiagnostics(params: {
     resendWebhookSecretConfigured,
     ashistaInboundEmailEnvConfigured,
     adminAlertEmail,
+    backupForwardEnabled: backupSettings.backupForwardEnabled,
+    backupForwardAddress: backupSettings.backupForwardAddress,
     mxRecords,
     mxLookupError,
     isWebLifeMx,
@@ -3683,14 +4757,16 @@ export async function getAshistaEmailDiagnostics(params: {
 export async function syncAshistaInboundFromResend(params: {
   db: SupabaseClient;
   ownerId: string;
+  ownerIds?: string[];
   env?: Record<string, string | undefined>;
 }): Promise<{
   fetchedCount: number;
   importedCount: number;
+  backupForwardedCount: number;
   skippedOtherCount: number;
   messages: AshistaEmailMessageDto[];
 }> {
-  const { db, ownerId, env = process.env } = params;
+  const { db, ownerId, ownerIds, env = process.env } = params;
   const apiKey = String(env.RESEND_API_KEY || '').trim();
   if (!apiKey) {
     const err = new Error('RESEND_API_KEY が未設定のため、Resendから受信同期できません。') as Error & {
@@ -3716,6 +4792,7 @@ export async function syncAshistaInboundFromResend(params: {
   const configuredInbound = String(env.ASHISTA_INBOUND_EMAIL || ASHISTA_SENDER_EMAIL).trim();
   const imported: AshistaEmailMessageDto[] = [];
   let skippedOtherCount = 0;
+  let backupForwardedCount = 0;
 
   for (const summary of rawItems) {
     const emailId = String(summary?.id || '').trim();
@@ -3723,6 +4800,7 @@ export async function syncAshistaInboundFromResend(params: {
 
     const toCandidates = [
       ...(Array.isArray(summary?.to) ? summary.to : [summary?.to]),
+      ...(Array.isArray(summary?.cc) ? summary.cc : [summary?.cc]),
       ...(Array.isArray(summary?.received_for) ? summary.received_for : [summary?.received_for]),
     ]
       .filter((v): v is string => typeof v === 'string' && Boolean(v.trim()))
@@ -3746,6 +4824,8 @@ export async function syncAshistaInboundFromResend(params: {
           const detailTo = [
             ...toCandidates,
             ...(Array.isArray(detail?.to) ? detail.to : [detail?.to]),
+            ...(Array.isArray(detail?.cc) ? detail.cc : [detail?.cc]),
+            ...(Array.isArray(detail?.received_for) ? detail.received_for : [detail?.received_for]),
           ]
             .filter((v): v is string => typeof v === 'string' && Boolean(v.trim()))
             .map((v) => v.trim().toLowerCase());
@@ -3769,12 +4849,14 @@ export async function syncAshistaInboundFromResend(params: {
       new Set([
         ...toCandidates,
         ...(Array.isArray(detail?.to) ? detail.to : [detail?.to]),
+        ...(Array.isArray(detail?.cc) ? detail.cc : [detail?.cc]),
       ].filter((v): v is string => typeof v === 'string' && Boolean(v.trim()))),
     );
 
     const res = await ingestAshistaInboundEmail({
       db,
       ownerId,
+      ownerIds,
       providerEmailId: emailId,
       fromEmail: String(detail?.from || summary?.from || ''),
       toEmails: finalTo.length > 0 ? finalTo : [ASHISTA_SENDER_EMAIL],
@@ -3785,16 +4867,21 @@ export async function syncAshistaInboundFromResend(params: {
       headers: detail?.headers,
       inlineAttachments: detail?.attachments,
       resendApiKey: apiKey,
+      env,
     });
 
     if (res.saved && res.isNew && res.message) {
       imported.push(res.message);
+      if (res.backupResult?.success) {
+        backupForwardedCount += 1;
+      }
     }
   }
 
   return {
     fetchedCount: rawItems.length,
     importedCount: imported.length,
+    backupForwardedCount,
     skippedOtherCount,
     messages: imported,
   };

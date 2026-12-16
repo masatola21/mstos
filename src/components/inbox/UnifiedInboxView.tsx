@@ -269,7 +269,7 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
         }
         if (emailApiRes.ok) {
           const emailData = await emailApiRes.json();
-          if (!emailTotal && typeof emailData.count === 'number') {
+          if (typeof emailData.count === 'number') {
             emailTotal = emailData.count;
           }
           if (typeof emailData.unreadCount === 'number') {

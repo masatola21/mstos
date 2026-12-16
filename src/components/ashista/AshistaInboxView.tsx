@@ -82,6 +82,9 @@ interface AshistaEmailMessage {
   memo: string;
   repliedAt: string | null;
   receivedAt: string;
+  backupStatus?: 'sent' | 'failed' | 'skipped' | 'pending';
+  backupError?: string | null;
+  backupSentAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -148,6 +151,8 @@ interface AshistaEmailDiagnostics {
   resendApiKeyConfigured: boolean;
   resendWebhookSecretConfigured: boolean;
   ashistaInboundEmailEnvConfigured: boolean;
+  backupForwardEnabled?: boolean;
+  backupForwardAddress?: string;
   adminAlertEmail: string;
   mxRecords: Array<{ exchange: string; priority: number }>;
   mxLookupError: string | null;
@@ -412,9 +417,23 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
   const [diagnostics, setDiagnostics] = useState<AshistaEmailDiagnostics | null>(null);
   const [copiedWebhook, setCopiedWebhook] = useState(false);
 
+  // Gmail Backup Forward Settings
+  const [backupAddress, setBackupAddress] = useState('mst.shikumikaizen@gmail.com');
+  const [backupEnabled, setBackupEnabled] = useState(true);
+  const [savedBackupConfig, setSavedBackupConfig] = useState({
+    address: 'mst.shikumikaizen@gmail.com',
+    enabled: true,
+  });
+  const [savingBackup, setSavingBackup] = useState(false);
+  const [testingBackup, setTestingBackup] = useState(false);
+  const [retryingBackupId, setRetryingBackupId] = useState<string | null>(null);
+
   // Feedback
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  const isBackupDirty =
+    backupAddress.trim() !== savedBackupConfig.address || backupEnabled !== savedBackupConfig.enabled;
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -453,6 +472,24 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
       if (diagRes.ok && diagJson.diagnostics) {
         setDiagnostics(diagJson.diagnostics as AshistaEmailDiagnostics);
       }
+
+      const resolvedBackupAddr =
+        typeof emailsJson.backupForwardAddress === 'string' && emailsJson.backupForwardAddress.trim()
+          ? emailsJson.backupForwardAddress.trim()
+          : typeof diagJson?.diagnostics?.backupForwardAddress === 'string' &&
+              diagJson.diagnostics.backupForwardAddress.trim()
+            ? diagJson.diagnostics.backupForwardAddress.trim()
+            : 'mst.shikumikaizen@gmail.com';
+      const resolvedBackupEnabled =
+        typeof emailsJson.backupForwardEnabled === 'boolean'
+          ? emailsJson.backupForwardEnabled
+          : typeof diagJson?.diagnostics?.backupForwardEnabled === 'boolean'
+            ? diagJson.diagnostics.backupForwardEnabled
+            : true;
+      setBackupAddress(resolvedBackupAddr);
+      setBackupEnabled(resolvedBackupEnabled);
+      setSavedBackupConfig({ address: resolvedBackupAddr, enabled: resolvedBackupEnabled });
+
       onSummaryUpdated?.();
     } catch (err: any) {
       setErrorMsg(err?.message || 'アシスタ受信箱の読み込みに失敗しました。');
@@ -626,7 +663,10 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
   }, [selectedOutboxItem]);
 
   // Metrics
-  const emailUnreadCount = useMemo(() => emails.filter((e) => !e.isRead).length, [emails]);
+  const emailUnreadCount = useMemo(
+    () => emails.filter((e) => !e.isRead && e.category !== 'spam').length,
+    [emails],
+  );
   const inquiryNewCount = useMemo(() => inquiries.filter((i) => i.status === 'new').length, [inquiries]);
   const awaitingApprovalCount = useMemo(
     () => outboxItems.filter((o) => o.status === 'awaiting_approval').length,
@@ -1113,6 +1153,90 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
     }
   };
 
+  const handleSaveBackupSettings = async () => {
+    const trimmed = backupAddress.trim();
+    if ((backupEnabled || trimmed) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      setErrorMsg('控え転送先のメールアドレスを正しく入力してください。');
+      return;
+    }
+    setSavingBackup(true);
+    setErrorMsg(null);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/ashista/inbox/backup-settings', {
+        method: 'PUT',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          backupForwardAddress: trimmed,
+          backupForwardEnabled: backupEnabled,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || '控え転送設定の保存に失敗しました。');
+      const nextAddr = String(data.backupForwardAddress || trimmed);
+      const nextEnabled = Boolean(data.backupForwardEnabled);
+      setBackupAddress(nextAddr);
+      setBackupEnabled(nextEnabled);
+      setSavedBackupConfig({ address: nextAddr, enabled: nextEnabled });
+      showToast('アシスタ受信箱のGmail控え自動転送設定を保存しました。');
+    } catch (err: any) {
+      setErrorMsg(err?.message || '控え転送設定の保存に失敗しました。');
+    } finally {
+      setSavingBackup(false);
+    }
+  };
+
+  const handleTestBackupForward = async () => {
+    const trimmed = backupAddress.trim();
+    if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      setErrorMsg('テスト送信先のメールアドレスを正しく入力してください。');
+      return;
+    }
+    setTestingBackup(true);
+    setErrorMsg(null);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/ashista/inbox/test-backup-forward', {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ backupForwardAddress: trimmed }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || '控えテストメールの送信に失敗しました。');
+      showToast(`【アシスタ控え・テスト送信】を「${data.targetAddress || trimmed}」宛てに送信しました。Gmailでご確認ください。`);
+    } catch (err: any) {
+      setErrorMsg(err?.message || '控えテストメールの送信に失敗しました。');
+    } finally {
+      setTestingBackup(false);
+    }
+  };
+
+  const handleRetryBackup = async (emailId: string) => {
+    setRetryingBackupId(emailId);
+    setErrorMsg(null);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(`/api/ashista/inbox/emails/${encodeURIComponent(emailId)}/retry-backup`, {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (data.message) {
+        setEmails((prev) => prev.map((e) => (e.id === data.message.id ? { ...e, ...data.message } : e)));
+        if (selectedEmailDetail?.id === data.message.id) {
+          setSelectedEmailDetail((prev) => (prev ? { ...prev, ...data.message } : data.message));
+        }
+      }
+      if (!res.ok) throw new Error(data.error || '控え転送の再送に失敗しました。');
+      showToast('アシスタ受信メールの控えをGmailへ送信しました（件名先頭: 【アシスタ控え】）。');
+    } catch (err: any) {
+      setErrorMsg(err?.message || '控え転送の再送に失敗しました。');
+    } finally {
+      setRetryingBackupId(null);
+    }
+  };
+
   const handleSimulateInbound = async () => {
     setSimulatingInbound(true);
     setErrorMsg(null);
@@ -1129,7 +1253,14 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
       if (data.message?.id) {
         void openEmailItem(data.message.id);
       }
-      showToast(`${connectedAddress} 宛のテスト受信メールを作成しました（MST側受信箱には混在しません）。`);
+      const backupSuffix = data.backupResult?.success
+        ? ` Gmail控え（${backupAddress}）へ【アシスタ控え】としてコピー送信しました。`
+        : data.backupResult?.error
+          ? `（控え転送エラー: ${data.backupResult.error}）`
+          : data.backupDecision?.reason
+            ? `（控え転送: ${data.backupDecision.reason}）`
+            : '';
+      showToast(`${connectedAddress} 宛のテスト受信メールを作成しました（MST側受信箱には混在しません）。${backupSuffix}`);
     } catch (err: any) {
       setErrorMsg(err?.message || 'テスト受信に失敗しました。');
     } finally {
@@ -1152,8 +1283,11 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
       if (data.importedCount > 0 && Array.isArray(data.messages) && data.messages[0]?.id) {
         void openEmailItem(data.messages[0].id);
       }
+      const fwdText = Number(data.backupForwardedCount || 0) > 0
+        ? ` / Gmail控え転送 ${Number(data.backupForwardedCount)}件`
+        : '';
       showToast(
-        `Resend受信箱を確認しました（新着取込 ${Number(data.importedCount || 0)}件 / 確認 ${Number(data.fetchedCount || 0)}件）`,
+        `Resend受信箱を確認しました（新着取込 ${Number(data.importedCount || 0)}件 / 確認 ${Number(data.fetchedCount || 0)}件${fwdText}）`,
       );
     } catch (err: any) {
       setErrorMsg(err?.message || 'Resendからの受信同期に失敗しました。');
@@ -1317,6 +1451,81 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>更新</span>
           </button>
+        </div>
+      </div>
+
+      {/* Gmail控え自動転送（アシスタ専用・MSTと完全分離）設定バー */}
+      <div className="bg-white border border-slate-200 rounded-xl px-4 py-3 space-y-2">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2 bg-orange-50/60 px-2.5 py-1.5 rounded-lg border border-orange-200">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={backupEnabled}
+                  onChange={(e) => setBackupEnabled(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-slate-300 accent-orange-600 cursor-pointer"
+                />
+                <span className={`text-xs font-bold ${backupEnabled ? 'text-orange-800' : 'text-slate-600'}`}>
+                  Gmail控え自動転送（アシスタ分）
+                </span>
+              </label>
+
+              <input
+                type="email"
+                value={backupAddress}
+                onChange={(e) => setBackupAddress(e.target.value)}
+                placeholder="mst.shikumikaizen@gmail.com"
+                maxLength={254}
+                disabled={!backupEnabled}
+                className="px-2.5 py-1 text-xs rounded border border-slate-200 bg-white text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 w-52 sm:w-60 disabled:opacity-50"
+                title="アシスタ受信箱に入ったメールの控え（コピー）を自動転送するGmailアドレス"
+              />
+
+              <button
+                type="button"
+                onClick={() => void handleTestBackupForward()}
+                disabled={testingBackup || !resendConfigured}
+                className="px-2.5 py-1 rounded bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-[11px] font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                title="入力中の転送先宛てに【アシスタ控え・テスト送信】メールを送信します"
+              >
+                {testingBackup ? '送信中...' : 'テスト送信'}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0 self-end lg:self-auto">
+            {isBackupDirty && (
+              <span className="text-[11px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                ● 未保存の変更があります
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => void handleSaveBackupSettings()}
+              disabled={savingBackup}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{savingBackup ? '保存中...' : '控え設定を保存'}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="pt-1.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+          <div className="flex flex-wrap items-center gap-2">
+            <span>
+              控え転送状態:{' '}
+              {backupEnabled ? (
+                <strong className="text-emerald-700">ON（{backupAddress}）</strong>
+              ) : (
+                <span className="text-slate-500 font-semibold">OFF（控え転送なし）</span>
+              )}
+            </span>
+          </div>
+          <span className="text-slate-600">
+            送信元「アシスタ大垣 &lt;{connectedAddress}&gt;」・件名「【アシスタ控え】＋元件名」でGmailへ送られるためMST側と混ざりません
+          </span>
         </div>
       </div>
 
@@ -1988,6 +2197,27 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
                             <span className="text-[11px] text-slate-500 line-clamp-1">{item.preview}</span>
                             <div className="flex items-center gap-1 shrink-0">
                               {item.hasAttachments && <Paperclip className="w-3 h-3 text-slate-400" />}
+                              {item.channel === 'email' && item.email.backupStatus === 'sent' && (
+                                <span className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                  控え済
+                                </span>
+                              )}
+                              {item.channel === 'email' && item.email.backupStatus === 'failed' && (
+                                <span
+                                  className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200"
+                                  title={item.email.backupError || '控え転送に失敗しました'}
+                                >
+                                  控え失敗
+                                </span>
+                              )}
+                              {item.channel === 'email' && item.email.backupStatus === 'skipped' && (
+                                <span
+                                  className="px-1.5 py-0.2 rounded text-[10px] text-slate-500 bg-slate-100"
+                                  title={item.email.backupError || '控え転送スキップ'}
+                                >
+                                  控えスキップ
+                                </span>
+                              )}
                               <span
                                 className={`text-[10px] font-bold ${
                                   item.status === 'new'
@@ -2139,6 +2369,64 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
                         <span>{savingMeta ? '保存中...' : '振り分け・メモ保存'}</span>
                       </button>
                     </div>
+
+                    {/* Ashista Gmail Backup Copy Status Strip */}
+                    {selectedFeedItem.channel === 'email' && currentDetailEmail && (
+                      <div className="rounded-lg p-2.5 text-xs flex flex-wrap items-center justify-between gap-2 border bg-slate-50/70 border-slate-200">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-slate-700">控え転送ステータス:</span>
+                          {currentDetailEmail.backupStatus === 'sent' && (
+                            <span className="inline-flex items-center gap-1 text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                              <span>送信完了（Gmailへ【アシスタ控え】送信済）</span>
+                            </span>
+                          )}
+                          {currentDetailEmail.backupStatus === 'failed' && (
+                            <span className="inline-flex items-center gap-1 text-rose-700 font-bold bg-rose-50 px-2 py-0.5 rounded border border-rose-200">
+                              <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
+                              <span>転送失敗: {currentDetailEmail.backupError || '送信エラー'}</span>
+                            </span>
+                          )}
+                          {currentDetailEmail.backupStatus === 'skipped' && (
+                            <span className="text-slate-500">
+                              スキップ（{currentDetailEmail.backupError || '転送無効またはループ防止除外'}）
+                            </span>
+                          )}
+                          {(!currentDetailEmail.backupStatus || currentDetailEmail.backupStatus === 'pending') && (
+                            <span className="text-slate-500">
+                              未転送（必要に応じて手動でGmailへ控えを送信できます）
+                            </span>
+                          )}
+                        </div>
+
+                        {(currentDetailEmail.backupStatus === 'failed' ||
+                          !currentDetailEmail.backupStatus ||
+                          currentDetailEmail.backupStatus === 'pending') && (
+                          <button
+                            type="button"
+                            onClick={() => void handleRetryBackup(currentDetailEmail.id)}
+                            disabled={retryingBackupId === currentDetailEmail.id || !resendConfigured}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded font-semibold text-xs transition cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0 ${
+                              currentDetailEmail.backupStatus === 'failed'
+                                ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                                : 'bg-white border border-slate-300 hover:bg-slate-100 text-slate-700'
+                            }`}
+                            title="この受信メールの控えをGmailへ送信します"
+                          >
+                            {retryingBackupId === currentDetailEmail.id ? (
+                              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Send className="w-3.5 h-3.5" />
+                            )}
+                            <span>
+                              {currentDetailEmail.backupStatus === 'failed'
+                                ? '控えを再送する'
+                                : 'Gmailへ控えを送る'}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* Body Content */}

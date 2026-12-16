@@ -100,6 +100,18 @@ function formatAttachmentBytes(bytes?: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+const ASHISTA_RECIPIENT_REGEX =
+  /(?:^|[\s<,"'])ashista(?:\+[^@]+)?@(?:mstcorp\.info|(?:[a-z0-9-]+\.)*resend\.app)(?:$|[\s>,"'])/i;
+
+function isAshistaRecipientRow(row: { to_emails?: any } | null | undefined): boolean {
+  const list = Array.isArray(row?.to_emails)
+    ? row.to_emails
+    : typeof row?.to_emails === 'string'
+      ? row.to_emails.split(',')
+      : [];
+  return list.some((entry: any) => ASHISTA_RECIPIENT_REGEX.test(String(entry || '').trim()));
+}
+
 // 一覧には本文を持たせない（Realtime通知などで本文付きの行が届いても取り除く）
 function toLightMessage(row: any): InboxMessage {
   const { text_body: _text, html_body: _html, resolved_html_body: _rhtml, attachments: _att, ...rest } = row || {};
@@ -676,7 +688,9 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
           inAddress = apiData.inboundAddress || 'contact@mstcorp.info';
           fwdAddress = apiData.backupForwardAddress || 'mst.shikumikaizen@gmail.com';
           fwdEnabled = Boolean(apiData.backupForwardEnabled);
-          loadedMessages = ((apiData.messages || []) as any[]).map(toLightMessage);
+          loadedMessages = ((apiData.messages || []) as any[])
+            .filter((m) => !isAshistaRecipientRow(m))
+            .map(toLightMessage);
         }
       }
     } catch {}
@@ -688,7 +702,7 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
           db.from('email_inbox_messages').select('id, from_email, to_emails, subject, received_at').order('received_at', { ascending: false }).limit(500),
         ]);
         inAddress = settings.data?.inbound_address || 'contact@mstcorp.info';
-        loadedMessages = (inbox.data || []) as InboxMessage[];
+        loadedMessages = ((inbox.data || []) as InboxMessage[]).filter((m) => !isAshistaRecipientRow(m));
       } catch (err: any) {
         console.warn('Fallback direct query error:', err);
       }
@@ -795,7 +809,9 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
       const apiData = await res.json();
       if (!apiData.success || !Array.isArray(apiData.messages)) return;
 
-      const incoming = (apiData.messages as any[]).map(toLightMessage);
+      const incoming = (apiData.messages as any[])
+        .filter((m) => !isAshistaRecipientRow(m))
+        .map(toLightMessage);
       setMessages((prev) =>
         since
           ? upsertMessages(prev, incoming, EMAIL_LIST_KEYS)
@@ -817,9 +833,11 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
     channelName: 'email_inbox_realtime_sync',
     table: 'email_inbox_messages',
     onInsert: (row) => {
+      if (isAshistaRecipientRow(row)) return;
       setMessages((prev) => upsertMessages(prev, [toLightMessage(row)], EMAIL_LIST_KEYS));
     },
     onUpdate: (row) => {
+      if (isAshistaRecipientRow(row)) return;
       const updated = toLightMessage(row);
       setMessages((prev) => upsertMessages(prev, [updated], EMAIL_LIST_KEYS));
       setSelected((prev) => mergeSelected(prev, [updated]));

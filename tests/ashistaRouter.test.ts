@@ -10,9 +10,13 @@ import {
   isAshistaAfterHoursJst,
   isAshistaInboundAddress,
   isAshistaInboundPayload,
+  isAshistaMstInboxRow,
   processAshistaLineWebhookEvent,
+  purgeAshistaEmailsFromMstInbox,
+  shouldForwardAshistaInboundEmail,
   verifyLineWebhookSignature,
 } from '../server/ashistaService';
+import { ensureLeadFromInboundEmail } from '../server/funnelOrchestration';
 import { prepareAshistaEmailPayload } from '../src/utils/ashistaEmailSignature';
 import { createMuseApiRouter } from '../server/museApiRouter';
 
@@ -1314,5 +1318,306 @@ describe('Ashista Ogaki OS Router, Webhook, Inquiries & Strict Isolation', () =>
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+
+  it('forwards Ashista inbound emails to Gmail with distinct Ashista labeling, supports test/retry/settings, and blocks loops', async () => {
+    // 1) Loop prevention checks
+    assert.equal(
+      shouldForwardAshistaInboundEmail({
+        senderEmail: 'care@example.jp',
+        backupForwardAddress: 'mst.shikumikaizen@gmail.com',
+        backupForwardEnabled: true,
+        subject: 'ご相談',
+      }).shouldForward,
+      true,
+    );
+    assert.equal(
+      shouldForwardAshistaInboundEmail({
+        senderEmail: 'mst.shikumikaizen@gmail.com',
+        backupForwardAddress: 'mst.shikumikaizen@gmail.com',
+        backupForwardEnabled: true,
+      }).shouldForward,
+      false,
+    );
+    assert.equal(
+      shouldForwardAshistaInboundEmail({
+        senderEmail: 'ashista@mstcorp.info',
+        backupForwardAddress: 'mst.shikumikaizen@gmail.com',
+        backupForwardEnabled: true,
+      }).shouldForward,
+      false,
+    );
+    assert.equal(
+      shouldForwardAshistaInboundEmail({
+        senderEmail: 'noreply@service.example',
+        backupForwardAddress: 'mst.shikumikaizen@gmail.com',
+        backupForwardEnabled: true,
+      }).shouldForward,
+      false,
+    );
+    assert.equal(
+      shouldForwardAshistaInboundEmail({
+        senderEmail: 'care@example.jp',
+        backupForwardAddress: 'mst.shikumikaizen@gmail.com',
+        backupForwardEnabled: true,
+        headers: { 'X-Ashista-Backup-Copy': '1' },
+      }).shouldForward,
+      false,
+    );
+    assert.equal(
+      shouldForwardAshistaInboundEmail({
+        senderEmail: 'care@example.jp',
+        backupForwardAddress: 'mst.shikumikaizen@gmail.com',
+        backupForwardEnabled: true,
+        subject: 'Undelivered Mail Returned to Sender',
+      }).shouldForward,
+      false,
+    );
+
+    const db = createInMemorySupabase({
+      ashista_email_messages: [],
+      ashista_email_blocklist: [],
+      mst_ai_acquisition_records: [],
+      automation_controls: [],
+      email_channel_integrations: [],
+      email_inbox_messages: [],
+      contacts: [],
+      leads: [],
+    });
+
+    const sentEmails: any[] = [];
+    let failNextResendSend = false;
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: any, init?: any) => {
+      const url = typeof input === 'string' ? input : String(input?.url || '');
+      if (url.startsWith('http://127.0.0.1:')) {
+        return originalFetch(input, init);
+      }
+      if (url === 'https://api.resend.com/emails' && init?.method === 'POST') {
+        if (failNextResendSend) {
+          failNextResendSend = false;
+          return new Response(JSON.stringify({ message: 'Transient Resend error' }), { status: 502 });
+        }
+        const body = JSON.parse(String(init.body || '{}'));
+        sentEmails.push(body);
+        return new Response(JSON.stringify({ id: `resend-ashista-backup-${sentEmails.length}` }), { status: 200 });
+      }
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      const apiRouter = createAshistaApiRouter({
+        supabase: db,
+        requireAuth: (req, _res, next) => {
+          (req as any).user = { id: OWNER_ID, email: 'staff@mstcorp.info' };
+          next();
+        },
+        resolveSystemOwnerId: async () => OWNER_ID,
+        env: {
+          RESEND_API_KEY: 're_ashista_backup_test',
+          ASHISTA_BACKUP_EMAIL: 'ashista-backup@gmail.com',
+        },
+      });
+
+      await withTestApp(
+        (app) => {
+          app.use(express.json());
+          app.use(apiRouter);
+        },
+        async (baseUrl) => {
+          // 2) Initial GET backup-settings reflects env default and enabled=true
+          const getRes = await fetch(`${baseUrl}/api/ashista/inbox/backup-settings`);
+          assert.equal(getRes.status, 200);
+          const getJson: any = await getRes.json();
+          assert.equal(getJson.backupForwardEnabled, true);
+          assert.equal(getJson.backupForwardAddress, 'ashista-backup@gmail.com');
+
+          // 3) Save custom Gmail address via PUT /api/ashista/inbox/backup-settings
+          const putRes = await fetch(`${baseUrl}/api/ashista/inbox/backup-settings`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              backupForwardAddress: 'ashista.copy@gmail.com',
+              backupForwardEnabled: true,
+            }),
+          });
+          assert.equal(putRes.status, 200);
+          const putJson: any = await putRes.json();
+          assert.equal(putJson.backupForwardAddress, 'ashista.copy@gmail.com');
+          assert.equal(putJson.backupForwardEnabled, true);
+
+          // 4) Send backup test email — distinctly labeled for Ashista
+          const testRes = await fetch(`${baseUrl}/api/ashista/inbox/test-backup-forward`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({}),
+          });
+          assert.equal(testRes.status, 200);
+          assert.equal(sentEmails.length, 1);
+          assert.equal(sentEmails[0].from, 'アシスタ大垣 <ashista@mstcorp.info>');
+          assert.deepEqual(sentEmails[0].to, ['ashista.copy@gmail.com']);
+          assert.ok(sentEmails[0].subject.startsWith('【アシスタ控え・テスト送信】'));
+          assert.equal(sentEmails[0].headers['X-Ashista-Backup-Copy'], '1');
+
+          // 5) Ingest real Ashista email with HTML & attachment -> backup automatically sent to Gmail
+          const ingestRes = await ingestAshistaInboundEmail({
+            db,
+            ownerId: OWNER_ID,
+            providerEmailId: 'prov-backup-html-1',
+            fromEmail: '家族太郎 <family-ogaki@example.jp>',
+            toEmails: ['ashista@mstcorp.info'],
+            subject: '大垣市の見守り訪問について',
+            textBody: '週2回の見守りをお願いしたいです。',
+            htmlBody: '<p>週2回の見守りをお願いしたいです。</p>',
+            inlineAttachments: [
+              {
+                filename: 'schedule.pdf',
+                content_type: 'application/pdf',
+                content: Buffer.from('%PDF-1.4 test').toString('base64'),
+              },
+            ],
+            resendApiKey: 're_ashista_backup_test',
+            env: {
+              RESEND_API_KEY: 're_ashista_backup_test',
+            },
+          });
+          assert.equal(ingestRes.saved, true);
+          assert.equal(ingestRes.backupResult?.success, true);
+          assert.equal(ingestRes.message?.backupStatus, 'sent');
+          assert.equal(sentEmails.length, 2);
+
+          const fwdMail = sentEmails[1];
+          assert.equal(fwdMail.from, 'アシスタ大垣 <ashista@mstcorp.info>');
+          assert.deepEqual(fwdMail.to, ['ashista.copy@gmail.com']);
+          assert.equal(fwdMail.reply_to, 'family-ogaki@example.jp');
+          assert.equal(fwdMail.subject, '【アシスタ控え】大垣市の見守り訪問について');
+          assert.equal(fwdMail.headers['X-Ashista-Backup-Copy'], '1');
+          assert.ok(fwdMail.text.includes('【アシスタ受信箱・受信メール控え】'));
+          assert.ok(fwdMail.text.includes('※MST受信箱とは別管理'));
+          assert.ok(fwdMail.html.includes('【アシスタ受信箱・受信メール控え】'));
+          assert.ok(fwdMail.html.includes('アシスタ大垣専用'));
+          assert.equal(fwdMail.attachments.length, 1);
+          assert.equal(fwdMail.attachments[0].filename, 'schedule.pdf');
+
+          // 6) Simulate failure during simulate-inbound, then retry via API
+          failNextResendSend = true;
+          const simRes = await fetch(`${baseUrl}/api/ashista/inbox/simulate-inbound`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              fromEmail: 'retry-target@example.jp',
+              subject: '再送テスト件名',
+            }),
+          });
+          assert.equal(simRes.status, 201);
+          const simJson: any = await simRes.json();
+          assert.equal(simJson.backupResult?.success, false);
+          assert.equal(simJson.message?.backupStatus, 'failed');
+
+          const retryRes = await fetch(
+            `${baseUrl}/api/ashista/inbox/emails/${simJson.message.id}/retry-backup`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({}),
+            },
+          );
+          assert.equal(retryRes.status, 200);
+          const retryJson: any = await retryRes.json();
+          assert.equal(retryJson.message.backupStatus, 'sent');
+          assert.equal(sentEmails.length, 3);
+          assert.equal(sentEmails[2].subject, '【アシスタ控え】再送テスト件名');
+
+          // Ensure MST tables remained completely isolated
+          assert.equal(db.tables.email_inbox_messages.length, 0);
+          assert.equal(db.tables.contacts.length, 0);
+          assert.equal(db.tables.leads.length, 0);
+        },
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('keeps ashista@mstcorp.info strictly out of MST Inbox/CRM even with custom env or legacy rows in email_inbox_messages', async () => {
+    // Even if ASHISTA_INBOUND_EMAIL is overridden to a Resend subdomain, ashista@mstcorp.info MUST still be detected as Ashista
+    assert.equal(isAshistaInboundAddress('ashista@mstcorp.info', 'forward@inbound.resend.app'), true);
+    assert.equal(
+      isAshistaInboundPayload({
+        recipients: ['contact@mstcorp.info', 'ashista@mstcorp.info'],
+        configuredAddress: 'forward@inbound.resend.app',
+      }),
+      true,
+    );
+    assert.equal(
+      isAshistaInboundPayload({
+        recipients: ['mst-only@inbound.resend.app'],
+        headers: { Cc: 'アシスタ大垣 <ashista@mstcorp.info>' },
+        configuredAddress: 'forward@inbound.resend.app',
+      }),
+      true,
+    );
+
+    assert.equal(isAshistaMstInboxRow({ to_emails: ['ashista@mstcorp.info'] }), true);
+    assert.equal(isAshistaMstInboxRow({ to_emails: ['contact@mstcorp.info', 'ashista@mstcorp.info'] }), true);
+    assert.equal(isAshistaMstInboxRow({ to_emails: ['contact@mstcorp.info'] }), false);
+
+    // Pre-seeded legacy rows where ashista emails leaked into MST email_inbox_messages
+    const db = createInMemorySupabase({
+      email_inbox_messages: [
+        {
+          id: 'mst-leaked-1',
+          owner_id: OWNER_ID,
+          provider_email_id: 'prov-leaked-ashista-1',
+          from_email: 'leaked-sender@example.jp',
+          to_emails: ['ashista@mstcorp.info', 'inbound@abc.resend.app'],
+          subject: 'アシスタ宛の混入メール',
+          text_body: '買い物支援の相談です',
+          html_body: '',
+          is_read: false,
+          received_at: '2026-12-16T07:00:00Z',
+        },
+        {
+          id: 'mst-legit-1',
+          owner_id: OWNER_ID,
+          provider_email_id: 'prov-legit-mst-1',
+          from_email: 'client@example.jp',
+          to_emails: ['contact@mstcorp.info'],
+          subject: 'MST正規のお問い合わせ',
+          text_body: 'CRM開発の相談',
+          html_body: '',
+          is_read: false,
+          received_at: '2026-12-16T07:05:00Z',
+        },
+      ],
+      ashista_email_messages: [],
+      contacts: [],
+      leads: [],
+    });
+
+    const purgeRes = await purgeAshistaEmailsFromMstInbox(db);
+    assert.equal(purgeRes.migratedCount, 1);
+    assert.equal(purgeRes.deletedCount, 1);
+
+    // MST email_inbox_messages retains ONLY the legitimate MST email
+    assert.equal(db.tables.email_inbox_messages.length, 1);
+    assert.equal(db.tables.email_inbox_messages[0].id, 'mst-legit-1');
+
+    // Ashista inbox received the migrated email
+    assert.equal(db.tables.ashista_email_messages.length, 1);
+    assert.equal(db.tables.ashista_email_messages[0].provider_email_id, 'prov-leaked-ashista-1');
+
+    // ensureLeadFromInboundEmail must refuse to create CRM leads/contacts when recipient includes ashista@mstcorp.info
+    const crmRes = await ensureLeadFromInboundEmail(db, {
+      fromRaw: '新規問い合わせ <person@example.jp>',
+      subject: '買い物代行の問い合わせ',
+      textBody: '詳細を教えてください',
+      ownerId: OWNER_ID,
+      ownerEmail: 'contact@mstcorp.info',
+      toEmails: ['ashista@mstcorp.info'],
+    });
+    assert.equal(crmRes.created, false);
+    assert.equal(db.tables.contacts.length, 0);
+    assert.equal(db.tables.leads.length, 0);
   });
 });

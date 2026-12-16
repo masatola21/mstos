@@ -524,11 +524,8 @@ function AppContent() {
       const res = await fetch('/api/ashista/inbox/summary', { headers });
       if (!res.ok) return;
       const data = await res.json();
-      const count =
-        Number(data.unreadEmailCount || 0) +
-        Number(data.newInquiryCount || 0) +
-        Number(data.pendingApprovalCount || 0);
-      setAshistaAttentionCount((prev) => (prev === count ? prev : count));
+      const unreadCount = Math.max(0, Number(data.unreadEmailCount || 0));
+      setAshistaAttentionCount((prev) => (prev === unreadCount ? prev : unreadCount));
     } catch {
       // non-blocking
     }

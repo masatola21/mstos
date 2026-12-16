@@ -19,6 +19,7 @@ import {
   deleteAshistaEmails,
   deleteAshistaOutboxItem,
   getAshistaDeployHookConfig,
+  getAshistaEmailBackupSettings,
   getAshistaEmailDetail,
   getAshistaEmailDiagnostics,
   getAshistaInboxSummary,
@@ -34,10 +35,13 @@ import {
   processAshistaLineWebhookEvent,
   removeAshistaBlocklistRule,
   replyToAshistaInquiry,
+  retryAshistaEmailBackupForward,
   saveAndDeployAshistaRichMenu,
   saveAshistaDeployHookConfig,
+  saveAshistaEmailBackupSettings,
   saveAshistaLineAutoReplySettings,
   saveAshistaOutboxDraft,
+  sendAshistaBackupForwardTestEmail,
   sendAshistaOutboxItem,
   syncAshistaAppliedRichMenuFromLineIfNeeded,
   syncAshistaInboundFromResend,
@@ -679,9 +683,11 @@ export function createAshistaApiRouter(options: AshistaRouterOptions = {}): expr
     if (!db) return res.status(503).json({ error: 'DB接続が設定されていません。' });
     try {
       const userId = String((req as any).user?.id || '');
+      const ownerIds = await getOwnerIds(userId);
       const result = await syncAshistaInboundFromResend({
         db,
         ownerId: userId,
+        ownerIds,
         env,
       });
       return res.json({ success: true, ...result });
@@ -689,6 +695,59 @@ export function createAshistaApiRouter(options: AshistaRouterOptions = {}): expr
       const code = Number(err?.statusCode || 0);
       const status = code >= 400 && code < 600 ? code : 500;
       return res.status(status).json({ error: err?.message || 'Resendからの受信同期に失敗しました。' });
+    }
+  });
+
+  router.get('/api/ashista/inbox/backup-settings', requireUserSession, async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ error: 'DB接続が設定されていません。' });
+    try {
+      const userId = String((req as any).user?.id || '');
+      const ownerIds = await getOwnerIds(userId);
+      const settings = await getAshistaEmailBackupSettings(db, ownerIds, env);
+      return res.json({ success: true, ...settings });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || '控え転送設定の取得に失敗しました。' });
+    }
+  });
+
+  const handleSaveBackupSettings: express.RequestHandler = async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ error: 'DB接続が設定されていません。' });
+    try {
+      const userId = String((req as any).user?.id || '');
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const settings = await saveAshistaEmailBackupSettings(db, userId, {
+        backupForwardAddress: body.backupForwardAddress,
+        backupForwardEnabled: body.backupForwardEnabled,
+      });
+      return res.json({ success: true, ...settings });
+    } catch (err: any) {
+      return res.status(400).json({ error: err?.message || '控え転送設定の保存に失敗しました。' });
+    }
+  };
+
+  router.put('/api/ashista/inbox/backup-settings', requireUserSession, handleSaveBackupSettings);
+  router.post('/api/ashista/inbox/backup-settings', requireUserSession, handleSaveBackupSettings);
+
+  router.post('/api/ashista/inbox/test-backup-forward', requireUserSession, async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ error: 'DB接続が設定されていません。' });
+    try {
+      const userId = String((req as any).user?.id || '');
+      const ownerIds = await getOwnerIds(userId);
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const result = await sendAshistaBackupForwardTestEmail({
+        db,
+        ownerIds,
+        targetAddress: typeof body.backupForwardAddress === 'string' ? body.backupForwardAddress : undefined,
+        env,
+      });
+      return res.json(result);
+    } catch (err: any) {
+      const code = Number(err?.statusCode || 0);
+      const status = code >= 400 && code < 600 ? code : 400;
+      return res.status(status).json({ error: err?.message || '控えテストメールの送信に失敗しました。' });
     }
   });
 
@@ -702,11 +761,16 @@ export function createAshistaApiRouter(options: AshistaRouterOptions = {}): expr
       const status = typeof req.query.status === 'string' ? req.query.status : undefined;
       const unreadOnly = req.query.unreadOnly === 'true' || req.query.unreadOnly === '1';
       const q = typeof req.query.q === 'string' ? req.query.q : undefined;
-      const messages = await listAshistaEmails(db, ownerIds, { category, status, unreadOnly, q });
+      const [messages, backupSettings] = await Promise.all([
+        listAshistaEmails(db, ownerIds, { category, status, unreadOnly, q }),
+        getAshistaEmailBackupSettings(db, ownerIds, env),
+      ]);
       return res.json({
         success: true,
         connectedAddress: String(env.ASHISTA_INBOUND_EMAIL || ASHISTA_SENDER_EMAIL).trim(),
         resendConfigured: Boolean(String(env.RESEND_API_KEY || '').trim()),
+        backupForwardAddress: backupSettings.backupForwardAddress,
+        backupForwardEnabled: backupSettings.backupForwardEnabled,
         messages,
       });
     } catch (err: any) {
@@ -869,11 +933,46 @@ export function createAshistaApiRouter(options: AshistaRouterOptions = {}): expr
     }
   });
 
+  router.post('/api/ashista/inbox/emails/:id/retry-backup', requireUserSession, async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ error: 'DB接続が設定されていません。' });
+    try {
+      const userId = String((req as any).user?.id || '');
+      const ownerIds = await getOwnerIds(userId);
+      const emailId = String(req.params.id || '').trim();
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const result = await retryAshistaEmailBackupForward({
+        db,
+        ownerId: userId,
+        ownerIds,
+        emailId,
+        backupForwardAddress: typeof body.backupForwardAddress === 'string' ? body.backupForwardAddress : undefined,
+        env,
+      });
+      if (!result.success) {
+        return res.status(500).json({
+          error: result.error || '控え転送の再送に失敗しました。',
+          message: result.message,
+        });
+      }
+      return res.json({
+        success: true,
+        resendMessageId: result.resendMessageId,
+        message: result.message,
+      });
+    } catch (err: any) {
+      const code = Number(err?.statusCode || 0);
+      const status = code >= 400 && code < 600 ? code : 400;
+      return res.status(status).json({ error: err?.message || '控え転送の再送に失敗しました。' });
+    }
+  });
+
   router.post('/api/ashista/inbox/simulate-inbound', requireUserSession, async (req, res) => {
     const db = getDb();
     if (!db) return res.status(503).json({ error: 'DB接続が設定されていません。' });
     try {
       const userId = String((req as any).user?.id || '');
+      const ownerIds = await getOwnerIds(userId);
       const body = req.body && typeof req.body === 'object' ? req.body : {};
       const fromEmail = String(body.fromEmail || 'care-test@example.jp').trim();
       const subject = String(body.subject || '【テスト受信】大垣市での買い物代行のご相談').trim();
@@ -884,6 +983,7 @@ export function createAshistaApiRouter(options: AshistaRouterOptions = {}): expr
       const resIngest = await ingestAshistaInboundEmail({
         db,
         ownerId: userId,
+        ownerIds,
         providerEmailId: `sim-ashista-${Date.now()}-${randomUUID().slice(0, 6)}`,
         fromEmail,
         toEmails: [ASHISTA_SENDER_EMAIL],
@@ -891,6 +991,8 @@ export function createAshistaApiRouter(options: AshistaRouterOptions = {}): expr
         textBody,
         htmlBody: '',
         receivedAt: new Date().toISOString(),
+        resendApiKey: String(env.RESEND_API_KEY || '').trim(),
+        env,
       });
       return res.status(201).json({ success: true, ...resIngest });
     } catch (err: any) {
