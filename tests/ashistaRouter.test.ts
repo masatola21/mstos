@@ -1716,5 +1716,12 @@ describe('Ashista Ogaki OS Router, Webhook, Inquiries & Strict Isolation', () =>
     assert.ok(!pricingAstroSource.includes('訪問・送迎は無料'));
     assert.ok(!pricingAstroSource.includes('送迎は無料'));
     assert.ok(!faqTsSource.includes('訪問・送迎は'));
+
+    // Brand name アシスタ大垣 appears visibly next to header logo and in top hero section
+    const headerAstroSource = readFileSync(path.resolve(process.cwd(), 'ashista/src/components/Header.astro'), 'utf8');
+    assert.ok(headerAstroSource.includes('>アシスタ大垣</span>') || headerAstroSource.includes('アシスタ大垣\n'));
+    const heroSlice = indexAstroSource.slice(0, indexAstroSource.indexOf('こんなお悩みありませんか？'));
+    assert.ok(heroSlice.includes('「アシスタ大垣」'));
+    assert.ok(heroSlice.includes('>アシスタ大垣</strong>'));
   });
 });

@@ -29,34 +29,39 @@ const currentPath = Astro.url.pathname;
   </div>
 
   <!-- メインヘッダー -->
-  <div class="max-w-6xl mx-auto px-4 h-14 sm:h-18 lg:h-20 flex items-center justify-between gap-2 sm:gap-3">
+  <div class="max-w-6xl mx-auto px-3 sm:px-4 h-14 sm:h-18 lg:h-20 flex items-center justify-between gap-2 sm:gap-3">
     <!-- ロゴ：メニュー開閉時も最前面でタップして必ず / に戻れる -->
     <a
       href="/"
-      class="relative z-50 flex items-center gap-2 shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-ashista-500 rounded-lg"
+      class="relative z-50 flex items-center gap-1.5 sm:gap-2.5 shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-ashista-500 rounded-lg"
       aria-label="アシスタ大垣 トップページへ戻る"
     >
       <img
         src="/images/legacy/logo.png"
-        alt="アシスタ大垣"
-        class="h-8 sm:h-11 w-auto object-contain"
-        width="160"
+        alt="アシスタ大垣 ロゴ"
+        class="h-7 w-7 min-[375px]:h-8 min-[375px]:w-8 sm:h-10 sm:w-10 object-contain shrink-0"
+        width="48"
         height="48"
       />
-      <span class="hidden xl:inline-block text-xs font-bold text-warm-700 border-l border-warm-300 pl-2.5 leading-tight whitespace-nowrap">
-        高齢者生活支援<br />サービス
+      <span class="flex flex-col leading-tight">
+        <span class="text-[13px] min-[375px]:text-sm sm:text-base xl:text-lg font-extrabold text-warm-900 tracking-tight whitespace-nowrap">
+          アシスタ大垣
+        </span>
+        <span class="hidden xl:block text-[11px] font-bold text-warm-600 whitespace-nowrap">
+          高齢者生活支援サービス
+        </span>
       </span>
     </a>
 
     <!-- PCナビゲーション -->
-    <nav class="hidden lg:flex items-center gap-1 xl:gap-1.5" aria-label="メインナビゲーション">
+    <nav class="hidden lg:flex items-center gap-0.5 xl:gap-1.5" aria-label="メインナビゲーション">
       {NAV_ITEMS.map((item) => {
         const isActive = item.href === '/' ? currentPath === '/' : currentPath.startsWith(item.href);
         return (
           <a
             href={item.href}
             class:list={[
-              'px-2 py-1.5 rounded-lg text-xs xl:text-sm font-bold whitespace-nowrap shrink-0 transition-colors',
+              'px-1.5 xl:px-2 py-1.5 rounded-lg text-xs xl:text-sm font-bold whitespace-nowrap shrink-0 transition-colors',
               isActive
                 ? 'bg-ashista-50 text-ashista-700'
                 : 'text-warm-800 hover:bg-warm-100 hover:text-ashista-700',
@@ -69,18 +74,18 @@ const currentPath = Astro.url.pathname;
     </nav>
 
     <!-- PCアクション：「LINEで相談」「電話する」を並べて表示 -->
-    <div class="hidden lg:flex items-center gap-2 shrink-0">
+    <div class="hidden lg:flex items-center gap-1.5 xl:gap-2 shrink-0">
       <a
         href={SITE.line.url}
         target="_blank"
         rel="noopener noreferrer"
-        class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-line-500 hover:bg-line-600 text-white text-sm font-bold shadow-sm transition-colors whitespace-nowrap shrink-0"
+        class="inline-flex items-center justify-center gap-1.5 px-3 xl:px-3.5 py-2.5 rounded-xl bg-line-500 hover:bg-line-600 text-white text-xs xl:text-sm font-bold shadow-sm transition-colors whitespace-nowrap shrink-0"
       >
         <span>LINEで相談</span>
       </a>
       <a
         href={SITE.phoneHref}
-        class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-ashista-500 hover:bg-ashista-600 text-white text-sm font-bold shadow-sm transition-colors whitespace-nowrap shrink-0"
+        class="inline-flex items-center justify-center gap-1.5 px-3 xl:px-3.5 py-2.5 rounded-xl bg-ashista-500 hover:bg-ashista-600 text-white text-xs xl:text-sm font-bold shadow-sm transition-colors whitespace-nowrap shrink-0"
       >
         <span>電話する</span>
       </a>
