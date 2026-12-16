@@ -435,6 +435,10 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
           ...headers,
           'Content-Type': 'application/json',
         },
+        body: JSON.stringify({
+          ...(issuedTokens.read ? { readToken: issuedTokens.read } : {}),
+          ...(issuedTokens.write ? { writeToken: issuedTokens.write } : {}),
+        }),
       });
       const data = await res.json().catch(() => ({}));
 
@@ -486,12 +490,14 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                 message: String(data.writeResult.message || ''),
               }
             : undefined;
-        const reason =
+        const reason: MuseTestResult['reason'] =
           data?.reason === 'key_unconfigured' || (!data?.ok && !data?.hasReadKey && !data?.hasWriteKey && !data?.hasEnvToken)
             ? 'key_unconfigured'
-            : data?.ok
-              ? 'ok'
-              : 'db_error';
+            : data?.reason === 'auth_failed'
+              ? 'auth_failed'
+              : data?.ok
+                ? 'ok'
+                : 'db_error';
 
         setTestResult({
           ok: Boolean(data?.ok),
@@ -499,9 +505,11 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
           message:
             reason === 'key_unconfigured'
               ? String(data?.message || 'キー未設定: 保存済みのAPIキーがありません。「APIキー管理（読み取り／書き込み）」タブから発行してください。')
-              : Boolean(data?.ok)
-                ? '接続テスト成功'
-                : String(data?.message || '接続テストに失敗しました。'),
+              : reason === 'auth_failed'
+                ? String(data?.message || '認証失敗: 保存済みAPIキーの認証確認に失敗しました。')
+                : Boolean(data?.ok)
+                  ? '接続テスト成功'
+                  : String(data?.message || '接続テストに失敗しました。'),
           readResult,
           writeResult,
           latencyMs: typeof data?.latencyMs === 'number' ? data.latencyMs : undefined,
@@ -608,14 +616,14 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                 <div className="font-bold">{testResult.message}</div>
                 {testResult.readResult && (
                   <div className="flex items-center justify-between gap-2 text-[10px]">
-                    <span className="font-semibold">読み取り用:</span>
-                    <span>{testResult.readResult.ok ? '成功（認証可能）' : testResult.readResult.message}</span>
+                    <span className="font-semibold shrink-0">読み取り用:</span>
+                    <span className="text-right">{testResult.readResult.message || (testResult.readResult.ok ? '成功（認証OK）' : 'エラー')}</span>
                   </div>
                 )}
                 {testResult.writeResult && (
                   <div className="flex items-center justify-between gap-2 text-[10px]">
-                    <span className="font-semibold">書き込み用:</span>
-                    <span>{testResult.writeResult.ok ? '成功（認証可能）' : testResult.writeResult.message}</span>
+                    <span className="font-semibold shrink-0">書き込み用:</span>
+                    <span className="text-right">{testResult.writeResult.message || (testResult.writeResult.ok ? '成功（認証OK）' : 'エラー')}</span>
                   </div>
                 )}
                 {typeof testResult.latencyMs === 'number' && (

@@ -35,6 +35,9 @@ function createInMemorySupabase(initial: Record<string, any[]>) {
     }
 
     eq(col: string, val: any) {
+      if (this.table === 'products' && col === 'owner_id') {
+        throw new Error('column products.owner_id does not exist');
+      }
       this.filters.push((row) => row?.[col] === val);
       return this;
     }
@@ -649,6 +652,130 @@ describe('Muse Integration API Router', () => {
       const extTestJson: any = await extTestRes.json();
       assert.equal(extTestJson.ok, true);
       assert.equal(extTestJson.scope, 'read');
+    });
+  });
+
+  it('uses current products schema without owner_id and verifies per-scope read/write API authentication in /api/muse/test', async () => {
+    const db = createInMemorySupabase({
+      products: [
+        {
+          id: 'prod-real-1',
+          product_name: '月額顧問プラン',
+          product_type: '顧問・伴走支援',
+          initial_fee: 100000,
+          monthly_fee: 150000,
+          description: '経営数値と実行を月次で伴走支援',
+          status: 'active',
+        },
+      ],
+      customer_contracts: [],
+      customer_invoices: [],
+      mst_ai_tasks: [],
+      mst_ai_approvals: [],
+      mst_ai_user_preferences: [
+        {
+          user_id: OWNER_ID,
+          top_goal: '年間契約20社',
+          user_profile: { companyProfile: { companyName: 'MST株式会社', websiteUrl: 'https://corp.mstcorp.info' } },
+        },
+      ],
+      mst_ai_acquisition_records: [],
+      mst_ai_knowledge_items: [],
+      mst_ai_activity_logs: [],
+    });
+
+    const router = createMuseApiRouter({
+      supabase: db,
+      env: {},
+      resolveSystemOwnerId: async () => OWNER_ID,
+      requireAuth: (req, _res, next) => {
+        (req as any).user = { id: OWNER_ID };
+        next();
+      },
+    });
+
+    await withTestServer(router, async (baseUrl) => {
+      const readRes = await fetch(`${baseUrl}/api/muse/keys/issue`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scope: 'read' }),
+      });
+      const readIssued: any = await readRes.json();
+
+      const writeRes = await fetch(`${baseUrl}/api/muse/keys/issue`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scope: 'write' }),
+      });
+      const writeIssued: any = await writeRes.json();
+
+      // Saved-key connection test without sending plaintext tokens succeeds without products.owner_id
+      const savedTestRes = await fetch(`${baseUrl}/api/muse/test`, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.fake_supabase_user_jwt.signature',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({}),
+      });
+      assert.equal(savedTestRes.status, 200);
+      const savedTestJson: any = await savedTestRes.json();
+      assert.equal(savedTestJson.ok, true);
+      assert.equal(savedTestJson.reason, 'ok');
+      assert.equal(savedTestJson.message, '接続テスト成功');
+      assert.equal(savedTestJson.readResult?.ok, true);
+      assert.equal(savedTestJson.writeResult?.ok, true);
+
+      // Summary also works on current products schema
+      const sumRes = await fetch(`${baseUrl}/api/muse/summary`, {
+        headers: { 'X-Muse-Api-Key': readIssued.token },
+      });
+      assert.equal(sumRes.status, 200);
+      const sumJson: any = await sumRes.json();
+      assert.equal(sumJson.products.length, 1);
+      assert.equal(sumJson.products[0].name, '月額顧問プラン');
+      assert.equal(sumJson.products[0].salesMonthlyFee, 150000);
+
+      // Passing explicit tokens tests actual scope auth: read key cannot authenticate as write key
+      const swappedScopeRes = await fetch(`${baseUrl}/api/muse/test`, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.fake_supabase_user_jwt.signature',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          readToken: readIssued.token,
+          writeToken: readIssued.token,
+        }),
+      });
+      assert.equal(swappedScopeRes.status, 200);
+      const swappedScopeJson: any = await swappedScopeRes.json();
+      assert.equal(swappedScopeJson.ok, false);
+      assert.equal(swappedScopeJson.reason, 'auth_failed');
+      assert.equal(swappedScopeJson.readResult?.ok, true);
+      assert.equal(swappedScopeJson.writeResult?.ok, false);
+      assert.equal(swappedScopeJson.writeResult?.status, 'auth_failed');
+
+      // Passing valid readToken and writeToken passes both scopes cleanly
+      const bothTokensRes = await fetch(`${baseUrl}/api/muse/test`, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.fake_supabase_user_jwt.signature',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          readToken: readIssued.token,
+          writeToken: writeIssued.token,
+        }),
+      });
+      assert.equal(bothTokensRes.status, 200);
+      const bothTokensJson: any = await bothTokensRes.json();
+      assert.equal(bothTokensJson.ok, true);
+      assert.equal(bothTokensJson.message, '接続テスト成功');
+      assert.equal(bothTokensJson.readResult?.ok, true);
+      assert.equal(bothTokensJson.writeResult?.ok, true);
+      assert.equal(JSON.stringify(bothTokensJson).includes(readIssued.token), false);
+      assert.equal(JSON.stringify(bothTokensJson).includes(writeIssued.token), false);
     });
   });
 });

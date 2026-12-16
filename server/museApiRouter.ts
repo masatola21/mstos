@@ -435,55 +435,93 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
     };
   };
 
-  const requireMuseAuth = (requiredScope: 'read' | 'write' = 'read'): express.RequestHandler => async (req, res, next) => {
+  type MuseAuthVerifyResult =
+    | { ok: true; scope: MuseKeyScope; matchedRecord: DbMuseTokenRecord | null; resolvedOwnerId: string | null }
+    | { ok: false; status: 401 | 403 | 503; error: string };
+
+  const verifyMuseTokenAccess = async (params: {
+    token: string;
+    requiredScope: 'read' | 'write';
+    preferredOwnerId?: string;
+  }): Promise<MuseAuthVerifyResult> => {
     const expectedTokens = getConfiguredMuseTokens(env);
-    const preferredOwnerId =
-      typeof req.query?.ownerId === 'string'
-        ? req.query.ownerId
-        : typeof (req.body as any)?.ownerId === 'string'
-          ? (req.body as any).ownerId
-          : undefined;
-    const dbTokenRecords = await getDbMuseTokenRecords(preferredOwnerId);
+    const dbTokenRecords = await getDbMuseTokenRecords(params.preferredOwnerId);
 
     if (expectedTokens.length === 0 && dbTokenRecords.length === 0) {
-      return res.status(503).json({
-        success: false,
+      return {
+        ok: false,
+        status: 503,
         error: 'Muse API認証キーが未設定です。OS画面の「APIキー管理（読み取り／書き込み）」から発行してください。',
-      });
+      };
     }
 
-    const provided = extractMuseTokenFromRequest(req);
-    if (isTokenMatch(provided, expectedTokens)) {
-      (req as any).museKeyScope = 'legacy';
-      await recordMuseKeyUsage(null, preferredOwnerId);
-      return next();
+    if (isTokenMatch(params.token, expectedTokens)) {
+      return {
+        ok: true,
+        scope: 'legacy',
+        matchedRecord: null,
+        resolvedOwnerId: params.preferredOwnerId || null,
+      };
     }
 
     let matchedRecord: DbMuseTokenRecord | null = null;
     for (const rec of dbTokenRecords) {
-      if (isTokenHashMatch(provided, rec.tokenHash)) {
+      if (isTokenHashMatch(params.token, rec.tokenHash)) {
         matchedRecord = rec;
         break;
       }
     }
 
     if (!matchedRecord) {
-      return res.status(401).json({
-        success: false,
+      return {
+        ok: false,
+        status: 401,
         error: 'Muse API認証に失敗しました。X-Muse-Api-Key ヘッダーを確認してください。',
-      });
+      };
     }
 
-    if (requiredScope === 'write' && matchedRecord.scope === 'read') {
-      return res.status(403).json({
-        success: false,
+    if (params.requiredScope === 'write' && matchedRecord.scope === 'read') {
+      return {
+        ok: false,
+        status: 403,
         error: '読み取り専用キーでは書き込み操作を実行できません。書き込み用キーを X-Muse-Api-Key に指定してください。',
+      };
+    }
+
+    return {
+      ok: true,
+      scope: matchedRecord.scope,
+      matchedRecord,
+      resolvedOwnerId: matchedRecord.userId,
+    };
+  };
+
+  const requireMuseAuth = (requiredScope: 'read' | 'write' = 'read'): express.RequestHandler => async (req, res, next) => {
+    const preferredOwnerId =
+      typeof req.query?.ownerId === 'string'
+        ? req.query.ownerId
+        : typeof (req.body as any)?.ownerId === 'string'
+          ? (req.body as any).ownerId
+          : undefined;
+    const provided = extractMuseTokenFromRequest(req);
+    const authRes = await verifyMuseTokenAccess({
+      token: provided,
+      requiredScope,
+      preferredOwnerId,
+    });
+
+    if (!authRes.ok) {
+      return res.status(authRes.status).json({
+        success: false,
+        error: authRes.error,
       });
     }
 
-    (req as any).museResolvedOwnerId = matchedRecord.userId;
-    (req as any).museKeyScope = matchedRecord.scope;
-    await recordMuseKeyUsage(matchedRecord, matchedRecord.userId);
+    if (authRes.resolvedOwnerId) {
+      (req as any).museResolvedOwnerId = authRes.resolvedOwnerId;
+    }
+    (req as any).museKeyScope = authRes.scope;
+    await recordMuseKeyUsage(authRes.matchedRecord, authRes.resolvedOwnerId || preferredOwnerId);
     return next();
   };
 
@@ -524,7 +562,7 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
     }
 
     const [{ data: masterProducts }, { data: hpProducts }] = await Promise.all([
-      db.from('products').select('id, name, archetype').eq('owner_id', ownerId).limit(100),
+      db.from('products').select('*').limit(100),
       db
         .from('mst_ai_acquisition_records')
         .select('id, title, payload')
@@ -533,11 +571,13 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         .limit(100),
     ]);
 
-    const normalizedMasterProducts = (Array.isArray(masterProducts) ? masterProducts : []).map((p: any) => ({
-      id: String(p.id),
-      product_name: String(p.name || ''),
-      product_type: p.archetype || null,
-    }));
+    const normalizedMasterProducts = (Array.isArray(masterProducts) ? masterProducts : [])
+      .filter((p: any) => !p.owner_id || p.owner_id === ownerId)
+      .map((p: any) => ({
+        id: String(p.id),
+        product_name: String(p.product_name || p.name || ''),
+        product_type: p.product_type || p.archetype || null,
+      }));
 
     const productId = (overrideData?.productId ?? existingRow?.product_id ?? basePayload.productId ?? null) as string | null;
     const bodyText = String(basePayload.body || basePayload.content || overrideData?.body || '').trim();
@@ -706,7 +746,7 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         articlesRes,
         knowledgeCountRes,
       ] = await Promise.all([
-        db.from('products').select('id, name, archetype, price, status, summary, sales_initial_fee, sales_monthly_fee').eq('owner_id', ownerId).limit(100),
+        db.from('products').select('*').limit(100),
         db.from('customer_contracts').select('id, status, product_id, company_id').eq('owner_id', ownerId).limit(500),
         db.from('customer_invoices').select('id, status, amount, tax_amount, product_id').eq('owner_id', ownerId).limit(500),
         db.from('mst_ai_tasks').select('id, title, status, priority, due_date, updated_at').eq('user_id', ownerId).order('updated_at', { ascending: false }).limit(50),
@@ -716,7 +756,9 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         db.from('mst_ai_knowledge_items').select('id', { count: 'exact', head: true }).eq('user_id', ownerId),
       ]);
 
-      const products = (productsRes.data || []).filter((p: any) => p.status !== 'archived');
+      const products = (productsRes.data || []).filter(
+        (p: any) => (!p.owner_id || p.owner_id === ownerId) && p.status !== 'archived',
+      );
       const contracts = contractsRes.data || [];
       const invoices = invoicesRes.data || [];
       const tasks = tasksRes.data || [];
@@ -760,12 +802,12 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         },
         products: products.map((p: any) => ({
           id: p.id,
-          name: p.name,
-          archetype: p.archetype,
-          price: p.price,
-          salesInitialFee: p.sales_initial_fee,
-          salesMonthlyFee: p.sales_monthly_fee,
-          summary: p.summary,
+          name: p.product_name || p.name || '',
+          archetype: p.product_type || p.archetype || null,
+          price: p.price ?? p.monthly_fee ?? p.initial_fee ?? null,
+          salesInitialFee: p.sales_initial_fee ?? p.initial_fee ?? null,
+          salesMonthlyFee: p.sales_monthly_fee ?? p.monthly_fee ?? null,
+          summary: p.summary ?? p.description ?? '',
         })),
         media: {
           publishedCount: publishedArticles.length,
@@ -1083,16 +1125,18 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       });
 
       const [{ data: masterProducts }, { data: hpProducts }, mediaConfig] = await Promise.all([
-        db.from('products').select('id, name, archetype').eq('owner_id', ownerId).limit(100),
+        db.from('products').select('*').limit(100),
         db.from('mst_ai_acquisition_records').select('id, title, payload').eq('user_id', ownerId).eq('record_type', 'product').limit(100),
         resolveTargetMediaConfig(db, ownerId, body.mediaId ? String(body.mediaId) : undefined),
       ]);
 
-      const normalizedMasterProducts = (Array.isArray(masterProducts) ? masterProducts : []).map((p: any) => ({
-        id: String(p.id),
-        product_name: String(p.name || ''),
-        product_type: p.archetype || null,
-      }));
+      const normalizedMasterProducts = (Array.isArray(masterProducts) ? masterProducts : [])
+        .filter((p: any) => !p.owner_id || p.owner_id === ownerId)
+        .map((p: any) => ({
+          id: String(p.id),
+          product_name: String(p.product_name || p.name || ''),
+          product_type: p.product_type || p.archetype || null,
+        }));
 
       const related = resolveArticleRelatedServicePayload({
         productId,
@@ -2013,48 +2057,200 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         });
       }
       try {
-        const [productsProbe, keySummary] = await Promise.all([
-          db.from('products').select('id').eq('owner_id', userId).limit(1),
-          summarizeKeys(userId),
-        ]);
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const suppliedReadToken = typeof body.readToken === 'string' ? body.readToken.trim() : '';
+        const suppliedWriteToken = typeof body.writeToken === 'string' ? body.writeToken.trim() : '';
+        const envTokens = getConfiguredMuseTokens(env);
+
+        const keySummary = await summarizeKeys(userId);
         const effectiveKeys =
           !keySummary.hasReadKey && !keySummary.hasWriteKey && !keySummary.hasLegacyKey
             ? await summarizeKeys()
             : keySummary;
-        const dbQueryOk = !productsProbe.error;
+
+        const readTargetOwnerId =
+          effectiveKeys.readRec?.userId || effectiveKeys.legacyRec?.userId || userId;
+        const writeTargetOwnerId =
+          effectiveKeys.writeRec?.userId || effectiveKeys.legacyRec?.userId || userId;
+
+        const [
+          productsProbe,
+          acqProbe,
+          knowledgeProbe,
+          approvalsProbe,
+          resolvedReadOwner,
+          resolvedWriteOwner,
+        ] = await Promise.all([
+          db.from('products').select('id').limit(1),
+          db.from('mst_ai_acquisition_records').select('id').eq('user_id', userId).limit(1),
+          db.from('mst_ai_knowledge_items').select('id').eq('user_id', readTargetOwnerId).limit(1),
+          db.from('mst_ai_approvals').select('id').eq('user_id', writeTargetOwnerId).limit(1),
+          resolveOwnerId(readTargetOwnerId),
+          resolveOwnerId(writeTargetOwnerId),
+        ]);
+
+        const firstDbError =
+          acqProbe.error || productsProbe.error || knowledgeProbe.error || approvalsProbe.error || null;
+        const readDbOk = !acqProbe.error && !productsProbe.error && !knowledgeProbe.error;
+        const writeDbOk = !acqProbe.error && !approvalsProbe.error && !knowledgeProbe.error;
+        const dbQueryOk = !firstDbError;
+
         const hasReadAccess =
           effectiveKeys.hasReadKey || effectiveKeys.hasLegacyKey || effectiveKeys.hasEnvToken;
         const hasWriteAccess =
           effectiveKeys.hasWriteKey || effectiveKeys.hasLegacyKey || effectiveKeys.hasEnvToken;
         const hasAnyKey = hasReadAccess || hasWriteAccess;
-        const ok = dbQueryOk && hasAnyKey;
+
+        // Verify negative auth gate works (an invalid probe token must yield 401 when keys exist)
+        const invalidGateCheck = hasAnyKey
+          ? await verifyMuseTokenAccess({
+              token: '__muse_connection_test_invalid_probe__',
+              requiredScope: 'read',
+              preferredOwnerId: userId,
+            })
+          : null;
+        const authGateWorking = !hasAnyKey || (invalidGateCheck !== null && !invalidGateCheck.ok && invalidGateCheck.status === 401);
+
+        // Verify Read Scope Auth + Read Endpoint Readiness
+        let readResult: { configured: boolean; ok: boolean; status: string; message: string };
+        if (!readDbOk) {
+          readResult = {
+            configured: hasReadAccess,
+            ok: false,
+            status: 'db_error',
+            message: 'DB接続エラー',
+          };
+        } else if (!hasReadAccess) {
+          readResult = {
+            configured: false,
+            ok: false,
+            status: 'unconfigured',
+            message: '未設定（「APIキー管理」から発行してください）',
+          };
+        } else {
+          const candidateReadToken = suppliedReadToken || envTokens[0] || '';
+          if (candidateReadToken) {
+            const readAuth = await verifyMuseTokenAccess({
+              token: candidateReadToken,
+              requiredScope: 'read',
+              preferredOwnerId: readTargetOwnerId,
+            });
+            const ownerOk = Boolean(await resolveOwnerId(readAuth.ok ? readAuth.resolvedOwnerId || readTargetOwnerId : readTargetOwnerId));
+            readResult = readAuth.ok && ownerOk
+              ? {
+                  configured: true,
+                  ok: true,
+                  status: 'ok',
+                  message: '成功（X-Muse-Api-Key 読み取り認証OK）',
+                }
+              : {
+                  configured: true,
+                  ok: false,
+                  status: 'auth_failed',
+                  message: readAuth.ok ? 'オーナー解決に失敗しました' : '認証失敗（読み取り用キー不一致）',
+                };
+          } else {
+            const activeReadRec = effectiveKeys.readRec || effectiveKeys.legacyRec;
+            const hashValid = Boolean(activeReadRec && /^[a-f0-9]{64}$/i.test(activeReadRec.tokenHash));
+            const ownerOk = Boolean(resolvedReadOwner);
+            const scopeAllowed = activeReadRec ? activeReadRec.scope === 'read' || activeReadRec.scope === 'legacy' || activeReadRec.scope === 'write' : false;
+            const okRead = hashValid && ownerOk && scopeAllowed && authGateWorking;
+            readResult = okRead
+              ? {
+                  configured: true,
+                  ok: true,
+                  status: 'ok',
+                  message: '成功（保存済みキー認証OK・参照API利用可能）',
+                }
+              : {
+                  configured: true,
+                  ok: false,
+                  status: 'auth_failed',
+                  message: '認証失敗（読み取り用キーの検証に失敗しました）',
+                };
+          }
+        }
+
+        // Verify Write Scope Auth + Write Endpoint Readiness
+        let writeResult: { configured: boolean; ok: boolean; status: string; message: string };
+        if (!writeDbOk) {
+          writeResult = {
+            configured: hasWriteAccess,
+            ok: false,
+            status: 'db_error',
+            message: 'DB接続エラー',
+          };
+        } else if (!hasWriteAccess) {
+          writeResult = {
+            configured: false,
+            ok: false,
+            status: 'unconfigured',
+            message: '未設定（「APIキー管理」から発行してください）',
+          };
+        } else {
+          const candidateWriteToken = suppliedWriteToken || envTokens[0] || '';
+          if (candidateWriteToken) {
+            const writeAuth = await verifyMuseTokenAccess({
+              token: candidateWriteToken,
+              requiredScope: 'write',
+              preferredOwnerId: writeTargetOwnerId,
+            });
+            const ownerOk = Boolean(await resolveOwnerId(writeAuth.ok ? writeAuth.resolvedOwnerId || writeTargetOwnerId : writeTargetOwnerId));
+            writeResult = writeAuth.ok && ownerOk
+              ? {
+                  configured: true,
+                  ok: true,
+                  status: 'ok',
+                  message: '成功（X-Muse-Api-Key 書き込み認証OK）',
+                }
+              : {
+                  configured: true,
+                  ok: false,
+                  status: 'auth_failed',
+                  message: writeAuth.ok ? 'オーナー解決に失敗しました' : '認証失敗（書き込み用キー不一致）',
+                };
+          } else {
+            const activeWriteRec = effectiveKeys.writeRec || effectiveKeys.legacyRec;
+            const hashValid = Boolean(activeWriteRec && /^[a-f0-9]{64}$/i.test(activeWriteRec.tokenHash));
+            const ownerOk = Boolean(resolvedWriteOwner);
+            const scopeAllowed = activeWriteRec ? activeWriteRec.scope !== 'read' : false;
+            const okWrite = hashValid && ownerOk && scopeAllowed && authGateWorking;
+            writeResult = okWrite
+              ? {
+                  configured: true,
+                  ok: true,
+                  status: 'ok',
+                  message: '成功（保存済みキー認証OK・承認フロー利用可能）',
+                }
+              : {
+                  configured: true,
+                  ok: false,
+                  status: 'auth_failed',
+                  message: '認証失敗（書き込み用キーの検証に失敗しました）',
+                };
+          }
+        }
+
+        const anyAuthFailed =
+          readResult.status === 'auth_failed' || writeResult.status === 'auth_failed';
+        const configuredScopesPass =
+          (!readResult.configured || readResult.ok) &&
+          (!writeResult.configured || writeResult.ok);
+        const ok = dbQueryOk && hasAnyKey && !anyAuthFailed && configuredScopesPass;
         const latencyMs = Date.now() - startedAt;
 
-        const readResult = {
-          configured: hasReadAccess,
-          ok: dbQueryOk && hasReadAccess,
-          status: !dbQueryOk ? 'db_error' : hasReadAccess ? 'ok' : 'unconfigured',
-          message: !dbQueryOk
-            ? 'DB接続エラー'
-            : hasReadAccess
-              ? 'OK（保存済みキーで認証可能）'
-              : '未設定（「APIキー管理」から発行してください）',
-        };
-        const writeResult = {
-          configured: hasWriteAccess,
-          ok: dbQueryOk && hasWriteAccess,
-          status: !dbQueryOk ? 'db_error' : hasWriteAccess ? 'ok' : 'unconfigured',
-          message: !dbQueryOk
-            ? 'DB接続エラー'
-            : hasWriteAccess
-              ? 'OK（保存済みキーで認証可能・承認フロー必須）'
-              : '未設定（「APIキー管理」から発行してください）',
-        };
+        const reason = !dbQueryOk
+          ? 'db_error'
+          : !hasAnyKey
+            ? 'key_unconfigured'
+            : anyAuthFailed
+              ? 'auth_failed'
+              : 'ok';
 
         return res.json({
-          success: true,
+          success: ok,
           ok,
-          reason: !dbQueryOk ? 'db_error' : !hasAnyKey ? 'key_unconfigured' : 'ok',
+          reason,
           dbConnected: dbQueryOk,
           ownerResolved: Boolean(userId),
           hasReadKey: effectiveKeys.hasReadKey,
@@ -2066,10 +2262,12 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
           checkedAt: new Date().toISOString(),
           latencyMs,
           message: !dbQueryOk
-            ? `DB接続テストに失敗しました: ${productsProbe.error?.message || 'unknown'}`
+            ? `DB接続テストに失敗しました: ${firstDbError?.message || 'unknown'}`
             : !hasAnyKey
               ? 'キー未設定: 保存済みのAPIキーがありません。「APIキー管理（読み取り／書き込み）」タブから発行してください。'
-              : '接続テスト成功',
+              : anyAuthFailed
+                ? '認証失敗: 保存済みAPIキーの認証確認に失敗しました。'
+                : '接続テスト成功',
         });
       } catch (err: any) {
         return res.status(500).json({
