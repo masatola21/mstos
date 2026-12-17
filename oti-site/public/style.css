@@ -3,3 +3,5 @@
 
 
 form[data-state="success"] > :not(#form-status){display:none}
+
+.approach{background:#f6f4ef}.approach-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.approach-grid article{padding:24px 22px;background:#fff;border:1px solid var(--line)}.approach-grid article>span{color:var(--green);font-size:9px;letter-spacing:.14em;font-weight:700}.approach-grid h3,.approach-note h3{font:500 19px var(--serif);margin:12px 0 8px}.approach-grid p,.approach-note p{font-size:12px;color:var(--muted);margin:0}.approach-note{margin-top:24px;padding:20px 24px;background:var(--sage);border-left:3px solid var(--green)}.approach-note h3{margin-top:0;font-size:16px}@media(max-width:760px){.approach-grid{grid-template-columns:1fr;gap:10px}.approach-grid article{padding:18px}.approach-note{padding:18px}}
