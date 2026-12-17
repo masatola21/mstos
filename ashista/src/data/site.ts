@@ -11,7 +11,7 @@ export const SITE = {
   fax: '0584-91-4897',
   hours: '平日 9:00〜18:00',
   email: 'ashista@mstcorp.info',
-  areaShort: '大垣市・西濃エリア',
+  areaShort: '大垣市・西濃エリア・瑞穂市',
   areas: [
     '大垣市',
     '海津市',
@@ -24,6 +24,7 @@ export const SITE = {
     '揖斐川町',
     '大野町',
     '池田町',
+    '瑞穂市',
   ],
   line: {
     id: '@436zbvpf',
