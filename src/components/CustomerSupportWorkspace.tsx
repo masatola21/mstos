@@ -170,7 +170,16 @@ export const CustomerSupportWorkspace: React.FC<Props> = ({
     task.dueDate && task.dueDate < new Date().toISOString().slice(0, 10)), [companyTasks]);
   const activeContract = selected?.contract_id
     ? serviceContracts.find((item) => item.id === selected.contract_id) : undefined;
-  const companyInvoices = invoices.filter((item) => item.companyId === selectedCompanyId);
+  const companyInvoices = useMemo(() => {
+    const seen = new Set<string>();
+    return invoices.filter((item) => {
+      if (item.companyId !== selectedCompanyId) return false;
+      const key = String(item.id || item.invoiceNumber || '').trim();
+      if (key && seen.has(key)) return false;
+      if (key) seen.add(key);
+      return true;
+    });
+  }, [invoices, selectedCompanyId]);
   const companyName = (id?: string) => companies.find((item) => item.id === id)?.company_name || id || '会社未設定';
 
   const rawMilestones = Array.isArray(selected?.milestone_data) ? selected.milestone_data : [];

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { AppSidebar } from './AppSidebar';
 import { AppHeader, type InboxAlertSummary } from './AppHeader';
 import { UnifiedNavTab } from '../UnifiedNavbar';
-import { getInboxUnreadBadgeCount } from '../../utils/inboxReadState';
+import { getInboxAttentionBadgeCount } from '../../utils/inboxReadState';
 import type { WorkspaceMode } from '../../utils/workspaceRoutePersistence';
 
 interface AppShellProps {
@@ -59,7 +59,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         workspaceMode={workspaceMode}
         onSwitchWorkspaceMode={onSwitchWorkspaceMode}
         pendingApprovalsCount={pendingApprovalsCount}
-        inboxAttentionCount={getInboxUnreadBadgeCount(inboxAlertSummary)}
+        inboxAttentionCount={getInboxAttentionBadgeCount(inboxAlertSummary)}
         ashistaAttentionCount={ashistaAttentionCount}
         isOpenMobile={isOpenMobile}
         onCloseMobile={() => setIsOpenMobile(false)}

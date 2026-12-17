@@ -1776,16 +1776,22 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, hidePageTitle =
                   })}
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-4 text-xs pt-1">
-                <div className="text-slate-600">
-                  継続契約: <strong className="text-slate-900 text-sm">{recurringSummary?.totalCandidates ?? '…'}</strong> 社
-                </div>
-                <div className="text-slate-600">
-                  定期MRR: <strong className="text-purple-700 text-sm">¥{(recurringSummary?.estimatedMonthlyRevenue ?? 0).toLocaleString('ja-JP')}</strong> <span className="text-[10px] text-slate-500">(税抜)</span>
-                </div>
-                <div className="text-slate-600">
-                  請求状況: <span className="text-emerald-700 font-semibold">{recurringSummary?.alreadyBilledCount ?? 0}社 発行済</span> / <span className="text-amber-700 font-semibold">{recurringSummary?.readyToBillCount ?? 0}社 未請求</span>
-                </div>
+              <div className="flex flex-wrap items-center gap-4 text-xs pt-1 tabular-nums">
+                {loadingRecurring || !recurringSummary ? (
+                  <span className="text-slate-500 animate-pulse">月次請求の対象契約を集計中…</span>
+                ) : (
+                  <>
+                    <div className="text-slate-600">
+                      継続契約: <strong className="text-slate-900 text-sm">{recurringSummary.totalCandidates}</strong> 社
+                    </div>
+                    <div className="text-slate-600">
+                      月額売上見込: <strong className="text-purple-700 text-sm">¥{recurringSummary.estimatedMonthlyRevenue.toLocaleString('ja-JP')}</strong> <span className="text-[10px] text-slate-500">(税抜)</span>
+                    </div>
+                    <div className="text-slate-600">
+                      請求状況: <span className="text-emerald-700 font-semibold">{recurringSummary.alreadyBilledCount}社 発行済</span> / <span className="text-amber-700 font-semibold">{recurringSummary.readyToBillCount}社 未請求</span>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
 
@@ -1900,7 +1906,7 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, hidePageTitle =
                 </div>
               ) : recurringCandidates.length === 0 ? (
                 <div className="p-8 text-center text-xs text-slate-400">
-                  有効な顧問契約または月次費用が設定された契約が見つかりませんでした。「契約」タブから顧問契約（retainer）を登録・締結してください。
+                  有効な顧問契約または月次費用が設定された契約が見つかりませんでした。「契約」タブから顧問契約を登録・締結してください。
                 </div>
               ) : (
                 <div className="divide-y divide-slate-200">

@@ -307,13 +307,34 @@ export interface CalendarDataPayload {
 /**
  * データベースおよびメモリ上の各エンティティから統合カレンダーアイテムリストを生成
  */
+function dedupeByKey<T>(list: T[], getKey: (item: T, index: number) => string): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  list.forEach((item, index) => {
+    const key = getKey(item, index);
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(item);
+  });
+  return out;
+}
+
 export function buildAggregatedCalendarItems(payload: CalendarDataPayload): CalendarItem[] {
   const items: CalendarItem[] = [];
   const companyMap = new Map<string, string>();
   payload.companies.forEach((c) => companyMap.set(c.id, c.company_name));
 
+  const uniqueDeals = dedupeByKey(payload.deals || [], (d, i) => String(d?.id || `deal-${i}`));
+  const uniqueLeads = dedupeByKey(payload.leads || [], (l, i) => String(l?.id || `lead-${i}`));
+  const uniqueEngagements = dedupeByKey(payload.engagements || [], (e, i) => String(e?.id || `eng-${i}`));
+  const uniqueSupportMeetings = dedupeByKey(payload.supportMeetings || [], (m, i) => String(m?.id || `mtg-${i}`));
+  const uniqueInvoices = dedupeByKey(payload.invoices || [], (inv, i) => String(inv?.id || inv?.invoiceNumber || `inv-${i}`));
+  const uniqueContracts = dedupeByKey(payload.contracts || [], (c, i) => String(c?.id || `contract-${i}`));
+
+  const dealMeetingDatesByLeadId = new Map<string, Set<string>>();
+
   // 1. Deals (商談面談・フォロー期日)
-  payload.deals.forEach((deal) => {
+  uniqueDeals.forEach((deal) => {
     const compName = deal.company?.company_name || companyMap.get(deal.company_id) || '企業未設定';
     const baseAmt = typeof deal.total_amount === 'number' ? deal.total_amount : undefined;
     const taxAmt = baseAmt !== undefined ? Math.round(baseAmt * 0.1) : undefined;
@@ -322,6 +343,11 @@ export function buildAggregatedCalendarItems(payload: CalendarDataPayload): Cale
     if (deal.meeting_date) {
       const datePart = deal.meeting_date.slice(0, 10);
       const timePart = deal.meeting_date.includes('T') ? deal.meeting_date.slice(11, 16) : undefined;
+      if (deal.lead_id) {
+        const set = dealMeetingDatesByLeadId.get(String(deal.lead_id)) || new Set<string>();
+        set.add(datePart);
+        dealMeetingDatesByLeadId.set(String(deal.lead_id), set);
+      }
       items.push({
         id: `deal-meeting-${deal.id}`,
         source: 'deal',
@@ -370,27 +396,30 @@ export function buildAggregatedCalendarItems(payload: CalendarDataPayload): Cale
   });
 
   // 2. Leads (リード面談・初回ヒアリング)
-  payload.leads.forEach((lead) => {
+  uniqueLeads.forEach((lead) => {
     const compName = lead.company?.company_name || (lead.company_id ? companyMap.get(lead.company_id) : undefined) || 'リード企業';
     if (lead.meeting_date) {
       const datePart = lead.meeting_date.slice(0, 10);
-      const timePart = lead.meeting_start_time || (lead.meeting_date.includes('T') ? lead.meeting_date.slice(11, 16) : undefined);
-      items.push({
-        id: `lead-meeting-${lead.id}`,
-        source: 'lead',
-        category: 'deal',
-        title: `【初回面談】${compName} - 反響リードヒアリング`,
-        date: datePart,
-        startTime: timePart,
-        isAllDay: !timePart,
-        companyId: lead.company_id || undefined,
-        companyName: compName,
-        status: lead.status,
-        statusLabel: lead.status || '新規リード',
-        notes: lead.notes || undefined,
-        linkTab: 'leads',
-        linkContext: { leadId: lead.id, companyId: lead.company_id || undefined },
-      });
+      const alreadyRepresentedByDeal = dealMeetingDatesByLeadId.get(String(lead.id))?.has(datePart);
+      if (!alreadyRepresentedByDeal) {
+        const timePart = lead.meeting_start_time || (lead.meeting_date.includes('T') ? lead.meeting_date.slice(11, 16) : undefined);
+        items.push({
+          id: `lead-meeting-${lead.id}`,
+          source: 'lead',
+          category: 'deal',
+          title: `【初回面談】${compName} - 反響リードヒアリング`,
+          date: datePart,
+          startTime: timePart,
+          isAllDay: !timePart,
+          companyId: lead.company_id || undefined,
+          companyName: compName,
+          status: lead.status,
+          statusLabel: lead.status || '新規リード',
+          notes: lead.notes || undefined,
+          linkTab: 'leads',
+          linkContext: { leadId: lead.id, companyId: lead.company_id || undefined },
+        });
+      }
     }
 
     if (lead.next_action_at) {
@@ -414,11 +443,13 @@ export function buildAggregatedCalendarItems(payload: CalendarDataPayload): Cale
   });
 
   // 3. Customer Support Engagements (支援案件次回面談)
-  payload.engagements.forEach((eng) => {
+  const engagementNextMeetingKeys = new Set<string>();
+  uniqueEngagements.forEach((eng) => {
     const compName = companyMap.get(eng.company_id) || '支援先企業';
     if (eng.next_meeting_at) {
       const datePart = eng.next_meeting_at.slice(0, 10);
       const timePart = eng.next_meeting_at.includes('T') ? eng.next_meeting_at.slice(11, 16) : undefined;
+      engagementNextMeetingKeys.add(`${eng.id}::${datePart}`);
       const details = eng.support_details && typeof eng.support_details === 'object' ? eng.support_details : {};
       items.push({
         id: `support-nextmtg-${eng.id}`,
@@ -444,12 +475,17 @@ export function buildAggregatedCalendarItems(payload: CalendarDataPayload): Cale
   });
 
   // 4. Customer Support Meetings (個別ミーティング履歴・予定)
-  payload.supportMeetings.forEach((meeting) => {
-    const eng = payload.engagements.find((e) => e.id === meeting.engagement_id);
+  uniqueSupportMeetings.forEach((meeting) => {
+    const eng = uniqueEngagements.find((e) => e.id === meeting.engagement_id);
     const compName = eng ? companyMap.get(eng.company_id) || '支援先企業' : '支援先企業';
 
     if (meeting.next_meeting_at) {
       const datePart = meeting.next_meeting_at.slice(0, 10);
+      const dedupeKey = `${meeting.engagement_id}::${datePart}`;
+      if (engagementNextMeetingKeys.has(dedupeKey)) {
+        return;
+      }
+      engagementNextMeetingKeys.add(dedupeKey);
       const timePart = meeting.next_meeting_at.includes('T') ? meeting.next_meeting_at.slice(11, 16) : undefined;
       items.push({
         id: `support-meeting-next-${meeting.id}`,
@@ -475,7 +511,7 @@ export function buildAggregatedCalendarItems(payload: CalendarDataPayload): Cale
   });
 
   // 5. Invoices (請求・入金期日)
-  payload.invoices.forEach((inv) => {
+  uniqueInvoices.forEach((inv) => {
     if (inv.dueDate) {
       const compName = inv.recipientName || (inv.companyId ? companyMap.get(inv.companyId) : undefined) || '請求先';
       const baseAmt = inv.amount;
@@ -513,7 +549,7 @@ export function buildAggregatedCalendarItems(payload: CalendarDataPayload): Cale
   });
 
   // 6. Contracts (契約開始日・満了日)
-  payload.contracts.forEach((contract) => {
+  uniqueContracts.forEach((contract) => {
     const compName = contract.counterpartyName || (contract.companyId ? companyMap.get(contract.companyId) : undefined) || '契約先';
     if (contract.startDate) {
       items.push({

@@ -139,7 +139,7 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
   const [searchQuery, setSearchQuery] = useState('');
   
   // Database data
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(() => !initialCache);
   const [companies, setCompanies] = useState<Array<{ id: string; company_name: string }>>(() => initialCache?.companies || []);
   const [deals, setDeals] = useState<any[]>(() => initialCache?.deals || []);
   const [leads, setLeads] = useState<any[]>(() => initialCache?.leads || []);
@@ -885,7 +885,8 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Filter Pills & Search */}
+        {/* Filter Pills & Search (hidden when empty after load) */}
+        {(loading || allCalendarItems.length > 0 || searchQuery.trim() !== '' || selectedCategory !== 'all') && (
         <div className="mt-4 pt-3 border-t border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3">
           {/* Category Filter Pills */}
           <div className="flex flex-wrap items-center gap-1.5">
@@ -897,7 +898,7 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
                   : 'bg-slate-100 text-slate-600 hover:text-slate-900 hover:bg-slate-200'
               }`}
             >
-              すべて ({allCalendarItems.length})
+              すべて ({loading && allCalendarItems.length === 0 ? '…' : allCalendarItems.length})
             </button>
 
             {(Object.keys(CATEGORY_CONFIG) as CalendarEventCategory[]).map((cat) => {
@@ -916,13 +917,14 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
                 >
                   <span className={`w-2 h-2 rounded-full ${conf.dot}`} />
                   <span>{conf.label}</span>
-                  <span className="text-[10px] opacity-75">({count})</span>
+                  <span className="text-[10px] opacity-75">({loading && allCalendarItems.length === 0 ? '…' : count})</span>
                 </button>
               );
             })}
           </div>
 
           {/* Search Box */}
+          {(allCalendarItems.length >= 5 || searchQuery.trim() !== '') && (
           <div className="relative min-w-[200px] max-w-xs">
             <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
@@ -941,7 +943,9 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
               </button>
             )}
           </div>
+          )}
         </div>
+        )}
       </div>
 
       {/* Synced Events Month Jump Notice (when synced events exist outside current month) */}
@@ -1212,7 +1216,7 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
               <div className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-purple-600 animate-pulse" />
                 <h2 className="text-sm font-bold text-slate-900">
-                  本日の予定 ({agendaGroups.today.length}件)
+                  本日の予定 ({loading && allCalendarItems.length === 0 ? '…' : `${agendaGroups.today.length}件`})
                 </h2>
                 <span className="text-xs text-slate-400 font-mono">{todayJst()}</span>
               </div>
@@ -1225,7 +1229,11 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
               </button>
             </div>
 
-            {agendaGroups.today.length === 0 ? (
+            {loading && allCalendarItems.length === 0 ? (
+              <div className="text-xs text-slate-400 py-4 text-center animate-pulse">
+                本日の予定を読み込み中…
+              </div>
+            ) : agendaGroups.today.length === 0 ? (
               <div className="text-xs text-slate-400 py-4 text-center">
                 本日の予定はありません。
               </div>
@@ -1670,7 +1678,7 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
                   <option value="">企業を選択しない（社内・一般）</option>
                   {companies.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.company_name} ({c.id})
+                      {c.company_name}
                     </option>
                   ))}
                 </select>
@@ -1771,7 +1779,7 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
                           type="button"
                           onClick={() => {
                             localStorage.setItem('mst_default_zoom_url', newEventMeetUrl);
-                            alert('このZoom URLをデフォルトURLとして記憶しました');
+                            setTimeRexSyncMsg({ type: 'success', text: 'このZoom URLを次回以降の規定URLとして保存しました。' });
                           }}
                           className="text-[10px] text-purple-600 hover:underline cursor-pointer"
                         >

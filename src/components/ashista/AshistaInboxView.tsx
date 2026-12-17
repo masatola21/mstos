@@ -567,17 +567,25 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
   }, [unifiedFeed, subTab, categoryFilter, statusFilter, unreadOnly, searchQuery]);
 
   const selectedFeedItem = useMemo(
-    () => unifiedFeed.find((item) => item.feedKey === selectedFeedKey) || null,
-    [unifiedFeed, selectedFeedKey],
+    () => filteredFeed.find((item) => item.feedKey === selectedFeedKey) || null,
+    [filteredFeed, selectedFeedKey],
   );
 
-  // Auto-select first visible item when list loads
+  // Auto-select first visible item in active tab/filter, and clear stale selection
   useEffect(() => {
     if (subTab === 'outbox') return;
-    if (filteredFeed.length > 0 && (!selectedFeedKey || !unifiedFeed.some((f) => f.feedKey === selectedFeedKey))) {
-      setSelectedFeedKey(filteredFeed[0].feedKey);
+    if (filteredFeed.length === 0) {
+      if (selectedFeedKey) {
+        setSelectedFeedKey(null);
+        setSelectedEmailDetail(null);
+      }
+      return;
     }
-  }, [filteredFeed, selectedFeedKey, subTab, unifiedFeed]);
+    if (!selectedFeedKey || !filteredFeed.some((f) => f.feedKey === selectedFeedKey)) {
+      setSelectedFeedKey(filteredFeed[0].feedKey);
+      setSelectedEmailDetail(null);
+    }
+  }, [filteredFeed, selectedFeedKey, subTab]);
 
   // Fetch full email detail & mark read when selecting an email
   const openEmailItem = useCallback(
@@ -644,18 +652,23 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
     }
   }, [selectedFeedItem, selectedEmailDetail]);
 
-  const selectedOutboxItem = useMemo(
-    () => outboxItems.find((o) => o.id === selectedOutboxId) || null,
-    [outboxItems, selectedOutboxId],
-  );
-
   const filteredOutbox = useMemo(() => {
     if (outboxStatusFilter === 'all') return outboxItems;
     return outboxItems.filter((item) => item.status === outboxStatusFilter);
   }, [outboxItems, outboxStatusFilter]);
 
+  const selectedOutboxItem = useMemo(
+    () => filteredOutbox.find((o) => o.id === selectedOutboxId) || null,
+    [filteredOutbox, selectedOutboxId],
+  );
+
   useEffect(() => {
-    if (subTab === 'outbox' && filteredOutbox.length > 0 && !selectedOutboxId) {
+    if (subTab !== 'outbox') return;
+    if (filteredOutbox.length === 0) {
+      if (selectedOutboxId) setSelectedOutboxId(null);
+      return;
+    }
+    if (!selectedOutboxId || !filteredOutbox.some((o) => o.id === selectedOutboxId)) {
       setSelectedOutboxId(filteredOutbox[0].id);
     }
   }, [subTab, filteredOutbox, selectedOutboxId]);
@@ -1554,7 +1567,14 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setSubTab(tab.id)}
+                onClick={() => {
+                  setSubTab(tab.id);
+                  if (tab.id !== subTab) {
+                    setSelectedFeedKey(null);
+                    setSelectedEmailDetail(null);
+                    setCheckedEmailIds([]);
+                  }
+                }}
                 className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
                   active
                     ? 'bg-white text-slate-900 font-bold shadow-xs'
@@ -1785,9 +1805,9 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
                             type="button"
                             onClick={() => void handleOutboxTransition('submit_for_approval')}
                             disabled={outboxActing}
-                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0"
                           >
-                            <Clock className="w-3.5 h-3.5" />
+                            <Clock className="w-3.5 h-3.5 text-amber-600" />
                             <span>承認申請</span>
                           </button>
                         )}
@@ -1810,10 +1830,10 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
                             type="button"
                             onClick={() => void handleOutboxTransition('approve')}
                             disabled={outboxActing}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0"
                           >
-                            <Check className="w-3.5 h-3.5" />
-                            <span>承認する</span>
+                            <Check className="w-3.5 h-3.5 text-blue-600" />
+                            <span>承認のみ</span>
                           </button>
                         )}
                         {selectedOutboxItem.status === 'approved' ? (
@@ -1821,7 +1841,8 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
                             type="button"
                             onClick={() => void handleOutboxSend(false)}
                             disabled={outboxActing || !resendConfigured}
-                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                            title={!resendConfigured ? 'メール送信設定が未完了のため送信できません' : undefined}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
                           >
                             <Send className="w-3.5 h-3.5" />
                             <span>{outboxActing ? '送信中...' : '承認済メールを送信実行'}</span>
@@ -1831,13 +1852,19 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
                             type="button"
                             onClick={() => void handleOutboxSend(true)}
                             disabled={outboxActing || !resendConfigured}
-                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                            title={!resendConfigured ? 'メール送信設定が未完了のため送信できません' : undefined}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
                           >
                             <Send className="w-3.5 h-3.5" />
                             <span>{outboxActing ? '送信中...' : '承認して送信'}</span>
                           </button>
                         )}
                       </div>
+                      {!resendConfigured && (
+                        <p className="w-full text-right text-[11px] text-amber-700">
+                          ※ メール送信設定が未完了のため、下書き保存と承認まで利用できます。
+                        </p>
+                      )}
                     </div>
                   )}
                 </div>
@@ -2147,7 +2174,11 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
             <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-5">
               {!selectedFeedItem ? (
                 <div className="py-20 text-center text-xs text-slate-400">
-                  左の一覧からメールまたはHP問い合わせを選択すると、本文確認・振り分け・下書き承認・返信ができます。
+                  {subTab === 'inquiry'
+                    ? filteredFeed.length === 0
+                      ? '現在、表示対象のHP問い合わせはありません。'
+                      : '左のHP問い合わせ一覧から選択すると、内容確認・返信作成ができます。'
+                    : '左の一覧からメッセージを選択すると、内容確認・振り分け・下書き承認・返信ができます。'}
                 </div>
               ) : (
                 <div className="space-y-5">
@@ -2551,9 +2582,9 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
                               type="button"
                               onClick={() => void handleReplyWorkflow('awaiting_approval')}
                               disabled={replySubmitting}
-                              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0"
                             >
-                              <Clock className="w-3.5 h-3.5" />
+                              <Clock className="w-3.5 h-3.5 text-amber-600" />
                               <span>承認申請</span>
                             </button>
                             {selectedFeedItem.channel === 'inquiry' && (
@@ -2561,9 +2592,10 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
                                 type="button"
                                 onClick={() => void handleDirectInquiryReply()}
                                 disabled={replySubmitting || !resendConfigured}
-                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-orange-300 bg-orange-50 hover:bg-orange-100 disabled:opacity-50 text-orange-800 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                                title={!resendConfigured ? 'メール送信設定が未完了のため送信できません' : undefined}
+                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 text-xs font-semibold cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
                               >
-                                <Send className="w-3.5 h-3.5" />
+                                <Send className="w-3.5 h-3.5 text-orange-600" />
                                 <span>メール即送信</span>
                               </button>
                             )}
@@ -2571,12 +2603,18 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
                               type="button"
                               onClick={() => void handleReplyWorkflow('approve_and_send')}
                               disabled={replySubmitting || !resendConfigured}
-                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                              title={!resendConfigured ? 'メール送信設定が未完了のため送信できません' : undefined}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
                             >
                               <Send className="w-3.5 h-3.5" />
                               <span>{replySubmitting ? '処理中...' : '承認して送信'}</span>
                             </button>
                           </div>
+                          {!resendConfigured && (
+                            <p className="w-full text-right text-[11px] text-amber-700">
+                              ※ メール送信設定が未完了のため、下書き保存と承認申請のみ利用できます。
+                            </p>
+                          )}
                         </div>
                       </>
                     )}

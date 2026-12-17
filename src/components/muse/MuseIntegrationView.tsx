@@ -682,7 +682,9 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
               <Clock className="h-4 w-4 text-amber-600" />
               <span>承認待ちリクエスト</span>
             </div>
-            <p className="mt-1.5 text-sm font-bold text-slate-900">{pendingCount} 件</p>
+            <p className="mt-1.5 text-sm font-bold text-slate-900 tabular-nums">
+              {loading && requests.length === 0 ? '確認中…' : `${pendingCount} 件`}
+            </p>
             <p className="mt-1 text-[11px] text-slate-500">
               承認するとHP記事のステータスが「公開」に切り替わります
             </p>
@@ -693,8 +695,10 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
               <Globe className="h-4 w-4 text-purple-600" />
               <span>Muse経由のHP記事</span>
             </div>
-            <p className="mt-1.5 text-sm font-bold text-slate-900">
-              公開 {articles.filter((a) => a.status === '公開').length} 件 / 下書き {articles.filter((a) => a.status !== '公開').length} 件
+            <p className="mt-1.5 text-sm font-bold text-slate-900 tabular-nums">
+              {loading && articles.length === 0
+                ? '確認中…'
+                : `公開 ${articles.filter((a) => a.status === '公開').length} 件 / 下書き ${articles.filter((a) => a.status !== '公開').length} 件`}
             </p>
             <p className="mt-1 text-[11px] text-slate-500">
               自社メディア運用画面とも自動同期されます

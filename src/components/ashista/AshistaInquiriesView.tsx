@@ -154,9 +154,19 @@ export const AshistaInquiriesView: React.FC<AshistaInquiriesViewProps> = ({
   }, [inquiries, kindFilter, statusFilter]);
 
   const selectedInquiry = useMemo(
-    () => inquiries.find((i) => i.id === selectedId) || null,
-    [inquiries, selectedId],
+    () => filtered.find((i) => i.id === selectedId) || null,
+    [filtered, selectedId],
   );
+
+  useEffect(() => {
+    if (filtered.length === 0) {
+      if (selectedId) setSelectedId(null);
+      return;
+    }
+    if (!selectedId || !filtered.some((i) => i.id === selectedId)) {
+      setSelectedId(filtered[0].id);
+    }
+  }, [filtered, selectedId]);
 
   useEffect(() => {
     if (!selectedInquiry) return;
@@ -288,9 +298,9 @@ export const AshistaInquiriesView: React.FC<AshistaInquiriesViewProps> = ({
             <button
               type="button"
               onClick={onOpenAshistaInbox}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 text-xs font-semibold text-white cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Inbox className="w-3.5 h-3.5" />
+              <Inbox className="w-3.5 h-3.5 text-orange-600" />
               <span>アシスタ受信箱で一元管理</span>
             </button>
           )}
@@ -472,7 +482,7 @@ export const AshistaInquiriesView: React.FC<AshistaInquiriesViewProps> = ({
                       type="button"
                       onClick={handleSaveMeta}
                       disabled={savingMeta}
-                      className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                      className="inline-flex items-center gap-1 px-3 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
                     >
                       <Save className="w-3.5 h-3.5" />
                       <span>{savingMeta ? '保存中...' : '保存'}</span>
@@ -566,12 +576,18 @@ export const AshistaInquiriesView: React.FC<AshistaInquiriesViewProps> = ({
                           type="button"
                           onClick={handleSendReply}
                           disabled={sendingReply || !resendConfigured}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                          title={!resendConfigured ? 'メール送信設定が未完了のため送信できません' : undefined}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
                         >
                           <Send className="w-3.5 h-3.5" />
                           <span>{sendingReply ? '送信中...' : 'メールを送信'}</span>
                         </button>
                       </div>
+                      {!resendConfigured && (
+                        <p className="w-full text-right text-[11px] text-amber-700">
+                          ※ メール送信設定が未完了のため、下書き・承認待ちへの保存のみ利用できます。
+                        </p>
+                      )}
                     </div>
                   </>
                 )}

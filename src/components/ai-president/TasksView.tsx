@@ -51,6 +51,7 @@ import { AI_WORK_MODES, RoleAIOverrides, resolveWorkMode } from '../../data/aiWo
 import { dateAfterDaysJst, todayJst } from '../../utils/date';
 import { formatHumanError } from '../../utils/humanErrorMessage';
 import { deduplicateSystemTasks, deduplicateWorkspaceTasks, hasDuplicateOpenWorkspaceTask } from '../../utils/taskDeduplication';
+import { summarizeTaskCounts } from '../../utils/taskMetrics';
 import {
   MANUAL_COMMAND_OPTIONS,
   ManualTaskCommandId,
@@ -192,14 +193,18 @@ export const TasksView: React.FC<TasksViewProps> = ({
     return () => window.removeEventListener('mst_menu_visibility_change', handleVisibilityChange);
   }, []);
 
-  const uniqueTasks = useMemo(() => deduplicateWorkspaceTasks(tasks), [tasks]);
+  const taskCounts = useMemo(
+    () => summarizeTaskCounts({ workspaceTasks: tasks, systemTasks }),
+    [tasks, systemTasks],
+  );
+  const uniqueTasks = taskCounts.uniqueWorkspaceTasks;
 
   const showApprovalsTab =
     showAllMenus || pendingApprovalsCount > 0 || activeSection === 'approvals' || initialSection === 'approvals';
   const showLogsTab = showAllMenus || activeSection === 'logs' || initialSection === 'logs';
 
   const visibleSections = [
-    { id: 'tasks' as const, label: `タスク (${uniqueTasks.length})` },
+    { id: 'tasks' as const, label: `タスク (${taskCounts.inProgressCount})` },
     ...(showApprovalsTab ? [{ id: 'approvals' as const, label: `承認 (${pendingApprovalsCount})` }] : []),
     ...(showLogsTab ? [{ id: 'logs' as const, label: `活動履歴 (${activityLogs.length})` }] : []),
   ];
@@ -405,6 +410,14 @@ export const TasksView: React.FC<TasksViewProps> = ({
 
   useEffect(() => {
     void loadSystemTasks();
+    const handleCrmChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ tableKey?: string }>).detail;
+      if (!detail?.tableKey || detail.tableKey === 'tasks') {
+        void loadSystemTasks();
+      }
+    };
+    window.addEventListener('mst:crm-data-changed', handleCrmChanged);
+    return () => window.removeEventListener('mst:crm-data-changed', handleCrmChanged);
   }, []);
 
   const handleGenerateReportFromTask = async (sub: DiagnosisSubmissionSummary, force = false) => {
@@ -505,6 +518,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
       setSystemTasks((prev) =>
         prev.map((t) => (t.id === taskId ? { ...t, status: 'done' } : t))
       );
+      window.dispatchEvent(new CustomEvent('mst:crm-data-changed', { detail: { tableKey: 'tasks' } }));
     } catch (err: any) {
       setSystemTaskActionError(`タスクの完了更新に失敗しました: ${err?.message || '不明なエラー'}`);
     } finally {
@@ -514,7 +528,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
 
   const [deletingSystemTaskId, setDeletingSystemTaskId] = useState<string | null>(null);
 
-  const activeSystemTasks = systemTasks.filter((t) => t.status !== 'done' && t.status !== 'completed');
+  const activeSystemTasks = taskCounts.activeSystemTasks;
 
   useEffect(() => {
     setSelectedSystemTaskIds((prev) => prev.filter((id) => activeSystemTasks.some((t) => t.id === id)));
@@ -546,6 +560,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
       setSystemTasks((prev) => prev.filter((t) => !idSet.has(t.id)));
       setSelectedSystemTaskIds((prev) => prev.filter((id) => !idSet.has(id)));
       setSystemDeleteConfirm(null);
+      window.dispatchEvent(new CustomEvent('mst:crm-data-changed', { detail: { tableKey: 'tasks' } }));
     } catch (err: any) {
       setSystemTaskActionError(`自動起票タスクの削除に失敗しました: ${err?.message || '不明なエラー'}`);
     } finally {
@@ -1445,7 +1460,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                 >
                   {systemTasksLoading && totalTaskCount === 0
                     ? '進行中'
-                    : `進行中 (${activeSystemTasks.length + incompleteWorkspaceCount})`}
+                    : `進行中 (${taskCounts.inProgressCount})`}
                 </button>
                 <button
                   type="button"
@@ -1456,7 +1471,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  完了済み ({completedWorkspaceCount})
+                  完了済み ({taskCounts.completedCount})
                 </button>
               </div>
 

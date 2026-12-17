@@ -92,6 +92,55 @@ export function formatProductPrice(product: {
   };
 }
 
+export function getProductEffectiveBasePrice(product: {
+  initial_fee?: number | null;
+  monthly_fee?: number | null;
+  price?: number | null;
+  salesInitialFee?: number | null;
+  salesMonthlyFee?: number | null;
+  pricing_model?: string | null;
+  pricingModel?: string | null;
+}): number {
+  const model = ((product.pricing_model || product.pricingModel || 'fixed') as PricingModel);
+  const initial = Math.max(0, Number(product.initial_fee ?? product.salesInitialFee ?? 0) || 0);
+  const monthly = Math.max(0, Number(product.monthly_fee ?? product.salesMonthlyFee ?? 0) || 0);
+  if (monthly > 0) return monthly;
+  if (initial > 0) return initial;
+  if (model === 'custom_quote') return 0;
+  return Math.max(0, Number(product.price || 0) || 0);
+}
+
+export function calculateTaxInclusiveAmount(baseAmount: number | null | undefined): number {
+  const amount = Math.max(0, Number(baseAmount) || 0);
+  return Math.floor(amount * 1.1);
+}
+
+export function formatProductTaxInclusiveLabel(product: {
+  initial_fee?: number | null;
+  monthly_fee?: number | null;
+  price?: number | null;
+  salesInitialFee?: number | null;
+  salesMonthlyFee?: number | null;
+  pricing_model?: string | null;
+  pricingModel?: string | null;
+}): string {
+  const model = ((product.pricing_model || product.pricingModel || 'fixed') as PricingModel);
+  if (model === 'custom_quote') {
+    return '個別見積・商談時決定';
+  }
+  const initial = Math.max(0, Number(product.initial_fee ?? product.salesInitialFee ?? 0) || 0);
+  const monthly = Math.max(0, Number(product.monthly_fee ?? product.salesMonthlyFee ?? 0) || 0);
+  const parts: string[] = [];
+  if (initial > 0) parts.push(`初期 税込 ¥${calculateTaxInclusiveAmount(initial).toLocaleString('ja-JP')}`);
+  if (monthly > 0) parts.push(`月額 税込 ¥${calculateTaxInclusiveAmount(monthly).toLocaleString('ja-JP')}`);
+  const suffix = model === 'starting_at' ? '〜' : '';
+  if (parts.length > 0) {
+    return `${parts.join(' / ')}${suffix}`;
+  }
+  const fallbackBase = Math.max(0, Number(product.price || 0) || 0);
+  return `税込 ¥${calculateTaxInclusiveAmount(fallbackBase).toLocaleString('ja-JP')}${suffix}`;
+}
+
 /**
  * Calculates standard initial and monthly fees from a managed product.
  */

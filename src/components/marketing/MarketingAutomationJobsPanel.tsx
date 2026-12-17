@@ -513,16 +513,22 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleRunNow}
               disabled={manualRunning || Boolean(killSwitch?.paused)}
-              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition cursor-pointer"
+              title={killSwitch?.paused ? '緊急停止中のため実行できません' : undefined}
+              className="px-4 py-2 bg-purple-600 hover:bg-purple-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition cursor-pointer"
             >
               <Play className={`w-3.5 h-3.5 fill-current ${manualRunning ? 'animate-pulse' : ''}`} />
-              <span>{manualRunning ? 'ジョブ処理実行中…' : '今すぐキューを実行（手動トリガー）'}</span>
+              <span>{manualRunning ? '送信を実行中…' : '待機中の配信を今すぐ実行'}</span>
             </button>
+            {killSwitch?.paused && (
+              <span className="text-[11px] font-medium text-rose-700">
+                緊急停止中のため送信できません
+              </span>
+            )}
 
             <button
               type="button"
@@ -615,28 +621,32 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
             </p>
           </div>
 
-          {/* Card 3: 次回送信予定ジョブ */}
+          {/* Card 3: 次回送信予定 */}
           <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 text-slate-900">
             <div className="flex items-center justify-between mb-2">
               <span className="font-bold flex items-center gap-1.5 text-xs text-slate-700">
                 <Clock className="w-4 h-4 text-indigo-600" />
-                <span>次回実行予定（待機キュー）</span>
+                <span>次回実行予定（待機中）</span>
               </span>
-              <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-bold">
-                待機 {jobCounts.queued} 件
+              <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-bold tabular-nums">
+                {loading && jobs.length === 0 ? '確認中…' : `待機 ${jobCounts.queued} 件`}
               </span>
             </div>
-            <p className="text-xs font-mono font-bold text-slate-900">
-              {health?.nextDueAt
-                ? new Date(health.nextDueAt).toLocaleString('ja-JP')
-                : '直近の待機ジョブなし'}
+            <p className="text-xs font-mono font-bold text-slate-900 tabular-nums">
+              {loading && !health
+                ? '確認中…'
+                : health?.nextDueAt
+                  ? new Date(health.nextDueAt).toLocaleString('ja-JP')
+                  : '直近の待機予定なし'}
             </p>
             <p className="text-[10px] text-slate-500 mt-1">
-              {health?.nextDueAt
-                ? Date.parse(health.nextDueAt) <= Date.now()
-                  ? '⚡ 予定時刻到来済み（次回の自動実行または手動実行で送信）'
-                  : '⏳ スケジュール時刻待機中'
-                : '全キュー処理済み（正常完了）'}
+              {loading && !health
+                ? '稼働状況を読み込んでいます'
+                : health?.nextDueAt
+                  ? Date.parse(health.nextDueAt) <= Date.now()
+                    ? '予定時刻到来済み（次回の自動実行または手動実行で送信）'
+                    : '予定時刻まで待機中'
+                  : 'すべての予定を処理済み'}
             </p>
           </div>
 
@@ -706,7 +716,7 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
                         void changeJob({ id: errItem.id, status: 'failed', scenario_id: errItem.scenario_id, contact_id: errItem.contact_id, channel: errItem.channel as any, due_at: '', error_message: errItem.error_message, scenarioName: 'シナリオ', contactName: '連絡先' }, 'retry');
                       }
                     }}
-                    className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[11px] font-bold shrink-0 shadow-2xs transition cursor-pointer"
+                    className="px-2.5 py-1 bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 rounded text-[11px] font-bold shrink-0 shadow-2xs transition cursor-pointer"
                   >
                     再実行
                   </button>

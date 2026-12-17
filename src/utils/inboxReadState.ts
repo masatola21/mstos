@@ -353,6 +353,16 @@ export function saveDismissedLineAwaitingMap(map: Record<string, string>): void 
 
 export function getInboxUnreadBadgeCount(summary?: {
   lineUnread?: number | null;
+  emailUnread?: number | null;
+} | null): number {
+  if (!summary) return 0;
+  const lineUnread = Math.max(0, Number(summary.lineUnread || 0));
+  const emailUnread = Math.max(0, Number(summary.emailUnread || 0));
+  return lineUnread + emailUnread;
+}
+
+export function getInboxAttentionBadgeCount(summary?: {
+  lineUnread?: number | null;
   lineAwaitingReply?: number | null;
   emailUnread?: number | null;
   formsReceived?: number | null;

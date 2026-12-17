@@ -27,10 +27,20 @@ import {
 import { ManagedProduct, PRODUCT_ARCHETYPES, ProductArchetype, PricingModel, ManagedContract, ManagedInvoice, ManagedToolAsset } from '../../types/matrix';
 import { ApiUsageData, Project, TaskItem, CharacterConfig, UserProfile } from '../../types/ai-president';
 import { ProductCoCreationWizard } from './ProductCoCreationWizard';
-import { generateNextProductCode, formatProductPrice } from '../../services/productCatalogService';
+import {
+  generateNextProductCode,
+  formatProductPrice,
+  formatProductTaxInclusiveLabel,
+  calculateTaxInclusiveAmount,
+} from '../../services/productCatalogService';
 import { calculateProductKPIs } from '../../services/businessSummaryService';
 import { matrixService } from '../../services/matrixService';
-import { countProductsByStatus } from '../../utils/productSyncHelpers';
+import { getSupabase } from '../../lib/supabaseClient';
+import {
+  countProductsByStatus,
+  reconcileManagedProductsWithCrm,
+  summarizeSalesCatalogProducts,
+} from '../../utils/productSyncHelpers';
 
 interface ProductHubViewProps {
   products: ManagedProduct[];
@@ -73,7 +83,54 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
 }) => {
   const [selectedProductId, setSelectedProductId] = useState<string>(products[0]?.id || '');
   const [productListView, setProductListView] = useState<'active' | 'developing' | 'archived'>('active');
-  const productCounts = React.useMemo(() => countProductsByStatus(products), [products]);
+  const [crmProductIds, setCrmProductIds] = useState<Set<string> | undefined>(undefined);
+  const [crmCatalogSummary, setCrmCatalogSummary] = useState<{ total: number; active: number; draft: number; inactive: number } | null>(null);
+  const productsRef = React.useRef(products);
+  productsRef.current = products;
+
+  const refreshCrmCatalogSync = React.useCallback(async () => {
+    const supabase = getSupabase();
+    if (!supabase) return;
+    try {
+      const { data: crmRows, error } = await supabase
+        .from('products')
+        .select('*')
+        .order('id', { ascending: true });
+      if (error || !Array.isArray(crmRows)) return;
+      const sampleIds = matrixService.SAMPLE_RECORD_IDS?.products || new Set(['prd-sys-01', 'prd-ret-02', 'prd-med-04', 'prd-dig-03']);
+      const filteredCrmRows = crmRows.filter((row: any) => !sampleIds.has(String(row?.id || '')));
+      const nextIds = new Set(filteredCrmRows.map((row: any) => String(row.id)));
+      setCrmProductIds(nextIds);
+      setCrmCatalogSummary(summarizeSalesCatalogProducts(filteredCrmRows));
+
+      const pendingDeletions = matrixService.getPendingDeletions(matrixService.getActiveUserId());
+      const reconciled = reconcileManagedProductsWithCrm(
+        productsRef.current,
+        filteredCrmRows,
+        pendingDeletions.products,
+        sampleIds,
+      );
+      if (onReorderProducts && JSON.stringify(reconciled) !== JSON.stringify(productsRef.current)) {
+        onReorderProducts(reconciled);
+      }
+    } catch {
+      // ignore non-blocking sync failures
+    }
+  }, [onReorderProducts]);
+
+  React.useEffect(() => {
+    void refreshCrmCatalogSync();
+    const handleCrmChanged = () => {
+      void refreshCrmCatalogSync();
+    };
+    window.addEventListener('mst:crm-data-changed', handleCrmChanged);
+    return () => window.removeEventListener('mst:crm-data-changed', handleCrmChanged);
+  }, [refreshCrmCatalogSync]);
+
+  const productCounts = React.useMemo(
+    () => countProductsByStatus(products, crmProductIds),
+    [products, crmProductIds],
+  );
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('ALL');
   const [draggedProductId, setDraggedProductId] = useState<string | null>(null);
   const [dragOverProductId, setDragOverProductId] = useState<string | null>(null);
@@ -164,7 +221,21 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
   const [manualTargetRevenue, setManualTargetRevenue] = useState('');
   const [manualDesc, setManualDesc] = useState('');
 
-  const selectedProduct = products.find((p) => p.id === selectedProductId) || products[0];
+  const displayProducts = React.useMemo(() => {
+    const matchesListView = (status?: string) => {
+      if (productListView === 'archived') return status === 'archived';
+      if (productListView === 'developing') return status === 'planning' || status === 'developing';
+      return status !== 'archived' && status !== 'planning' && status !== 'developing';
+    };
+    return products
+      .filter((p) => matchesListView(p.status))
+      .filter((p) => selectedCategoryFilter === 'ALL' || p.category === selectedCategoryFilter);
+  }, [products, productListView, selectedCategoryFilter]);
+
+  const selectedProduct = React.useMemo(
+    () => displayProducts.find((p) => p.id === selectedProductId) || displayProducts[0] || null,
+    [displayProducts, selectedProductId],
+  );
 
   const productContracts = contracts.filter((c) => c.productId === selectedProduct?.id);
   const productInvoices = invoices.filter((i) => i.productId === selectedProduct?.id);
@@ -239,6 +310,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
     if (result.success) {
       if (isArchive) setProductListView('archived');
       else setProductListView('active');
+      window.setTimeout(() => { void refreshCrmCatalogSync(); }, 200);
     }
     setIsProductActionPending(false);
   };
@@ -249,7 +321,10 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
     const result = await onRestoreProduct(selectedProduct.id);
     setProductActionMessage(result.message || (result.success ? '取扱を再開しました。' : '取扱の再開に失敗しました。'));
     setProductActionIsError(!result.success);
-    if (result.success) setProductListView('active');
+    if (result.success) {
+      setProductListView('active');
+      window.setTimeout(() => { void refreshCrmCatalogSync(); }, 200);
+    }
     setIsProductActionPending(false);
   };
 
@@ -302,6 +377,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
       },
       salesCatalogPublishedAt: Date.now(),
     });
+    window.setTimeout(() => { void refreshCrmCatalogSync(); }, 400);
 
     setManualName('');
     setManualPrice('');
@@ -372,11 +448,16 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
             </span>
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
+          <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap tabular-nums">
             <span>
               企画メモ全 <strong className="text-slate-700">{productCounts.total}</strong> 件
               （運用中 {productCounts.active}・企画中 {productCounts.developing}・停止 {productCounts.archived}）
-              · 商品台帳連携 <strong className="text-purple-700">{productCounts.crmLinked}</strong> 件
+              · 販売商品台帳{' '}
+              <strong className="text-purple-700">
+                {crmCatalogSummary ? crmCatalogSummary.total : productCounts.crmLinked}
+              </strong>{' '}
+              件
+              {crmCatalogSummary && `（連携済 ${productCounts.crmLinked} 件）`}
             </span>
           </div>
         </div>
@@ -464,32 +545,19 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
 
         {/* Product Rows */}
         <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
-          {(() => {
-            const matchesListView = (status?: string) => {
-              if (productListView === 'archived') return status === 'archived';
-              if (productListView === 'developing') return status === 'developing';
-              return status !== 'archived' && status !== 'developing';
-            };
-            const displayProducts = products
-              .filter((p) => matchesListView(p.status))
-              .filter((p) => selectedCategoryFilter === 'ALL' || p.category === selectedCategoryFilter);
-
-            if (displayProducts.length === 0) {
-              return (
-                <p className="px-4 py-6 text-center text-xs text-slate-400">
-                  {productListView === 'archived'
-                    ? '取扱停止の商品はありません。'
-                    : productListView === 'developing'
-                    ? '開発・モニター段階の商品はありません。'
-                    : selectedCategoryFilter !== 'ALL'
-                    ? `「${selectedCategoryFilter}」の商品はありません。`
-                    : '取扱中の商品はありません。'}
-                </p>
-              );
-            }
-
-            return displayProducts.map((p) => {
-              const isSelected = p.id === selectedProductId;
+          {displayProducts.length === 0 ? (
+            <p className="px-4 py-6 text-center text-xs text-slate-400">
+              {productListView === 'archived'
+                ? '取扱停止の商品はありません。'
+                : productListView === 'developing'
+                ? '企画・検討中の商品はありません。'
+                : selectedCategoryFilter !== 'ALL'
+                ? `「${selectedCategoryFilter}」の商品はありません。`
+                : '取扱中の商品はありません。'}
+            </p>
+          ) : (
+            displayProducts.map((p) => {
+              const isSelected = p.id === selectedProduct?.id;
               const isBeingDragged = draggedProductId === p.id;
               const isDragOver = dragOverProductId === p.id;
               const priceInfo = formatProductPrice(p);
@@ -550,14 +618,14 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
                       </span>
                     ) : (
                       <span className="text-[10px] text-slate-400 font-sans">
-                        {p.salesCatalogPublishedAt ? '営業マスタ登録済' : `税込 ¥${Math.floor((p.price || 0) * 1.1).toLocaleString()}`}
+                        {formatProductTaxInclusiveLabel(p)}
                       </span>
                     )}
                   </div>
                 </div>
               );
-            });
-          })()}
+            })
+          )}
         </div>
       </div>
 
@@ -601,32 +669,16 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
                     {selectedProduct.salesCatalogPublishedAt ? <Check className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
                     {selectedProduct.salesCatalogPublishedAt ? '営業商品マスタを更新' : '営業商品マスタに反映'}
                   </button>
-                  {selectedProduct.salesCatalogPublishedAt && (
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] text-emerald-700 font-semibold bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">CRM商品マスタ連携済</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          matrixService.deleteProduct(selectedProduct.id);
-                          if (onReorderProducts) {
-                            onReorderProducts(products.filter((p) => p.id !== selectedProduct.id));
-                          }
-                          setProductActionMessage(`「${selectedProduct.name}」を商品マスタへ移行完了として設計一覧から整理しました（商品マスタには保持されます）。`);
-                          setProductActionIsError(false);
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-50 shadow-2xs transition"
-                        title="AIプロダクト設計ワークベンチから除外し、商品マスタのみに保持します"
-                      >
-                        <Layers className="h-3.5 w-3.5 text-slate-400" />
-                        設計一覧から整理（マスタのみ保持）
-                      </button>
-                    </div>
+                  {(crmProductIds ? crmProductIds.has(selectedProduct.id) : Boolean(selectedProduct.salesCatalogPublishedAt)) && (
+                    <span className="text-[10px] text-emerald-700 font-semibold bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                      販売商品台帳と連携済
+                    </span>
                   )}
                   {selectedProduct.status === 'archived' ? (
                     <div className="flex items-center gap-2">
                       {onRestoreProduct && (
-                        <button type="button" disabled={isProductActionPending} onClick={() => void restoreProduct()} className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/20">
-                          <Check className="h-4 w-4" />取扱を再開
+                        <button type="button" disabled={isProductActionPending} onClick={() => void restoreProduct()} className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100">
+                          <Check className="h-3.5 w-3.5" />取扱を再開
                         </button>
                       )}
                       {onDeleteProduct && (
@@ -634,8 +686,8 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
                           setProductActionMessage('');
                           setRemovalMode('delete');
                           setShowRemovalConfirmation(true);
-                        }} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/20">
-                          <Trash2 className="h-4 w-4" />完全削除
+                        }} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100">
+                          <Trash2 className="h-3.5 w-3.5" />完全削除
                         </button>
                       )}
                     </div>
@@ -645,34 +697,34 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
                         setProductActionMessage('');
                         setRemovalMode('archive');
                         setShowRemovalConfirmation(true);
-                      }} className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/20" title="過去の契約や商談の記録を残したまま、新規提案を停止します">
+                      }} className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100" title="過去の契約や商談の記録を残したまま、新規提案を停止します">
                         取扱停止
                       </button>
                       <button type="button" disabled={isProductActionPending} onClick={() => {
                         setProductActionMessage('');
                         setRemovalMode('delete');
                         setShowRemovalConfirmation(true);
-                      }} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/20" title="商品マスタおよびプロダクト一覧から完全に抹消します">
-                        <Trash2 className="h-4 w-4" />完全削除
+                      }} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100" title="商品マスタおよびプロダクト一覧から完全に抹消します">
+                        <Trash2 className="h-3.5 w-3.5" />完全削除
                       </button>
                     </div>
                   )}
                 </div>
                 {showRemovalConfirmation && (
-                  <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100" role="group" aria-label="商品操作の確認">
+                  <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900" role="group" aria-label="商品操作の確認">
                     <span className="mr-2">
                       {removalMode === 'archive'
                         ? `「${selectedProduct.name}」の取扱を停止（アーカイブ）します。過去の商談・契約などの関連記録は保持されます。`
                         : `「${selectedProduct.name}」を商品マスタおよびプロダクト一覧から完全に削除します（関連データがある場合は参照を安全に解除して削除します）。この操作は元に戻せません。`}
                     </span>
-                    <button type="button" disabled={isProductActionPending} onClick={() => void requestProductRemoval(removalMode)} className={`rounded ${removalMode === 'archive' ? 'bg-amber-700' : 'bg-rose-700'} px-3 py-1.5 font-semibold text-white disabled:opacity-50`}>
+                    <button type="button" disabled={isProductActionPending} onClick={() => void requestProductRemoval(removalMode)} className={`rounded ${removalMode === 'archive' ? 'bg-amber-600 hover:bg-amber-700' : 'bg-rose-600 hover:bg-rose-700'} px-3 py-1.5 font-semibold text-white disabled:opacity-50`}>
                       {isProductActionPending ? '処理中…' : removalMode === 'archive' ? '取扱停止を確定' : '完全削除を実行'}
                     </button>
-                    <button type="button" disabled={isProductActionPending} onClick={() => setShowRemovalConfirmation(false)} className="rounded border border-slate-600 px-3 py-1.5 text-slate-200 disabled:opacity-50">キャンセル</button>
+                    <button type="button" disabled={isProductActionPending} onClick={() => setShowRemovalConfirmation(false)} className="rounded border border-slate-200 bg-white px-3 py-1.5 text-slate-700 hover:bg-slate-50 disabled:opacity-50">キャンセル</button>
                   </div>
                 )}
                 {productActionMessage && (
-                  <p role="status" aria-live="polite" className={`mt-2 text-xs ${productActionIsError ? 'text-rose-300' : 'text-emerald-300'}`}>{productActionMessage}</p>
+                  <p role="status" aria-live="polite" className={`mt-2 text-xs font-medium ${productActionIsError ? 'text-rose-700' : 'text-emerald-700'}`}>{productActionMessage}</p>
                 )}
               </div>
 
@@ -689,7 +741,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
                         {selectedProduct.pricingModel === 'starting_at' ? '最低価格〜 (商談で本決め)' : selectedProduct.pricingModel === 'range' ? '価格帯 (商談で本決め)' : '個別見積'}
                       </span>
                     ) : (
-                      `税込 ¥${Math.floor((selectedProduct.price || 0) * 1.1).toLocaleString()}`
+                      formatProductTaxInclusiveLabel(selectedProduct)
                     )}
                   </span>
                 </div>
@@ -766,9 +818,12 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
               <div className="space-y-5">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-                    <span className="text-xs font-medium text-slate-500 block mb-1">想定価格（税抜）</span>
-                    <span className="text-sm font-semibold text-slate-900">
+                    <span className="text-xs font-medium text-slate-500 block mb-1">想定価格（税抜 / 税込）</span>
+                    <span className="text-sm font-semibold text-slate-900 block">
                       {formatProductPrice(selectedProduct).label}
+                    </span>
+                    <span className="text-xs font-semibold text-purple-700 block mt-0.5">
+                      {formatProductTaxInclusiveLabel(selectedProduct)}
                     </span>
                     {selectedProduct.priceNote && (
                       <p className="text-[11px] text-slate-500 mt-1">{selectedProduct.priceNote}</p>
@@ -977,6 +1032,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
                 monthlyFee: Math.max(0, Number(publishMonthlyFee) || 0),
               });
               setIsPublishModalOpen(false);
+              window.setTimeout(() => { void refreshCrmCatalogSync(); }, 250);
             } catch (error) {
               setPublishError(error instanceof Error ? error.message : '商品マスタを更新できませんでした。');
             } finally {
@@ -1000,14 +1056,14 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
               {selectedProduct.pricingModel === 'starting_at' ? '最低初期費用（税抜・円）' : '初期費用（税抜・円）'}
               <input type="number" min="0" step="1" value={publishInitialFee} onChange={(event) => setPublishInitialFee(event.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs" />
               {publishInitialFee && !isNaN(Number(publishInitialFee)) && (
-                <span className="mt-1 block text-[11px] text-purple-700 font-semibold">税込 (10%): ¥{Math.floor(Number(publishInitialFee) * 1.1).toLocaleString()}</span>
+                <span className="mt-1 block text-[11px] text-purple-700 font-semibold">税込 (10%): ¥{calculateTaxInclusiveAmount(Number(publishInitialFee)).toLocaleString()}</span>
               )}
             </label>
             <label className="block text-xs font-medium text-slate-700">
               {selectedProduct.pricingModel === 'starting_at' ? '最低月額費用（税抜・円）' : '月額費用（税抜・円）'}
               <input type="number" min="0" step="1" value={publishMonthlyFee} onChange={(event) => setPublishMonthlyFee(event.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs" />
               {publishMonthlyFee && !isNaN(Number(publishMonthlyFee)) && (
-                <span className="mt-1 block text-[11px] text-purple-700 font-semibold">税込 (10%): ¥{Math.floor(Number(publishMonthlyFee) * 1.1).toLocaleString()}</span>
+                <span className="mt-1 block text-[11px] text-purple-700 font-semibold">税込 (10%): ¥{calculateTaxInclusiveAmount(Number(publishMonthlyFee)).toLocaleString()}</span>
               )}
             </label>
             {publishError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">{publishError}</p>}
@@ -1090,8 +1146,8 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
                 {editProductDraft.price != null && !isNaN(editProductDraft.price) && (
                   <span className="block text-[11px] text-purple-700 font-semibold">
                     {editProductDraft.pricingModel === 'starting_at'
-                      ? `税込 ¥${Math.floor(editProductDraft.price * 1.1).toLocaleString()}〜 (商談で本決め)`
-                      : `税込 (10%): ¥${Math.floor(editProductDraft.price * 1.1).toLocaleString()}`}
+                      ? `税込 ¥${calculateTaxInclusiveAmount(editProductDraft.price).toLocaleString()}〜 (商談で本決め)`
+                      : `税込 (10%): ¥${calculateTaxInclusiveAmount(editProductDraft.price).toLocaleString()}`}
                   </span>
                 )}
               </label>
@@ -1099,14 +1155,14 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
                 {editProductDraft.pricingModel === 'starting_at' ? '営業マスタ 最低初期費用（税抜・円）' : '営業マスタ 初期費用（税抜・円）'}
                 <input type="number" min="0" value={editProductDraft.salesInitialFee ?? ''} onChange={e=>setEditProductDraft({...editProductDraft,salesInitialFee:e.target.value===''?undefined:Number(e.target.value)})} className="w-full rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs" />
                 {editProductDraft.salesInitialFee != null && !isNaN(editProductDraft.salesInitialFee) && (
-                  <span className="block text-[11px] text-purple-700 font-semibold">税込 (10%): ¥{Math.floor(editProductDraft.salesInitialFee * 1.1).toLocaleString()}</span>
+                  <span className="block text-[11px] text-purple-700 font-semibold">税込 (10%): ¥{calculateTaxInclusiveAmount(editProductDraft.salesInitialFee).toLocaleString()}</span>
                 )}
               </label>
               <label className="space-y-1 text-xs font-medium text-slate-700">
                 {editProductDraft.pricingModel === 'starting_at' ? '営業マスタ 最低月額費用（税抜・円）' : '営業マスタ 月額費用（税抜・円）'}
                 <input type="number" min="0" value={editProductDraft.salesMonthlyFee ?? ''} onChange={e=>setEditProductDraft({...editProductDraft,salesMonthlyFee:e.target.value===''?undefined:Number(e.target.value)})} className="w-full rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs" />
                 {editProductDraft.salesMonthlyFee != null && !isNaN(editProductDraft.salesMonthlyFee) && (
-                  <span className="block text-[11px] text-purple-700 font-semibold">税込 (10%): ¥{Math.floor(editProductDraft.salesMonthlyFee * 1.1).toLocaleString()}</span>
+                  <span className="block text-[11px] text-purple-700 font-semibold">税込 (10%): ¥{calculateTaxInclusiveAmount(editProductDraft.salesMonthlyFee).toLocaleString()}</span>
                 )}
               </label>
               <label className="space-y-1 text-xs font-medium text-slate-700">
@@ -1250,8 +1306,8 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
                 {manualPrice && !isNaN(Number(manualPrice)) && (
                   <p className="mt-1 text-[11px] font-semibold text-purple-700">
                     {manualPricingModel === 'starting_at'
-                      ? `税込金額 (10%): ¥${Math.floor(Number(manualPrice) * 1.1).toLocaleString()}〜 (商談で本決め)`
-                      : `税込金額 (10%): ¥${Math.floor(Number(manualPrice) * 1.1).toLocaleString()}`}
+                      ? `税込金額 (10%): ¥${calculateTaxInclusiveAmount(Number(manualPrice)).toLocaleString()}〜 (商談で本決め)`
+                      : `税込金額 (10%): ¥${calculateTaxInclusiveAmount(Number(manualPrice)).toLocaleString()}`}
                   </p>
                 )}
               </div>

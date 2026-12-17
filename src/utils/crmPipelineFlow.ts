@@ -455,3 +455,31 @@ export function planDuplicateCrmConsolidations(
   return plans;
 }
 
+const UNRESPONDED_LEAD_STATUSES = new Set([
+  '',
+  '未対応',
+  '新規',
+  '資料請求',
+  '診断申込',
+  '相談申込',
+  '再調整待ち',
+]);
+
+export function isUnrespondedLeadStatus(status?: string | null): boolean {
+  return UNRESPONDED_LEAD_STATUSES.has(String(status || '').trim());
+}
+
+export function summarizeLeadCounts(
+  leads: Array<{ status?: string | null }>,
+  exactTotalCount?: number | null,
+): { total: number; unresponded: number } {
+  const list = Array.isArray(leads) ? leads : [];
+  const total =
+    typeof exactTotalCount === 'number' && exactTotalCount >= list.length
+      ? exactTotalCount
+      : list.length;
+  const unresponded = list.filter((lead) => isUnrespondedLeadStatus(lead?.status)).length;
+  return { total, unresponded };
+}
+
+

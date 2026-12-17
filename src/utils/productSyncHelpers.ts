@@ -1,6 +1,9 @@
-import type { ManagedProduct } from '../types/matrix';
+import type { ManagedProduct, PricingModel } from '../types/matrix';
 
-export function countProductsByStatus(products: ManagedProduct[]) {
+export function countProductsByStatus(
+  products: ManagedProduct[],
+  crmProductIds?: Set<string>,
+) {
   let active = 0;
   let developing = 0;
   let archived = 0;
@@ -14,12 +17,10 @@ export function countProductsByStatus(products: ManagedProduct[]) {
     } else {
       active += 1;
     }
-    if (
-      p.code ||
-      p.salesCatalogPublishedAt != null ||
-      p.salesInitialFee != null ||
-      p.salesMonthlyFee != null
-    ) {
+    const isLinked = crmProductIds
+      ? crmProductIds.has(p.id) || (p.code ? crmProductIds.has(p.code) : false)
+      : p.salesCatalogPublishedAt != null;
+    if (isLinked) {
       crmLinked += 1;
     }
   }
@@ -55,6 +56,20 @@ export function summarizeSalesCatalogProducts(rows: Array<Record<string, any>>) 
   };
 }
 
+function mapCrmProductStatus(crm: Record<string, any>, fallback?: ManagedProduct['status']): ManagedProduct['status'] {
+  const raw = String(crm.status || '').trim().toLowerCase();
+  if (crm.is_active === false || raw === 'inactive' || raw === 'archived') {
+    return 'archived';
+  }
+  if (raw === 'draft') {
+    return fallback === 'planning' ? 'planning' : 'developing';
+  }
+  if (raw === 'active') {
+    return 'active';
+  }
+  return fallback || 'active';
+}
+
 export function reconcileManagedProductsWithCrm(
   managedProducts: ManagedProduct[],
   crmProducts: Array<Record<string, any>>,
@@ -78,18 +93,26 @@ export function reconcileManagedProductsWithCrm(
     if (!id || blocked.has(id)) continue;
     const initFee = crm.initial_fee != null ? Number(crm.initial_fee) : undefined;
     const monthlyFee = crm.monthly_fee != null ? Number(crm.monthly_fee) : undefined;
+    const crmUpdatedAt = crm.updated_at ? Date.parse(crm.updated_at) || Date.now() : Date.now();
+    const mappedStatus = mapCrmProductStatus(crm, byId.get(id)?.status);
     const existing = byId.get(id);
     if (existing) {
+      const nextMonthly = monthlyFee ?? existing.salesMonthlyFee;
+      const nextInitial = initFee ?? existing.salesInitialFee;
       byId.set(id, {
         ...existing,
         name: String(crm.product_name || existing.name),
         code: crm.product_code || existing.code,
         category: crm.product_type || existing.category,
         description: crm.description ?? existing.description,
-        salesInitialFee: initFee ?? existing.salesInitialFee,
-        salesMonthlyFee: monthlyFee ?? existing.salesMonthlyFee,
-        price: existing.price ?? monthlyFee ?? initFee,
-        status: crm.is_active === false ? 'archived' : existing.status,
+        pricingModel: (crm.pricing_model as PricingModel) || existing.pricingModel || 'fixed',
+        priceRangeMax: crm.price_range_max ?? existing.priceRangeMax,
+        priceNote: crm.price_note ?? existing.priceNote,
+        salesInitialFee: nextInitial,
+        salesMonthlyFee: nextMonthly,
+        price: (nextMonthly && nextMonthly > 0 ? nextMonthly : nextInitial && nextInitial > 0 ? nextInitial : existing.price) ?? 0,
+        status: mappedStatus,
+        salesCatalogPublishedAt: existing.salesCatalogPublishedAt ?? crmUpdatedAt,
       });
     } else {
       const basePrice = monthlyFee || initFee || 0;
@@ -108,19 +131,24 @@ export function reconcileManagedProductsWithCrm(
         code: crm.product_code || undefined,
         category: crm.product_type || undefined,
         price: basePrice,
+        pricingModel: (crm.pricing_model as PricingModel) || 'fixed',
+        priceRangeMax: crm.price_range_max ?? undefined,
+        priceNote: crm.price_note || undefined,
         salesInitialFee: initFee,
         salesMonthlyFee: monthlyFee,
         description: crm.description || undefined,
         archetype,
-        status: crm.is_active === false ? 'archived' : 'active',
+        status: mappedStatus,
         kpis: {
           targetRevenue: basePrice > 0 ? basePrice * (archetype === 'retainer' ? 12 : 5) : 0,
         },
+        salesCatalogPublishedAt: crmUpdatedAt,
         createdAt: crm.created_at ? new Date(crm.created_at).getTime() : Date.now(),
-        updatedAt: crm.updated_at ? new Date(crm.updated_at).getTime() : Date.now(),
+        updatedAt: crmUpdatedAt,
       });
     }
   }
 
   return Array.from(byId.values());
 }
+

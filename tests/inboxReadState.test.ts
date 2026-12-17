@@ -4,6 +4,7 @@ import {
   countUnreadEmails,
   countUnreadLineByUser,
   countUnreadLineMessages,
+  getInboxAttentionBadgeCount,
   getInboxUnreadBadgeCount,
   getLatestLineInboundAt,
   getLineOutboundSourceLabel,
@@ -180,6 +181,7 @@ describe('Inbox Read/Unread State Helpers', () => {
       totalAttentionCount: 11,
     } as any;
     assert.equal(getInboxUnreadBadgeCount(summaryWithAttention), 1);
+    assert.equal(getInboxAttentionBadgeCount(summaryWithAttention), 11);
   });
 });
 

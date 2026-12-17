@@ -13,7 +13,9 @@ import {
   formatYearMonthLabel,
   getInvoiceAmounts,
 } from '../utils/monthlyRevenue';
-import { deduplicateWorkspaceTasks, hasDuplicateOpenWorkspaceTask } from '../utils/taskDeduplication';
+import { deduplicateSystemTasks, hasDuplicateOpenWorkspaceTask } from '../utils/taskDeduplication';
+import { summarizeTaskCounts, type SystemTaskSummaryLike } from '../utils/taskMetrics';
+import { isUnrespondedLeadStatus, summarizeLeadCounts } from '../utils/crmPipelineFlow';
 import { formatHumanError } from '../utils/humanErrorMessage';
 import {
   Building2,
@@ -114,6 +116,7 @@ interface DashboardCacheSnapshot {
   inflowBreakdown: Array<{ source: string; count: number; percentage: number }>;
   diagnosisStats: { total: number; byStatus: Record<DiagnosisStatus, number> };
   supabaseInvoices: ManagedInvoice[] | null;
+  systemTasks?: SystemTaskSummaryLike[];
 }
 
 const DASHBOARD_CACHE_KEY = 'dashboard_snapshot';
@@ -192,6 +195,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [supabaseInvoices, setSupabaseInvoices] = useState<ManagedInvoice[] | null>(() =>
     initialCache?.supabaseInvoices ?? null,
   );
+  const [systemTasks, setSystemTasks] = useState<SystemTaskSummaryLike[]>(() =>
+    initialCache?.systemTasks || [],
+  );
+  const [completingSystemTaskIds, setCompletingSystemTaskIds] = useState<Set<string>>(() => new Set());
   const [revenueAnchorMonth, setRevenueAnchorMonth] = useState<string>(() => todayStr.slice(0, 7));
   const [revenueMonthRange, setRevenueMonthRange] = useState<6 | 12>(6);
   const [expandedRevenueMonth, setExpandedRevenueMonth] = useState<string>(() => todayStr.slice(0, 7));
@@ -246,6 +253,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         leadsRes,
         prospectsRes,
         invoicesRes,
+        systemTasksRes,
         inboxSummaryPayload,
       ] = await Promise.all([
         fetchTableCounts(),
@@ -263,7 +271,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               .from('leads')
               .select('id, company_id, contact_id, line_user_id, source, service_type, inquiry_type, status, priority_channel, meeting_date, meeting_start_time, next_action_at, notes, created_at')
               .order('created_at', { ascending: false })
-              .limit(200)
+              .limit(1000)
           : Promise.resolve({ data: null }),
         supabase
           ? supabase
@@ -278,6 +286,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
               .select('*')
               .order('created_at', { ascending: false })
               .limit(500)
+          : Promise.resolve({ data: null }),
+        supabase
+          ? supabase
+              .from('tasks')
+              .select('id,title,description,status,priority,due_date,created_at')
+              .order('created_at', { ascending: false })
+              .limit(100)
           : Promise.resolve({ data: null }),
         supabase
           ? getAuthHeaders()
@@ -404,6 +419,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
         setSupabaseInvoices(mappedInvoices);
       }
 
+      let nextSystemTasks = systemTasks;
+      const systemTasksData = systemTasksRes?.data;
+      if (Array.isArray(systemTasksData)) {
+        const { tasks: dedupedSystemTasks } = deduplicateSystemTasks(systemTasksData as SystemTaskSummaryLike[]);
+        nextSystemTasks = dedupedSystemTasks;
+        setSystemTasks(dedupedSystemTasks);
+      }
+
       let nextAwaitingLine = awaitingLineChats;
       let nextEmailUnread = inboxEmailUnread;
       if (inboxSummaryPayload) {
@@ -429,6 +452,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         inflowBreakdown: nextInflowBreakdown,
         diagnosisStats: nextDiagStats,
         supabaseInvoices: nextSupabaseInvoices,
+        systemTasks: nextSystemTasks,
       });
     } catch (err: any) {
       if (!silent) {
@@ -522,300 +546,136 @@ export const Dashboard: React.FC<DashboardProps> = ({
     };
   }, [effectiveInvoices, currentMonthKey]);
 
+  const taskSummary = useMemo(
+    () => summarizeTaskCounts({ workspaceTasks: tasks, systemTasks }),
+    [tasks, systemTasks],
+  );
+
+  const handleCompleteSystemTaskFromDashboard = async (taskId: string) => {
+    const supabase = getSupabase();
+    if (!supabase || completingSystemTaskIds.has(taskId)) return;
+    setCompletingSystemTaskIds((prev) => new Set(prev).add(taskId));
+    try {
+      const { error } = await supabase.from('tasks').update({ status: 'done' }).eq('id', taskId);
+      if (error) throw error;
+      setSystemTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, status: 'done' } : t)));
+      window.dispatchEvent(new CustomEvent('mst:crm-data-changed', { detail: { tableKey: 'tasks' } }));
+    } catch {
+      // ignore non-blocking error; user can retry in TasksView
+    } finally {
+      setCompletingSystemTaskIds((prev) => {
+        const next = new Set(prev);
+        next.delete(taskId);
+        return next;
+      });
+    }
+  };
+
   // ─────────────────────────────────────────────────────────────
-  // 🎯 本日の最優先アクション (Priority Actions) の集約ロジック
+  // 🎯 本日の最優先アクション（タスク画面「進行中」と完全一致する集計）
   // ─────────────────────────────────────────────────────────────
   const priorityActionItems: PriorityActionItem[] = useMemo(() => {
-    const items: PriorityActionItem[] = [];
+    const priorityRank = (p?: string | null) =>
+      p === 'urgent' ? 0 : p === 'high' ? 1 : p === 'medium' ? 2 : 3;
 
-    // 1. 本日予定されている商談・面談 (Deals with meeting_date === today)
-    dealsList.forEach((deal) => {
-      const isTodayMeeting = deal.meeting_date && String(deal.meeting_date).startsWith(todayStr);
-      if (isTodayMeeting) {
-        const isDone = completedItemIds.has(`deal_meeting_${deal.id}`);
-        items.push({
-          id: `deal_meeting_${deal.id}`,
-          type: 'meeting',
-          title: `商談面談: ${deal.proposal_plan_name || deal.deal_name || '商談'}`,
-          subtitle: `相手先: ${deal.companyName} | 提案想定: ¥${Number(deal.total_amount ?? deal.amount ?? 0).toLocaleString()}`,
-          urgency: 'critical',
-          timeLabel: '本日商談',
-          targetCompany: deal.companyName,
-          companyId: deal.company_id,
-          recordId: deal.id,
-          amount: Number(deal.total_amount ?? deal.amount ?? 0),
-          completed: isDone,
-          actionButtonLabel: '商談詳細・準備',
-          onAction: () => {
-            if (onOpenCustomerWorkspace && deal.company_id) {
-              onOpenCustomerWorkspace(deal.company_id, 'deals', { tableKey: 'deals', recordId: deal.id });
-            } else {
-              onNavigateTab('deals');
-            }
-          },
-          onToggleComplete: () => toggleActionComplete(`deal_meeting_${deal.id}`),
-        });
-      }
-    });
+    const taskEntries: Array<{ sortPriority: number; dueDate: string; item: PriorityActionItem }> = [];
 
-    // 2. 本日予定されているリード面談 (Leads with meeting_date === today)
-    leadsList.forEach((lead) => {
-      const isTodayMeeting = lead.meeting_date && String(lead.meeting_date).startsWith(todayStr);
-      if (isTodayMeeting) {
-        const isDone = completedItemIds.has(`lead_meeting_${lead.id}`);
-        items.push({
-          id: `lead_meeting_${lead.id}`,
-          type: 'meeting',
-          title: `リード初回面談: ${lead.companyName}`,
-          subtitle: `時間: ${lead.meeting_start_time || '時間未設定'} | 経路: ${lead.source || '反響'}`,
-          urgency: 'critical',
-          timeLabel: lead.meeting_start_time ? `本日 ${lead.meeting_start_time}` : '本日面談',
-          targetCompany: lead.companyName,
-          companyId: lead.company_id,
-          recordId: lead.id,
-          completed: isDone,
-          actionButtonLabel: 'リード確認',
-          onAction: () => onNavigateTab('leads'),
-          onToggleComplete: () => toggleActionComplete(`lead_meeting_${lead.id}`),
-        });
-      }
-    });
-
-    // 3. 未対応・新規の反響リード（至急初回連絡が必要）
-    leadsList.forEach((lead) => {
-      const isUncontacted = lead.status === '未対応' || lead.status === '新規' || !lead.status;
-      if (isUncontacted) {
-        const isDone = completedItemIds.has(`lead_uncontacted_${lead.id}`);
-        items.push({
-          id: `lead_uncontacted_${lead.id}`,
-          type: 'urgent_lead',
-          title: `反響即応: ${lead.companyName} からの新規問い合わせ`,
-          subtitle: `希望内容: ${lead.inquiry_type || lead.service_type || '資料請求/相談'} | 優先手段: ${lead.priority_channel || 'LINE/メール'}`,
-          urgency: 'critical',
-          timeLabel: '要即時対応',
-          targetCompany: lead.companyName,
-          companyId: lead.company_id,
-          recordId: lead.id,
-          completed: isDone,
-          actionButtonLabel: '返信・LINE送信',
-          onAction: () => {
-            if (onOpenSendCenter) {
-              onOpenSendCenter({ kind: 'form', companyId: lead.company_id, contactId: lead.contact_id });
-            } else {
-              onNavigateTab('leads');
-            }
-          },
-          onToggleComplete: () => toggleActionComplete(`lead_uncontacted_${lead.id}`),
-        });
-      }
-    });
-
-    // 4. 次回フォロー期日が本日または期限超過の商談 (next_followup_at <= today)
-    dealsList.forEach((deal) => {
-      const isFollowupDue = deal.next_followup_at && String(deal.next_followup_at).slice(0, 10) <= todayStr && deal.proposal_status !== '受注' && deal.proposal_status !== '失注';
-      if (isFollowupDue) {
-        const isDone = completedItemIds.has(`deal_followup_${deal.id}`);
-        items.push({
-          id: `deal_followup_${deal.id}`,
-          type: 'deal_followup',
-          title: `商談フォロー期日: ${deal.proposal_plan_name || deal.deal_name || '商談'}`,
-          subtitle: `相手先: ${deal.companyName} | 状況: ${deal.proposal_status || '提案中'}`,
-          urgency: 'high',
-          timeLabel: '本日フォロー',
-          targetCompany: deal.companyName,
-          companyId: deal.company_id,
-          recordId: deal.id,
-          amount: Number(deal.total_amount ?? deal.amount ?? 0),
-          completed: isDone,
-          actionButtonLabel: '商談パイプラインへ',
-          onAction: () => onNavigateTab('deals'),
-          onToggleComplete: () => toggleActionComplete(`deal_followup_${deal.id}`),
-        });
-      }
-    });
-
-    // 5. 請求書：本日支払期日または期限超過の未回収アラート
-    effectiveInvoices.forEach((inv) => {
-      const isDueOrOverdue = (inv.status === 'issued' || inv.status === 'overdue') && inv.dueDate && inv.dueDate <= todayStr;
-      if (isDueOrOverdue) {
-        const isDone = completedItemIds.has(`invoice_due_${inv.id}`);
-        items.push({
-          id: `invoice_due_${inv.id}`,
-          type: 'invoice_due',
-          title: `請求入金確認: ${inv.title || '請求書'} (¥${inv.amount.toLocaleString()})`,
-          subtitle: `支払期限: ${inv.dueDate} | 状態: ${inv.status === 'overdue' ? '期限超過' : '入金待ち'}`,
-          urgency: 'high',
-          timeLabel: inv.status === 'overdue' ? '期日超過' : '本日期限',
-          companyId: inv.companyId,
-          recordId: inv.id,
-          amount: inv.amount,
-          completed: isDone,
-          actionButtonLabel: '請求書詳細',
-          onAction: () => {
-            if (onOpenCustomerWorkspace && inv.companyId) {
-              onOpenCustomerWorkspace(inv.companyId, 'operations');
-            } else {
-              onNavigateTab('customer_operations', { context: { opsTab: 'invoices' } });
-            }
-          },
-          onToggleComplete: () => toggleActionComplete(`invoice_due_${inv.id}`),
-        });
-      }
-    });
-
-    // 6. 営業関連タスク（重複整理済み・本日締切または最優先営業タスク）
-    deduplicateWorkspaceTasks(tasks).forEach((t) => {
+    taskSummary.activeWorkspaceTasks.forEach((t) => {
       const dueStr = t.dueDate ? String(t.dueDate).slice(0, 10) : '';
-      const isDueTodayOrOverdue = Boolean(dueStr && dueStr <= todayStr);
       const isOverdue = Boolean(dueStr && dueStr < todayStr);
+      const isDueToday = dueStr === todayStr;
       const overdueDays = isOverdue
         ? Math.max(
             1,
             Math.round(
-              (Date.parse(`${todayStr}T00:00:00Z`) - Date.parse(`${dueStr}T00:00:00Z`)) / 86400000
-            )
+              (Date.parse(`${todayStr}T00:00:00Z`) - Date.parse(`${dueStr}T00:00:00Z`)) / 86400000,
+            ),
           )
         : 0;
-      const isSalesRelated = t.workArea === 'sales_customer' || t.sourceCategory === 'sales_customer' || t.priority === 'high';
-      const isTaskDone = t.status === 'completed' || completedItemIds.has(`task_${t.id}`);
-      if (isTaskDone) {
-        const updatedDay = t.updatedAt ? new Date(t.updatedAt).toISOString().slice(0, 10) : '';
-        if (isOverdue || (updatedDay && updatedDay < todayStr) || (!dueStr && updatedDay !== todayStr)) {
-          return;
-        }
-      }
-      if (isDueTodayOrOverdue || isSalesRelated) {
-        const relLabel = t.relatedRecord?.label ? `関連: ${t.relatedRecord.label} | ` : '';
-        items.push({
+      const relLabel = t.relatedRecord?.label ? `関連: ${t.relatedRecord.label} · ` : '';
+      taskEntries.push({
+        sortPriority: isOverdue ? -1 : priorityRank(t.priority),
+        dueDate: dueStr || '9999-12-31',
+        item: {
           id: `task_${t.id}`,
           type: 'sales_task',
-          title: isOverdue ? `期限超過タスク: ${t.title}` : `営業タスク: ${t.title}`,
-          subtitle: `${relLabel}担当: ${t.assignee?.name || '営業担当'} | 期限: ${dueStr || '本日'}`,
-          urgency: isOverdue || t.priority === 'high' ? 'critical' : 'high',
+          title: t.title,
+          subtitle: `${relLabel}担当: ${t.assignee?.name || '担当'} · 期限: ${dueStr || '未設定'}`,
+          urgency: isOverdue || t.priority === 'high' ? 'critical' : isDueToday ? 'high' : 'normal',
           timeLabel: isOverdue
-            ? `期日超過 ${overdueDays}日 (${dueStr.slice(5)})`
+            ? `期限超過 ${overdueDays}日 (${dueStr.slice(5)})`
+            : isDueToday
+            ? '本日期限'
             : dueStr
-            ? `期限: ${dueStr.slice(5)}`
-            : '本日中',
-          completed: isTaskDone,
-          actionButtonLabel: 'タスク管理',
+            ? `期限 ${dueStr.slice(5)}`
+            : '進行中',
+          completed: false,
+          actionButtonLabel: 'タスクで確認',
           onAction: () => onNavigateTab('ai_tasks'),
           onToggleComplete: () => {
-            toggleActionComplete(`task_${t.id}`);
             if (onUpdateTask) {
-              onUpdateTask({ ...t, status: t.status === 'completed' ? 'waiting' : 'completed' });
+              onUpdateTask({ ...t, status: 'completed' });
             }
           },
-        });
-      }
-    });
-
-    // ─────────────────────────────────────────────────────────────
-    // 攻めの集客・開拓アクション（人間が起動・実行する日次アクション）
-    // ─────────────────────────────────────────────────────────────
-
-    // 7. 見込み企業へのメール・個別アプローチ (Prospects Outreach)
-    const uncontactedProspects = prospectsList.filter(
-      (p) => !p.last_contacted_at || p.status === '未アプローチ' || p.status === '新規' || !p.status
-    );
-
-    if (uncontactedProspects.length > 0) {
-      const topProspect = uncontactedProspects[0];
-      const isDoneTop = completedItemIds.has(`prospect_outreach_${topProspect.id}`);
-      items.push({
-        id: `prospect_outreach_${topProspect.id}`,
-        type: 'acquisition_outreach',
-        title: `見込み企業アプローチ: ${topProspect.companyName}`,
-        subtitle: `対象: ${topProspect.contact_person || 'ご担当者様'} | 方法: ${topProspect.approach_method || 'メール/個別アプローチ'} (未接触 ${uncontactedProspects.length} 社)`,
-        urgency: 'high',
-        timeLabel: '本日アプローチ',
-        targetCompany: topProspect.companyName,
-        companyId: topProspect.company_id,
-        recordId: topProspect.id,
-        completed: isDoneTop,
-        actionButtonLabel: '個別メール・連絡',
-        onAction: () => {
-          if (topProspect.company_id && onOpenCustomerWorkspace) {
-            onOpenCustomerWorkspace(topProspect.company_id, 'operations');
-          } else {
-            onNavigateTab('prospects');
-          }
         },
-        onToggleComplete: () => toggleActionComplete(`prospect_outreach_${topProspect.id}`),
       });
-    } else {
-      const isDoneOutreach = completedItemIds.has(`acquisition_daily_outreach_${todayStr}`);
-      items.push({
-        id: `acquisition_daily_outreach_${todayStr}`,
-        type: 'acquisition_outreach',
-        title: '見込み企業開拓: 新規アプローチ・メール送信',
-        subtitle: 'ターゲット企業への新規開拓メール・コンタクトの実施',
-        urgency: 'normal',
-        timeLabel: '本日実施',
-        completed: isDoneOutreach,
-        actionButtonLabel: '見込み企業一覧へ',
-        onAction: () => onNavigateTab('prospects'),
-        onToggleComplete: () => toggleActionComplete(`acquisition_daily_outreach_${todayStr}`),
+    });
+
+    taskSummary.activeSystemTasks.forEach((st) => {
+      const dueStr = st.due_date ? String(st.due_date).slice(0, 10) : '';
+      const isOverdue = Boolean(dueStr && dueStr < todayStr);
+      const isDueToday = dueStr === todayStr;
+      taskEntries.push({
+        sortPriority: isOverdue ? -1 : priorityRank(st.priority),
+        dueDate: dueStr || '9999-12-31',
+        item: {
+          id: `sys_task_${st.id}`,
+          type: 'sales_task',
+          title: st.title || '自動起票タスク',
+          subtitle: st.description ? st.description.slice(0, 80) : `期限: ${dueStr || '未設定'}`,
+          urgency: isOverdue || st.priority === 'urgent' || st.priority === 'high' ? 'critical' : isDueToday ? 'high' : 'normal',
+          timeLabel: isOverdue
+            ? `期限超過 (${dueStr.slice(5)})`
+            : isDueToday
+            ? '本日期限'
+            : dueStr
+            ? `期限 ${dueStr.slice(5)}`
+            : '対応待ち',
+          completed: false,
+          actionButtonLabel: 'タスクで確認',
+          onAction: () => onNavigateTab('ai_tasks'),
+          onToggleComplete: () => {
+            void handleCompleteSystemTaskFromDashboard(st.id);
+          },
+        },
       });
-    }
-
-    // 8. SNS発信ペースメーカー (Daily SNS Post)
-    const isDoneSns = completedItemIds.has(`acquisition_sns_post_${todayStr}`);
-    items.push({
-      id: `acquisition_sns_post_${todayStr}`,
-      type: 'acquisition_sns',
-      title: 'SNS発信・ノウハウ投稿（note / X / Threads）',
-      subtitle: '集客戦略に沿った本日の発信ネタを作成・投稿（AI下書き即時起動）',
-      urgency: 'high',
-      timeLabel: '本日投稿',
-      completed: isDoneSns,
-      actionButtonLabel: 'SNSスタジオ起動',
-      onAction: () => onNavigateTab('ai_acquisition', { acquisitionTab: 'social_studio' }),
-      onToggleComplete: () => toggleActionComplete(`acquisition_sns_post_${todayStr}`),
     });
 
-    // 9. HP・オウンドメディア記事作成 (Weekly Media Post)
-    const isDoneHp = completedItemIds.has(`acquisition_hp_article_${todayStr}`);
-    items.push({
-      id: `acquisition_hp_article_${todayStr}`,
-      type: 'acquisition_hp',
-      title: 'HP・オウンドメディア記事作成（事例・コラム）',
-      subtitle: '導入事例・業務改善ノウハウ記事の執筆・更新（AI構成案作成）',
-      urgency: 'normal',
-      timeLabel: '今週の更新枠',
-      completed: isDoneHp,
-      actionButtonLabel: '記事作成・メディアへ',
-      onAction: () => onNavigateTab('ai_acquisition', { acquisitionTab: 'media' }),
-      onToggleComplete: () => toggleActionComplete(`acquisition_hp_article_${todayStr}`),
+    taskEntries.sort((a, b) => {
+      if (a.sortPriority !== b.sortPriority) return a.sortPriority - b.sortPriority;
+      return a.dueDate.localeCompare(b.dueDate);
     });
 
-    // 10. オフライン営業 (Offline Outreach & Activities)
-    const isDoneOffline = completedItemIds.has(`acquisition_offline_follow_${todayStr}`);
-    items.push({
-      id: `acquisition_offline_follow_${todayStr}`,
-      type: 'acquisition_offline',
-      title: 'オフライン営業（訪問・モニター打診・対面活動）',
-      subtitle: '訪問先へのモニター打診・対面フォロー・紹介挨拶・現場ヒアリング等の実施',
-      urgency: 'normal',
-      timeLabel: '本日実施',
-      completed: isDoneOffline,
-      actionButtonLabel: '活動先・台帳へ',
-      onAction: () => onNavigateTab('contacts'),
-      onToggleComplete: () => toggleActionComplete(`acquisition_offline_follow_${todayStr}`),
-    });
+    return taskEntries.map((entry) => entry.item);
+  }, [taskSummary, todayStr, onNavigateTab, onUpdateTask, completingSystemTaskIds]);
 
-    return items;
-  }, [dealsList, leadsList, prospectsList, awaitingLineChats, inboxEmailUnread, completedItemIds, todayStr, effectiveInvoices, tasks, onOpenCustomerWorkspace, onNavigateTab, onOpenSendCenter, onUpdateTask]);
-
-  // 今日やること（未完了の先頭最大3件）
-  const uncompletedPriorityActions = useMemo(
-    () => priorityActionItems.filter((item) => !item.completed),
-    [priorityActionItems],
-  );
+  const uncompletedPriorityActions = priorityActionItems;
   const topThreeTodayActions = useMemo(
     () => uncompletedPriorityActions.slice(0, 3),
     [uncompletedPriorityActions],
   );
+
+  // 本日のCRM緊急対応（面談・期限超過請求）はタスク数とは別枠の連絡バナーで表示
+  const todayMeetingsCount = useMemo(() => {
+    const dealLeadIdsWithMeeting = new Set(
+      dealsList.filter((d) => d.lead_id && d.meeting_date && String(d.meeting_date).startsWith(todayStr)).map((d) => String(d.lead_id)),
+    );
+    const dealMeetingsToday = dealsList.filter((d) => d.meeting_date && String(d.meeting_date).startsWith(todayStr)).length;
+    const leadMeetingsToday = leadsList.filter(
+      (l) => l.meeting_date && String(l.meeting_date).startsWith(todayStr) && !dealLeadIdsWithMeeting.has(String(l.id)),
+    ).length;
+    return dealMeetingsToday + leadMeetingsToday;
+  }, [dealsList, leadsList, todayStr]);
 
   // インライン・クイックタスク登録
   const handleQuickAddTask = async (e: React.FormEvent) => {
@@ -850,7 +710,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
   };
 
   // KPI計算（最大3指標）
-  const totalLeads = counts.leads || 0;
+  const leadSummary = useMemo(
+    () => summarizeLeadCounts(leadsList, counts.leads),
+    [leadsList, counts.leads],
+  );
+  const totalLeads = leadSummary.total;
   const dealToWonRate =
     pipelineSummary.totalDeals > 0 && pipelineSummary.wonCount > 0
       ? ((pipelineSummary.wonCount / pipelineSummary.totalDeals) * 100).toFixed(1)
@@ -859,9 +723,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const resolvedInboxAttentionCount =
     inboxAttentionCount ?? awaitingLineChats.length + inboxEmailUnread + diagnosisStats.byStatus.received;
   const unrespondedLeads = useMemo(
-    () => leadsList.filter((l) => l.status === '未対応' || l.status === '新規' || !l.status),
+    () => leadsList.filter((l) => isUnrespondedLeadStatus(l.status)),
     [leadsList],
   );
+  const scheduledMeetingsTotal = useMemo(() => {
+    const dealLeadIds = new Set(dealsList.filter((d) => d.lead_id && d.meeting_date).map((d) => String(d.lead_id)));
+    return (
+      dealsList.filter((d) => d.meeting_date).length +
+      leadsList.filter((l) => l.meeting_date && !dealLeadIds.has(String(l.id))).length
+    );
+  }, [dealsList, leadsList]);
   const formattedFetchError = fetchError
     ? formatHumanError(fetchError.message, 'データの読み込み中に問題が起きました。')
     : null;
@@ -952,25 +823,25 @@ export const Dashboard: React.FC<DashboardProps> = ({
               {loading && !initialCache ? (
                 <span className="inline-block h-3.5 w-28 rounded bg-slate-100 animate-pulse" />
               ) : (
-                <span>未完了 {uncompletedPriorityActions.length}件中 上位3件を表示</span>
+                <span>未完了 {taskSummary.inProgressCount}件中 上位3件を表示</span>
               )}
             </p>
           </div>
-          {uncompletedPriorityActions.length > 3 && (
+          {taskSummary.inProgressCount > 3 && (
             <button
               type="button"
               onClick={() => onNavigateTab('ai_tasks')}
               className="text-xs font-bold text-indigo-700 hover:text-indigo-800 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
             >
-              <span>残り {uncompletedPriorityActions.length - 3} 件を見る</span>
+              <span>残り {taskSummary.inProgressCount - 3} 件を見る</span>
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
 
-        {/* 受信・承認アラート（0件のときは表示しない / 未読件数はここ1か所だけ） */}
-        {(resolvedInboxAttentionCount > 0 || pendingApprovalsCount > 0) && (
-          <div className={`grid gap-3 ${resolvedInboxAttentionCount > 0 && pendingApprovalsCount > 0 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
+        {/* 受信・承認・本日面談アラート（0件のときは表示しない） */}
+        {(resolvedInboxAttentionCount > 0 || pendingApprovalsCount > 0 || todayMeetingsCount > 0) && (
+          <div className={`grid gap-3 grid-cols-1 ${[resolvedInboxAttentionCount > 0, pendingApprovalsCount > 0, todayMeetingsCount > 0].filter(Boolean).length >= 2 ? 'sm:grid-cols-2' : ''}`}>
             {resolvedInboxAttentionCount > 0 && (
               <button
                 type="button"
@@ -993,18 +864,37 @@ export const Dashboard: React.FC<DashboardProps> = ({
             {pendingApprovalsCount > 0 && (
               <button
                 type="button"
-                onClick={() => onNavigateTab('ai_approvals')}
+                onClick={() => onNavigateTab('ai_tasks')}
                 className="w-full p-3.5 rounded-xl border border-amber-200 bg-amber-50/80 hover:bg-amber-50 transition-colors flex items-center justify-between gap-3 text-left cursor-pointer"
               >
                 <div className="flex items-center gap-2.5">
                   <CheckCircle2 className="w-4 h-4 text-amber-600 shrink-0" />
                   <div>
                     <div className="text-xs font-bold text-amber-900">承認待ち</div>
-                    <p className="text-[11px] text-amber-700">クリックして承認画面を開く</p>
+                    <p className="text-[11px] text-amber-700">クリックしてタスク画面で確認</p>
                   </div>
                 </div>
                 <span className="text-xl font-black font-mono tabular-nums text-amber-800 shrink-0">
                   {pendingApprovalsCount}件
+                </span>
+              </button>
+            )}
+
+            {todayMeetingsCount > 0 && (
+              <button
+                type="button"
+                onClick={() => onNavigateTab('unified_calendar')}
+                className="w-full p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-50 transition-colors flex items-center justify-between gap-3 text-left cursor-pointer"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Briefcase className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <div>
+                    <div className="text-xs font-bold text-indigo-900">本日の商談・面談予定</div>
+                    <p className="text-[11px] text-indigo-700">カレンダーで予定を確認</p>
+                  </div>
+                </div>
+                <span className="text-xl font-black font-mono tabular-nums text-indigo-800 shrink-0">
+                  {todayMeetingsCount}件
                 </span>
               </button>
             )}
@@ -1434,7 +1324,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 >
                   <div className="text-xs font-bold text-indigo-900">2. 面談予定</div>
                   <div className="mt-1.5 text-xl font-black font-mono tabular-nums text-indigo-950">
-                    {dealsList.filter((d) => d.meeting_date).length + leadsList.filter((l) => l.meeting_date).length}
+                    {scheduledMeetingsTotal}
                   </div>
                 </button>
                 <button
@@ -1533,13 +1423,17 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 </div>
                 {unrespondedLeads.length === 0 ? (
                   <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
-                    <span>まだありません ＋ フォーム公開やSNS集客から見込み客を増やせます</span>
+                    <span>
+                      {totalLeads === 0
+                        ? '反響リードはまだありません（フォーム公開やSNS集客から見込み客を増やせます）'
+                        : `未対応の反響リードはありません（全 ${totalLeads.toLocaleString()}件対応中）`}
+                    </span>
                     <button
                       type="button"
-                      onClick={() => onNavigateTab('mst_diagnoses')}
+                      onClick={() => onNavigateTab(totalLeads === 0 ? 'mst_diagnoses' : 'leads')}
                       className="font-bold text-indigo-700 hover:text-indigo-800 cursor-pointer whitespace-nowrap"
                     >
-                      フォームを確認 →
+                      {totalLeads === 0 ? 'フォームを確認 →' : 'リード一覧を見る →'}
                     </button>
                   </div>
                 ) : (

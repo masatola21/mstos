@@ -1238,17 +1238,17 @@ export const TableManager: React.FC<TableManagerProps> = ({
               <div className="flex flex-wrap items-center justify-center gap-2.5">
                 <button
                   onClick={() => setIsProspectImportOpen(true)}
-                  className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs inline-flex items-center gap-2 transition-colors shadow-xs cursor-pointer"
+                  className="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs inline-flex items-center gap-2 transition-colors shadow-xs cursor-pointer"
                 >
-                  <Sparkles className="w-4 h-4 text-indigo-200" />
-                  <span>新規リストを取り込む（AI調査 / CSV / 表 / JSON）</span>
+                  <Sparkles className="w-4 h-4 text-purple-200" />
+                  <span>リストを取り込む（AI調査 / CSV / 表）</span>
                 </button>
                 <button
                   onClick={handleOpenCreate}
                   className="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-semibold text-xs inline-flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>1社ずつ手動で新規登録</span>
+                  <span>1社ずつ手動で登録</span>
                 </button>
               </div>
             ) : (
@@ -1360,14 +1360,13 @@ export const TableManager: React.FC<TableManagerProps> = ({
                                   className="mt-1 rounded border-slate-300 text-purple-600 focus:ring-purple-500 cursor-pointer shrink-0"
                                 />
                                 <div className="min-w-0">
-                                  <div className="text-[10px] font-mono text-slate-400">ID: {item.id}</div>
                                   <h4
                                     className="font-bold text-[11px] text-slate-900 group-hover:text-purple-700 transition-colors leading-snug line-clamp-2 break-words"
                                     title={String(title)}
                                   >
                                     {title}
                                   </h4>
-                                  {subTitle && (
+                                  {subTitle && subTitle !== title && (
                                     <div className="text-[11px] text-slate-500 flex items-start gap-1 mt-0.5">
                                       <Building2 className="w-3 h-3 text-purple-600 shrink-0 mt-0.5" />
                                       <span className="leading-snug line-clamp-2 break-words" title={String(subTitle)}>{subTitle}</span>
@@ -1620,19 +1619,14 @@ export const TableManager: React.FC<TableManagerProps> = ({
                           return (
                             <td key={colKey} className="py-2.5 px-3.5 min-w-[175px] max-w-[230px] align-top">
                               {compName ? (
-                                <div className="space-y-0.5 min-w-0">
-                                  <div
-                                    className="text-[11px] font-semibold text-slate-900 group-hover:text-purple-700 leading-snug line-clamp-2 break-words"
-                                    title={String(compName)}
-                                  >
-                                    {compName}
-                                  </div>
-                                  <div className="text-[10px] font-mono text-slate-400 truncate">
-                                    {item.company_id}
-                                  </div>
+                                <div
+                                  className="text-[11px] font-semibold text-slate-900 group-hover:text-purple-700 leading-snug line-clamp-2 break-words"
+                                  title={String(compName)}
+                                >
+                                  {compName}
                                 </div>
                               ) : (
-                                <span className="font-mono text-slate-400">{val || '-'}</span>
+                                <span className="text-slate-400 text-xs">-</span>
                               )}
                             </td>
                           );
@@ -2080,13 +2074,12 @@ export const TableManager: React.FC<TableManagerProps> = ({
                       </div>
                     )}
                     <div className="min-w-0">
-                      <span className="text-[11px] font-mono text-slate-400">ID: {item.id}</span>
                       <h3 className="font-bold text-slate-900 text-xs sm:text-sm leading-snug line-clamp-2 break-words">
                         {item.company_name ||
                           item.proposal_plan_name ||
                           item.product_name ||
                           item.company?.company_name ||
-                          `レコード #${item.id}`}
+                          '名称未設定'}
                       </h3>
                     </div>
                   </div>
