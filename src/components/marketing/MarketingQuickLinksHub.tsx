@@ -43,6 +43,7 @@ import {
 import { getSupabase, getSessionUserFast } from '../../lib/supabaseClient';
 import { fetchMarketingAssets, type MarketingAsset } from '../../services/marketingAssetService';
 import {
+  dedupeSnsAccounts,
   fetchSnsAccountsRegistry,
   loadLocalSnsAccounts,
   SNS_ACCOUNTS_UPDATED_EVENT,
@@ -51,12 +52,13 @@ import {
   type SnsRecentPostItem,
 } from '../../utils/snsAccountsRegistry';
 import {
+  dedupeOfficialLinks,
   detectSnsPlatformFromUrl,
   isSnsHubLink,
+  loadAndReconcileSnsAndLinks,
   saveOfficialLinksAndSyncSns,
   saveSnsAccountsAndSyncLinks,
   syncOfficialLinksWithSnsAccounts,
-  syncSnsAccountsWithOfficialLinks,
 } from '../../utils/snsHubSync';
 import { SnsAccountsStatusPanel } from './SnsAccountsStatusPanel';
 import { HelpTip } from '../common/HelpTip';
@@ -232,13 +234,13 @@ export const MarketingQuickLinksHub: React.FC<{
     const handleSnsUpdate = (e: Event) => {
       const detail = (e as CustomEvent<SnsAccountProfile[]>).detail;
       if (Array.isArray(detail)) {
-        setSnsAccounts(detail);
+        setSnsAccounts(dedupeSnsAccounts(detail));
       }
     };
     const handleLinksUpdate = (e: Event) => {
       const detail = (e as CustomEvent<OfficialLinkItem[]>).detail;
       if (Array.isArray(detail)) {
-        setLinks(detail);
+        setLinks(dedupeOfficialLinks(detail));
       }
     };
     window.addEventListener(SNS_ACCOUNTS_UPDATED_EVENT, handleSnsUpdate);
@@ -254,29 +256,14 @@ export const MarketingQuickLinksHub: React.FC<{
     let isMounted = true;
 
     const loadData = async () => {
-      const [syncedSns, syncedLinks] = await Promise.all([
-        fetchSnsAccountsRegistry(),
-        fetchOfficialHubLinks(),
-      ]);
+      const { accounts: reconciledSns, links: reconciledLinks } = await loadAndReconcileSnsAndLinks();
 
       if (!isMounted) return;
 
-      // どちらかに未反映のSNS URLがあれば相互補完して一致させる
-      const snsFromLinks = syncSnsAccountsWithOfficialLinks(syncedSns, syncedLinks);
-      const reconciledSns = snsFromLinks.accounts;
-      const linksFromSns = syncOfficialLinksWithSnsAccounts(syncedLinks, reconciledSns);
-      const reconciledLinks = linksFromSns.links;
-
-      setSnsAccounts(reconciledSns);
-      setLinks(reconciledLinks);
+      setSnsAccounts(dedupeSnsAccounts(reconciledSns));
+      setLinks(dedupeOfficialLinks(reconciledLinks));
       if (!selectedMatrixLinkId && reconciledLinks.length > 0) {
         setSelectedMatrixLinkId(reconciledLinks[0].id);
-      }
-
-      if (snsFromLinks.changed) {
-        void saveSnsAccountsAndSyncLinks(reconciledSns, reconciledLinks);
-      } else if (linksFromSns.changed) {
-        void saveOfficialLinksAndSyncSns(reconciledLinks, reconciledSns);
       }
 
       // 媒体プリセットの読み込み（新5媒体への自動マイグレーション対応）
@@ -330,9 +317,10 @@ export const MarketingQuickLinksHub: React.FC<{
     updatedLinks: OfficialLinkItem[],
     options?: { deletedLinkIds?: string[] }
   ) => {
-    setLinks(updatedLinks);
-    const res = await saveOfficialLinksAndSyncSns(updatedLinks, snsAccounts, options);
-    setSnsAccounts(res.accounts);
+    const dedupedLinks = dedupeOfficialLinks(updatedLinks);
+    setLinks(dedupedLinks);
+    const res = await saveOfficialLinksAndSyncSns(dedupedLinks, dedupeSnsAccounts(snsAccounts), options);
+    setSnsAccounts(dedupeSnsAccounts(res.accounts));
   };
 
   // 媒体設定の保存ヘルパー
@@ -816,9 +804,11 @@ export const MarketingQuickLinksHub: React.FC<{
         accounts={snsAccounts}
         assets={marketingAssets}
         onSaveAccounts={async (updated) => {
-          setSnsAccounts(updated);
-          const syncRes = await saveSnsAccountsAndSyncLinks(updated, links);
-          setLinks(syncRes.links);
+          const cleanUpdated = dedupeSnsAccounts(updated);
+          setSnsAccounts(cleanUpdated);
+          const syncRes = await saveSnsAccountsAndSyncLinks(cleanUpdated, links);
+          setSnsAccounts(dedupeSnsAccounts(syncRes.accounts));
+          setLinks(dedupeOfficialLinks(syncRes.links));
           return { ok: syncRes.ok, error: syncRes.error };
         }}
         onUseForSnsPost={onUseSnsForPost}

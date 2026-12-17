@@ -97,13 +97,6 @@ export const AppShell: React.FC<AppShellProps> = ({
         <footer className="border-t border-slate-200 bg-white py-3 px-6 text-xs text-slate-400">
           <div className="max-w-7xl mx-auto flex items-center justify-between">
             <span>{workspaceMode === 'ashista' ? 'アシスタ大垣 OS' : 'MST AI経営OS'}</span>
-            <button
-              type="button"
-              onClick={() => onSelectTab('admin_settings')}
-              className="hover:text-slate-700 transition-colors cursor-pointer"
-            >
-              管理画面を開く
-            </button>
           </div>
         </footer>
       </div>

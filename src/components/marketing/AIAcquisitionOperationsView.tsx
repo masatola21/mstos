@@ -7,7 +7,6 @@ import { ArrowRight, BarChart3, ChevronDown, ChevronUp, Plus, RefreshCw, Save, S
 import { HelpTip } from '../common/HelpTip';
 import { ListSkeleton } from '../common/LoadingSkeleton';
 import { OwnMediaWorkspace } from './OwnMediaWorkspace';
-import { MarketingAssetLibrary } from './MarketingAssetLibrary';
 import { MarketingQuickLinksHub } from './MarketingQuickLinksHub';
 import { SocialMediaBroadcastStudio } from './SocialMediaBroadcastStudio';
 import type { VideoToArticleDraftPayload } from '../../utils/videoSocialLink';
@@ -19,6 +18,7 @@ import {
 } from '../../utils/snsAccountsRegistry';
 import { loadMasterProductsForMarketing } from '../../utils/marketingProductsLoader';
 import { readAiChatResponseText } from '../../utils/aiChatResponse';
+import type { OwnMediaSubTab, SeoSubMode } from '../../utils/workspaceRoutePersistence';
 
 type RecordType = 'strategy' | 'content' | 'social' | 'video' | 'ad' | 'media' | 'funnel' | 'result' | 'proposal';
 type ViewTab = RecordType | 'analysis' | 'media' | 'assets' | 'social_studio';
@@ -41,7 +41,6 @@ const tabs: Array<{ id: ViewTab; label: string }> = [
   { id: 'funnel', label: '集客導線・公式URL' },
   { id: 'social_studio', label: 'コンテンツ作成・SNS運用' },
   { id: 'media', label: '自社メディア・HP設定' },
-  { id: 'assets', label: '資料・成果物保管庫' },
 ];
 const typeLabels: Record<RecordType, string> = { strategy: '集客戦略', content: 'コンテンツ企画', social: 'SNS・note運用', video: '動画運用', ad: '広告運用', media: '自社メディア運用', funnel: 'LP・集客導線', result: '成果記録', proposal: '改善提案' };
 const expandableToolTypes: RecordType[] = ['content', 'social', 'video', 'ad', 'media', 'funnel'];
@@ -63,7 +62,7 @@ const fields: Record<RecordType, Field[]> = {
     { key: 'channels', label: '使う運用ツール（通常戦略）', kind: 'multiselect', options: expandableToolTypes },
     { key: 'contentPolicy', label: 'コンテンツ方針', kind: 'textarea' },
     { key: 'destination', label: '誘導先（HP・LINE友だち追加・診断・資料など）' },
-    { key: 'audienceSegmentId', label: '連携する配信対象リスト' },
+    { key: 'audienceSegmentId', label: '連携する配信セグメント' },
     { key: 'kpi', label: 'KPI（目標数値）' },
     { key: 'reviewDate', label: '見直し日（または実施期限）', kind: 'date' },
     { key: 'budget', label: '予算（円）', kind: 'number' },
@@ -207,10 +206,21 @@ const ACQUISITION_OPS_CACHE_KEY = 'ai_acquisition_ops';
 
 export const AIAcquisitionOperationsView: React.FC<{
   initialTab?: ViewTab | string;
+  initialMediaSubTab?: OwnMediaSubTab;
+  initialSeoSubMode?: SeoSubMode;
+  onRouteChange?: (next: { acquisitionTab?: string; mediaTab?: OwnMediaSubTab; seoView?: SeoSubMode }) => void;
   onSendPresidentSummary?: (summary: string) => void;
   onCreateTask?: (task: Omit<TaskItem, 'id' | 'createdAt' | 'updatedAt'>) => void;
   onNavigateTab?: (tab: string, options?: any) => void;
-}> = ({ initialTab = 'strategy', onSendPresidentSummary, onCreateTask, onNavigateTab }) => {
+}> = ({
+  initialTab = 'strategy',
+  initialMediaSubTab,
+  initialSeoSubMode,
+  onRouteChange,
+  onSendPresidentSummary,
+  onCreateTask,
+  onNavigateTab,
+}) => {
   const initialCacheRef = useRef<AcquisitionOpsCacheSnapshot | null>(null);
   if (initialCacheRef.current === null) {
     initialCacheRef.current = getViewCache<AcquisitionOpsCacheSnapshot>(ACQUISITION_OPS_CACHE_KEY);
@@ -227,6 +237,15 @@ export const AIAcquisitionOperationsView: React.FC<{
     } catch {}
     return initialTab === 'dashboard' ? 'strategy' : (initialTab as ViewTab);
   });
+  const [mediaReloadTrigger, setMediaReloadTrigger] = useState(0);
+
+  const selectAcquisitionTab = (nextTab: ViewTab) => {
+    setActiveTab(nextTab);
+    try {
+      localStorage.setItem('ai_acquisition_active_tab', nextTab);
+    } catch {}
+    onRouteChange?.({ acquisitionTab: nextTab });
+  };
 
   useEffect(() => {
     if (initialTab && tabs.some((t) => t.id === initialTab)) {
@@ -628,7 +647,13 @@ export const AIAcquisitionOperationsView: React.FC<{
           </HelpTip>
         </div>
         <button
-          onClick={() => void load()}
+          type="button"
+          onClick={() => {
+            void load();
+            if (activeTab === 'media') {
+              setMediaReloadTrigger((n) => n + 1);
+            }
+          }}
           className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition cursor-pointer"
         >
           <RefreshCw className="w-3.5 h-3.5" />
@@ -636,36 +661,48 @@ export const AIAcquisitionOperationsView: React.FC<{
         </button>
       </div>
 
-      <nav className="flex gap-1.5 overflow-x-auto rounded-xl border border-slate-200 bg-slate-100 p-1.5" aria-label="AI集客運用メニュー">
-        {tabs.map((tab) => (
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200">
+        <nav className="flex gap-1 overflow-x-auto -mb-px" aria-label="AI集客運用メニュー">
+          {tabs.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                if (tab.id !== activeTab) {
+                  cancelAIRequest();
+                  setIsFormOpen(false);
+                  setEditing(null);
+                  setPendingToolDrafts([]);
+                  setExternalPrompt('');
+                  setExternalDraft('');
+                  setExternalReview('');
+                }
+                selectAcquisitionTab(tab.id);
+                setNotice('');
+                setError('');
+              }}
+              aria-current={activeTab === tab.id ? 'page' : undefined}
+              className={`whitespace-nowrap border-b-2 px-4 py-2.5 text-sm transition cursor-pointer ${
+                activeTab === tab.id
+                  ? 'border-purple-600 font-bold text-purple-800'
+                  : 'border-transparent font-medium text-slate-600 hover:border-slate-300 hover:text-slate-900'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </nav>
+        {onNavigateTab && (
           <button
-            key={tab.id}
-            onClick={() => {
-              if (tab.id !== activeTab) {
-                cancelAIRequest();
-                setIsFormOpen(false);
-                setEditing(null);
-                setPendingToolDrafts([]);
-                setExternalPrompt('');
-                setExternalDraft('');
-                setExternalReview('');
-              }
-              setActiveTab(tab.id);
-              try { localStorage.setItem('ai_acquisition_active_tab', tab.id); } catch {}
-              setNotice('');
-              setError('');
-            }}
-            aria-current={activeTab === tab.id ? 'page' : undefined}
-            className={`whitespace-nowrap rounded-lg px-3.5 py-2 text-xs sm:text-sm font-medium transition ${
-              activeTab === tab.id
-                ? 'bg-white font-semibold text-purple-700 shadow-xs'
-                : 'text-slate-600 hover:bg-white/60 hover:text-slate-900'
-            }`}
+            type="button"
+            onClick={() => onNavigateTab('materials_hub')}
+            className="mb-1.5 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 cursor-pointer"
           >
-            {tab.label}
+            <span>資料・成果物ハブを開く</span>
+            <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
           </button>
-        ))}
-      </nav>
+        )}
+      </div>
 
       {(error || notice) && (
         <p
@@ -688,12 +725,22 @@ export const AIAcquisitionOperationsView: React.FC<{
             <OwnMediaWorkspace
               products={products}
               onAskAI={onSendPresidentSummary}
+              initialSubTab={initialMediaSubTab}
+              initialSeoSubMode={initialSeoSubMode}
+              onSubTabChange={(nextMediaTab, nextSeoView) => {
+                onRouteChange?.({
+                  acquisitionTab: 'media',
+                  mediaTab: nextMediaTab,
+                  seoView: nextSeoView,
+                });
+              }}
+              hideReloadButton={true}
+              reloadTrigger={mediaReloadTrigger}
               initialArticleDraft={pendingArticleDraft}
               onConsumeInitialArticleDraft={() => setPendingArticleDraft(null)}
               onCreateSnsFromArticle={(article) => {
                 setPendingSnsSourceArticle(article);
-                setActiveTab('social_studio');
-                try { localStorage.setItem('ai_acquisition_active_tab', 'social_studio'); } catch {}
+                selectAcquisitionTab('social_studio');
               }}
               strategyContext={
                 records.find((record) => record.record_type === 'strategy')
@@ -707,11 +754,22 @@ export const AIAcquisitionOperationsView: React.FC<{
           )}
 
           {activeTab === 'assets' && (
-            <MarketingAssetLibrary
-              records={records}
-              products={products}
-              onOpenRecord={(r) => startEdit(r as AcquisitionRecord)}
-            />
+            <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-3 shadow-xs">
+              <h2 className="text-sm font-bold text-slate-900">資料・成果物の管理は「資料・成果物ハブ」に統一しました</h2>
+              <p className="text-xs text-slate-600">
+                配布資料・PDF・動画・LP・AI作成物の一覧や登録は、集客メニューの「資料・成果物ハブ」から行えます。
+              </p>
+              {onNavigateTab && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('materials_hub')}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 px-3.5 py-2 text-xs font-semibold text-white cursor-pointer"
+                >
+                  <span>資料・成果物ハブを開く</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </section>
           )}
 
           {activeTab === 'analysis' && (
@@ -1057,12 +1115,12 @@ export const AIAcquisitionOperationsView: React.FC<{
                           onChange={(event) => setPayload((previous) => ({ ...previous, [field.key]: event.target.value }))}
                           className="mt-1 block w-full rounded-lg border border-slate-200 bg-white p-2.5 text-slate-900 focus:border-purple-600 focus:outline-none"
                         >
-                          <option value="">配信対象リストを選択（任意）</option>
+                          <option value="">配信セグメントを選択（任意）</option>
                           {segments.map((segment) => (
                             <option key={segment.id} value={segment.id}>{segment.name}</option>
                           ))}
                         </select>
-                        {!segments.length && <span className="text-xs text-slate-400">利用できる配信対象リストがありません。教育・フォロー側で作成できます。</span>}
+                        {!segments.length && <span className="text-xs text-slate-400">利用できる配信セグメントがありません。管理メニューの「配信セグメント」で作成できます。</span>}
                       </>
                     ) : field.kind === 'select' ? (
                       <select
@@ -1138,13 +1196,11 @@ export const AIAcquisitionOperationsView: React.FC<{
               <MarketingQuickLinksHub
                 onUseSnsForPost={(account, selectedPost) => {
                   setPendingSnsMaterial({ account, selectedPost });
-                  setActiveTab('social_studio');
-                  try { localStorage.setItem('ai_acquisition_active_tab', 'social_studio'); } catch {}
+                  selectAcquisitionTab('social_studio');
                 }}
                 onUseSnsForHpArticle={(account, selectedPost) => {
                   setPendingArticleDraft(buildArticleDraftFromSnsAccount(account, selectedPost));
-                  setActiveTab('media');
-                  try { localStorage.setItem('ai_acquisition_active_tab', 'media'); } catch {}
+                  selectAcquisitionTab('media');
                 }}
               />
             </section>
@@ -1155,13 +1211,11 @@ export const AIAcquisitionOperationsView: React.FC<{
               onNavigateTab={onNavigateTab}
               onCreateHpArticleFromVideo={(draft) => {
                 setPendingArticleDraft(draft);
-                setActiveTab('media');
-                try { localStorage.setItem('ai_acquisition_active_tab', 'media'); } catch {}
+                selectAcquisitionTab('media');
               }}
               onCreateHpArticleFromSns={(draft) => {
                 setPendingArticleDraft(draft);
-                setActiveTab('media');
-                try { localStorage.setItem('ai_acquisition_active_tab', 'media'); } catch {}
+                selectAcquisitionTab('media');
               }}
               initialArticleForSns={pendingSnsSourceArticle}
               onConsumeInitialArticleForSns={() => setPendingSnsSourceArticle(null)}
@@ -1255,7 +1309,7 @@ const RecordList: React.FC<{
                   <dt className="text-[11px] font-medium text-slate-500">{field.label}</dt>
                   <dd className="whitespace-pre-wrap break-words text-xs text-slate-800 mt-0.5">
                     {field.key === 'audienceSegmentId'
-                      ? segments.find((segment) => segment.id === record.payload[field.key])?.name || '配信対象リスト（未選択）'
+                      ? segments.find((segment) => segment.id === record.payload[field.key])?.name || '配信セグメント（未選択）'
                       : field.key === 'channels'
                       ? record.payload[field.key].split('|').map((toolType) => typeLabels[toolType as RecordType] || toolType).join('、')
                       : record.payload[field.key]}

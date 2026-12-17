@@ -16,6 +16,7 @@ import {
 import { getAuthHeaders } from '../../lib/supabaseClient';
 import { buildReadableArticleSlug } from '../../utils/articleSlug';
 import { parseVideoEmbed } from '../../utils/mediaVideoEmbed';
+import { ListSkeleton } from '../common/LoadingSkeleton';
 
 interface AshistaArticle {
   id: string;
@@ -260,7 +261,7 @@ export const AshistaBlogManagerView: React.FC = () => {
       const deployNote =
         statusToSave === '公開'
           ? data.deploy?.triggered
-            ? ' Cloudflare Pages ビルドを自動実行しました。'
+            ? ' 公式HPの更新反映を開始しました。'
             : data.deploy?.reason
               ? ` (${data.deploy.reason})`
               : ''
@@ -307,13 +308,13 @@ export const AshistaBlogManagerView: React.FC = () => {
         body: JSON.stringify({ deployHookUrl: deployHookInput.trim() }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Deploy Hookの保存に失敗しました。');
+      if (!res.ok) throw new Error(data.error || '自動更新URLの保存に失敗しました。');
       setShowHookConfig(false);
       setDeployHookInput('');
-      showToast('Cloudflare Pages Deploy Hook を保存しました。');
+      showToast('HP自動更新URLを保存しました。');
       await fetchArticles();
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Deploy Hookの保存に失敗しました。');
+      setErrorMsg(err?.message || '自動更新URLの保存に失敗しました。');
     } finally {
       setSavingHook(false);
     }
@@ -330,12 +331,12 @@ export const AshistaBlogManagerView: React.FC = () => {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.triggered) {
-        throw new Error(data.reason || data.error || 'デプロイ起動に失敗しました。');
+        throw new Error(data.reason || data.error || 'HPの更新反映に失敗しました。');
       }
-      showToast('Cloudflare Pages へアシスタHPの再ビルドをリクエストしました。');
+      showToast('アシスタHPの更新反映を開始しました。');
       await fetchArticles();
     } catch (err: any) {
-      setErrorMsg(err?.message || 'デプロイ起動に失敗しました。');
+      setErrorMsg(err?.message || 'HPの更新反映に失敗しました。');
     } finally {
       setDeploying(false);
     }
@@ -377,17 +378,17 @@ export const AshistaBlogManagerView: React.FC = () => {
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0"
           >
             <Settings className="w-3.5 h-3.5" />
-            <span>Deploy Hook設定</span>
+            <span>HP自動更新URL設定</span>
           </button>
           <button
             type="button"
             onClick={handleManualDeploy}
             disabled={deploying || !deployHook?.configured}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
-            title={deployHook?.configured ? 'Cloudflare Pagesへ再ビルドを通知' : '先にDeploy Hook URLを設定してください'}
+            title={deployHook?.configured ? '公式HPへ最新記事を反映します' : '先にHP自動更新URLを設定してください'}
           >
             <Rocket className="w-3.5 h-3.5" />
-            <span>{deploying ? '実行中...' : 'HP再ビルド'}</span>
+            <span>{deploying ? '実行中...' : 'HPへ公開反映'}</span>
           </button>
         </div>
       </div>
@@ -397,9 +398,9 @@ export const AshistaBlogManagerView: React.FC = () => {
         <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-bold text-slate-800">Cloudflare Pages Deploy Hook 設定</h2>
+              <h2 className="text-sm font-bold text-slate-800">HP自動更新URL設定</h2>
               <p className="text-xs text-slate-500">
-                公開・更新時に自動実行されます。現在：{deployHook?.configured ? `設定済み（${deployHook.source === 'db' ? '画面保存' : '環境変数'} · ${deployHook.hookUrlMasked}）` : '未設定'}
+                公開・更新時に自動実行されます。現在：{deployHook?.configured ? `設定済み（${deployHook.source === 'db' ? '画面保存' : 'サーバー設定'} · ${deployHook.hookUrlMasked}）` : '未設定'}
               </p>
             </div>
             {deployHook?.lastDeployAt && (
@@ -413,7 +414,7 @@ export const AshistaBlogManagerView: React.FC = () => {
               type="url"
               value={deployHookInput}
               onChange={(e) => setDeployHookInput(e.target.value)}
-              placeholder="https://api.cloudflare.com/client/v4/pages/webhooks/deploy_hooks/..."
+              placeholder="https://...（HP自動更新用Webhook URL）"
               className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:border-orange-500"
             />
             <button
@@ -469,7 +470,7 @@ export const AshistaBlogManagerView: React.FC = () => {
 
           <div className="divide-y divide-slate-100 max-h-[680px] overflow-y-auto">
             {loading ? (
-              <div className="p-6 text-center text-xs text-slate-400">読み込み中...</div>
+              <div className="p-4"><ListSkeleton rows={4} /></div>
             ) : articles.length === 0 ? (
               <div className="p-6 text-center space-y-2">
                 <FileText className="w-7 h-7 text-slate-300 mx-auto" />

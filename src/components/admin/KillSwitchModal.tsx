@@ -103,7 +103,7 @@ export const KillSwitchModal: React.FC<KillSwitchModalProps> = ({
               <ShieldAlert className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-slate-900">自動化緊急停止（キルスイッチ）</h3>
+              <h3 className="text-base font-bold text-slate-900">自動化緊急停止</h3>
               <p className="text-xs text-slate-500">
                 誤動作防止・メンテナンス時に、対象の自動処理だけを即座に停止・再開できます
               </p>

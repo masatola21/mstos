@@ -37,7 +37,7 @@ export const DealInvitationPanel: React.FC = () => {
 
   const load = async () => {
     const supabase = getSupabase();
-    if (!supabase) { setError('Supabaseに接続してください。'); setLoading(false); return; }
+    if (!supabase) { setError('データベースに接続できません。'); setLoading(false); return; }
     setLoading(true);
     setError('');
     try {

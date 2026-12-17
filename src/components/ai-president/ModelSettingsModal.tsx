@@ -41,7 +41,7 @@ export const ModelSettingsModal: React.FC<ModelSettingsModalProps> = ({ defaultS
 
         <details className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 text-xs">
           <summary className="cursor-pointer font-bold text-slate-800 select-none">
-            サーバーのAPIキー接続状況・補足を開く
+            AIプロバイダー接続状況・補足を開く
           </summary>
           <div className="mt-3 space-y-3">
             {failed && <p className="text-xs text-amber-700">サーバーから設定状況を取得できませんでした。</p>}
@@ -55,7 +55,6 @@ export const ModelSettingsModal: React.FC<ModelSettingsModalProps> = ({ defaultS
                     <AlertTriangle className="h-4 w-4 text-amber-500" />
                   )}
                   {provider.label}
-                  <code className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600 border border-slate-200">{provider.envKey}</code>
                 </span>
                 <span className="flex items-center gap-3">
                   <span className={provider.configured ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'}>
@@ -68,7 +67,7 @@ export const ModelSettingsModal: React.FC<ModelSettingsModalProps> = ({ defaultS
               </div>
             ))}
             <p className="text-[11px] leading-5 text-slate-500 pt-1">
-              キーはブラウザには保存されず、サーバーの環境変数（Vercel等）で管理します。<code className="px-1 bg-slate-100 rounded border border-slate-200">GROQ_API_KEY</code> や <code className="px-1 bg-slate-100 rounded border border-slate-200">OPENROUTER_API_KEY</code> を設定しておくと、Gemini高負荷時に自動で別プロバイダーへ迂回します。
+              認証情報はサーバー側で安全に管理されています。補助プロバイダーが設定されている場合、高負荷時は自動で別プロバイダーに切り替わります。
             </p>
             <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] leading-5 text-amber-800">
               各社の無料枠には回数・速度・利用できるモデルの制限があり、提供条件は予告なく変わります。最新の条件は各社のリンクでご確認ください。

@@ -59,6 +59,8 @@ import {
 import {
   SNS_ACCOUNTS_UPDATED_EVENT,
   buildSnsPostDraftContextFromAccount,
+  canonicalizeSnsUrl,
+  dedupeSnsAccounts,
   fetchSnsAccountsRegistry,
   loadLocalSnsAccounts,
   normalizeSnsUrl,
@@ -66,12 +68,11 @@ import {
   type SnsRecentPostItem,
 } from '../../utils/snsAccountsRegistry';
 import {
+  dedupeOfficialLinks,
   detectSnsPlatformFromUrl,
   isSnsHubLink,
+  loadAndReconcileSnsAndLinks,
   saveOfficialLinksAndSyncSns,
-  saveSnsAccountsAndSyncLinks,
-  syncOfficialLinksWithSnsAccounts,
-  syncSnsAccountsWithOfficialLinks,
 } from '../../utils/snsHubSync';
 
 export interface SocialPlatformConfig {
@@ -279,14 +280,16 @@ export const SocialMediaBroadcastStudio: React.FC<{
     const seen = new Set<string>();
     const list: Array<{ label: string; url: string }> = [];
     for (const u of mediaUrls) {
-      if (u.url && !seen.has(u.url)) {
-        seen.add(u.url);
+      const key = canonicalizeSnsUrl(u.url) || u.url.trim();
+      if (u.url && key && !seen.has(key)) {
+        seen.add(key);
         list.push(u);
       }
     }
-    for (const link of officialHubLinks) {
-      if (!isSnsHubLink(link) && link.url && !seen.has(link.url)) {
-        seen.add(link.url);
+    for (const link of dedupeOfficialLinks(officialHubLinks)) {
+      const key = canonicalizeSnsUrl(link.url) || link.url.trim();
+      if (!isSnsHubLink(link) && link.url && key && !seen.has(key)) {
+        seen.add(key);
         list.push({ label: link.title, url: link.url });
       }
     }
@@ -327,13 +330,13 @@ export const SocialMediaBroadcastStudio: React.FC<{
     const handleSnsUpdate = (e: Event) => {
       const detail = (e as CustomEvent<SnsAccountProfile[]>).detail;
       if (Array.isArray(detail)) {
-        setSnsAccounts(detail);
+        setSnsAccounts(dedupeSnsAccounts(detail));
       }
     };
     const handleLinksUpdate = (e: Event) => {
       const detail = (e as CustomEvent<OfficialLinkItem[]>).detail;
       if (Array.isArray(detail)) {
-        setOfficialHubLinks(detail);
+        setOfficialHubLinks(dedupeOfficialLinks(detail));
       }
     };
     window.addEventListener(SNS_ACCOUNTS_UPDATED_EVENT, handleSnsUpdate);
@@ -353,24 +356,10 @@ export const SocialMediaBroadcastStudio: React.FC<{
     }
 
     const loadMasterData = async () => {
-      const [syncedAccounts, syncedLinks] = await Promise.all([
-        fetchSnsAccountsRegistry(),
-        fetchOfficialHubLinks(),
-      ]);
+      const { accounts: reconciledSns, links: reconciledLinks } = await loadAndReconcileSnsAndLinks();
 
-      const snsFromLinks = syncSnsAccountsWithOfficialLinks(syncedAccounts, syncedLinks);
-      const reconciledSns = snsFromLinks.accounts;
-      const linksFromSns = syncOfficialLinksWithSnsAccounts(syncedLinks, reconciledSns);
-      const reconciledLinks = linksFromSns.links;
-
-      setSnsAccounts(reconciledSns);
-      setOfficialHubLinks(reconciledLinks);
-
-      if (snsFromLinks.changed) {
-        void saveSnsAccountsAndSyncLinks(reconciledSns, reconciledLinks);
-      } else if (linksFromSns.changed) {
-        void saveOfficialLinksAndSyncSns(reconciledLinks, reconciledSns);
-      }
+      setSnsAccounts(dedupeSnsAccounts(reconciledSns));
+      setOfficialHubLinks(dedupeOfficialLinks(reconciledLinks));
 
       const db = getSupabase();
       if (!db) return;
@@ -588,7 +577,7 @@ export const SocialMediaBroadcastStudio: React.FC<{
         [
           auto.usedFallback ? 'テーマに近い情報が見つからなかったため、直近のナレッジで補完しました。' : '',
           auto.excludedKnowledgeCount > 0
-            ? `参照範囲の設定により ${auto.excludedKnowledgeCount}件のナレッジは対象外です（社内ナレッジ保管庫で「全ロール参照可」にすると使えます）。`
+            ? `参照範囲の設定により ${auto.excludedKnowledgeCount}件のナレッジは対象外です（社内ナレッジで「全ロール参照可」にすると使えます）。`
             : '',
         ]
           .filter(Boolean)
@@ -1580,10 +1569,10 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
       isCustom: true,
       updatedAt: new Date().toISOString(),
     };
-    const nextLinks = [...officialHubLinks, newItem];
+    const nextLinks = dedupeOfficialLinks([...officialHubLinks, newItem]);
     setOfficialHubLinks(nextLinks);
-    const res = await saveOfficialLinksAndSyncSns(nextLinks, snsAccounts);
-    setSnsAccounts(res.accounts);
+    const res = await saveOfficialLinksAndSyncSns(nextLinks, dedupeSnsAccounts(snsAccounts));
+    setSnsAccounts(dedupeSnsAccounts(res.accounts));
     setDestinationUrl(normalized);
     setFeedback({ type: 'success', message: '「集客導線・公式URL」にも反映しました。' });
     setTimeout(() => setFeedback(null), 3000);
@@ -1718,9 +1707,9 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
 
   return (
     <div className="space-y-4 text-slate-800">
-      {/* ── 最上部 2タブ切り替え ── */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
-        <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+      {/* ── サブタブ（親タブ下の第2階層） ── */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-2.5">
+        <div className="inline-flex items-center gap-1 border-b-0">
           <button
             type="button"
             onClick={() => {
@@ -1729,10 +1718,10 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
                 localStorage.setItem('social_studio_mode', 'content_creation');
               } catch {}
             }}
-            className={`flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
               studioMode === 'content_creation'
-                ? 'bg-white text-slate-900 shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-purple-50 text-purple-800 border border-purple-200'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 border border-transparent'
             }`}
           >
             <Sparkles className="h-3.5 w-3.5" />
@@ -1747,10 +1736,10 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
                 localStorage.setItem('social_studio_mode', 'dm_templates');
               } catch {}
             }}
-            className={`flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
               studioMode === 'dm_templates'
-                ? 'bg-white text-slate-900 shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-purple-50 text-purple-800 border border-purple-200'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 border border-transparent'
             }`}
           >
             <MessageSquare className="h-3.5 w-3.5" />
@@ -1760,7 +1749,6 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
 
         {studioMode === 'content_creation' && strategyRecords.length > 0 && (
           <div className="flex items-center gap-2 text-xs text-slate-600">
-            <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
             <span className="shrink-0 font-medium">戦略方向性:</span>
             <select
               value={selectedStrategyId}
@@ -1806,22 +1794,26 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
       {/* ── モード1: SNS投稿・動画作成（AI × ナレッジ・HP × 手動編集） ── */}
       {studioMode === 'content_creation' && (
         <div className="space-y-4">
-          {/* 登録済みSNSアカウントからのクイック取り込み（詳細一覧は集客導線へ集約） */}
+          {/* 登録済みSNSアカウントからのクイック取り込み（重複統合済み6アカウント表示） */}
           {(() => {
-            const activeSns = snsAccounts.filter(
-              (a) => a.url?.trim() || a.latestPostTitle?.trim() || a.recentInsightsMemo?.trim(),
+            const activeSns = dedupeSnsAccounts(
+              snsAccounts.filter(
+                (a) => a.url?.trim() || a.latestPostTitle?.trim() || a.recentInsightsMemo?.trim(),
+              ),
             );
             return (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-xs">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-semibold text-slate-600 mr-1">登録SNSからネタを取り込む:</span>
+                  <span className="font-semibold text-slate-600 mr-1">
+                    登録SNSからネタを取り込む{activeSns.length > 0 ? ` (${activeSns.length}件)` : ''}:
+                  </span>
                   {activeSns.length > 0 ? (
                     activeSns.map((acc) => (
                       <button
                         key={acc.id}
                         type="button"
                         onClick={() => handleUseAccountForSnsPost(acc)}
-                        className="rounded-lg border border-slate-200 bg-white hover:bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition cursor-pointer"
+                        className="rounded-lg border border-slate-200 bg-white hover:bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition cursor-pointer whitespace-nowrap"
                       >
                         {acc.label}
                       </button>
@@ -1834,7 +1826,7 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
                   <button
                     type="button"
                     onClick={() => onNavigateTab('ai_acquisition', { acquisitionTab: 'funnel' })}
-                    className="text-[11px] font-semibold text-purple-700 hover:underline cursor-pointer shrink-0"
+                    className="text-[11px] font-semibold text-purple-700 hover:underline cursor-pointer shrink-0 whitespace-nowrap"
                   >
                     SNS一覧を管理 →
                   </button>
@@ -2081,7 +2073,7 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
                       <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1">
                         <p className="font-semibold">社内ナレッジがまだ登録されていません。</p>
                         <p className="text-[11px]">
-                          「管理・その他 ＞ 社内ナレッジ保管庫」で登録するとここで選択できます。いまは「HP・URL」や「自由メモ」から作成できます。
+                          「管理 ＞ 社内ナレッジ」で登録するとここで選択できます。いまは「HP・URL」や「自由メモ」から作成できます。
                         </p>
                       </div>
                     ) : (
@@ -2314,7 +2306,7 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
                             className="max-w-[140px] rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] text-slate-600 focus:border-purple-500 focus:outline-none"
                           >
                             <option value="">公式URLから選ぶ…</option>
-                            {officialHubLinks
+                            {dedupeOfficialLinks(officialHubLinks)
                               .filter((l) => !isSnsHubLink(l))
                               .map((l) => (
                                 <option key={l.id} value={l.url}>
@@ -2332,8 +2324,8 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
                           placeholder="https://corp.mstcorp.info/diagnosis"
                           className="flex-1 min-w-0 rounded-xl border border-slate-300 bg-white p-2 text-xs text-slate-900 font-mono focus:border-purple-500 focus:outline-none"
                         />
-                        {normalizeSnsUrl(destinationUrl) &&
-                          !officialHubLinks.some((l) => normalizeSnsUrl(l.url) === normalizeSnsUrl(destinationUrl)) && (
+                        {canonicalizeSnsUrl(destinationUrl) &&
+                          !officialHubLinks.some((l) => canonicalizeSnsUrl(l.url) === canonicalizeSnsUrl(destinationUrl)) && (
                             <button
                               type="button"
                               onClick={() => void handleRegisterDestinationToOfficialHub()}

@@ -1071,22 +1071,15 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
             <span>LINE公式チャット</span>
             {!countsLoaded ? (
               <StatPillSkeleton />
-            ) : (
-              <>
-                <span className={`px-2 py-0.5 rounded-full text-xs font-bold tabular-nums ${
-                  counts.lineUnread > 0
-                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                    : 'bg-slate-200/70 text-slate-600'
-                }`}>
-                  未読 {counts.lineUnread}件
-                </span>
-                {counts.lineAwaitingReply > 0 && (
-                  <span className="px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-rose-100 text-rose-800 border border-rose-300">
-                    要返信 {counts.lineAwaitingReply}名
-                  </span>
-                )}
-              </>
-            )}
+            ) : counts.lineAwaitingReply > 0 ? (
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-rose-100 text-rose-800 border border-rose-300">
+                要返信 {counts.lineAwaitingReply}名
+              </span>
+            ) : counts.lineUnread > 0 ? (
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-emerald-100 text-emerald-800 border border-emerald-300">
+                未読 {counts.lineUnread}件
+              </span>
+            ) : null}
           </button>
 
           <button
@@ -1099,22 +1092,18 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
           >
             <Mail className={`w-4 h-4 ${activeChannel === 'email' ? 'text-sky-600' : 'text-slate-400'}`} />
             <span>メール受信箱</span>
+            {countsLoaded && counts.emailTotal > 0 && (
+              <span className="text-[11px] font-medium tabular-nums text-slate-400">
+                ({counts.emailTotal})
+              </span>
+            )}
             {!countsLoaded ? (
               <StatPillSkeleton />
-            ) : (
-              <>
-                <span className="px-2 py-0.5 rounded-full text-xs font-bold tabular-nums bg-slate-200/70 text-slate-700">
-                  {counts.emailTotal}通
-                </span>
-                <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${
-                  counts.emailUnread > 0
-                    ? 'bg-sky-100 text-sky-800 border border-sky-300'
-                    : 'bg-slate-200/70 text-slate-500'
-                }`}>
-                  未読 {counts.emailUnread}件
-                </span>
-              </>
-            )}
+            ) : counts.emailUnread > 0 ? (
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-sky-100 text-sky-800 border border-sky-300">
+                未読 {counts.emailUnread}件
+              </span>
+            ) : null}
           </button>
         </div>
       </div>

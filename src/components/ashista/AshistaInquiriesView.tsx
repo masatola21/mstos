@@ -11,6 +11,7 @@ import {
   Send,
 } from 'lucide-react';
 import { getAuthHeaders } from '../../lib/supabaseClient';
+import { ListSkeleton } from '../common/LoadingSkeleton';
 
 type InquiryKind = 'care_manager' | 'recruit' | 'contact';
 type InquiryStatus = 'new' | 'in_progress' | 'done';
@@ -325,6 +326,7 @@ export const AshistaInquiriesView: React.FC<AshistaInquiriesViewProps> = ({
       )}
 
       {/* Filters */}
+      {(inquiries.length > 0 || kindFilter !== 'all' || statusFilter !== 'all') && (
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl px-4 py-3 text-xs">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-slate-500 font-semibold mr-1">種別:</span>
@@ -372,6 +374,7 @@ export const AshistaInquiriesView: React.FC<AshistaInquiriesViewProps> = ({
           ))}
         </div>
       </div>
+      )}
 
       {/* Master-Detail */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -379,7 +382,7 @@ export const AshistaInquiriesView: React.FC<AshistaInquiriesViewProps> = ({
         <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="divide-y divide-slate-100 max-h-[680px] overflow-y-auto">
             {loading ? (
-              <div className="p-8 text-center text-xs text-slate-400">読み込み中...</div>
+              <div className="p-4"><ListSkeleton rows={4} /></div>
             ) : filtered.length === 0 ? (
               <div className="p-8 text-center space-y-2">
                 <Inbox className="w-7 h-7 text-slate-300 mx-auto" />
@@ -521,7 +524,7 @@ export const AshistaInquiriesView: React.FC<AshistaInquiriesViewProps> = ({
               {/* Individual Email Reply */}
               <div className="pt-4 border-t border-slate-200 space-y-3">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-slate-900">個別メール返信（Resend送信）</h3>
+                  <h3 className="text-sm font-bold text-slate-900">個別メール返信</h3>
                   <span className="text-[11px] text-slate-500">From: ashista@mstcorp.info</span>
                 </div>
 

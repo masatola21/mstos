@@ -495,6 +495,9 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
       setSavedBackupConfig({ address: resolvedBackupAddr, enabled: resolvedBackupEnabled });
 
       onSummaryUpdated?.();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('ashista_inbox_counts_updated'));
+      }
     } catch (err: any) {
       setErrorMsg(err?.message || 'アシスタ受信箱の読み込みに失敗しました。');
     } finally {
@@ -1282,7 +1285,7 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
         headers,
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Resendからの受信同期に失敗しました。');
+      if (!res.ok) throw new Error(data.error || '外部メールからの受信同期に失敗しました。');
       await loadWorkspaceData();
       if (data.importedCount > 0 && Array.isArray(data.messages) && data.messages[0]?.id) {
         void openEmailItem(data.messages[0].id);
@@ -1291,10 +1294,10 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
         ? ` / Gmail控え転送 ${Number(data.backupForwardedCount)}件`
         : '';
       showToast(
-        `Resend受信箱を確認しました（新着取込 ${Number(data.importedCount || 0)}件 / 確認 ${Number(data.fetchedCount || 0)}件${fwdText}）`,
+        `外部メール受信を確認しました（新着取込 ${Number(data.importedCount || 0)}件 / 確認 ${Number(data.fetchedCount || 0)}件${fwdText}）`,
       );
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Resendからの受信同期に失敗しました。');
+      setErrorMsg(err?.message || '外部メールからの受信同期に失敗しました。');
     } finally {
       setSyncingResend(false);
     }
@@ -1391,11 +1394,9 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
             <HelpTip title="アシスタ受信箱について">
               <p>アシスタ大垣専用の受信メール（{connectedAddress}）とHPフォームの問い合わせを一元管理します。</p>
             </HelpTip>
-            <button
-              type="button"
-              onClick={() => setIsSettingsOpen(true)}
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] font-bold cursor-pointer ${connectionTone}`}
-              title={diagnostics?.statusLabel || '接続設定を開く'}
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] font-bold ${connectionTone}`}
+              title={diagnostics?.statusLabel || '接続状態'}
             >
               {diagnostics?.connectionStatus === 'connected' ? (
                 <CheckCircle2 className="w-3 h-3" />
@@ -1403,7 +1404,7 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
                 <WifiOff className="w-3 h-3" />
               )}
               <span>{connectionBadgeShort}</span>
-            </button>
+            </span>
           </div>
           {loading && emails.length === 0 && inquiries.length === 0 ? (
             <div className="mt-1.5">
@@ -1411,7 +1412,12 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
             </div>
           ) : (
             <p className="text-xs text-slate-500 mt-1 tabular-nums">
-              直接メール未読 {emailUnreadCount}件 · HP問い合わせ未対応 {inquiryNewCount}件 · 下書き {draftCount}件 · 承認待ち {awaitingApprovalCount}件
+              未対応・未読 {emailUnreadCount + inquiryNewCount}件
+              {(emailUnreadCount > 0 || inquiryNewCount > 0) && (
+                <span>（メール未読 {emailUnreadCount}件 · HP問い合わせ未対応 {inquiryNewCount}件）</span>
+              )}
+              {draftCount > 0 && <span> · 下書き {draftCount}件</span>}
+              {awaitingApprovalCount > 0 && <span> · 承認待ち {awaitingApprovalCount}件</span>}
             </p>
           )}
         </div>
@@ -1570,6 +1576,7 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
       {/* SubTab: Outbox Approval & Send Queue */}
       {subTab === 'outbox' ? (
         <div className="space-y-4">
+          {(outboxItems.length > 0 || outboxStatusFilter !== 'all') && (
           <div className="flex flex-wrap items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-4 py-3 text-xs">
             <span className="text-slate-500 font-semibold mr-1">承認・送信状態:</span>
             {(
@@ -1594,6 +1601,7 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
               </button>
             ))}
           </div>
+          )}
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             {/* Queue List */}
@@ -2816,9 +2824,9 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
 
                 {/* Webhook URL & Setup Steps */}
                 <div className="rounded-lg bg-slate-50 border border-slate-200 p-3.5 text-xs space-y-2.5">
-                  <div className="font-bold text-slate-900">Resend Webhook / 転送設定手順</div>
+                  <div className="font-bold text-slate-900">メール連携 / 転送設定手順</div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[11px] text-slate-600 font-semibold">Webhook URL:</span>
+                    <span className="text-[11px] text-slate-600 font-semibold">受信連携URL:</span>
                     <code className="px-2 py-1 rounded bg-white border border-slate-200 font-mono text-[11px] text-slate-900 break-all">
                       {diagnostics.webhookUrl}
                     </code>
@@ -2846,7 +2854,7 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
                 <span>分離受信ルーティング仕様</span>
               </div>
               <p>
-                宛先または転送ヘッダーに <code className="px-1.5 py-0.5 rounded bg-white border border-slate-200 font-mono">{connectedAddress}</code>（または <code className="px-1.5 py-0.5 rounded bg-white border border-slate-200 font-mono">ashista@*.resend.app</code>）を含むメールは Webhook・Resend同期時に自動分離され、アシスタ受信箱にのみ格納されます（MST CRM・MST受信箱には混在しません）。
+                宛先または転送ヘッダーに <code className="px-1.5 py-0.5 rounded bg-white border border-slate-200 font-mono">{connectedAddress}</code>（または <code className="px-1.5 py-0.5 rounded bg-white border border-slate-200 font-mono">ashista@*.resend.app</code>）を含むメールは同期時に自動分離され、アシスタ受信箱にのみ格納されます（MST CRM・MST受信箱には混在しません）。
               </p>
             </div>
 

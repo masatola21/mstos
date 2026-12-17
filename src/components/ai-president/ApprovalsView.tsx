@@ -12,9 +12,11 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronUp,
+  Search,
 } from 'lucide-react';
 import { ApprovalItem, ActivityLog, TaskItem } from '../types';
 import { formatHumanError } from '../../utils/humanErrorMessage';
+import { OverflowMenu } from '../common/OverflowMenu';
 
 interface ApprovalsViewProps {
   tasks: TaskItem[];
@@ -53,9 +55,10 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   const [resolutionNote, setResolutionNote] = useState<Record<string, string>>({});
   const [expandedDetailIds, setExpandedDetailIds] = useState<Set<string>>(() => new Set());
 
-  // Selection states
+  // Selection & search states
   const [selectedApprovalIds, setSelectedApprovalIds] = useState<string[]>([]);
   const [selectedLogIds, setSelectedLogIds] = useState<string[]>([]);
+  const [logSearchQuery, setLogSearchQuery] = useState('');
 
   // Deletion modals state
   const [approvalToDelete, setApprovalToDelete] = useState<ApprovalItem | null>(null);
@@ -162,8 +165,49 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   ).length;
   const allFilteredApprovalsSelected =
     filteredApprovals.length > 0 && filteredApprovals.every((a) => selectedApprovalIds.includes(a.id));
+
+  const filteredLogs = useMemo(() => {
+    const q = logSearchQuery.trim().toLowerCase();
+    if (!q) return activityLogs;
+    return activityLogs.filter(
+      (log) =>
+        (log.actor || '').toLowerCase().includes(q) ||
+        (log.summary || '').toLowerCase().includes(q) ||
+        (log.details || '').toLowerCase().includes(q),
+    );
+  }, [activityLogs, logSearchQuery]);
+
+  const groupedLogs = useMemo(() => {
+    const now = new Date();
+    const todayKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
+    const yesterdayDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    const yesterdayKey = `${yesterdayDate.getFullYear()}-${yesterdayDate.getMonth()}-${yesterdayDate.getDate()}`;
+    const groups: Array<{ key: string; label: string; items: ActivityLog[] }> = [];
+    const byKey = new Map<string, { key: string; label: string; items: ActivityLog[] }>();
+    for (const log of filteredLogs) {
+      const dt = new Date(log.timestamp);
+      const isValid = !Number.isNaN(dt.getTime());
+      const key = isValid ? `${dt.getFullYear()}-${dt.getMonth()}-${dt.getDate()}` : 'unknown';
+      let group = byKey.get(key);
+      if (!group) {
+        const label = !isValid
+          ? '日付不明'
+          : key === todayKey
+            ? '今日'
+            : key === yesterdayKey
+              ? '昨日'
+              : `${dt.getFullYear()}年${dt.getMonth() + 1}月${dt.getDate()}日`;
+        group = { key, label, items: [] };
+        byKey.set(key, group);
+        groups.push(group);
+      }
+      group.items.push(log);
+    }
+    return groups;
+  }, [filteredLogs]);
+
   const allLogsSelected =
-    activityLogs.length > 0 && activityLogs.every((l) => selectedLogIds.includes(l.id));
+    filteredLogs.length > 0 && filteredLogs.every((l) => selectedLogIds.includes(l.id));
 
   const formatExecutionTiming = (item: ApprovalItem) => {
     if (item.scheduledAt) {
@@ -252,16 +296,19 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
             </div>
 
             {onClearApprovals && filteredApprovals.length > 0 && approvalFilter !== 'failed' && (
-              <div className="flex items-center gap-2 flex-wrap self-end sm:self-auto">
-                <button
-                  type="button"
-                  onClick={() => setBatchDeleteType(approvalFilter)}
-                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-700 border border-slate-200 hover:border-rose-300 transition-all cursor-pointer shadow-2xs whitespace-nowrap"
-                  title="表示中の項目をまとめて削除"
-                >
-                  <Trash2 className="w-3 h-3" />
-                  <span>このタブを一括削除</span>
-                </button>
+              <div className="flex items-center gap-2 self-end sm:self-auto">
+                <OverflowMenu
+                  label="一括操作"
+                  items={[
+                    {
+                      id: 'clear-tab',
+                      label: 'このタブを一括削除',
+                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                      danger: true,
+                      onClick: () => setBatchDeleteType(approvalFilter),
+                    },
+                  ]}
+                />
               </div>
             )}
           </div>
@@ -524,53 +571,82 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
       {/* Tab: Logs */}
       {activeTab === 'logs' && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-            <div className="flex items-center gap-3 text-xs text-slate-500">
-              {activityLogs.length > 0 && (onBatchDeleteActivityLogs || onDeleteActivityLog) && (
-                <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer select-none">
+          {activityLogs.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-200 pb-3">
+              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 flex-1 min-w-0">
+                {(onBatchDeleteActivityLogs || onDeleteActivityLog) && (
+                  <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer select-none shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={allLogsSelected}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setSelectedLogIds(filteredLogs.map((l) => l.id));
+                        } else {
+                          setSelectedLogIds([]);
+                        }
+                      }}
+                      className="rounded border-slate-300 text-purple-600 focus:ring-purple-500 cursor-pointer"
+                    />
+                    <span>全選択</span>
+                  </label>
+                )}
+                <div className="relative flex-1 min-w-[200px] max-w-sm">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
-                    type="checkbox"
-                    checked={allLogsSelected}
-                    onChange={(e) => {
-                      if (e.target.checked) {
-                        setSelectedLogIds(activityLogs.map((l) => l.id));
-                      } else {
-                        setSelectedLogIds([]);
-                      }
-                    }}
-                    className="rounded border-slate-300 text-purple-600 focus:ring-purple-500 cursor-pointer"
+                    type="text"
+                    value={logSearchQuery}
+                    onChange={(e) => setLogSearchQuery(e.target.value)}
+                    placeholder="実行者・操作内容で検索..."
+                    className="w-full rounded-lg border border-slate-200 bg-white pl-8 pr-7 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-purple-500"
                   />
-                  <span>全選択</span>
-                </label>
-              )}
-              <div className="flex items-center gap-2">
-                <Activity className="w-4 h-4 text-purple-600" />
-                <span>全 {activityLogs.length} 件のシステム活動記録</span>
+                  {logSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setLogSearchQuery('')}
+                      aria-label="検索をクリア"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                <span className="text-xs text-slate-500 tabular-nums shrink-0">
+                  {logSearchQuery.trim() ? `${filteredLogs.length} / ${activityLogs.length}件` : `全 ${activityLogs.length} 件`}
+                </span>
               </div>
-            </div>
-            <div className="flex items-center gap-2 flex-wrap">
-              {selectedLogIds.length > 0 && (onBatchDeleteActivityLogs || onDeleteActivityLog) && (
-                <button
-                  type="button"
-                  onClick={() => setIsDeleteSelectedLogsModalOpen(true)}
-                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white transition-all cursor-pointer shadow-2xs"
-                >
-                  <Trash2 className="w-3 h-3" />
-                  <span>選択削除 ({selectedLogIds.length}件)</span>
-                </button>
+
+              {(onBatchDeleteActivityLogs || onDeleteActivityLog || onClearActivityLogs) && (
+                <OverflowMenu
+                  label="履歴の操作"
+                  items={[
+                    ...(selectedLogIds.length > 0 && (onBatchDeleteActivityLogs || onDeleteActivityLog)
+                      ? [
+                          {
+                            id: 'delete-selected',
+                            label: `選択した履歴を削除 (${selectedLogIds.length}件)`,
+                            icon: <Trash2 className="w-3.5 h-3.5" />,
+                            danger: true,
+                            onClick: () => setIsDeleteSelectedLogsModalOpen(true),
+                          },
+                        ]
+                      : []),
+                    ...(onClearActivityLogs
+                      ? [
+                          {
+                            id: 'clear-all',
+                            label: 'すべての履歴を削除',
+                            icon: <Trash2 className="w-3.5 h-3.5" />,
+                            danger: true,
+                            onClick: () => setIsClearingLogsModalOpen(true),
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
               )}
-              {onClearActivityLogs && activityLogs.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setIsClearingLogsModalOpen(true)}
-                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-700 border border-slate-200 hover:border-rose-300 transition-all cursor-pointer shadow-2xs"
-                >
-                  <Trash2 className="w-3 h-3" />
-                  <span>ログ全件クリア</span>
-                </button>
-              )}
             </div>
-          </div>
+          )}
 
           {activityLogs.length === 0 ? (
             <div className="p-10 rounded-2xl bg-white border border-slate-200 text-center space-y-2 shadow-xs">
@@ -580,62 +656,83 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                 AI社長によるタスク実行や、ユーザーの操作記録がここに時系列で残ります。
               </p>
             </div>
+          ) : filteredLogs.length === 0 ? (
+            <div className="p-8 rounded-2xl bg-white border border-slate-200 text-center space-y-2 shadow-xs">
+              <p className="text-xs text-slate-500">条件に一致する活動履歴がありません。</p>
+              <button
+                type="button"
+                onClick={() => setLogSearchQuery('')}
+                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                検索をクリア
+              </button>
+            </div>
           ) : (
-            <div className="space-y-2">
-              {activityLogs.map((log) => {
-                const isSelected = selectedLogIds.includes(log.id);
-                return (
-                  <div
-                    key={log.id}
-                    className={`p-3.5 rounded-xl bg-white border flex items-start gap-3 shadow-2xs group transition-all ${
-                      isSelected ? 'border-purple-400 bg-purple-50/20' : 'border-slate-200 hover:border-purple-200'
-                    }`}
-                  >
-                    {(onBatchDeleteActivityLogs || onDeleteActivityLog) && (
-                      <input
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setSelectedLogIds((prev) => (prev.includes(log.id) ? prev : [...prev, log.id]));
-                          } else {
-                            setSelectedLogIds((prev) => prev.filter((id) => id !== log.id));
-                          }
-                        }}
-                        aria-label={`選択 ${log.summary}`}
-                        className="mt-1 rounded border-slate-300 text-purple-600 focus:ring-purple-500 cursor-pointer shrink-0"
-                      />
-                    )}
-                    <div className="w-2 h-2 rounded-full bg-purple-600 mt-1.5 shrink-0" />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-2 mb-0.5">
-                        <span className="text-xs font-bold text-slate-900">{log.actor}</span>
-                        <div className="flex items-center gap-2">
-                          <span className="text-[11px] text-slate-400 font-mono">
-                            {new Date(log.timestamp).toLocaleString('ja-JP')}
-                          </span>
-                          {onDeleteActivityLog && (
-                            <button
-                              type="button"
-                              onClick={() => onDeleteActivityLog(log.id)}
-                              title="この履歴を削除"
-                              className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-slate-100 transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                      <p className="text-slate-700 text-xs leading-relaxed">{log.summary}</p>
-                      {log.details && (
-                        <p className="text-[11px] text-slate-500 mt-1 font-mono bg-slate-50 p-1.5 rounded border border-slate-200">
-                          {log.details}
-                        </p>
-                      )}
-                    </div>
+            <div className="space-y-4">
+              {groupedLogs.map((group) => (
+                <div key={group.key} className="space-y-2">
+                  <div className="flex items-center justify-between px-1">
+                    <span className="text-xs font-bold text-slate-700">{group.label}</span>
+                    <span className="text-[11px] text-slate-400 tabular-nums">{group.items.length}件</span>
                   </div>
-                );
-              })}
+                  <div className="space-y-2">
+                    {group.items.map((log) => {
+                      const isSelected = selectedLogIds.includes(log.id);
+                      return (
+                        <div
+                          key={log.id}
+                          className={`p-3.5 rounded-xl bg-white border flex items-start gap-3 shadow-2xs group transition-all ${
+                            isSelected ? 'border-purple-400 bg-purple-50/20' : 'border-slate-200 hover:border-purple-200'
+                          }`}
+                        >
+                          {(onBatchDeleteActivityLogs || onDeleteActivityLog) && (
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={(e) => {
+                                if (e.target.checked) {
+                                  setSelectedLogIds((prev) => (prev.includes(log.id) ? prev : [...prev, log.id]));
+                                } else {
+                                  setSelectedLogIds((prev) => prev.filter((id) => id !== log.id));
+                                }
+                              }}
+                              aria-label={`選択 ${log.summary}`}
+                              className="mt-1 rounded border-slate-300 text-purple-600 focus:ring-purple-500 cursor-pointer shrink-0"
+                            />
+                          )}
+                          <div className="w-2 h-2 rounded-full bg-purple-600 mt-1.5 shrink-0" />
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center justify-between gap-2 mb-0.5">
+                              <span className="text-xs font-bold text-slate-900">{log.actor}</span>
+                              <div className="flex items-center gap-2">
+                                <span className="text-[11px] text-slate-400 tabular-nums">
+                                  {new Date(log.timestamp).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })}
+                                </span>
+                                {onDeleteActivityLog && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onDeleteActivityLog(log.id)}
+                                    title="この履歴を削除"
+                                    className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-slate-100 transition-colors cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            <p className="text-slate-700 text-xs leading-relaxed">{log.summary}</p>
+                            {log.details && (
+                              <p className="text-[11px] text-slate-500 mt-1 bg-slate-50 p-1.5 rounded border border-slate-200">
+                                {log.details}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </div>

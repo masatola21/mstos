@@ -610,48 +610,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
       }
     });
 
-    // 3-2. LINE要返信（ボールがこちらにある相手）
-    awaitingLineChats.slice(0, 5).forEach((conv) => {
-      const itemId = `line_awaiting_${conv.lineUserId}`;
-      const isDone = completedItemIds.has(itemId);
-      items.push({
-        id: itemId,
-        type: 'urgent_lead',
-        title: `LINE要返信: ${conv.displayName}`,
-        subtitle: conv.lastInboundBody
-          ? `最新メッセージ: 「${conv.lastInboundBody.replace(/\s+/g, ' ').slice(0, 60)}」`
-          : 'お客様からのメッセージに手動返信が必要です',
-        urgency: 'critical',
-        timeLabel: conv.unreadCount > 0 ? `未読 ${conv.unreadCount}件` : 'LINE要返信',
-        targetCompany: conv.displayName,
-        completed: isDone,
-        actionButtonLabel: 'LINEで返信',
-        onAction: () => {
-          onNavigateTab('inbox_hub', { inboxChannel: 'line', lineUserId: conv.lineUserId });
-        },
-        onToggleComplete: () => toggleActionComplete(itemId),
-      });
-    });
-
-    // 3-3. 未読受信メール
-    if (inboxEmailUnread > 0) {
-      const itemId = `email_unread_alert_${todayStr}`;
-      items.push({
-        id: itemId,
-        type: 'urgent_lead',
-        title: `メール未読: ${inboxEmailUnread}件の受信メールが未確認です`,
-        subtitle: '統合受信トレイのメール受信箱から内容を確認・返信してください',
-        urgency: 'high',
-        timeLabel: `未読 ${inboxEmailUnread}件`,
-        completed: completedItemIds.has(itemId),
-        actionButtonLabel: 'メール受信箱へ',
-        onAction: () => {
-          onNavigateTab('inbox_hub', { inboxChannel: 'email' });
-        },
-        onToggleComplete: () => toggleActionComplete(itemId),
-      });
-    }
-
     // 4. 次回フォロー期日が本日または期限超過の商談 (next_followup_at <= today)
     dealsList.forEach((deal) => {
       const isFollowupDue = deal.next_followup_at && String(deal.next_followup_at).slice(0, 10) <= todayStr && deal.proposal_status !== '受注' && deal.proposal_status !== '失注';
@@ -984,213 +942,187 @@ export const Dashboard: React.FC<DashboardProps> = ({
       )}
 
       {/* ─────────────────────────────────────────────────────────────
-          最上段：「今日やること（最大3件）」と「要対応件数（受信・承認）」のみ
+          最上段：今日やること（受信・承認アラートを1か所に統合）
           ───────────────────────────────────────────────────────────── */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* 左：今日やること（最大3件） */}
-        <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200 shadow-2xs p-5 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base font-extrabold text-slate-900">今日やること（最大3件）</h2>
-              <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                未完了 {loading && !initialCache ? '...' : uncompletedPriorityActions.length}件中 上位3件を表示
-              </p>
-            </div>
-            {uncompletedPriorityActions.length > 3 && (
-              <button
-                type="button"
-                onClick={() => onNavigateTab('ai_tasks')}
-                className="text-xs font-bold text-indigo-700 hover:text-indigo-800 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-              >
-                <span>残り {uncompletedPriorityActions.length - 3} 件を見る</span>
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            )}
+      <section className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-extrabold text-slate-900">今日やること（最大3件）</h2>
+            <p className="text-xs text-slate-500 mt-0.5 tabular-nums flex items-center gap-1.5">
+              {loading && !initialCache ? (
+                <span className="inline-block h-3.5 w-28 rounded bg-slate-100 animate-pulse" />
+              ) : (
+                <span>未完了 {uncompletedPriorityActions.length}件中 上位3件を表示</span>
+              )}
+            </p>
           </div>
-
-          {loading && !initialCache && topThreeTodayActions.length === 0 ? (
-            <div className="space-y-2.5">
-              {[0, 1, 2].map((idx) => (
-                <div key={idx} className="h-14 rounded-xl bg-slate-100" />
-              ))}
-            </div>
-          ) : topThreeTodayActions.length === 0 ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
-              <span>まだありません ＋ 新しい商談やタスクを登録すると優先順にここへ表示されます</span>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('ai_tasks')}
-                className="font-bold text-indigo-700 hover:text-indigo-800 cursor-pointer whitespace-nowrap"
-              >
-                タスクを追加 →
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              {topThreeTodayActions.map((item) => (
-                <div
-                  key={item.id}
-                  className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 hover:border-indigo-300 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                    <button
-                      type="button"
-                      onClick={item.onToggleComplete}
-                      className="mt-0.5 text-slate-400 hover:text-emerald-600 transition-colors cursor-pointer shrink-0"
-                      title="完了にする"
-                    >
-                      {item.completed ? (
-                        <CheckSquare className="w-5 h-5 text-emerald-600" />
-                      ) : (
-                        <Square className="w-5 h-5 text-slate-300 hover:text-slate-500" />
-                      )}
-                    </button>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
-                            item.urgency === 'critical'
-                              ? 'bg-rose-100 text-rose-800'
-                              : item.urgency === 'high'
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-indigo-100 text-indigo-800'
-                          }`}
-                        >
-                          {item.timeLabel || '要対応'}
-                        </span>
-                        {item.targetCompany && (
-                          <span className="text-xs font-semibold text-slate-700 truncate max-w-[180px]">
-                            {item.targetCompany}
-                          </span>
-                        )}
-                      </div>
-                      <h3 className="text-sm font-bold text-slate-900 mt-1 truncate">{item.title}</h3>
-                      <p className="text-[11px] text-slate-500 truncate">{item.subtitle}</p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={item.onAction}
-                    className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-indigo-600 text-white font-bold text-xs inline-flex items-center gap-1 transition-colors cursor-pointer shrink-0 self-end sm:self-center whitespace-nowrap"
-                  >
-                    <span>{item.actionButtonLabel}</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))}
-            </div>
+          {uncompletedPriorityActions.length > 3 && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('ai_tasks')}
+              className="text-xs font-bold text-indigo-700 hover:text-indigo-800 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            >
+              <span>残り {uncompletedPriorityActions.length - 3} 件を見る</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
           )}
-
-          {/* クイックタスク追加 */}
-          <form onSubmit={handleQuickAddTask} className="pt-2 border-t border-slate-100 space-y-1.5">
-            <div className="flex flex-col sm:flex-row items-center gap-2">
-              <input
-                type="text"
-                value={quickTaskTitle}
-                onChange={(e) => {
-                  setQuickTaskTitle(e.target.value);
-                  if (quickTaskError) setQuickTaskError('');
-                }}
-                placeholder="+ 今日やることを1行で追加..."
-                className="flex-1 w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-800 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-indigo-400"
-              />
-              <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-                <select
-                  value={quickTaskPriority}
-                  onChange={(e) => setQuickTaskPriority(e.target.value as Priority)}
-                  className="text-xs bg-white border border-slate-200 rounded-xl px-2.5 py-2 text-slate-700 focus:outline-none"
-                >
-                  <option value="high">優先度: 高</option>
-                  <option value="medium">優先度: 中</option>
-                  <option value="low">優先度: 低</option>
-                </select>
-                <button
-                  type="submit"
-                  disabled={!quickTaskTitle.trim() || isSubmittingTask}
-                  className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs inline-flex items-center gap-1 transition-colors disabled:opacity-40 cursor-pointer shrink-0 whitespace-nowrap"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>追加</span>
-                </button>
-              </div>
-            </div>
-            {quickTaskError && (
-              <p role="alert" className="text-[11px] font-medium text-rose-600">
-                {quickTaskError}
-              </p>
-            )}
-          </form>
         </div>
 
-        {/* 右：要対応件数（受信・承認） */}
-        <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200 shadow-2xs p-5 flex flex-col justify-between gap-4">
-          <div>
-            <h2 className="text-base font-extrabold text-slate-900">要対応件数（受信・承認）</h2>
-            <p className="text-xs text-slate-500 mt-0.5">確認や返信が必要な件数です</p>
-          </div>
-
-          <div className="space-y-3 flex-1 flex flex-col justify-center">
-            {resolvedInboxAttentionCount === 0 ? (
-              <div className="flex items-center justify-between gap-2 px-3.5 py-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
-                <span>受信対応はまだありません</span>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('inbox_hub')}
-                  className="font-bold text-indigo-700 hover:text-indigo-800 cursor-pointer whitespace-nowrap"
-                >
-                  受信箱を開く →
-                </button>
-              </div>
-            ) : (
+        {/* 受信・承認アラート（0件のときは表示しない / 未読件数はここ1か所だけ） */}
+        {(resolvedInboxAttentionCount > 0 || pendingApprovalsCount > 0) && (
+          <div className={`grid gap-3 ${resolvedInboxAttentionCount > 0 && pendingApprovalsCount > 0 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
+            {resolvedInboxAttentionCount > 0 && (
               <button
                 type="button"
                 onClick={() => onNavigateTab('inbox_hub')}
-                className="w-full p-4 rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-50 transition-colors flex items-center justify-between gap-3 text-left cursor-pointer"
+                className="w-full p-3.5 rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-50 transition-colors flex items-center justify-between gap-3 text-left cursor-pointer"
               >
-                <div>
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-rose-900">
-                    <Inbox className="w-4 h-4 text-rose-600" />
-                    <span>受信（未読・要返信・新着）</span>
+                <div className="flex items-center gap-2.5">
+                  <Inbox className="w-4 h-4 text-rose-600 shrink-0" />
+                  <div>
+                    <div className="text-xs font-bold text-rose-900">受信（未読・要返信・未対応）</div>
+                    <p className="text-[11px] text-rose-700">クリックして受信箱で確認</p>
                   </div>
-                  <p className="text-[11px] text-rose-700 mt-0.5">クリックして受信箱で確認</p>
                 </div>
-                <span className="text-2xl font-black font-mono tabular-nums text-rose-700">
-                  {resolvedInboxAttentionCount}
+                <span className="text-xl font-black font-mono tabular-nums text-rose-700 shrink-0">
+                  {resolvedInboxAttentionCount}件
                 </span>
               </button>
             )}
 
-            {pendingApprovalsCount === 0 ? (
-              <div className="flex items-center justify-between gap-2 px-3.5 py-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
-                <span>承認待ちはまだありません</span>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('ai_approvals')}
-                  className="font-bold text-indigo-700 hover:text-indigo-800 cursor-pointer whitespace-nowrap"
-                >
-                  承認履歴を見る →
-                </button>
-              </div>
-            ) : (
+            {pendingApprovalsCount > 0 && (
               <button
                 type="button"
                 onClick={() => onNavigateTab('ai_approvals')}
-                className="w-full p-4 rounded-xl border border-amber-200 bg-amber-50/80 hover:bg-amber-50 transition-colors flex items-center justify-between gap-3 text-left cursor-pointer"
+                className="w-full p-3.5 rounded-xl border border-amber-200 bg-amber-50/80 hover:bg-amber-50 transition-colors flex items-center justify-between gap-3 text-left cursor-pointer"
               >
-                <div>
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900">
-                    <CheckCircle2 className="w-4 h-4 text-amber-600" />
-                    <span>承認待ち</span>
+                <div className="flex items-center gap-2.5">
+                  <CheckCircle2 className="w-4 h-4 text-amber-600 shrink-0" />
+                  <div>
+                    <div className="text-xs font-bold text-amber-900">承認待ち</div>
+                    <p className="text-[11px] text-amber-700">クリックして承認画面を開く</p>
                   </div>
-                  <p className="text-[11px] text-amber-700 mt-0.5">クリックして承認画面を開く</p>
                 </div>
-                <span className="text-2xl font-black font-mono tabular-nums text-amber-800">
-                  {pendingApprovalsCount}
+                <span className="text-xl font-black font-mono tabular-nums text-amber-800 shrink-0">
+                  {pendingApprovalsCount}件
                 </span>
               </button>
             )}
           </div>
-        </div>
+        )}
+
+        {loading && !initialCache && topThreeTodayActions.length === 0 ? (
+          <div className="space-y-2.5">
+            {[0, 1, 2].map((idx) => (
+              <div key={idx} className="h-14 rounded-xl bg-slate-100 animate-pulse" />
+            ))}
+          </div>
+        ) : topThreeTodayActions.length === 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
+            <span>まだありません ＋ 下の入力欄またはタスク画面から追加できます</span>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('ai_tasks')}
+              className="font-bold text-indigo-700 hover:text-indigo-800 cursor-pointer whitespace-nowrap"
+            >
+              タスクを見る →
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {topThreeTodayActions.map((item) => (
+              <div
+                key={item.id}
+                className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 hover:border-indigo-300 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                  <button
+                    type="button"
+                    onClick={item.onToggleComplete}
+                    className="mt-0.5 text-slate-400 hover:text-emerald-600 transition-colors cursor-pointer shrink-0"
+                    title="完了にする"
+                  >
+                    {item.completed ? (
+                      <CheckSquare className="w-5 h-5 text-emerald-600" />
+                    ) : (
+                      <Square className="w-5 h-5 text-slate-300 hover:text-slate-500" />
+                    )}
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                          item.urgency === 'critical'
+                            ? 'bg-rose-100 text-rose-800'
+                            : item.urgency === 'high'
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-indigo-100 text-indigo-800'
+                        }`}
+                      >
+                        {item.timeLabel || '要対応'}
+                      </span>
+                      {item.targetCompany && (
+                        <span className="text-xs font-semibold text-slate-700 truncate max-w-[180px]">
+                          {item.targetCompany}
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="text-sm font-bold text-slate-900 mt-1 truncate">{item.title}</h3>
+                    <p className="text-[11px] text-slate-500 truncate">{item.subtitle}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={item.onAction}
+                  className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-indigo-600 text-white font-bold text-xs inline-flex items-center gap-1 transition-colors cursor-pointer shrink-0 self-end sm:self-center whitespace-nowrap"
+                >
+                  <span>{item.actionButtonLabel}</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* クイックタスク追加 */}
+        <form onSubmit={handleQuickAddTask} className="pt-2 border-t border-slate-100 space-y-1.5">
+          <div className="flex flex-col sm:flex-row items-center gap-2">
+            <input
+              type="text"
+              value={quickTaskTitle}
+              onChange={(e) => {
+                setQuickTaskTitle(e.target.value);
+                if (quickTaskError) setQuickTaskError('');
+              }}
+              placeholder="+ 今日やることを1行で追加..."
+              className="flex-1 w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-800 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-indigo-400"
+            />
+            <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+              <select
+                value={quickTaskPriority}
+                onChange={(e) => setQuickTaskPriority(e.target.value as Priority)}
+                className="text-xs bg-white border border-slate-200 rounded-xl px-2.5 py-2 text-slate-700 focus:outline-none"
+              >
+                <option value="high">優先度: 高</option>
+                <option value="medium">優先度: 中</option>
+                <option value="low">優先度: 低</option>
+              </select>
+              <button
+                type="submit"
+                disabled={!quickTaskTitle.trim() || isSubmittingTask}
+                className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs inline-flex items-center gap-1 transition-colors disabled:opacity-40 cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>追加</span>
+              </button>
+            </div>
+          </div>
+          {quickTaskError && (
+            <p role="alert" className="text-[11px] font-medium text-rose-600">
+              {quickTaskError}
+            </p>
+          )}
+        </form>
       </section>
 
       {/* ─────────────────────────────────────────────────────────────
@@ -1208,11 +1140,17 @@ export const Dashboard: React.FC<DashboardProps> = ({
               受注・確定売上
             </span>
             <span className="text-[11px] font-bold text-slate-500 tabular-nums">
-              {loading && !initialCache ? '...' : `${pipelineSummary.wonCount}件`}
+              {loading && !initialCache ? <span className="inline-block h-3.5 w-8 rounded bg-slate-100 animate-pulse" /> : `${pipelineSummary.wonCount}件`}
             </span>
           </div>
           <div className="mt-2.5 text-2xl font-black text-slate-900 tracking-tight font-mono tabular-nums">
-            {loading && !initialCache ? '...' : `¥${pipelineSummary.wonAmount.toLocaleString('ja-JP')}`}
+            {loading && !initialCache ? (
+              <span className="inline-block h-7 w-24 rounded bg-slate-100 animate-pulse" />
+            ) : pipelineSummary.wonAmount > 0 ? (
+              `¥${pipelineSummary.wonAmount.toLocaleString('ja-JP')}`
+            ) : (
+              <span className="text-slate-400 font-bold text-lg">未計上</span>
+            )}
           </div>
         </button>
 
@@ -1227,11 +1165,17 @@ export const Dashboard: React.FC<DashboardProps> = ({
               進行中の商談金額
             </span>
             <span className="text-[11px] font-bold text-slate-500 tabular-nums">
-              {loading && !initialCache ? '...' : `${pipelineSummary.count}件`}
+              {loading && !initialCache ? <span className="inline-block h-3.5 w-8 rounded bg-slate-100 animate-pulse" /> : `${pipelineSummary.count}件`}
             </span>
           </div>
           <div className="mt-2.5 text-2xl font-black text-slate-900 tracking-tight font-mono tabular-nums">
-            {loading && !initialCache ? '...' : `¥${pipelineSummary.amount.toLocaleString('ja-JP')}`}
+            {loading && !initialCache ? (
+              <span className="inline-block h-7 w-24 rounded bg-slate-100 animate-pulse" />
+            ) : pipelineSummary.amount > 0 ? (
+              `¥${pipelineSummary.amount.toLocaleString('ja-JP')}`
+            ) : (
+              <span className="text-slate-400 font-bold text-lg">—</span>
+            )}
           </div>
         </button>
 
@@ -1246,11 +1190,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
               反響リード / 成約率
             </span>
             <span className="text-[11px] font-bold text-indigo-700 tabular-nums">
-              {loading && !initialCache ? '...' : `成約率 ${dealToWonRate}%`}
+              {loading && !initialCache ? <span className="inline-block h-3.5 w-14 rounded bg-slate-100 animate-pulse" /> : `成約率 ${dealToWonRate}%`}
             </span>
           </div>
           <div className="mt-2.5 text-2xl font-black text-slate-900 tracking-tight font-mono tabular-nums">
-            {loading && !initialCache ? '...' : `${totalLeads.toLocaleString()} 件`}
+            {loading && !initialCache ? (
+              <span className="inline-block h-7 w-16 rounded bg-slate-100 animate-pulse" />
+            ) : (
+              `${totalLeads.toLocaleString()} 件`
+            )}
           </div>
         </button>
       </section>
@@ -1271,7 +1219,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <Receipt className="w-4 h-4 text-emerald-600 shrink-0" />
               <span className="font-bold text-sm text-slate-900">月別 売上・入金管理</span>
               <span className="text-xs text-slate-500 font-mono tabular-nums truncate">
-                ({selectedMonthBucket ? `${selectedMonthBucket.label}: ¥${selectedMonthBucket.paidTotal.toLocaleString()}` : '詳細を開く'})
+                ({selectedMonthBucket
+                  ? selectedMonthBucket.paidTotal > 0
+                    ? `${selectedMonthBucket.label}: ¥${selectedMonthBucket.paidTotal.toLocaleString()}`
+                    : selectedMonthBucket.label
+                  : '詳細を開く'})
               </span>
             </div>
             {isMonthlyRevenueOpen ? (
@@ -1338,7 +1290,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     {selectedMonthBucket ? `${selectedMonthBucket.label} 確定入金` : '基準月の確定入金'}
                   </div>
                   <div className="mt-1 text-xl font-black font-mono tabular-nums text-slate-900">
-                    ¥{(selectedMonthBucket?.paidTotal ?? 0).toLocaleString()}
+                    {(selectedMonthBucket?.paidTotal ?? 0) > 0 ? `¥${selectedMonthBucket!.paidTotal.toLocaleString()}` : '—'}
                   </div>
                 </div>
                 <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
@@ -1346,7 +1298,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     {selectedMonthBucket ? `${selectedMonthBucket.label} 未回収・予定` : '未回収・入金予定'}
                   </div>
                   <div className="mt-1 text-xl font-black font-mono tabular-nums text-slate-900">
-                    ¥{(selectedMonthBucket?.unpaidTotal ?? 0).toLocaleString()}
+                    {(selectedMonthBucket?.unpaidTotal ?? 0) > 0 ? `¥${selectedMonthBucket!.unpaidTotal.toLocaleString()}` : '—'}
                   </div>
                 </div>
                 <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
@@ -1354,7 +1306,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     直近{revenueMonthRange}ヶ月 累計確定入金
                   </div>
                   <div className="mt-1 text-xl font-black font-mono tabular-nums text-emerald-700">
-                    ¥{revenuePeriodTotals.paidTotal.toLocaleString()}
+                    {revenuePeriodTotals.paidTotal > 0 ? `¥${revenuePeriodTotals.paidTotal.toLocaleString()}` : '—'}
                   </div>
                 </div>
               </div>
@@ -1384,7 +1336,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                           </div>
                         </div>
                         <div className="col-span-1 md:col-span-4 text-right text-xs font-bold font-mono tabular-nums text-slate-900">
-                          ¥{bucket.paidTotal.toLocaleString()}
+                          {bucket.paidTotal > 0 ? `¥${bucket.paidTotal.toLocaleString()}` : <span className="text-slate-400">—</span>}
                         </div>
                       </button>
 
@@ -1516,15 +1468,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   </button>
                 </div>
                 {dealsList.length === 0 ? (
-                  <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
-                    <span>まだありません ＋ 最初の商談を登録してみましょう</span>
-                    <button
-                      type="button"
-                      onClick={() => onOpenCreate('deals')}
-                      className="font-bold text-indigo-700 hover:text-indigo-800 cursor-pointer whitespace-nowrap"
-                    >
-                      + 新規商談を登録
-                    </button>
+                  <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500">
+                    進行中の商談はまだありません（右上の「商談を登録」から追加できます）
                   </div>
                 ) : (
                   <div className="overflow-x-auto border border-slate-200 rounded-xl">
@@ -1669,7 +1614,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     今月発行請求 ({formatYearMonthLabel(currentMonthKey)})
                   </span>
                   <span className="text-xl font-black font-mono tabular-nums text-slate-900 mt-1 block">
-                    ¥{currentMonthIssuedSummary.totalWithTax.toLocaleString()}
+                    {currentMonthIssuedSummary.totalWithTax > 0 ? `¥${currentMonthIssuedSummary.totalWithTax.toLocaleString()}` : <span className="text-slate-400 text-base">未発行</span>}
                   </span>
                 </div>
                 <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">

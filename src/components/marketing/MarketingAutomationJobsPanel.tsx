@@ -508,7 +508,7 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
             <div>
               <h2 className="text-base font-bold text-slate-900">自動配信 診断コンソール ＆ 稼働状況</h2>
               <p className="text-xs text-slate-500 font-normal mt-0.5">
-                キルスイッチ状態、最終実行時刻、次回予定、エラー内容をリアルタイム診断します。
+                緊急停止状態、最終実行時刻、次回予定、エラー内容をリアルタイムで確認します。
               </p>
             </div>
           </div>
@@ -556,7 +556,7 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
             <div className="flex items-center justify-between mb-2">
               <span className="font-bold flex items-center gap-1.5 text-xs">
                 {killSwitch?.paused ? <ShieldAlert className="w-4 h-4 text-rose-600" /> : <ShieldCheck className="w-4 h-4 text-emerald-600" />}
-                <span>キルスイッチ（緊急停止）</span>
+                <span>緊急停止</span>
               </span>
               <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                 killSwitch?.paused ? 'bg-rose-200 text-rose-900' : 'bg-emerald-200 text-emerald-900'
@@ -592,7 +592,7 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
                     : runnerIsStale
                       ? '26時間以上未実行'
                       : cronIsStale
-                        ? '定期Cron停止/遅延'
+                        ? '定期自動実行 停止/遅延'
                         : Date.now() - Date.parse(health.runnerLastRunAt) <= 15 * 60 * 1000
                           ? '高頻度稼働中'
                           : '待機・正常'}
@@ -604,7 +604,7 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
                 : '実行ログなし'}
             </p>
             <p className="text-[10px] text-slate-500 mt-1">
-              定期Cron最終実行:{' '}
+              定期自動実行 最終実行:{' '}
               <span className="font-mono font-semibold text-slate-700">
                 {cronEffectiveAt
                   ? new Date(cronEffectiveAt).toLocaleString('ja-JP')
@@ -634,7 +634,7 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
             <p className="text-[10px] text-slate-500 mt-1">
               {health?.nextDueAt
                 ? Date.parse(health.nextDueAt) <= Date.now()
-                  ? '⚡ 予定時刻到来済み（次回cronまたは手動実行で送信）'
+                  ? '⚡ 予定時刻到来済み（次回の自動実行または手動実行で送信）'
                   : '⏳ スケジュール時刻待機中'
                 : '全キュー処理済み（正常完了）'}
             </p>
@@ -647,13 +647,13 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
             </div>
             <div className="flex flex-col gap-1.5 text-xs">
               <div className="flex items-center justify-between">
-                <span>メール (Resend):</span>
+                <span>メール送信:</span>
                 <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${health?.emailConfigured ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
                   {health?.emailConfigured ? '連携済' : '未設定'}
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <span>LINE (Messaging API):</span>
+                <span>LINE配信:</span>
                 <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${health?.lineConfigured ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
                   {health?.lineConfigured ? '連携済' : '未設定'}
                 </span>
@@ -662,18 +662,15 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
           </div>
         </div>
 
-        {/* 実行頻度 ＆ Vercel/GitHub Actions 運用ガイド (Requirement 3) */}
-        <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-4 text-xs space-y-2">
-          <div className="flex items-center gap-2 font-bold text-indigo-950">
+        <details className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-3.5 text-xs">
+          <summary className="flex items-center gap-2 font-bold text-indigo-950 cursor-pointer select-none">
             <Info className="w-4 h-4 text-indigo-600 shrink-0" />
-            <span>【重要】自動実行スケジュールの頻度とVercelプランについて</span>
-          </div>
-          <p className="text-slate-700 leading-relaxed text-[11px]">
-            • <strong>Vercel Hobby（無料プラン）:</strong> cronの最短間隔が「1日1回」に制限されています（標準フォールバックは <strong>毎日 10:05 JST（5 1 * * *）</strong> に設定済み）。<br />
-            • <strong>推奨解決策（GitHub Actions 5分毎実行 / Supabase pg_cron 3分毎実行）:</strong> <code className="bg-white px-1.5 py-0.5 rounded border border-indigo-200 font-mono text-[10px]">.github/workflows/marketing-cron.yml</code> または Supabase の <code className="font-mono text-[10px]">pg_cron</code> が <code className="font-mono text-[10px]">CRON_SECRET</code> 一致で定期呼び出しされると、3〜5分間隔で遅延なく配信されます（定期Cron停止時は夕方の別イベント発生時まで待機ジョブが残る場合があります）。<br />
-            • <strong>Vercel Pro（有料プラン）の場合:</strong> <code className="bg-white px-1.5 py-0.5 rounded border border-indigo-200 font-mono text-[10px]">vercel.json</code> の schedule を <code className="font-mono text-[10px]">*/5 * * * *</code> に書き換えるだけで直接5分間隔に短縮可能です。
+            <span>自動配信の実行スケジュール補足</span>
+          </summary>
+          <p className="mt-2 text-slate-700 leading-relaxed text-[11px]">
+            標準の自動実行は毎日10:05頃に動作します。高頻度スケジュール連携が有効な環境では数分間隔で順次送信されます。急ぎで送信したい場合は右上の「今すぐキューを実行」を押してください。
           </p>
-        </div>
+        </details>
 
         {/* 直近のエラー内容 (Recent Errors) */}
         {health?.recentErrors && health.recentErrors.length > 0 && (
@@ -748,53 +745,34 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs shadow-2xs">
-              {(
-                [
-                  { id: 'all', label: `全媒体` },
-                  { id: 'email', label: `✉️ メール ${channelCounts.email}` },
-                  { id: 'line', label: `💬 LINE ${channelCounts.line}` },
-                ] as const
-              ).map((ch) => (
-                <button
-                  key={ch.id}
-                  type="button"
-                  onClick={() => setChannelFilter(ch.id)}
-                  className={`px-2.5 py-1 rounded-md font-semibold transition cursor-pointer ${
-                    channelFilter === ch.id
-                      ? 'bg-purple-600 text-white'
-                      : 'text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  {ch.label}
-                </button>
-              ))}
-            </div>
-            <select
-              aria-label="状態で絞り込み"
-              value={filter}
-              onChange={(event) => setFilter(event.target.value as JobStatus | 'all')}
-              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 shadow-xs focus:outline-none focus:border-purple-500"
-            >
-              <option value="all">すべて（有効）</option>
-              {statuses.map((status) => (
-                <option key={status} value={status}>
-                  {statusLabels[status]}
-                </option>
-              ))}
-            </select>
-            <button
-              onClick={() => {
-                void refresh();
-                void refreshHealth();
-              }}
-              className="rounded-lg border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50 shadow-xs transition cursor-pointer"
-              aria-label="再読み込み"
-            >
-              <RefreshCw className="h-4 w-4" />
-            </button>
+            {(jobs.length > 0 || channelFilter !== 'all') && (
+              <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs shadow-2xs">
+                {(
+                  [
+                    { id: 'all', label: `全媒体` },
+                    { id: 'email', label: `✉️ メール ${channelCounts.email}` },
+                    { id: 'line', label: `💬 LINE ${channelCounts.line}` },
+                  ] as const
+                ).map((ch) => (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    onClick={() => setChannelFilter(ch.id)}
+                    className={`px-2.5 py-1 rounded-md font-semibold transition cursor-pointer ${
+                      channelFilter === ch.id
+                        ? 'bg-purple-600 text-white'
+                        : 'text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    {ch.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
+        {(jobs.length > 0 || filter !== 'all' || channelFilter !== 'all' || hasActiveFilters || showHidden) && (
+        <>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 bg-white">
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -909,6 +887,8 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
             )}
           </div>
         </div>
+        </>
+        )}
         {error && (
           <div role="alert" className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800 flex items-center justify-between gap-3">
             <span>{error}</span>

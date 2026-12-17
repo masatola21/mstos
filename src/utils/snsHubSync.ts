@@ -1,7 +1,13 @@
 import type { OfficialLinkItem } from '../types/marketing';
-import { saveStoredOfficialLinks } from './marketingStorage';
+import { fetchOfficialHubLinks, persistOfficialHubLinks, saveStoredOfficialLinks } from './marketingStorage';
 import {
   SNS_PLATFORM_LABELS,
+  buildDeterministicSnsAccountId,
+  canonicalizeSnsUrl,
+  dedupeSnsAccounts,
+  detectSnsPlatformHintFromUrl,
+  fetchSnsAccountsRegistry,
+  getSnsAccountDedupeKey,
   normalizeSnsUrl,
   persistSnsAccountsRegistry,
   safeDecodeDisplayUrl,
@@ -10,18 +16,7 @@ import {
 } from './snsAccountsRegistry';
 
 export function detectSnsPlatformFromUrl(rawUrl?: string | null): SnsPlatformId | null {
-  const url = String(rawUrl || '').trim().toLowerCase();
-  if (!url) return null;
-  if (url.includes('instagram.com')) return 'instagram';
-  if (url.includes('threads.net') || url.includes('threads.com')) return 'threads';
-  if (url.includes('facebook.com') || url.includes('fb.com')) return 'facebook';
-  if (url.includes('linkedin.com')) return 'linkedin';
-  if (url.includes('twitter.com') || url.includes('x.com')) return 'x';
-  if (url.includes('youtube.com') || url.includes('youtu.be')) return 'youtube';
-  if (url.includes('tiktok.com')) return 'tiktok';
-  if (url.includes('note.com')) return 'note';
-  if (url.includes('line.me') || url.includes('lin.ee')) return 'line';
-  return null;
+  return detectSnsPlatformHintFromUrl(rawUrl);
 }
 
 export function isSnsHubLink(link: Pick<OfficialLinkItem, 'id' | 'url' | 'badge'>): boolean {
@@ -30,94 +25,228 @@ export function isSnsHubLink(link: Pick<OfficialLinkItem, 'id' | 'url' | 'badge'
   return Boolean(platform && platform !== 'line');
 }
 
+export function dedupeOfficialLinks(links: OfficialLinkItem[]): OfficialLinkItem[] {
+  if (!Array.isArray(links) || links.length === 0) return [];
+  const map = new Map<string, OfficialLinkItem>();
+  for (const link of links) {
+    if (!link || typeof link !== 'object') continue;
+    const canonical = canonicalizeSnsUrl(link.url);
+    const platform = detectSnsPlatformFromUrl(link.url);
+    const key = canonical
+      ? platform && platform !== 'line'
+        ? `sns:${platform}:${canonical}`
+        : `url:${canonical}`
+      : `id:${link.id}`;
+    const existing = map.get(key);
+    if (!existing) {
+      map.set(key, link);
+    } else {
+      const preferIncoming =
+        existing.id.startsWith('sns_link_') && !link.id.startsWith('sns_link_');
+      if (preferIncoming) {
+        map.set(key, link);
+      }
+    }
+  }
+  return Array.from(map.values());
+}
+
 export function syncSnsAccountsWithOfficialLinks(
   accounts: SnsAccountProfile[],
   links: OfficialLinkItem[],
 ): { accounts: SnsAccountProfile[]; changed: boolean } {
-  const next = [...accounts];
-  let changed = false;
+  const baseDeduped = dedupeSnsAccounts(accounts);
+  const next = [...baseDeduped];
+  const seenKeys = new Set(baseDeduped.map((acc) => getSnsAccountDedupeKey(acc)));
+  let changed = baseDeduped.length !== accounts.length;
 
-  for (const link of links) {
+  for (const link of dedupeOfficialLinks(links)) {
     if (!isSnsHubLink(link)) continue;
     const platform = detectSnsPlatformFromUrl(link.url);
     if (!platform || platform === 'line') continue;
     const normUrl = normalizeSnsUrl(link.url);
-    if (!normUrl) continue;
+    const canonicalLinkUrl = canonicalizeSnsUrl(link.url);
+    if (!normUrl || !canonicalLinkUrl) continue;
 
-    const exists = next.some(
-      (acc) => normalizeSnsUrl(acc.url) === normUrl || (acc.platform === platform && !acc.url.trim()),
-    );
-    if (!exists) {
-      next.push({
-        id: `sns_${platform}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-        platform,
-        label: link.title || SNS_PLATFORM_LABELS[platform],
+    const candidateKey = getSnsAccountDedupeKey({
+      id: '',
+      platform,
+      url: canonicalLinkUrl,
+      label: link.title || SNS_PLATFORM_LABELS[platform],
+    });
+    if (seenKeys.has(candidateKey)) continue;
+
+    const blankPlatformIdx = next.findIndex((acc) => acc.platform === platform && !acc.url.trim());
+    if (blankPlatformIdx >= 0) {
+      const updated = {
+        ...next[blankPlatformIdx],
         url: safeDecodeDisplayUrl(normUrl),
-        status: 'active',
+        label: next[blankPlatformIdx].label || link.title || SNS_PLATFORM_LABELS[platform],
         updatedAt: new Date().toISOString(),
-      });
+      };
+      next[blankPlatformIdx] = updated;
+      seenKeys.add(getSnsAccountDedupeKey(updated));
       changed = true;
+      continue;
     }
+
+    const deterministicId = buildDeterministicSnsAccountId(platform, canonicalLinkUrl);
+    const created: SnsAccountProfile = {
+      id: deterministicId,
+      platform,
+      label: link.title || SNS_PLATFORM_LABELS[platform],
+      url: safeDecodeDisplayUrl(normUrl),
+      status: 'active',
+      updatedAt: new Date().toISOString(),
+    };
+    next.push(created);
+    seenKeys.add(candidateKey);
+    changed = true;
   }
 
-  return { accounts: next, changed };
+  const finalDeduped = dedupeSnsAccounts(next);
+  if (finalDeduped.length !== accounts.length) {
+    changed = true;
+  }
+  return { accounts: finalDeduped, changed };
 }
 
 export function syncOfficialLinksWithSnsAccounts(
   links: OfficialLinkItem[],
   accounts: SnsAccountProfile[],
 ): { links: OfficialLinkItem[]; changed: boolean } {
-  const next = [...links];
-  let changed = false;
+  const baseDeduped = dedupeOfficialLinks(links);
+  const dedupedAccounts = dedupeSnsAccounts(accounts);
+  const activeSnsKeys = new Set(
+    dedupedAccounts
+      .filter((acc) => acc.platform !== 'line' && canonicalizeSnsUrl(acc.url))
+      .map((acc) => `${acc.platform}:${canonicalizeSnsUrl(acc.url)}`),
+  );
 
-  for (const acc of accounts) {
+  // If an auto-generated sns_link_* entry points to an SNS account that was removed, prune it so deletion stays permanent
+  const pruned = baseDeduped.filter((link) => {
+    if (!link.id.startsWith('sns_link_')) return true;
+    const platform = detectSnsPlatformFromUrl(link.url);
+    const canonical = canonicalizeSnsUrl(link.url);
+    if (!platform || !canonical) return true;
+    return activeSnsKeys.has(`${platform}:${canonical}`);
+  });
+
+  const next = [...pruned];
+  let changed = pruned.length !== baseDeduped.length || baseDeduped.length !== links.length;
+
+  for (const acc of dedupedAccounts) {
     const normUrl = normalizeSnsUrl(acc.url);
-    if (!normUrl || acc.platform === 'line') continue;
-    const exists = next.some((l) => normalizeSnsUrl(l.url) === normUrl);
+    const canonicalAccUrl = canonicalizeSnsUrl(acc.url);
+    if (!normUrl || !canonicalAccUrl || acc.platform === 'line') continue;
+    const exists = next.some((l) => {
+      const lPlatform = detectSnsPlatformFromUrl(l.url);
+      return canonicalizeSnsUrl(l.url) === canonicalAccUrl && (!lPlatform || lPlatform === acc.platform);
+    });
     if (!exists) {
       next.push({
         id: `sns_link_${acc.id}`,
         title: acc.label || SNS_PLATFORM_LABELS[acc.platform],
         description: acc.themeDirection || `${SNS_PLATFORM_LABELS[acc.platform]} 公式アカウント`,
-        url: normUrl,
+        url: safeDecodeDisplayUrl(normUrl),
         badge: 'SNS',
         badgeColor: 'bg-sky-50 text-sky-700 border-sky-200',
         iconName: 'link',
         isCustom: true,
-        updatedAt: new Date().toISOString(),
+        updatedAt: acc.updatedAt || new Date().toISOString(),
       });
       changed = true;
     }
   }
 
-  return { links: next, changed };
+  return { links: dedupeOfficialLinks(next), changed };
+}
+
+let inFlightReconcile: Promise<{ accounts: SnsAccountProfile[]; links: OfficialLinkItem[] }> | null = null;
+
+/**
+ * 冪等な読み込み＋双方向整合（複数コンポーネント同時マウント時の競合・重複増殖を防ぐ）
+ */
+export async function loadAndReconcileSnsAndLinks(): Promise<{
+  accounts: SnsAccountProfile[];
+  links: OfficialLinkItem[];
+}> {
+  if (inFlightReconcile) {
+    return inFlightReconcile;
+  }
+
+  inFlightReconcile = (async () => {
+    const [syncedSns, syncedLinks] = await Promise.all([
+      fetchSnsAccountsRegistry(),
+      fetchOfficialHubLinks(),
+    ]);
+
+    const snsFromLinks = syncSnsAccountsWithOfficialLinks(syncedSns, syncedLinks);
+    const reconciledSns = dedupeSnsAccounts(snsFromLinks.accounts);
+    const linksFromSns = syncOfficialLinksWithSnsAccounts(syncedLinks, reconciledSns);
+    const reconciledLinks = dedupeOfficialLinks(linksFromSns.links);
+
+    if (snsFromLinks.changed) {
+      await persistSnsAccountsRegistry(reconciledSns);
+    }
+    if (linksFromSns.changed) {
+      await persistOfficialHubLinks(reconciledLinks);
+    }
+
+    return { accounts: reconciledSns, links: reconciledLinks };
+  })();
+
+  try {
+    return await inFlightReconcile;
+  } finally {
+    inFlightReconcile = null;
+  }
 }
 
 export async function saveOfficialLinksAndSyncSns(
   links: OfficialLinkItem[],
   accounts: SnsAccountProfile[],
-  _options?: { deletedLinkIds?: string[] },
+  options?: { deletedLinkIds?: string[] },
 ): Promise<{ links: OfficialLinkItem[]; accounts: SnsAccountProfile[]; ok: boolean; error?: string }> {
-  saveStoredOfficialLinks(links);
-  const { accounts: syncedAccounts, changed } = syncSnsAccountsWithOfficialLinks(accounts, links);
+  const cleanLinks = dedupeOfficialLinks(links);
+  saveStoredOfficialLinks(cleanLinks);
+
+  const deletedCanonicalSet = new Set(
+    (options?.deletedLinkIds || [])
+      .map((id) => canonicalizeSnsUrl(id))
+      .filter(Boolean),
+  );
+  const filteredBaseAccounts = deletedCanonicalSet.size > 0
+    ? accounts.filter((acc) => !deletedCanonicalSet.has(canonicalizeSnsUrl(acc.url)))
+    : accounts;
+
+  const { accounts: syncedAccounts, changed } = syncSnsAccountsWithOfficialLinks(filteredBaseAccounts, cleanLinks);
   let ok = true;
   let error: string | undefined;
-  if (changed) {
-    const res = await persistSnsAccountsRegistry(syncedAccounts);
-    ok = res.ok;
-    error = res.error;
+  const linkRes = await persistOfficialHubLinks(cleanLinks);
+  if (!linkRes.ok) {
+    ok = false;
+    error = linkRes.error;
   }
-  return { links, accounts: syncedAccounts, ok, error };
+  if (changed || deletedCanonicalSet.size > 0) {
+    const res = await persistSnsAccountsRegistry(syncedAccounts);
+    if (!res.ok) {
+      ok = false;
+      error = res.error;
+    }
+  }
+  return { links: cleanLinks, accounts: syncedAccounts, ok, error };
 }
 
 export async function saveSnsAccountsAndSyncLinks(
   accounts: SnsAccountProfile[],
   links: OfficialLinkItem[],
 ): Promise<{ links: OfficialLinkItem[]; accounts: SnsAccountProfile[]; ok: boolean; error?: string }> {
-  const res = await persistSnsAccountsRegistry(accounts);
-  const { links: syncedLinks, changed } = syncOfficialLinksWithSnsAccounts(links, accounts);
+  const cleanAccounts = dedupeSnsAccounts(accounts);
+  const res = await persistSnsAccountsRegistry(cleanAccounts);
+  const { links: syncedLinks, changed } = syncOfficialLinksWithSnsAccounts(links, cleanAccounts);
   if (changed) {
-    saveStoredOfficialLinks(syncedLinks);
+    await persistOfficialHubLinks(syncedLinks);
   }
-  return { links: syncedLinks, accounts, ok: res.ok, error: res.error };
+  return { links: syncedLinks, accounts: res.accounts, ok: res.ok, error: res.error };
 }

@@ -91,22 +91,6 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
             AIの役割一覧・モデル設定・トークン料金・緊急停止など、日常業務では頻繁に触らない管理設定をまとめています。
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onOpenKillSwitch}
-          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-            pausedControls.length > 0
-              ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-700'
-              : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
-          }`}
-        >
-          <ShieldAlert className="w-4 h-4" />
-          <span>
-            {pausedControls.length > 0
-              ? `緊急停止中（${pausedControls.length}件）管理`
-              : '自動化 緊急停止（キルスイッチ）'}
-          </span>
-        </button>
       </div>
 
       {/* Primary AI Admin Controls: モデル設定・トークン料金・基本情報 */}
@@ -338,7 +322,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
               <Database className="w-4 h-4 text-emerald-600" />
               <span>データベース接続設定</span>
             </div>
-            <p className="text-[11px] text-slate-500">Supabase接続状態とセットアップ確認</p>
+            <p className="text-[11px] text-slate-500">データベース接続・セットアップ確認</p>
           </button>
 
           <button
@@ -348,7 +332,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
           >
             <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
               <ShieldCheck className="w-4 h-4 text-amber-600" />
-              <span>アクセス権限（RLS）</span>
+              <span>アクセス権限設定</span>
             </div>
             <p className="text-[11px] text-slate-500">セキュリティポリシーの確認</p>
           </button>

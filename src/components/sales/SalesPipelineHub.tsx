@@ -99,7 +99,7 @@ export const SalesPipelineHub: React.FC<SalesPipelineHubProps> = ({
                 className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-purple-700 transition cursor-pointer shadow-2xs"
               >
                 <Receipt className="h-3.5 w-3.5 text-purple-600" />
-                <span>契約・請求・顧問支援を開く</span>
+                <span>契約・請求・支援を開く</span>
               </button>
             ) : (
               <button
@@ -109,7 +109,7 @@ export const SalesPipelineHub: React.FC<SalesPipelineHubProps> = ({
                 className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-purple-700 transition cursor-pointer shadow-2xs"
               >
                 <FileText className="h-3.5 w-3.5 text-indigo-600" />
-                <span>重要書類・見積・契約を開く</span>
+                <span>見積・契約・書類を開く</span>
               </button>
             )}
           </div>

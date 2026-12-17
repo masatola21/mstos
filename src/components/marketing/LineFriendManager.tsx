@@ -51,7 +51,7 @@ export const LineFriendManager: React.FC = () => {
   const load = useCallback(async () => {
     const supabase = getSupabase();
     if (!supabase) {
-      setError('Supabaseに接続できません。接続設定を確認してください。');
+      setError('データベースに接続できません。接続設定を確認してください。');
       setLoading(false);
       return;
     }

@@ -858,7 +858,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
                     関連タスク一覧 ({selectedProduct?.name})
                   </h4>
                   <span className="text-xs text-slate-500">
-                    関連 {productTasks.length} 件 / 全社タスク {tasks.length} 件中（進行管理は全社タスク・承認画面に統合）
+                    関連 {productTasks.length} 件 / 全社タスク {tasks.length} 件中（進行管理はタスク画面に統合）
                   </span>
                 </div>
 
@@ -1011,7 +1011,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
               )}
             </label>
             {publishError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">{publishError}</p>}
-            <p className="text-[11px] leading-5 text-slate-400">実行するとSupabaseのCRM商品マスタを作成または更新します。ローカルの商品・契約・請求データは削除しません。</p>
+            <p className="text-[11px] leading-5 text-slate-400">実行するとCRM商品マスタを作成または更新します。ローカルの商品・契約・請求データは削除しません。</p>
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" disabled={isPublishing} onClick={() => setIsPublishModalOpen(false)} className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition">キャンセル</button>
               <button type="submit" disabled={isPublishing} className="rounded-xl bg-purple-600 px-4 py-2 text-xs font-semibold text-white hover:bg-purple-700 disabled:opacity-50 shadow-sm transition">{isPublishing ? '反映中…' : 'CRM商品マスタに保存'}</button>

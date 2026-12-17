@@ -284,7 +284,7 @@ export const CustomerSupportWorkspace: React.FC<Props> = ({
     event.preventDefault();
     if (!selected) return;
     const supabase = getSupabase();
-    if (!supabase) { setError('Supabaseに接続してください。'); return; }
+    if (!supabase) { setError('データベースに接続できません。'); return; }
     setError(''); setNotice('');
     const { error: saveError } = await supabase.from('customer_service_engagements')
       .update({
@@ -306,7 +306,7 @@ export const CustomerSupportWorkspace: React.FC<Props> = ({
   const createSupport = async (event: React.FormEvent) => {
     event.preventDefault();
     const supabase = getSupabase();
-    if (!supabase) { setError('Supabaseに接続してください。'); return; }
+    if (!supabase) { setError('データベースに接続できません。'); return; }
     if (!newSupport.company_id) { setError('顧客を選択してください。'); return; }
     setError(''); setNotice('');
     const serviceType = newSupport.service_type || 'implementation_support';
@@ -364,7 +364,7 @@ export const CustomerSupportWorkspace: React.FC<Props> = ({
     event.preventDefault();
     if (!selected) return;
     const supabase = getSupabase();
-    if (!supabase) { setError('Supabaseに接続してください。'); return; }
+    if (!supabase) { setError('データベースに接続できません。'); return; }
     if (!meetingDraft.occurred_at || !meetingDraft.topic.trim()) {
       setError('打ち合わせ日時と今回のテーマを入力してください。'); return;
     }

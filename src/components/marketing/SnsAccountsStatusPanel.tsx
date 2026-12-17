@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Share2,
   Plus,
@@ -10,16 +10,23 @@ import {
   FileText,
   X,
   Check,
+  AlertTriangle,
 } from 'lucide-react';
 import type { MarketingAsset } from '../../services/marketingAssetService';
 import { getAuthHeaders } from '../../lib/supabaseClient';
+import { OverflowMenu, type OverflowMenuItem } from '../common/OverflowMenu';
 import {
   SNS_PLATFORM_LABELS,
+  buildDeterministicSnsAccountId,
+  canonicalizeSnsUrl,
+  dedupeSnsAccounts,
+  isAutoFetchableSnsPlatform,
   normalizeSnsUrl,
   resolveLatestPostDisplay,
   safeDecodeDisplayUrl,
   sanitizeSnsPostText,
   type SnsAccountProfile,
+  type SnsFetchStatus,
   type SnsPlatformId,
   type SnsRecentPostItem,
 } from '../../utils/snsAccountsRegistry';
@@ -32,6 +39,65 @@ interface SnsAccountsStatusPanelProps {
   onUseForSnsPost?: (account: SnsAccountProfile, selectedPost?: SnsRecentPostItem) => void;
   onUseForHpArticle?: (account: SnsAccountProfile, selectedPost?: SnsRecentPostItem) => void;
   variant?: 'links_hub' | 'studio';
+}
+
+function formatFetchedTimestamp(iso?: string): string {
+  if (!iso) return '未取得';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '未取得';
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${y}/${m}/${day} ${hh}:${mm}`;
+}
+
+function resolveFetchStatusMeta(acc: SnsAccountProfile): {
+  label: string;
+  toneClass: string;
+  detail?: string;
+} {
+  if (acc.lastFetchStatus === 'success') {
+    return {
+      label: '取得成功',
+      toneClass: 'text-emerald-700',
+      detail: acc.lastFetchMessage || undefined,
+    };
+  }
+  if (acc.lastFetchStatus === 'partial') {
+    return {
+      label: '一部取得',
+      toneClass: 'text-amber-700',
+      detail: acc.lastFetchMessage || 'プロフィールのみ取得（最新投稿は手動補足）',
+    };
+  }
+  if (acc.lastFetchStatus === 'manual_only') {
+    return {
+      label: '手動管理',
+      toneClass: 'text-slate-600',
+      detail: acc.lastFetchMessage || '自動取得非対応のためメモ管理',
+    };
+  }
+  if (acc.lastFetchStatus === 'error') {
+    return {
+      label: '取得エラー',
+      toneClass: 'text-rose-700',
+      detail: acc.lastFetchMessage || '時間をおいて再取得してください',
+    };
+  }
+  if (acc.lastFetchedAt || acc.fetchedAt) {
+    return {
+      label: acc.latestPostTitle || acc.fetchedTitle ? '取得済み' : '確認済み',
+      toneClass: 'text-slate-700',
+      detail: acc.lastFetchMessage || undefined,
+    };
+  }
+  return {
+    label: isAutoFetchableSnsPlatform(acc.platform) ? '未取得' : '手動管理',
+    toneClass: 'text-slate-400',
+    detail: isAutoFetchableSnsPlatform(acc.platform) ? undefined : '編集からメモ登録可',
+  };
 }
 
 export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
@@ -52,6 +118,10 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
   const [memoInput, setMemoInput] = useState('');
   const [saving, setSaving] = useState(false);
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
+  const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<SnsAccountProfile | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const uniqueAccounts = useMemo(() => dedupeSnsAccounts(accounts), [accounts]);
 
   const openCreate = () => {
     setEditingAccount(null);
@@ -81,13 +151,24 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
     e.preventDefault();
     const normUrl = normalizeSnsUrl(urlInput);
     if (!normUrl) return;
+    const canonicalNew = canonicalizeSnsUrl(normUrl);
     const detected = detectSnsPlatformFromUrl(normUrl) || platformInput;
     const label = labelInput.trim() || SNS_PLATFORM_LABELS[detected];
 
     setSaving(true);
     try {
+      const matchedExisting =
+        editingAccount ||
+        uniqueAccounts.find(
+          (a) => a.platform === detected && canonicalNew && canonicalizeSnsUrl(a.url) === canonicalNew,
+        ) ||
+        uniqueAccounts.find((a) => canonicalNew && canonicalizeSnsUrl(a.url) === canonicalNew) ||
+        null;
+
+      const deterministicId = buildDeterministicSnsAccountId(detected, canonicalNew || normUrl);
       const nextItem: SnsAccountProfile = {
-        ...(editingAccount || { id: `sns_${detected}_${Date.now()}` }),
+        ...(matchedExisting || { id: deterministicId }),
+        id: matchedExisting?.id || deterministicId,
         platform: detected,
         label,
         url: normUrl,
@@ -99,50 +180,123 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
         updatedAt: new Date().toISOString(),
       };
 
-      const nextList = editingAccount
-        ? accounts.map((a) => (a.id === editingAccount.id ? nextItem : a))
-        : [...accounts, nextItem];
-      await onSaveAccounts(nextList);
+      const nextList = matchedExisting
+        ? uniqueAccounts.map((a) => (a.id === matchedExisting.id ? nextItem : a))
+        : [...uniqueAccounts, nextItem];
+      await onSaveAccounts(dedupeSnsAccounts(nextList));
       setIsModalOpen(false);
     } finally {
       setSaving(false);
     }
   };
 
-  const handleDelete = async (id: string) => {
-    await onSaveAccounts(accounts.filter((a) => a.id !== id));
+  const handleConfirmDelete = async () => {
+    if (!confirmDeleteTarget) return;
+    setDeleting(true);
+    try {
+      const targetCanonical = canonicalizeSnsUrl(confirmDeleteTarget.url);
+      const nextList = uniqueAccounts.filter(
+        (a) =>
+          a.id !== confirmDeleteTarget.id &&
+          !(a.platform === confirmDeleteTarget.platform && targetCanonical && canonicalizeSnsUrl(a.url) === targetCanonical),
+      );
+      await onSaveAccounts(dedupeSnsAccounts(nextList));
+      setConfirmDeleteTarget(null);
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const handleRefresh = async (acc: SnsAccountProfile) => {
-    if (!acc.url.trim()) return;
+    const targetUrl = normalizeSnsUrl(acc.url);
+    if (!targetUrl) return;
     setRefreshingId(acc.id);
+    const nowIso = new Date().toISOString();
     try {
       const headers = await getAuthHeaders();
-      const res = await fetch('/api/marketing/fetch-url-context', {
+      const res = await fetch('/api/marketing/fetch-sns-status', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...headers },
-        body: JSON.stringify({ url: acc.url }),
+        body: JSON.stringify({ url: targetUrl, platform: acc.platform }),
       });
       const data = await res.json().catch(() => ({}));
+
       if (res.ok && data?.success) {
-        const cleanTitle = sanitizeSnsPostText(data.title || '');
-        const cleanDesc = sanitizeSnsPostText(data.description || '');
-        const updated = accounts.map((a) =>
-          a.id === acc.id
-            ? {
-                ...a,
-                fetchedTitle: cleanTitle || a.fetchedTitle,
-                fetchedSummary: cleanDesc || a.fetchedSummary,
-                latestPostTitle: cleanTitle || a.latestPostTitle,
-                latestPostExcerpt: cleanDesc || a.latestPostExcerpt,
-                lastFetchedAt: new Date().toISOString(),
-              }
-            : a,
+        const fetchedIso = data.fetchedAt || nowIso;
+        const recentPosts = Array.isArray(data.recentPosts) ? data.recentPosts : [];
+        const latestPost = data.latestPost || recentPosts[0];
+        const cleanTitle = sanitizeSnsPostText(latestPost?.title || data.title || '');
+        const cleanSummary = sanitizeSnsPostText(latestPost?.excerpt || data.summary || '');
+
+        let fetchStatus: SnsFetchStatus = 'success';
+        let fetchMessage = '最新投稿を取得しました';
+        if (data.profileOnly || !data.supported) {
+          fetchStatus = isAutoFetchableSnsPlatform(acc.platform) ? 'partial' : 'manual_only';
+          fetchMessage = sanitizeSnsPostText(data.reason) || 'ログイン制限等のためプロフィールのみ取得';
+        } else if (!latestPost && !cleanTitle) {
+          fetchStatus = 'partial';
+          fetchMessage = '投稿一覧が空でした（URLを確認してください）';
+        }
+
+        const updated = dedupeSnsAccounts(
+          uniqueAccounts.map((a) =>
+            a.id === acc.id
+              ? {
+                  ...a,
+                  fetchedTitle: sanitizeSnsPostText(data.title) || a.fetchedTitle,
+                  fetchedSummary: sanitizeSnsPostText(data.summary) || a.fetchedSummary,
+                  fetchedAt: fetchedIso,
+                  lastFetchedAt: fetchedIso,
+                  lastFetchStatus: fetchStatus,
+                  lastFetchMessage: fetchMessage,
+                  ...(data.supported && latestPost
+                    ? {
+                        latestPostTitle: cleanTitle || a.latestPostTitle,
+                        latestPostExcerpt: cleanSummary || a.latestPostExcerpt,
+                        latestPostDate: latestPost.publishedAt || a.latestPostDate,
+                        latestPostUrl: latestPost.url ? normalizeSnsUrl(latestPost.url) || a.latestPostUrl : a.latestPostUrl,
+                        lastPostedAt: latestPost.publishedAt || a.lastPostedAt,
+                        recentPosts: recentPosts.length > 0 ? recentPosts : a.recentPosts,
+                      }
+                    : {}),
+                  updatedAt: fetchedIso,
+                }
+              : a,
+          ),
+        );
+        await onSaveAccounts(updated);
+      } else {
+        const errReason = sanitizeSnsPostText(data?.reason || data?.error) || `通信エラー（${res.status || '失敗'}）`;
+        const updated = dedupeSnsAccounts(
+          uniqueAccounts.map((a) =>
+            a.id === acc.id
+              ? {
+                  ...a,
+                  lastFetchedAt: nowIso,
+                  lastFetchStatus: 'error' as SnsFetchStatus,
+                  lastFetchMessage: errReason,
+                  updatedAt: nowIso,
+                }
+              : a,
+          ),
         );
         await onSaveAccounts(updated);
       }
     } catch {
-      // ignore network error
+      const updated = dedupeSnsAccounts(
+        uniqueAccounts.map((a) =>
+          a.id === acc.id
+            ? {
+                ...a,
+                lastFetchedAt: nowIso,
+                lastFetchStatus: 'error' as SnsFetchStatus,
+                lastFetchMessage: 'ネットワーク接続エラー',
+                updatedAt: nowIso,
+              }
+            : a,
+        ),
+      );
+      await onSaveAccounts(updated);
     } finally {
       setRefreshingId(null);
     }
@@ -153,135 +307,170 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-            <Share2 className="h-5 w-5 text-sky-600" />
+            <Share2 className="h-5 w-5 text-purple-600" />
             <span>
               {variant === 'studio'
-                ? '登録済みSNSアカウントの運用状況・ネタ元ハブ'
+                ? '登録済みSNSアカウント一覧'
                 : '発信中のSNSアカウントURL・最新投稿'}
+            </span>
+            <span className="text-xs font-mono tabular-nums text-slate-500 font-semibold">
+              （{uniqueAccounts.length}件）
             </span>
           </h3>
           <p className="mt-0.5 text-xs text-slate-500">
-            各SNSのURLと最新投稿メモを管理し、SNS投稿・HP記事の作成素材としてそのまま活用できます。
+            各SNSのURL・最新投稿・取得状況を1行ずつ確認し、SNS投稿やHP記事の素材として活用できます。
           </p>
         </div>
         <button
           type="button"
           onClick={openCreate}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 px-3 py-1.5 text-xs font-semibold text-white transition cursor-pointer shadow-2xs"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 transition cursor-pointer shadow-2xs"
         >
-          <Plus className="w-3.5 h-3.5" />
+          <Plus className="w-3.5 h-3.5 text-purple-600" />
           <span>SNSアカウントを追加</span>
         </button>
       </div>
 
-      {accounts.length === 0 ? (
+      {uniqueAccounts.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-6 text-center text-xs text-slate-500">
-          まだSNSアカウントが登録されていません。「SNSアカウントを追加」からInstagramやThreads等を登録できます。
+          まだSNSアカウントが登録されていません。「SNSアカウントを追加」から登録できます。
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-          {accounts.map((acc) => {
-            const latest = resolveLatestPostDisplay(acc);
-            const displayUrl = safeDecodeDisplayUrl(acc.url);
-            return (
-              <div
-                key={acc.id}
-                className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 flex flex-col justify-between gap-3"
-              >
-                <div className="space-y-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <span className="inline-block rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700">
-                        {SNS_PLATFORM_LABELS[acc.platform] || acc.platform}
-                      </span>
-                      <h4 className="mt-1 font-bold text-sm text-slate-900 truncate">{acc.label}</h4>
+        <div className="overflow-x-auto rounded-xl border border-slate-200">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-slate-200 bg-slate-50/90 text-[11px] font-semibold text-slate-600">
+                <th className="py-2.5 px-3 min-w-[200px]">媒体 / URL</th>
+                <th className="py-2.5 px-3 min-w-[220px]">最新投稿・メモ</th>
+                <th className="py-2.5 px-3 whitespace-nowrap">最終取得日時</th>
+                <th className="py-2.5 px-3 min-w-[140px]">再取得結果</th>
+                <th className="py-2.5 px-3 text-right whitespace-nowrap">操作</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 bg-white">
+              {uniqueAccounts.map((acc) => {
+                const latest = resolveLatestPostDisplay(acc);
+                const displayUrl = safeDecodeDisplayUrl(acc.url);
+                const shortUrl = displayUrl.replace(/^https?:\/\/(www\.)?/i, '');
+                const fetchedAtLabel = formatFetchedTimestamp(acc.lastFetchedAt || acc.fetchedAt);
+                const statusMeta = resolveFetchStatusMeta(acc);
+                const menuItems: OverflowMenuItem[] = [];
+                if (onUseForSnsPost) {
+                  menuItems.push({
+                    id: 'use-sns',
+                    label: 'SNS投稿を作成',
+                    icon: <Sparkles className="w-3.5 h-3.5 text-purple-600" />,
+                    onClick: () => onUseForSnsPost(acc),
+                  });
+                }
+                if (onUseForHpArticle) {
+                  menuItems.push({
+                    id: 'use-article',
+                    label: 'HP記事を作成',
+                    icon: <FileText className="w-3.5 h-3.5 text-emerald-600" />,
+                    onClick: () => onUseForHpArticle(acc),
+                  });
+                }
+
+                return (
+                  <tr key={acc.id} className="hover:bg-slate-50/70 transition-colors align-middle">
+                    <td className="py-2.5 px-3 max-w-[260px]">
+                      <div className="flex items-center gap-1.5 text-slate-900 font-semibold truncate">
+                        <span className="text-purple-700 shrink-0">
+                          {SNS_PLATFORM_LABELS[acc.platform] || acc.platform}
+                        </span>
+                        <span className="text-slate-300">·</span>
+                        <span className="truncate">{acc.label}</span>
+                      </div>
                       {displayUrl && (
                         <a
                           href={acc.url}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-[11px] text-purple-700 hover:underline truncate max-w-full"
+                          className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-mono text-slate-500 hover:text-purple-700 hover:underline max-w-full"
                           title={displayUrl}
                         >
-                          <span className="truncate">{displayUrl}</span>
+                          <span className="truncate max-w-[220px]">{shortUrl}</span>
                           <ExternalLink className="w-3 h-3 shrink-0" />
                         </a>
                       )}
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => void handleRefresh(acc)}
-                        disabled={refreshingId === acc.id}
-                        className="p-1 text-slate-400 hover:text-purple-700 cursor-pointer"
-                        title="最新情報を再取得"
-                      >
-                        <RefreshCw className={`w-3.5 h-3.5 ${refreshingId === acc.id ? 'animate-spin' : ''}`} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openEdit(acc)}
-                        className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
-                        title="編集"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleDelete(acc.id)}
-                        className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
-                        title="削除"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
+                    </td>
 
-                  <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[11px] text-slate-700 space-y-1">
-                    {latest ? (
-                      <>
-                        <div className="font-semibold text-slate-900 line-clamp-2">{latest.title}</div>
-                        {latest.excerpt && <p className="text-slate-500 line-clamp-2">{latest.excerpt}</p>}
-                      </>
-                    ) : acc.recentInsightsMemo ? (
-                      <p className="text-slate-600 line-clamp-2">{acc.recentInsightsMemo}</p>
-                    ) : (
-                      <p className="text-slate-400">
-                        {acc.platform === 'instagram'
-                          ? '※Instagramはログイン制限のため自動取得できません。編集から最新投稿メモをご入力ください。'
-                          : '最新投稿・発信メモは未設定です'}
-                      </p>
-                    )}
-                  </div>
-                </div>
+                    <td className="py-2.5 px-3 max-w-[300px]">
+                      {latest ? (
+                        <div className="min-w-0">
+                          <div className="font-medium text-slate-800 truncate" title={latest.title}>
+                            {latest.title}
+                          </div>
+                          {latest.excerpt && (
+                            <div className="text-[11px] text-slate-500 truncate" title={latest.excerpt}>
+                              {latest.excerpt}
+                            </div>
+                          )}
+                        </div>
+                      ) : acc.recentInsightsMemo ? (
+                        <div className="text-slate-600 truncate" title={acc.recentInsightsMemo}>
+                          {acc.recentInsightsMemo}
+                        </div>
+                      ) : (
+                        <span className="text-slate-400">
+                          {acc.platform === 'instagram'
+                            ? '編集から投稿メモを入力してください'
+                            : '未設定'}
+                        </span>
+                      )}
+                    </td>
 
-                {(onUseForSnsPost || onUseForHpArticle) && (
-                  <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-200/80">
-                    {onUseForSnsPost && (
-                      <button
-                        type="button"
-                        onClick={() => onUseForSnsPost(acc)}
-                        className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-purple-200 bg-purple-50 hover:bg-purple-100 px-2 py-1.5 text-[11px] font-semibold text-purple-800 cursor-pointer"
-                      >
-                        <Sparkles className="w-3 h-3" />
-                        <span>SNS投稿を作成</span>
-                      </button>
-                    )}
-                    {onUseForHpArticle && (
-                      <button
-                        type="button"
-                        onClick={() => onUseForHpArticle(acc)}
-                        className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-2 py-1.5 text-[11px] font-semibold text-emerald-800 cursor-pointer"
-                      >
-                        <FileText className="w-3 h-3" />
-                        <span>HP記事を作成</span>
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+                    <td className="py-2.5 px-3 whitespace-nowrap font-mono tabular-nums text-[11px] text-slate-600">
+                      {fetchedAtLabel}
+                    </td>
+
+                    <td className="py-2.5 px-3 max-w-[200px]">
+                      <div className={`font-semibold ${statusMeta.toneClass}`}>{statusMeta.label}</div>
+                      {statusMeta.detail && (
+                        <div className="text-[10px] text-slate-500 truncate" title={statusMeta.detail}>
+                          {statusMeta.detail}
+                        </div>
+                      )}
+                    </td>
+
+                    <td className="py-2.5 px-3 whitespace-nowrap text-right">
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void handleRefresh(acc)}
+                          disabled={refreshingId === acc.id}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 cursor-pointer disabled:opacity-50"
+                        >
+                          <RefreshCw className={`w-3 h-3 ${refreshingId === acc.id ? 'animate-spin text-purple-600' : 'text-slate-500'}`} />
+                          <span>{refreshingId === acc.id ? '取得中' : '再取得'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openEdit(acc)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3 text-slate-500" />
+                          <span>編集</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteTarget(acc)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:text-rose-700 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>削除</span>
+                        </button>
+                        {menuItems.length > 0 && (
+                          <OverflowMenu items={menuItems} label={`${acc.label}の作成メニュー`} />
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
 
@@ -384,6 +573,42 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {confirmDeleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-xl">
+            <div className="flex items-start gap-3">
+              <div className="rounded-full bg-rose-50 p-2 text-rose-600 shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h4 className="font-bold text-sm text-slate-900">SNSアカウントを削除しますか？</h4>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  「{confirmDeleteTarget.label}」をSNS一覧と公式URLハブから削除します。この操作は元に戻せません。
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setConfirmDeleteTarget(null)}
+                className="rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-3.5 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                キャンセル
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void handleConfirmDelete()}
+                className="rounded-lg bg-rose-600 hover:bg-rose-700 px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+              >
+                {deleting ? '削除中…' : '削除する'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </section>

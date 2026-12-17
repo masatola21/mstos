@@ -207,11 +207,11 @@ export const UnifiedNavbar: React.FC<UnifiedNavbarProps> = ({
               <User className="w-4 h-4 text-purple-400" />
             </button>
 
-            {/* Supabase Status / RLS */}
+            {/* Security Status */}
             <button
               onClick={onOpenRls}
               className="p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/60 transition-colors hidden md:block"
-              title="RLSセキュリティ設定"
+              title="アクセス権・セキュリティ設定"
             >
               <FileCode2 className="w-4 h-4 text-indigo-400" />
             </button>
@@ -220,7 +220,7 @@ export const UnifiedNavbar: React.FC<UnifiedNavbarProps> = ({
             <button
               onClick={onOpenConfig}
               className="p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/60 transition-colors"
-              title="Supabase環境変数・接続設定"
+              title="システム接続設定"
             >
               <SlidersHorizontal className="w-4 h-4" />
             </button>

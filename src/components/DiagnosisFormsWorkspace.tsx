@@ -1,13 +1,14 @@
 import React, { Fragment, useEffect, useMemo, useState } from 'react';
 import { getSupabase } from '../lib/supabaseClient';
 import { InlineDeleteButton } from './InlineDeleteButton';
-import { ArrowDown, ArrowUp, Clipboard, ClipboardCheck, ExternalLink, Filter, Plus, RefreshCw, Save, Search, Trash2, Sparkles, AlertCircle, FileText, Upload, CheckCircle2, Eye, Copy, Link as LinkIcon, Inbox, ArrowRight, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Clipboard, ClipboardCheck, Edit2, ExternalLink, Filter, Plus, RefreshCw, Save, Search, Trash2, Sparkles, AlertCircle, FileText, Upload, CheckCircle2, Eye, Copy, Link as LinkIcon, Inbox, ArrowRight, X } from 'lucide-react';
 import {
   buildEntityFilterOptions,
   matchesEntityFilter,
 } from '../utils/entityFilter';
 import { fetchAllDiagnosisSubmissions } from '../utils/diagnosisCountHelpers';
 import { DEFAULT_OWNER_COMPANY_PROFILE, loadOwnerCompanyProfile } from './ai-president/UserProfileEditor';
+import { ListSkeleton } from './common/LoadingSkeleton';
 
 export interface PublicMaterial {
   id: string;
@@ -243,6 +244,7 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [copiedId, setCopiedId] = useState('');
+  const [formEditorOpen, setFormEditorOpen] = useState(false);
   const [answerEntityFilter, setAnswerEntityFilter] = useState('all');
   const [answerSearch, setAnswerSearch] = useState('');
 
@@ -311,7 +313,7 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
 
     if (autoSave) {
       const supabase = getSupabase();
-      if (!supabase) { setError('Supabaseに接続してください。'); return; }
+      if (!supabase) { setError('データベースに接続できません。'); return; }
       setLoading(true); setError(''); setNotice('');
       try {
         const payload = {
@@ -358,7 +360,7 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
 
   const load = async () => {
     const supabase = getSupabase();
-    if (!supabase) { setError('Supabaseに接続してください。'); return; }
+    if (!supabase) { setError('データベースに接続できません。'); return; }
     setLoading(true); setError('');
     try {
       const [formResult, answerResult, materialResult, salesSettingRes] = await Promise.all([
@@ -522,7 +524,7 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
 
     const supabase = getSupabase();
     if (!supabase) {
-      alert('Supabaseに接続されていません。');
+      alert('データベースに接続できません。');
       return;
     }
 
@@ -827,7 +829,7 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
   return (
     <div className="space-y-4">
       {showHeader && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div><h2 className="font-bold text-slate-900">フォーム作成・配布資料</h2><p className="mt-1 text-xs text-slate-500">HP・LINE向けの反響受付フォームや診断設問の設計、公式配布PDF資料の並び替え・公開管理を行えます。</p></div>
+        <div><h2 className="font-bold text-slate-900">フォーム・診断資料</h2><p className="mt-1 text-xs text-slate-500">HP・LINE向けの反響受付フォームや診断設問の設計、公式配布PDF資料の並び替え・公開管理を行えます。</p></div>
         <div className="flex flex-wrap items-center gap-2">
           <button onClick={() => switchSection('forms')} className={'rounded-lg px-3 py-2 text-sm font-medium transition-colors ' + (section === 'forms' ? 'bg-purple-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100')}>フォーム設定</button>
           <button onClick={() => switchSection('materials')} className={'rounded-lg px-3 py-2 text-sm font-medium transition-colors ' + (section === 'materials' ? 'bg-purple-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100')}>配布資料・PDF管理 ({materials.length})</button>
@@ -838,7 +840,7 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
               className="rounded-lg border border-purple-200 bg-purple-50 px-3 py-2 text-sm font-semibold text-purple-700 hover:bg-purple-100 flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
             >
               <Inbox className="h-4 w-4 text-purple-600" />
-              <span>回答確認・返信（受信トレイへ）</span>
+              <span>回答確認・返信（受信箱へ）</span>
             </button>
           )}
           <button onClick={() => void load()} title="更新" className="rounded-lg border border-slate-200 px-3 py-2 text-slate-600 hover:bg-slate-50"><RefreshCw className="h-4 w-4" /></button>
@@ -847,77 +849,138 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
       {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
       {notice && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</div>}
       {section === 'forms' && (
-        <div className="grid gap-4 xl:grid-cols-[minmax(260px,0.8fr)_minmax(0,1.2fr)]">
+        <div className="space-y-4">
+          {!formEditorOpen ? (
           <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="mb-3 flex items-center justify-between">
-              <h3 className="font-semibold text-slate-900">フォーム一覧</h3>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
+                <h3 className="font-semibold text-slate-900">フォーム一覧</h3>
                 <span className="text-xs text-slate-500">{forms.length}件</span>
-                <button type="button" onClick={resetForm} className="inline-flex items-center gap-1 rounded bg-purple-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-purple-700 shadow-sm">
-                  <Plus className="h-3 w-3" />新規作成
-                </button>
               </div>
+              <button
+                type="button"
+                onClick={() => {
+                  resetForm();
+                  setFormEditorOpen(true);
+                }}
+                className="inline-flex items-center gap-1 rounded-lg bg-purple-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-purple-700 shadow-sm cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />新規作成
+              </button>
             </div>
             {loading ? (
-              <p className="text-sm text-slate-500">読み込み中…</p>
+              <ListSkeleton rows={3} />
             ) : forms.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">
-                フォームはまだ登録されていません。右側の入力欄から新規作成してください。
+              <div className="rounded-lg border border-dashed border-slate-200 p-8 text-center space-y-3 text-sm text-slate-500">
+                <p>フォームはまだ登録されていません。「新規作成」から受付フォームや診断フォームを作成できます。</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetForm();
+                    setFormEditorOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-purple-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-purple-700 shadow-sm cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />最初のフォームを作成
+                </button>
               </div>
             ) : (
-              <ul className="space-y-2">
-                {forms.map(form => (
-                  <li key={form.id}>
-                    <button onClick={() => selectForm(form)} className={'w-full rounded-lg border p-3 text-left transition-colors ' + (selectedId === form.id ? 'border-purple-400 bg-purple-50/70 shadow-sm' : 'border-slate-200 bg-slate-50/70 hover:bg-slate-100/70')}>
-                      <div className="flex justify-between gap-2">
-                        <span className="font-medium text-slate-900">{form.name}</span>
-                        <div className="flex items-center gap-1.5">
+              <ul className="space-y-2.5">
+                {forms.map(form => {
+                  const statusLabel =
+                    form.status === 'published'
+                      ? '公開中'
+                      : form.status === 'paused'
+                        ? '受付停止中'
+                        : form.status === 'archived'
+                          ? '保管'
+                          : '下書き';
+                  const statusTone =
+                    form.status === 'published'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : form.status === 'paused'
+                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                        : 'bg-slate-100 text-slate-600 border-slate-200';
+                  return (
+                  <li key={form.id} className={'rounded-xl border p-3.5 transition-colors ' + (selectedId === form.id ? 'border-purple-300 bg-purple-50/30' : 'border-slate-200 bg-white')}>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${statusTone}`}>
+                            {statusLabel}
+                          </span>
+                          <span className="font-semibold text-slate-900">{form.name}</span>
+                          <span className="text-xs text-slate-500">
+                            {FORM_TYPES.find(x => x.value === form.form_type)?.label || '診断申込'}
+                          </span>
                           {((form.form_type === 'diagnosis' || form.name.includes('診断')) && hasMissingDiagnosisOptions(readDefinition(form.definition).questions)) && (
                             <span className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">最新化推奨</span>
                           )}
-                          <span className="text-xs text-slate-500">{FORM_TYPES.find(x => x.value === form.form_type)?.label || '診断申込'} · {form.status}</span>
                         </div>
+                        <div className="mt-1 break-all text-xs text-slate-400">/{form.public_slug}</div>
                       </div>
-                      <div className="mt-1 break-all text-xs text-slate-400">/{form.public_slug}</div>
-                    </button>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            selectForm(form);
+                            setFormEditorOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        >
+                          <Edit2 className="h-3 w-3" />
+                          <span>編集する</span>
+                        </button>
+                        {form.status !== 'published' ? (
+                          <button type="button" onClick={() => void updateStatus(form, 'published')} className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 cursor-pointer">公開する</button>
+                        ) : (
+                          <button type="button" onClick={() => void updateStatus(form, 'paused')} className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-700 hover:bg-amber-100 cursor-pointer">受付停止</button>
+                        )}
+                      </div>
+                    </div>
                     {form.status === 'published' && (
-                      <div className="mt-2 flex items-center gap-2 pl-2">
+                      <div className="mt-2.5 flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
                         <a href={publicUrl(form)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-purple-600 hover:text-purple-700">
                           <ExternalLink className="h-3 w-3" />公開フォームを開く
                         </a>
-                        <button type="button" onClick={() => void copyUrl(form)} className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-600 hover:bg-slate-50">
+                        <button type="button" onClick={() => void copyUrl(form)} className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-600 hover:bg-slate-50 cursor-pointer">
                           {copiedId === form.id ? <ClipboardCheck className="h-3 w-3 text-emerald-600" /> : <Clipboard className="h-3 w-3" />}
                           {copiedId === form.id ? 'コピー済み' : 'URLをコピー'}
                         </button>
-                        <button type="button" onClick={() => onOpenSendCenter?.(form.id, publicUrl(form), form.form_type === 'diagnosis' ? 'diagnosis' : 'form')} className="rounded bg-indigo-600 px-2 py-1 text-xs font-medium text-white hover:bg-indigo-700 cursor-pointer shadow-2xs" title="フォーム一覧を見ながら右側の送信ドロワーで案内を送信します">送信ドロワーで案内</button>
+                        <button type="button" onClick={() => onOpenSendCenter?.(form.id, publicUrl(form), form.form_type === 'diagnosis' ? 'diagnosis' : 'form')} className="rounded border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer" title="送信ドロワーで案内を送信します">送信案内</button>
                       </div>
                     )}
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             )}
-            {selectedId && (
-              <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
-                {forms.find(x => x.id === selectedId)?.status !== 'published' ? (
-                  <button type="button" onClick={publishSelectedForm} className="rounded bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 shadow-sm">公開する</button>
-                ) : (
-                  <button type="button" onClick={() => { const f = forms.find(x => x.id === selectedId); if (f) void updateStatus(f, 'paused'); }} className="rounded border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-700 hover:bg-amber-100">受付停止</button>
-                )}
-                <button type="button" onClick={() => { const f = forms.find(x => x.id === selectedId); if (f) void updateStatus(f, 'archived'); }} className="rounded border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50">アーカイブ</button>
-                <button type="button" onClick={() => { const f = forms.find(x => x.id === selectedId); if (f) void updateStatus(f, 'draft'); }} className="rounded border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50">下書きに戻す</button>
-                <InlineDeleteButton onConfirm={()=>void deleteSelectedForm()} warning={`フォーム「${forms.find(item => item.id === selectedId)?.name || ''}」と関連する回答データを完全に削除しますか？この操作は取り消せません。`} confirmLabel="フォーム削除を確定" className="rounded border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100">フォームを削除</InlineDeleteButton>
-              </div>
-            )}
           </section>
-
+          ) : (
           <form onSubmit={saveForm} className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="mb-2 flex items-center justify-between">
-              <h3 className="font-semibold text-slate-900">
-                <Plus className="mr-1 inline h-4 w-4 text-purple-600" />{selectedId ? 'フォームを編集' : '新しいフォームを作成'}
-              </h3>
-              {selectedId && (
-                <button type="button" onClick={resetForm} className="text-xs font-medium text-purple-600 hover:underline">新規フォームを作成</button>
-              )}
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setFormEditorOpen(false)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>フォーム一覧に戻る</span>
+                </button>
+                <h3 className="font-semibold text-slate-900">
+                  {selectedId ? 'フォームを編集' : '新しいフォームを作成'}
+                </h3>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {selectedId && (
+                  <>
+                    <button type="button" onClick={() => { const f = forms.find(x => x.id === selectedId); if (f) void updateStatus(f, 'draft'); }} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-600 hover:bg-slate-50 cursor-pointer">下書きに戻す</button>
+                    <button type="button" onClick={() => { const f = forms.find(x => x.id === selectedId); if (f) void updateStatus(f, 'archived'); }} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-600 hover:bg-slate-50 cursor-pointer">アーカイブ</button>
+                    <InlineDeleteButton onConfirm={()=>void deleteSelectedForm().then(() => setFormEditorOpen(false))} warning={`フォーム「${forms.find(item => item.id === selectedId)?.name || ''}」と関連する回答データを完全に削除しますか？この操作は取り消せません。`} confirmLabel="フォーム削除を確定" className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100">削除</InlineDeleteButton>
+                  </>
+                )}
+              </div>
             </div>
 
             {formType === 'diagnosis' && (
@@ -1013,7 +1076,7 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
                 )}
               </span>
               <input value={materialUrl} onChange={event => setMaterialUrl(event.target.value)} className={inputClass} placeholder={ownerDefaults.materialUrl || '例：https://corp.mstcorp.info/materials'} />
-              <span className="text-xs text-slate-500">自動フォローの {'{material_url}'} プレースホルダーに差し込まれます。未入力時は公式公開配布資料URLが補完されます。</span>
+              <span className="text-xs text-slate-500">自動フォロー案内の配布資料リンクとして自動挿入されます。未入力時は公式公開配布資料URLが補完されます。</span>
             </label>
 
             <label className={labelClass}>フォーム名 <span className="text-rose-400">*</span>
@@ -1116,6 +1179,7 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
             </button>
             <p className="text-xs text-slate-500">保存後、フォーム一覧から「公開する」を選択すると公開URLが発行されます。</p>
           </form>
+          )}
         </div>
       )}
 
@@ -1127,9 +1191,9 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
                 <Inbox className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-slate-900">フォーム・診断回答の確認と対応は「統合受信トレイ」に一本化されました</h3>
+                <h3 className="text-sm font-bold text-slate-900">フォーム・診断回答の確認と対応は「受信箱」に一本化されました</h3>
                 <p className="mt-1 text-xs text-slate-600 max-w-xl">
-                  日常の反響確認、未対応バッジ管理、ステータス変更、メール/LINE返信（送信ドロワー連動）、反響リード登録、AI診断レポート・提案書の自動生成は、すべて「統合受信トレイ」で行えます。
+                  日常の反響確認、未対応バッジ管理、ステータス変更、メール/LINE返信（送信ドロワー連動）、反響リード登録、AI診断レポート・提案書の自動生成は、すべて「受信箱」で行えます。
                 </p>
               </div>
             </div>
@@ -1141,7 +1205,7 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold shadow-xs cursor-pointer transition"
                 >
                   <Inbox className="w-3.5 h-3.5" />
-                  <span>統合受信トレイで開く</span>
+                  <span>受信箱で開く</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               )}
@@ -1206,7 +1270,7 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
 
           <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
           {loading ? (
-            <p className="p-4 text-sm text-slate-500">読み込み中…</p>
+            <div className="p-4"><ListSkeleton rows={3} /></div>
           ) : visibleAnswers.length === 0 ? (
             <div className="p-6 text-center space-y-2">
               <p className="text-sm text-slate-500">
@@ -1394,7 +1458,7 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
                         placeholder="例: management-guide"
                         required
                       />
-                      <span className="text-[10px] text-slate-400 mt-0.5 block">URLやHPクエリ（?type=...）で参照</span>
+                      <span className="text-[10px] text-slate-400 mt-0.5 block">HPの資料ページでの識別に使われます</span>
                     </label>
 
                     <label className={labelClass}>

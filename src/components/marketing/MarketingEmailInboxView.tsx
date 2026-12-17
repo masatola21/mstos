@@ -1445,7 +1445,7 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">メール受信シミュレータ（動作テスト）</h3>
-                  <p className="text-[11px] text-slate-500">受信トレイへの登録とGmail自動控え転送を即座に検証できます</p>
+                  <p className="text-[11px] text-slate-500">受信箱への登録とGmail自動控え転送を即座に検証できます</p>
                 </div>
               </div>
               <button

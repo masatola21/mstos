@@ -983,7 +983,7 @@ ${JSON.stringify(context, null, 2)}`;
 
     const supabase = getSupabase();
     if (!supabase) {
-      setErrorMsg('Supabaseに接続されていません。');
+      setErrorMsg('データベースに接続できません。');
       return;
     }
 
@@ -1127,8 +1127,8 @@ ${JSON.stringify(context, null, 2)}`;
                   {DIAGNOSIS_TYPE_LABELS[diagnosis.diagnosis_type] || diagnosis.diagnosis_type}
                 </span>
               </h2>
-              <p className="text-xs text-slate-500 font-mono">
-                ID: {diagnosis.id} / 設問版: {diagnosis.questionnaire_version}
+              <p className="text-xs text-slate-500">
+                設問バージョン: {diagnosis.questionnaire_version}
               </p>
             </div>
           </div>
@@ -1357,7 +1357,6 @@ ${JSON.stringify(context, null, 2)}`;
                           <div className="space-y-0.5">
                             <label className="text-xs font-semibold text-slate-800 flex items-center justify-between">
                               <span>{q.label}</span>
-                              <span className="text-[10px] text-slate-400 font-mono">ID: {q.id}</span>
                             </label>
                             <p className="text-[11px] text-slate-500">{q.description}</p>
                           </div>

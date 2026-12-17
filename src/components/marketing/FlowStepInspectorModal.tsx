@@ -1046,7 +1046,7 @@ export const FlowStepInspectorModal: React.FC<FlowStepInspectorModalProps> = ({
                               type="text"
                               value={flexButtonUrl}
                               onChange={(e) => setFlexButtonUrl(e.target.value)}
-                              placeholder="{link_url} や {booking_url}"
+                              placeholder="URLを入力、または上の「診断URL / 面談予約URL」から選択"
                               className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 font-mono focus:outline-none focus:border-emerald-500"
                             />
                           </div>

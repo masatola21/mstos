@@ -2116,7 +2116,7 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-slate-800 group-hover:text-blue-700">診断ページ</div>
                   <div className="text-[11px] text-slate-500 truncate">corp.mstcorp.info/diagnosis</div>
-                  <div className="text-[10px] text-blue-600 mt-0.5 font-mono">{'{link_url}'}</div>
+                  <div className="text-[10px] text-blue-600 mt-0.5">診断ページURL（自動挿入）</div>
                 </div>
               </a>
               <a
@@ -2129,7 +2129,7 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-slate-800 group-hover:text-blue-700">資料請求ページ</div>
                   <div className="text-[11px] text-slate-500 truncate">corp.mstcorp.info/materials</div>
-                  <div className="text-[10px] text-blue-600 mt-0.5 font-mono">{'{material_url}'}</div>
+                  <div className="text-[10px] text-blue-600 mt-0.5">配布資料URL（自動挿入）</div>
                 </div>
               </a>
               <a
@@ -2142,7 +2142,7 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-slate-800 group-hover:text-blue-700">相談・お問い合わせ</div>
                   <div className="text-[11px] text-slate-500 truncate">corp.mstcorp.info/contact</div>
-                  <div className="text-[10px] text-slate-400 mt-0.5 font-mono">直接URL記載</div>
+                  <div className="text-[10px] text-slate-400 mt-0.5">固定URL</div>
                 </div>
               </a>
               <a
@@ -2155,7 +2155,7 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-slate-800 group-hover:text-blue-700">TimeRex 面談予約</div>
                   <div className="text-[11px] text-slate-500 truncate">timerex.net/s/mstcorp/c3dd3eea</div>
-                  <div className="text-[10px] text-blue-600 mt-0.5 font-mono">{'{booking_url}'}</div>
+                  <div className="text-[10px] text-blue-600 mt-0.5">面談予約URL（自動挿入）</div>
                 </div>
               </a>
             </div>
@@ -2584,22 +2584,29 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
                                   {stopLabel}
                                 </td>
                                 <td className="p-3 whitespace-nowrap">
-                                  <button
-                                    type="button"
-                                    onClick={() => toggleScenarioAutomation(s.id, Boolean(s.automationEnabled))}
-                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer transition whitespace-nowrap ${
-                                      s.automationEnabled
-                                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                        : 'bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200'
-                                    }`}
-                                  >
-                                    {s.automationEnabled ? (
-                                      <Play className="w-3 h-3 fill-emerald-600 text-emerald-600" />
-                                    ) : (
-                                      <Pause className="w-3 h-3 text-slate-500" />
-                                    )}
-                                    <span>{s.automationEnabled ? '稼働中' : '停止中'}</span>
-                                  </button>
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <span
+                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold whitespace-nowrap ${
+                                        s.automationEnabled
+                                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                          : 'bg-slate-100 text-slate-600 border border-slate-200'
+                                      }`}
+                                    >
+                                      {s.automationEnabled ? '稼働中' : '停止中'}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleScenarioAutomation(s.id, Boolean(s.automationEnabled))}
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-semibold cursor-pointer transition whitespace-nowrap"
+                                    >
+                                      {s.automationEnabled ? (
+                                        <Pause className="w-3 h-3 text-slate-500" />
+                                      ) : (
+                                        <Play className="w-3 h-3 fill-emerald-600 text-emerald-600" />
+                                      )}
+                                      <span>{s.automationEnabled ? '停止' : '開始'}</span>
+                                    </button>
+                                  </div>
                                 </td>
                                 <td className="p-3 text-right whitespace-nowrap">
                                   <button
@@ -3755,24 +3762,29 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
                       </div>
 
                       <div className="flex items-center gap-2 self-end md:self-auto shrink-0">
+                        <span
+                          className={`inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap ${
+                            scenario.automationEnabled
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : 'bg-slate-100 text-slate-600 border border-slate-200'
+                          }`}
+                        >
+                          {scenario.automationEnabled ? '自動実行中' : '一時停止中'}
+                        </span>
                         <button
                           type="button"
                           onClick={() => toggleScenarioAutomation(scenario.id, Boolean(scenario.automationEnabled))}
-                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                            scenario.automationEnabled
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-300 hover:bg-emerald-100'
-                              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition cursor-pointer whitespace-nowrap"
                         >
                           {scenario.automationEnabled ? (
                             <>
-                              <Play className="w-3.5 h-3.5 text-emerald-600 fill-emerald-600" />
-                              <span>自動実行中</span>
+                              <Pause className="w-3.5 h-3.5 text-slate-500" />
+                              <span>停止</span>
                             </>
                           ) : (
                             <>
-                              <Pause className="w-3.5 h-3.5 text-slate-400" />
-                              <span>一時停止中</span>
+                              <Play className="w-3.5 h-3.5 text-emerald-600 fill-emerald-600" />
+                              <span>再開</span>
                             </>
                           )}
                         </button>
@@ -3934,7 +3946,7 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
                       </div>
                       <div>
                         <div className="flex items-center justify-between mb-1">
-                          <label className="font-bold text-slate-700">商談予約ボタンラベル（{`{booking_url}`} へリンク・20文字以内）</label>
+                          <label className="font-bold text-slate-700">商談予約ボタンラベル（面談予約ページへ自動リンク・20文字以内）</label>
                           <span className={`text-[10px] font-mono ${patternAConfig.bookingButtonLabel.length > 20 ? 'text-rose-600 font-bold' : 'text-slate-400'}`}>
                             {patternAConfig.bookingButtonLabel.length} / 20文字
                           </span>
@@ -4007,7 +4019,7 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
                       </div>
                       {patternAConfig.bookingButtonLabel && (
                         <div className="text-[11px] text-purple-700 font-medium">
-                          下部CTAボタン: 「{patternAConfig.bookingButtonLabel}」 → {'{booking_url}'}
+                          下部CTAボタン: 「{patternAConfig.bookingButtonLabel}」 → 面談予約ページ
                         </div>
                       )}
                     </div>
@@ -4125,24 +4137,29 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
                         </div>
 
                         <div className="flex items-center gap-2 self-end md:self-auto shrink-0">
+                          <span
+                            className={`inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap ${
+                              scenario.automationEnabled
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-slate-100 text-slate-600 border border-slate-200'
+                            }`}
+                          >
+                            {scenario.automationEnabled ? '自動実行中' : '一時停止中'}
+                          </span>
                           <button
                             type="button"
                             onClick={() => toggleScenarioAutomation(scenario.id, Boolean(scenario.automationEnabled))}
-                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                              scenario.automationEnabled
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-300 hover:bg-emerald-100'
-                                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                            }`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition cursor-pointer whitespace-nowrap"
                           >
                             {scenario.automationEnabled ? (
                               <>
-                                <Play className="w-3.5 h-3.5 text-emerald-600 fill-emerald-600" />
-                                <span>自動実行中</span>
+                                <Pause className="w-3.5 h-3.5 text-slate-500" />
+                                <span>停止</span>
                               </>
                             ) : (
                               <>
-                                <Pause className="w-3.5 h-3.5 text-slate-400" />
-                                <span>一時停止中</span>
+                                <Play className="w-3.5 h-3.5 text-emerald-600 fill-emerald-600" />
+                                <span>再開</span>
                               </>
                             )}
                           </button>
@@ -4575,7 +4592,7 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
                             </div>
                             <div>
                               <div className="flex items-center justify-between text-[11px] mb-0.5">
-                                <span className="font-bold text-slate-700">商談予約ボタン文言（{`{booking_url}`} へリンク）</span>
+                                <span className="font-bold text-slate-700">商談予約ボタン文言（面談予約ページへ自動リンク）</span>
                                 <span className={`font-mono ${patternBConfig.completion.bookingButtonLabel.length > 20 ? 'text-rose-600 font-bold' : 'text-slate-400'}`}>
                                   {patternBConfig.completion.bookingButtonLabel.length}/20
                                 </span>
@@ -4754,24 +4771,29 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
                         </div>
 
                         <div className="flex items-center gap-2 self-end md:self-auto shrink-0">
+                          <span
+                            className={`inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap ${
+                              scenario.automationEnabled
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-slate-100 text-slate-600 border border-slate-200'
+                            }`}
+                          >
+                            {scenario.automationEnabled ? '自動実行中' : '一時停止中'}
+                          </span>
                           <button
                             type="button"
                             onClick={() => toggleScenarioAutomation(scenario.id, Boolean(scenario.automationEnabled))}
-                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                              scenario.automationEnabled
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-300 hover:bg-emerald-100'
-                                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                            }`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition cursor-pointer whitespace-nowrap"
                           >
                             {scenario.automationEnabled ? (
                               <>
-                                <Play className="w-3.5 h-3.5 text-emerald-600 fill-emerald-600" />
-                                <span>自動実行中</span>
+                                <Pause className="w-3.5 h-3.5 text-slate-500" />
+                                <span>停止</span>
                               </>
                             ) : (
                               <>
-                                <Pause className="w-3.5 h-3.5 text-slate-400" />
-                                <span>一時停止中</span>
+                                <Play className="w-3.5 h-3.5 text-emerald-600 fill-emerald-600" />
+                                <span>再開</span>
                               </>
                             )}
                           </button>
@@ -5030,24 +5052,36 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
 
                             <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
                               {matchedScenario && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    toggleScenarioAutomation(matchedScenario.id, Boolean(matchedScenario.automationEnabled))
-                                  }
-                                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                                    matchedScenario.automationEnabled
-                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-300'
-                                      : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                                  }`}
-                                >
-                                  {matchedScenario.automationEnabled ? (
-                                    <Play className="w-3 h-3 fill-emerald-600 text-emerald-600" />
-                                  ) : (
-                                    <Pause className="w-3 h-3 text-slate-500" />
-                                  )}
-                                  <span>{matchedScenario.automationEnabled ? '自動実行中' : '一時停止中'}</span>
-                                </button>
+                                <div className="inline-flex items-center gap-1.5">
+                                  <span
+                                    className={`inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap ${
+                                      matchedScenario.automationEnabled
+                                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                        : 'bg-slate-100 text-slate-600 border border-slate-200'
+                                    }`}
+                                  >
+                                    {matchedScenario.automationEnabled ? '自動実行中' : '一時停止中'}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      toggleScenarioAutomation(matchedScenario.id, Boolean(matchedScenario.automationEnabled))
+                                    }
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition cursor-pointer whitespace-nowrap"
+                                  >
+                                    {matchedScenario.automationEnabled ? (
+                                      <>
+                                        <Pause className="w-3 h-3 text-slate-500" />
+                                        <span>停止</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Play className="w-3 h-3 fill-emerald-600 text-emerald-600" />
+                                        <span>再開</span>
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
                               )}
 
                               <button
@@ -5134,21 +5168,31 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
                           </p>
                         </div>
                         <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+                          <span
+                            className={`inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap ${
+                              scenario.automationEnabled
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-slate-100 text-slate-600 border border-slate-200'
+                            }`}
+                          >
+                            {scenario.automationEnabled ? '自動実行中' : '一時停止中'}
+                          </span>
                           <button
                             type="button"
                             onClick={() => toggleScenarioAutomation(scenario.id, Boolean(scenario.automationEnabled))}
-                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                              scenario.automationEnabled
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-300'
-                                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                            }`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition cursor-pointer whitespace-nowrap"
                           >
                             {scenario.automationEnabled ? (
-                              <Play className="w-3 h-3 fill-emerald-600 text-emerald-600" />
+                              <>
+                                <Pause className="w-3 h-3 text-slate-500" />
+                                <span>停止</span>
+                              </>
                             ) : (
-                              <Pause className="w-3 h-3 text-slate-500" />
+                              <>
+                                <Play className="w-3 h-3 fill-emerald-600 text-emerald-600" />
+                                <span>再開</span>
+                              </>
                             )}
-                            <span>{scenario.automationEnabled ? '自動実行中' : '一時停止中'}</span>
                           </button>
                           <button
                             type="button"
@@ -5467,18 +5511,25 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
 
                     <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
                       {matchedScenario && (
-                        <button
-                          type="button"
-                          onClick={() => toggleScenarioAutomation(matchedScenario.id, Boolean(matchedScenario.automationEnabled))}
-                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
-                            matchedScenario.automationEnabled
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-300'
-                              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          {matchedScenario.automationEnabled ? <Play className="w-3 h-3 fill-emerald-600 text-emerald-600" /> : <Pause className="w-3 h-3 text-slate-500" />}
-                          <span>{matchedScenario.automationEnabled ? '稼働中' : '停止中'}</span>
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <span
+                            className={`inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap ${
+                              matchedScenario.automationEnabled
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-slate-100 text-slate-600 border border-slate-200'
+                            }`}
+                          >
+                            {matchedScenario.automationEnabled ? '稼働中' : '停止中'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => toggleScenarioAutomation(matchedScenario.id, Boolean(matchedScenario.automationEnabled))}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition cursor-pointer whitespace-nowrap"
+                          >
+                            {matchedScenario.automationEnabled ? <Pause className="w-3 h-3 text-slate-500" /> : <Play className="w-3 h-3 fill-emerald-600 text-emerald-600" />}
+                            <span>{matchedScenario.automationEnabled ? '停止' : '開始'}</span>
+                          </button>
+                        </div>
                       )}
 
                       <button
@@ -5657,24 +5708,29 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
                     </div>
 
                     <div className="flex items-center gap-2 self-end md:self-auto shrink-0">
+                      <span
+                        className={`inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap ${
+                          scenario.automationEnabled
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-slate-100 text-slate-600 border border-slate-200'
+                        }`}
+                      >
+                        {scenario.automationEnabled ? '自動実行中' : '一時停止中'}
+                      </span>
                       <button
                         type="button"
                         onClick={() => toggleScenarioAutomation(scenario.id, Boolean(scenario.automationEnabled))}
-                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
-                          scenario.automationEnabled
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-300 hover:bg-emerald-100'
-                            : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                        }`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition cursor-pointer whitespace-nowrap"
                       >
                         {scenario.automationEnabled ? (
                           <>
-                            <Play className="w-3 h-3 text-emerald-600 fill-emerald-600" />
-                            <span>自動実行中</span>
+                            <Pause className="w-3 h-3 text-slate-500" />
+                            <span>停止</span>
                           </>
                         ) : (
                           <>
-                            <Pause className="w-3 h-3 text-slate-400" />
-                            <span>一時停止中</span>
+                            <Play className="w-3 h-3 text-emerald-600 fill-emerald-600" />
+                            <span>再開</span>
                           </>
                         )}
                       </button>
@@ -5822,24 +5878,29 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
                       </div>
 
                       <div className="flex items-center gap-2 self-end md:self-auto shrink-0">
+                        <span
+                          className={`inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap ${
+                            scenario.automationEnabled
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : 'bg-slate-100 text-slate-600 border border-slate-200'
+                          }`}
+                        >
+                          {scenario.automationEnabled ? '自動実行中' : '一時停止中'}
+                        </span>
                         <button
                           type="button"
                           onClick={() => toggleScenarioAutomation(scenario.id, Boolean(scenario.automationEnabled))}
-                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
-                            scenario.automationEnabled
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-300 hover:bg-emerald-100'
-                              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition cursor-pointer whitespace-nowrap"
                         >
                           {scenario.automationEnabled ? (
                             <>
-                              <Play className="w-3 h-3 text-emerald-600 fill-emerald-600" />
-                              <span>自動実行中</span>
+                              <Pause className="w-3 h-3 text-slate-500" />
+                              <span>停止</span>
                             </>
                           ) : (
                             <>
-                              <Pause className="w-3 h-3 text-slate-400" />
-                              <span>一時停止中</span>
+                              <Play className="w-3 h-3 text-emerald-600 fill-emerald-600" />
+                              <span>再開</span>
                             </>
                           )}
                         </button>
@@ -5935,7 +5996,7 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
                   required
                   value={ruleReply}
                   onChange={(e) => setRuleReply(e.target.value)}
-                  placeholder="返信する文章を入力してください。{link_url} や {booking_url} が利用できます。"
+                  placeholder="返信する文章を入力してください（診断ページや面談予約URLも自動差し込みできます）"
                   className="w-full min-h-[180px] bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-sm text-slate-900 font-sans leading-relaxed focus:bg-white focus:outline-none focus:border-amber-500 resize-y"
                 />
               </div>

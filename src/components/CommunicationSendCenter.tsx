@@ -298,6 +298,11 @@ export const CommunicationSendCenter: React.FC<Props> = ({
 }) => {
   const defaultMode = initialMode ?? (variant === 'page' ? 'history' : 'send');
   const [screen, setScreen] = useState<'send' | 'broadcast' | 'templates' | 'history'>(defaultMode);
+  useEffect(() => {
+    if (initialMode) {
+      setScreen(initialMode);
+    }
+  }, [initialMode]);
   const [kind, setKind] = useState<Kind>(initialKind);
   const [channel, setChannel] = useState<Channel>(initialChannel || 'email');
   const [templateChannel, setTemplateChannel] = useState<DeliveryChannel>(initialChannel === 'line' ? 'line' : 'email');
@@ -2741,7 +2746,7 @@ export const CommunicationSendCenter: React.FC<Props> = ({
                         <span className="font-bold text-slate-900">メール送信プレビュー</span>
                       </div>
                       <span className="rounded-full bg-blue-50 border border-blue-200 px-2.5 py-0.5 text-blue-700 font-bold text-[10px]">
-                        SMTP / Resend 送信
+                        公式メール送信
                       </span>
                     </div>
 

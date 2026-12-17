@@ -1,5 +1,5 @@
 /**
- * 統合受信トレイ（メール / LINE）の既読・未読判定ユーティリティ。
+ * 受信箱（メール / LINE / フォーム）の既読・未読判定ユーティリティ。
  *
  * - メール: DBの `is_read` カラムを優先し、マイグレーション未適用環境では localStorage にフォールバックする。
  * - LINE: `direction === 'inbound'` かつ `status !== 'read'` を未読として集計する。
@@ -353,12 +353,17 @@ export function saveDismissedLineAwaitingMap(map: Record<string, string>): void 
 
 export function getInboxUnreadBadgeCount(summary?: {
   lineUnread?: number | null;
+  lineAwaitingReply?: number | null;
   emailUnread?: number | null;
+  formsReceived?: number | null;
 } | null): number {
   if (!summary) return 0;
   const lineUnread = Math.max(0, Number(summary.lineUnread || 0));
+  const lineAwaitingReply = Math.max(0, Number(summary.lineAwaitingReply || 0));
+  const lineBadge = lineAwaitingReply > 0 ? lineAwaitingReply : lineUnread;
   const emailUnread = Math.max(0, Number(summary.emailUnread || 0));
-  return lineUnread + emailUnread;
+  const formsReceived = Math.max(0, Number(summary.formsReceived || 0));
+  return formsReceived + lineBadge + emailUnread;
 }
 
 export function resolveEmailUnreadCountFromSummary(

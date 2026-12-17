@@ -324,7 +324,7 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
         type: 'success',
         text:
           actionType === 'article_publish'
-            ? `記事を承認し公式HPへ公開しました${data?.deployTriggered ? '（Vercel再デプロイ送信済み）' : ''}。`
+            ? `記事を承認し公式HPへ公開しました${data?.deployTriggered ? '（公式HPへの更新反映を送信済み）' : ''}。`
             : `「${item.actionTitle}」を承認し反映しました。`,
         url: publishedUrl,
       });
@@ -394,7 +394,7 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
       }
       setNotice({
         type: 'success',
-        text: `記事「${article.title}」を公式HPへ公開しました${data?.deployTriggered ? '（Vercel再デプロイ送信済み）' : ''}。`,
+        text: `記事「${article.title}」を公式HPへ公開しました${data?.deployTriggered ? '（公式HPへの更新反映を送信済み）' : ''}。`,
         url: data?.publishedUrl ? String(data.publishedUrl) : undefined,
       });
       await loadAll();
@@ -637,7 +637,7 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                     </details>
                   </>
                 ) : status?.enabled
-                  ? `読み取り用: ${readConfigured ? '設定済' : '未発行'} / 書き込み用: ${writeConfigured ? '設定済' : '未発行'}${status?.hasEnvToken ? ' / 環境変数あり' : ''}`
+                  ? `読み取り用: ${readConfigured ? '設定済' : '未発行'} / 書き込み用: ${writeConfigured ? '設定済' : '未発行'}${status?.hasEnvToken ? ' / サーバー標準設定あり' : ''}`
                   : '「APIキー管理（読み取り／書き込み）」タブからAPIキーを発行してください。'}
               </p>
               <p className="mt-1.5 text-[11px] font-medium text-slate-600 tabular-nums">

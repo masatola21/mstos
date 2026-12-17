@@ -20,6 +20,8 @@ export interface SnsRecentPostItem {
   excerpt?: string;
 }
 
+export type SnsFetchStatus = 'success' | 'partial' | 'manual_only' | 'error';
+
 export interface SnsAccountProfile {
   id: string;
   platform: SnsPlatformId;
@@ -38,6 +40,8 @@ export interface SnsAccountProfile {
   fetchedSummary?: string;
   fetchedAt?: string;
   lastFetchedAt?: string;
+  lastFetchStatus?: SnsFetchStatus;
+  lastFetchMessage?: string;
   lastPostedAt?: string;
   recentPosts?: SnsRecentPostItem[];
   updatedAt?: string;
@@ -91,6 +95,204 @@ export function normalizeSnsUrl(rawUrl?: string | null): string {
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
   if (/^[a-z0-9.-]+\.[a-z]{2,}/i.test(trimmed)) return `https://${trimmed}`;
   return '';
+}
+
+const TRACKING_QUERY_PARAMS = [
+  'utm_source',
+  'utm_medium',
+  'utm_campaign',
+  'utm_term',
+  'utm_content',
+  'si',
+  'igsh',
+  'igshid',
+  'trk',
+  'ref',
+  'fbclid',
+  's',
+  'feature',
+];
+
+export function detectSnsPlatformHintFromUrl(rawUrl?: string | null): SnsPlatformId | null {
+  const url = String(rawUrl || '').trim().toLowerCase();
+  if (!url) return null;
+  if (url.includes('instagram.com')) return 'instagram';
+  if (url.includes('threads.net') || url.includes('threads.com')) return 'threads';
+  if (url.includes('facebook.com') || url.includes('fb.com')) return 'facebook';
+  if (url.includes('linkedin.com')) return 'linkedin';
+  if (url.includes('twitter.com') || url.includes('x.com')) return 'x';
+  if (url.includes('youtube.com') || url.includes('youtu.be')) return 'youtube';
+  if (url.includes('tiktok.com')) return 'tiktok';
+  if (url.includes('note.com')) return 'note';
+  if (url.includes('line.me') || url.includes('lin.ee')) return 'line';
+  return null;
+}
+
+export function canonicalizeSnsUrl(rawUrl?: string | null): string {
+  const normalized = normalizeSnsUrl(rawUrl);
+  if (!normalized) return '';
+  try {
+    const u = new URL(normalized);
+    u.hash = '';
+    let host = u.hostname.toLowerCase().replace(/^(?:www|m|mobile)\./, '');
+    if (host === 'twitter.com' || host === 'x.com') {
+      host = 'x.com';
+    } else if (host === 'youtube.com') {
+      host = 'youtube.com';
+    } else if (host === 'youtu.be') {
+      const videoId = safeDecodeDisplayUrl(u.pathname).replace(/^\/+|\/+$/g, '');
+      return videoId ? `https://youtube.com/watch?v=${videoId}` : 'https://youtube.com';
+    } else if (host === 'fb.com' || host === 'facebook.com') {
+      host = 'facebook.com';
+    } else if (/^[a-z]{2,3}\.linkedin\.com$/.test(host) || host === 'linkedin.com') {
+      host = 'linkedin.com';
+    } else if (host === 'threads.net' || host === 'threads.com') {
+      host = 'threads.net';
+    }
+    for (const key of TRACKING_QUERY_PARAMS) {
+      u.searchParams.delete(key);
+    }
+    u.searchParams.sort();
+    const cleanPath = safeDecodeDisplayUrl(u.pathname).replace(/\/+$/, '').toLowerCase();
+    const qs = u.searchParams.toString();
+    return `https://${host}${cleanPath}${qs ? `?${qs}` : ''}`;
+  } catch {
+    return safeDecodeDisplayUrl(normalized).replace(/#.*$/, '').replace(/\/+$/, '').toLowerCase();
+  }
+}
+
+export function buildDeterministicSnsAccountId(platform: SnsPlatformId, canonicalUrl: string): string {
+  const seed = `${platform}:${canonicalUrl}`;
+  let hash = 2166136261;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash ^= seed.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `sns_${platform}_${(hash >>> 0).toString(36)}`;
+}
+
+export function getSnsAccountDedupeKey(account: Pick<SnsAccountProfile, 'id' | 'platform' | 'url' | 'handle' | 'accountName' | 'label'>): string {
+  const resolvedPlatform = detectSnsPlatformHintFromUrl(account.url) || account.platform;
+  const canonicalUrl = canonicalizeSnsUrl(account.url);
+  if (canonicalUrl) {
+    return `platform:${resolvedPlatform}:url:${canonicalUrl}`;
+  }
+  const handleOrName = String(account.handle || account.accountName || account.label || '')
+    .trim()
+    .toLowerCase();
+  if (handleOrName) {
+    return `platform:${resolvedPlatform}:meta:${handleOrName}`;
+  }
+  return `platform:${resolvedPlatform}:id:${account.id}`;
+}
+
+function isGenericPlatformLabel(label: string | undefined, platform: SnsPlatformId): boolean {
+  const trimmed = String(label || '').trim();
+  if (!trimmed) return true;
+  const defaultLabel = SNS_PLATFORM_LABELS[platform] || '';
+  return trimmed === defaultLabel || trimmed.toLowerCase() === platform.toLowerCase();
+}
+
+function pickLatestIsoDate(...values: Array<string | undefined>): string | undefined {
+  let bestIso: string | undefined;
+  let bestMs = -1;
+  for (const val of values) {
+    if (!val) continue;
+    const ms = Date.parse(val);
+    if (Number.isFinite(ms) && ms > bestMs) {
+      bestMs = ms;
+      bestIso = val;
+    }
+  }
+  return bestIso;
+}
+
+function mergeSnsAccountProfiles(base: SnsAccountProfile, incoming: SnsAccountProfile): SnsAccountProfile {
+  const baseUpdated = Date.parse(String(base.updatedAt || '')) || 0;
+  const incomingUpdated = Date.parse(String(incoming.updatedAt || '')) || 0;
+  const primary = incomingUpdated > baseUpdated ? incoming : base;
+  const secondary = incomingUpdated > baseUpdated ? base : incoming;
+  const resolvedPlatform =
+    detectSnsPlatformHintFromUrl(primary.url || secondary.url) || primary.platform || secondary.platform;
+
+  const preferredLabel =
+    !isGenericPlatformLabel(primary.label, resolvedPlatform)
+      ? primary.label
+      : !isGenericPlatformLabel(secondary.label, resolvedPlatform)
+      ? secondary.label
+      : primary.label || secondary.label || SNS_PLATFORM_LABELS[resolvedPlatform];
+
+  const recentMap = new Map<string, SnsRecentPostItem>();
+  for (const item of [...(primary.recentPosts || []), ...(secondary.recentPosts || [])]) {
+    if (!item?.title) continue;
+    const key = canonicalizeSnsUrl(item.url) || item.title.trim().toLowerCase();
+    if (!recentMap.has(key)) recentMap.set(key, item);
+  }
+  const mergedRecentPosts = Array.from(recentMap.values()).slice(0, 10);
+
+  const canonicalUrl = canonicalizeSnsUrl(primary.url || secondary.url);
+  const stableId =
+    canonicalUrl && (base.id.startsWith(`sns_${resolvedPlatform}_`) || incoming.id.startsWith(`sns_${resolvedPlatform}_`))
+      ? buildDeterministicSnsAccountId(resolvedPlatform, canonicalUrl)
+      : base.id || incoming.id || (canonicalUrl ? buildDeterministicSnsAccountId(resolvedPlatform, canonicalUrl) : '');
+
+  const primaryFetchMs = Date.parse(String(primary.lastFetchedAt || primary.fetchedAt || '')) || 0;
+  const secondaryFetchMs = Date.parse(String(secondary.lastFetchedAt || secondary.fetchedAt || '')) || 0;
+  const latestFetchSource = primaryFetchMs >= secondaryFetchMs ? primary : secondary;
+
+  return {
+    ...secondary,
+    ...primary,
+    id: stableId || base.id || incoming.id,
+    platform: resolvedPlatform,
+    label: preferredLabel,
+    url: safeDecodeDisplayUrl(primary.url || secondary.url),
+    accountName: primary.accountName || secondary.accountName,
+    handle: primary.handle || secondary.handle,
+    themeDirection: primary.themeDirection || secondary.themeDirection,
+    recentInsightsMemo: primary.recentInsightsMemo || secondary.recentInsightsMemo,
+    latestPostTitle: sanitizeSnsPostText(primary.latestPostTitle) || sanitizeSnsPostText(secondary.latestPostTitle),
+    latestPostUrl: safeDecodeDisplayUrl(primary.latestPostUrl || secondary.latestPostUrl) || undefined,
+    latestPostDate: primary.latestPostDate || secondary.latestPostDate,
+    latestPostExcerpt: sanitizeSnsPostText(primary.latestPostExcerpt) || sanitizeSnsPostText(secondary.latestPostExcerpt),
+    fetchedTitle: sanitizeSnsPostText(primary.fetchedTitle) || sanitizeSnsPostText(secondary.fetchedTitle),
+    fetchedSummary: sanitizeSnsPostText(primary.fetchedSummary) || sanitizeSnsPostText(secondary.fetchedSummary),
+    fetchedAt: pickLatestIsoDate(primary.fetchedAt, secondary.fetchedAt),
+    lastFetchedAt: pickLatestIsoDate(primary.lastFetchedAt, secondary.lastFetchedAt, primary.fetchedAt, secondary.fetchedAt),
+    lastFetchStatus: latestFetchSource.lastFetchStatus || primary.lastFetchStatus || secondary.lastFetchStatus,
+    lastFetchMessage: latestFetchSource.lastFetchMessage || primary.lastFetchMessage || secondary.lastFetchMessage,
+    lastPostedAt: pickLatestIsoDate(primary.lastPostedAt, secondary.lastPostedAt),
+    recentPosts: mergedRecentPosts.length > 0 ? mergedRecentPosts : undefined,
+    updatedAt: new Date(Math.max(baseUpdated, incomingUpdated) || Date.now()).toISOString(),
+  };
+}
+
+export function dedupeSnsAccounts(accounts: SnsAccountProfile[]): SnsAccountProfile[] {
+  if (!Array.isArray(accounts) || accounts.length === 0) return [];
+  const map = new Map<string, SnsAccountProfile>();
+  for (const raw of accounts) {
+    if (!raw || typeof raw !== 'object') continue;
+    const platform = detectSnsPlatformHintFromUrl(raw.url) || raw.platform;
+    const canonicalUrl = canonicalizeSnsUrl(raw.url);
+    const sanitized: SnsAccountProfile = {
+      ...raw,
+      platform,
+      id: raw.id || (canonicalUrl ? buildDeterministicSnsAccountId(platform, canonicalUrl) : `sns_${platform}_${Date.now()}`),
+      url: safeDecodeDisplayUrl(raw.url),
+      latestPostTitle: sanitizeSnsPostText(raw.latestPostTitle),
+      latestPostExcerpt: sanitizeSnsPostText(raw.latestPostExcerpt),
+      fetchedTitle: sanitizeSnsPostText(raw.fetchedTitle),
+      fetchedSummary: sanitizeSnsPostText(raw.fetchedSummary),
+    };
+    const key = getSnsAccountDedupeKey(sanitized);
+    const existing = map.get(key);
+    if (!existing) {
+      map.set(key, sanitized);
+    } else {
+      map.set(key, mergeSnsAccountProfiles(existing, sanitized));
+    }
+  }
+  return Array.from(map.values());
 }
 
 export function isAutoFetchableSnsPlatform(platform: string): boolean {
@@ -192,14 +394,11 @@ export function loadLocalSnsAccounts(): SnsAccountProfile[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.map((item: any) => ({
-      ...item,
-      url: safeDecodeDisplayUrl(item.url),
-      latestPostTitle: sanitizeSnsPostText(item.latestPostTitle),
-      latestPostExcerpt: sanitizeSnsPostText(item.latestPostExcerpt),
-      fetchedTitle: sanitizeSnsPostText(item.fetchedTitle),
-      fetchedSummary: sanitizeSnsPostText(item.fetchedSummary),
-    }));
+    const deduped = dedupeSnsAccounts(parsed as SnsAccountProfile[]);
+    if (deduped.length !== parsed.length) {
+      window.localStorage.setItem(SNS_ACCOUNTS_STORAGE_KEY, JSON.stringify(deduped));
+    }
+    return deduped;
   } catch {
     return [];
   }
@@ -221,16 +420,25 @@ export async function fetchSnsAccountsRegistry(): Promise<SnsAccountProfile[]> {
       .maybeSingle();
 
     if (!error && Array.isArray(data?.payload?.accounts)) {
-      const sanitized = data.payload.accounts.map((item: any) => ({
-        ...item,
-        url: safeDecodeDisplayUrl(item.url),
-        latestPostTitle: sanitizeSnsPostText(item.latestPostTitle),
-        latestPostExcerpt: sanitizeSnsPostText(item.latestPostExcerpt),
-        fetchedTitle: sanitizeSnsPostText(item.fetchedTitle),
-        fetchedSummary: sanitizeSnsPostText(item.fetchedSummary),
-      }));
+      const rawAccounts = data.payload.accounts as SnsAccountProfile[];
+      const sanitized = dedupeSnsAccounts(rawAccounts);
       if (typeof window !== 'undefined') {
         window.localStorage.setItem(SNS_ACCOUNTS_STORAGE_KEY, JSON.stringify(sanitized));
+        window.dispatchEvent(new CustomEvent(SNS_ACCOUNTS_UPDATED_EVENT, { detail: sanitized }));
+      }
+      if (sanitized.length !== rawAccounts.length) {
+        await db.from('mst_ai_acquisition_records').upsert(
+          {
+            user_id: user.id,
+            id: 'mst_sns_accounts_registry',
+            record_type: 'funnel_hub_config',
+            title: 'SNSアカウント登録台帳',
+            status: 'active',
+            payload: { accounts: sanitized },
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'user_id,id' },
+        );
       }
       return sanitized;
     }
@@ -242,13 +450,9 @@ export async function fetchSnsAccountsRegistry(): Promise<SnsAccountProfile[]> {
 
 export async function persistSnsAccountsRegistry(
   accounts: SnsAccountProfile[],
-): Promise<{ ok: boolean; error?: string }> {
-  const sanitized = accounts.map((acc) => ({
+): Promise<{ ok: boolean; accounts: SnsAccountProfile[]; error?: string }> {
+  const sanitized = dedupeSnsAccounts(accounts).map((acc) => ({
     ...acc,
-    latestPostTitle: sanitizeSnsPostText(acc.latestPostTitle),
-    latestPostExcerpt: sanitizeSnsPostText(acc.latestPostExcerpt),
-    fetchedTitle: sanitizeSnsPostText(acc.fetchedTitle),
-    fetchedSummary: sanitizeSnsPostText(acc.fetchedSummary),
     updatedAt: acc.updatedAt || new Date().toISOString(),
   }));
 
@@ -262,10 +466,10 @@ export async function persistSnsAccountsRegistry(
   }
 
   const db = getSupabase();
-  if (!db) return { ok: true };
+  if (!db) return { ok: true, accounts: sanitized };
   try {
     const user = await getSessionUserFast(db);
-    if (!user) return { ok: true };
+    if (!user) return { ok: true, accounts: sanitized };
     const { error } = await db.from('mst_ai_acquisition_records').upsert(
       {
         user_id: user.id,
@@ -278,9 +482,9 @@ export async function persistSnsAccountsRegistry(
       },
       { onConflict: 'user_id,id' },
     );
-    if (error) return { ok: false, error: error.message };
-    return { ok: true };
+    if (error) return { ok: false, accounts: sanitized, error: error.message };
+    return { ok: true, accounts: sanitized };
   } catch (err: any) {
-    return { ok: false, error: err?.message || 'SNSアカウントの保存に失敗しました。' };
+    return { ok: false, accounts: sanitized, error: err?.message || 'SNSアカウントの保存に失敗しました。' };
   }
 }

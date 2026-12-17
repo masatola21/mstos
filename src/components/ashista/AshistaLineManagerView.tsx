@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  Edit2,
   Eye,
   EyeOff,
   ExternalLink,
@@ -129,6 +130,7 @@ export const AshistaLineManagerView: React.FC = () => {
   const [afterHoursEnabled, setAfterHoursEnabled] = useState(true);
   const [afterHoursMessage, setAfterHoursMessage] = useState('');
   const [keywordRules, setKeywordRules] = useState<KeywordRule[]>([]);
+  const [editingAutoReplyKey, setEditingAutoReplyKey] = useState<string | null>(null);
 
   const loadStatus = useCallback(async () => {
     setLoading(true);
@@ -275,16 +277,18 @@ export const AshistaLineManagerView: React.FC = () => {
   };
 
   const handleAddKeywordRule = () => {
+    const newId = `rule-${Date.now()}`;
     setKeywordRules((prev) => [
       ...prev,
       {
-        id: `rule-${Date.now()}`,
+        id: newId,
         keywords: ['営業時間'],
         matchType: 'contains',
         replyMessage: 'アシスタ大垣の営業時間は平日 9:00〜18:00 です（お電話：090-6807-3419）。',
         enabled: true,
       },
     ]);
+    setEditingAutoReplyKey(newId);
   };
 
   const webhookFullUrl =
@@ -731,7 +735,7 @@ export const AshistaLineManagerView: React.FC = () => {
 
             {historyList.length === 0 ? (
               <div className="rounded-lg bg-slate-50 border border-slate-200 px-4 py-6 text-center text-xs text-slate-500">
-                まだ保存・反映履歴がありません。設定を保存またはLINEへ反映すると、日時・リッチメニューID・変更内容が記録されます。
+                まだ保存・反映履歴がありません。設定を保存またはLINEへ反映すると、日時・変更内容が記録されます。
               </div>
             ) : (
               <div className="divide-y divide-slate-200 border border-slate-200 rounded-lg overflow-hidden">
@@ -799,54 +803,112 @@ export const AshistaLineManagerView: React.FC = () => {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             {/* Greeting */}
             <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-start justify-between gap-2">
                 <div>
-                  <h2 className="text-sm font-bold text-slate-900">友だち追加時のあいさつメッセージ</h2>
-                  <p className="text-[11px] text-slate-500">LINEフォロー（follow）イベント受信時に自動送信</p>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-sm font-bold text-slate-900">友だち追加時のあいさつメッセージ</h2>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                        greetingEnabled
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : 'bg-slate-100 text-slate-500 border-slate-200'
+                      }`}
+                    >
+                      {greetingEnabled ? '有効' : '無効'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5">友だち追加時に自動送信されます</p>
                 </div>
-                <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={greetingEnabled}
-                    onChange={(e) => setGreetingEnabled(e.target.checked)}
-                    className="rounded text-orange-600"
-                  />
-                  <span>有効</span>
-                </label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditingAutoReplyKey((prev) => (prev === 'greeting' ? null : 'greeting'))
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer shrink-0"
+                >
+                  <Edit2 className="w-3 h-3" />
+                  <span>{editingAutoReplyKey === 'greeting' ? '閉じる' : '編集'}</span>
+                </button>
               </div>
-              <textarea
-                rows={9}
-                value={greetingMessage}
-                onChange={(e) => setGreetingMessage(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs leading-relaxed focus:outline-none focus:border-orange-500"
-              />
+              {editingAutoReplyKey === 'greeting' ? (
+                <div className="space-y-2.5 pt-1">
+                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={greetingEnabled}
+                      onChange={(e) => setGreetingEnabled(e.target.checked)}
+                      className="rounded text-orange-600"
+                    />
+                    <span>自動送信を有効にする</span>
+                  </label>
+                  <textarea
+                    rows={8}
+                    value={greetingMessage}
+                    onChange={(e) => setGreetingMessage(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs leading-relaxed focus:outline-none focus:border-orange-500"
+                  />
+                </div>
+              ) : (
+                <p className="text-xs text-slate-600 whitespace-pre-wrap line-clamp-3 bg-slate-50 rounded-lg px-3 py-2 border border-slate-200">
+                  {greetingMessage || '（未設定）'}
+                </p>
+              )}
             </div>
 
             {/* After-hours */}
             <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-start justify-between gap-2">
                 <div>
-                  <h2 className="text-sm font-bold text-slate-900">営業時間外の自動応答</h2>
-                  <p className="text-[11px] text-slate-500">
-                    平日 18:00〜翌9:00・土曜・日曜・日本の祝日にキーワード一致外の連絡へ返信
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-sm font-bold text-slate-900">営業時間外の自動応答</h2>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                        afterHoursEnabled
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : 'bg-slate-100 text-slate-500 border-slate-200'
+                      }`}
+                    >
+                      {afterHoursEnabled ? '有効' : '無効'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    平日 18:00〜翌9:00・土日祝に自動返信します
                   </p>
                 </div>
-                <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={afterHoursEnabled}
-                    onChange={(e) => setAfterHoursEnabled(e.target.checked)}
-                    className="rounded text-orange-600"
-                  />
-                  <span>有効</span>
-                </label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditingAutoReplyKey((prev) => (prev === 'after_hours' ? null : 'after_hours'))
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer shrink-0"
+                >
+                  <Edit2 className="w-3 h-3" />
+                  <span>{editingAutoReplyKey === 'after_hours' ? '閉じる' : '編集'}</span>
+                </button>
               </div>
-              <textarea
-                rows={9}
-                value={afterHoursMessage}
-                onChange={(e) => setAfterHoursMessage(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs leading-relaxed focus:outline-none focus:border-orange-500"
-              />
+              {editingAutoReplyKey === 'after_hours' ? (
+                <div className="space-y-2.5 pt-1">
+                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={afterHoursEnabled}
+                      onChange={(e) => setAfterHoursEnabled(e.target.checked)}
+                      className="rounded text-orange-600"
+                    />
+                    <span>時間外応答を有効にする</span>
+                  </label>
+                  <textarea
+                    rows={8}
+                    value={afterHoursMessage}
+                    onChange={(e) => setAfterHoursMessage(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs leading-relaxed focus:outline-none focus:border-orange-500"
+                  />
+                </div>
+              ) : (
+                <p className="text-xs text-slate-600 whitespace-pre-wrap line-clamp-3 bg-slate-50 rounded-lg px-3 py-2 border border-slate-200">
+                  {afterHoursMessage || '（未設定）'}
+                </p>
+              )}
             </div>
           </div>
 
@@ -869,79 +931,131 @@ export const AshistaLineManagerView: React.FC = () => {
               </button>
             </div>
 
-            <div className="divide-y divide-slate-200 border border-slate-200 rounded-lg">
-              {keywordRules.map((rule, idx) => (
-                <div key={rule.id} className="p-4 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-3">
-                      <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={rule.enabled}
-                          onChange={(e) =>
-                            setKeywordRules((prev) =>
-                              prev.map((r, i) => (i === idx ? { ...r, enabled: e.target.checked } : r)),
-                            )
-                          }
-                          className="rounded text-orange-600"
-                        />
-                        <span>有効</span>
-                      </label>
-                      <select
-                        value={rule.matchType}
-                        onChange={(e) =>
-                          setKeywordRules((prev) =>
-                            prev.map((r, i) =>
-                              i === idx
-                                ? { ...r, matchType: e.target.value === 'exact' ? 'exact' : 'contains' }
-                                : r,
-                            ),
-                          )
-                        }
-                        className="rounded border border-slate-300 px-2 py-1 text-xs bg-white"
-                      >
-                        <option value="contains">部分一致</option>
-                        <option value="exact">完全一致</option>
-                      </select>
+            {keywordRules.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
+                キーワード自動応答ルールはまだ登録されていません。「ルール追加」から追加できます。
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-200 border border-slate-200 rounded-lg">
+                {keywordRules.map((rule, idx) => {
+                  const isEditingRule = editingAutoReplyKey === rule.id;
+                  return (
+                    <div key={rule.id} className="p-4 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                              rule.enabled
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-slate-100 text-slate-500 border-slate-200'
+                            }`}
+                          >
+                            {rule.enabled ? '有効' : '無効'}
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-slate-100 text-[10px] font-semibold text-slate-600">
+                            {rule.matchType === 'exact' ? '完全一致' : '部分一致'}
+                          </span>
+                          <span className="text-xs font-bold text-slate-800 truncate">
+                            {rule.keywords.length > 0 ? rule.keywords.join(' / ') : '（キーワード未設定）'}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingAutoReplyKey((prev) => (prev === rule.id ? null : rule.id))
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+                          >
+                            <Edit2 className="w-3 h-3" />
+                            <span>{isEditingRule ? '閉じる' : '編集'}</span>
+                          </button>
+                          {isEditingRule && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setKeywordRules((prev) => prev.filter((_, i) => i !== idx));
+                                setEditingAutoReplyKey(null);
+                              }}
+                              className="inline-flex items-center gap-1 text-xs text-rose-600 hover:underline cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>削除</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {isEditingRule ? (
+                        <div className="space-y-2.5 pt-1">
+                          <div className="flex items-center gap-3">
+                            <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={rule.enabled}
+                                onChange={(e) =>
+                                  setKeywordRules((prev) =>
+                                    prev.map((r, i) => (i === idx ? { ...r, enabled: e.target.checked } : r)),
+                                  )
+                                }
+                                className="rounded text-orange-600"
+                              />
+                              <span>有効</span>
+                            </label>
+                            <select
+                              value={rule.matchType}
+                              onChange={(e) =>
+                                setKeywordRules((prev) =>
+                                  prev.map((r, i) =>
+                                    i === idx
+                                      ? { ...r, matchType: e.target.value === 'exact' ? 'exact' : 'contains' }
+                                      : r,
+                                  ),
+                                )
+                              }
+                              className="rounded border border-slate-300 px-2 py-1 text-xs bg-white"
+                            >
+                              <option value="contains">部分一致</option>
+                              <option value="exact">完全一致</option>
+                            </select>
+                          </div>
+                          <input
+                            type="text"
+                            value={rule.keywords.join(', ')}
+                            onChange={(e) => {
+                              const kws = e.target.value
+                                .split(/[,、]/)
+                                .map((k) => k.trim())
+                                .filter(Boolean);
+                              setKeywordRules((prev) =>
+                                prev.map((r, i) => (i === idx ? { ...r, keywords: kws } : r)),
+                              );
+                            }}
+                            placeholder="キーワード（カンマ区切り：料金, 費用, いくら）"
+                            className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                          />
+                          <textarea
+                            rows={4}
+                            value={rule.replyMessage}
+                            onChange={(e) =>
+                              setKeywordRules((prev) =>
+                                prev.map((r, i) => (i === idx ? { ...r, replyMessage: e.target.value } : r)),
+                              )
+                            }
+                            placeholder="自動返信メッセージ"
+                            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs leading-relaxed"
+                          />
+                        </div>
+                      ) : (
+                        <p className="text-xs text-slate-600 whitespace-pre-wrap line-clamp-2">
+                          {rule.replyMessage || '（返信文未設定）'}
+                        </p>
+                      )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setKeywordRules((prev) => prev.filter((_, i) => i !== idx))}
-                      className="inline-flex items-center gap-1 text-xs text-rose-600 hover:underline cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>削除</span>
-                    </button>
-                  </div>
-                  <input
-                    type="text"
-                    value={rule.keywords.join(', ')}
-                    onChange={(e) => {
-                      const kws = e.target.value
-                        .split(/[,、]/)
-                        .map((k) => k.trim())
-                        .filter(Boolean);
-                      setKeywordRules((prev) =>
-                        prev.map((r, i) => (i === idx ? { ...r, keywords: kws } : r)),
-                      );
-                    }}
-                    placeholder="キーワード（カンマ区切り：料金, 費用, いくら）"
-                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
-                  />
-                  <textarea
-                    rows={4}
-                    value={rule.replyMessage}
-                    onChange={(e) =>
-                      setKeywordRules((prev) =>
-                        prev.map((r, i) => (i === idx ? { ...r, replyMessage: e.target.value } : r)),
-                      )
-                    }
-                    placeholder="自動返信メッセージ"
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs leading-relaxed"
-                  />
-                </div>
-              ))}
-            </div>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="flex justify-end pt-2">
               <button

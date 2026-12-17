@@ -2,10 +2,15 @@ import type { UnifiedNavTab } from '../components/UnifiedNavbar';
 
 const ROUTE_STORAGE_KEY = 'mst_workspace_route_v1';
 
+export type OwnMediaSubTab = 'articles' | 'settings' | 'seo';
+export type SeoSubMode = 'seo' | 'content' | 'rewrite';
+
 export interface PersistedWorkspaceRoute {
   tab: UnifiedNavTab;
   inboxTargetChannel?: 'forms' | 'line' | 'email';
   acquisitionTargetTab?: string;
+  ownMediaSubTab?: OwnMediaSubTab;
+  seoSubMode?: SeoSubMode;
   customerWorkspaceContext?: any;
   /** @deprecated legacy alias */
   inboxChannel?: 'forms' | 'line' | 'email';
@@ -15,6 +20,18 @@ export interface PersistedWorkspaceRoute {
   context?: any;
   updatedAt?: number;
 }
+
+const VALID_ACQUISITION_TABS = new Set<string>([
+  'strategy',
+  'funnel',
+  'social_studio',
+  'media',
+  'assets',
+  'analysis',
+]);
+
+const VALID_OWN_MEDIA_SUB_TABS = new Set<OwnMediaSubTab>(['articles', 'settings', 'seo']);
+const VALID_SEO_SUB_MODES = new Set<SeoSubMode>(['seo', 'content', 'rewrite']);
 
 const LEGACY_TAB_ALIASES: Record<string, UnifiedNavTab> = {
   ai_projects: 'ai_tasks',
@@ -102,32 +119,105 @@ export function normalizeWorkspaceTab(raw?: string | null): UnifiedNavTab | null
   return null;
 }
 
-export function buildWorkspaceUrlWithTab(currentHref: string, tab: UnifiedNavTab): string {
+export function normalizeAcquisitionTab(raw?: string | null): string | undefined {
+  const key = String(raw || '').trim();
+  if (!key) return undefined;
+  if (key === 'dashboard') return 'strategy';
+  return VALID_ACQUISITION_TABS.has(key) ? key : undefined;
+}
+
+export function normalizeOwnMediaSubTab(raw?: string | null): OwnMediaSubTab | undefined {
+  const key = String(raw || '').trim() as OwnMediaSubTab;
+  return VALID_OWN_MEDIA_SUB_TABS.has(key) ? key : undefined;
+}
+
+export function normalizeSeoSubMode(raw?: string | null): SeoSubMode | undefined {
+  const key = String(raw || '').trim() as SeoSubMode;
+  return VALID_SEO_SUB_MODES.has(key) ? key : undefined;
+}
+
+export function buildWorkspaceUrl(
+  currentHref: string,
+  route: {
+    tab: UnifiedNavTab;
+    acquisitionTargetTab?: string;
+    ownMediaSubTab?: OwnMediaSubTab;
+    seoSubMode?: SeoSubMode;
+  },
+): string {
   try {
     const url = new URL(currentHref);
-    url.searchParams.set('tab', tab);
+    url.searchParams.set('tab', route.tab);
+    const acqTab = normalizeAcquisitionTab(route.acquisitionTargetTab);
+    const mediaTab = normalizeOwnMediaSubTab(route.ownMediaSubTab);
+    const seoView = normalizeSeoSubMode(route.seoSubMode);
+
+    if (route.tab === 'ai_acquisition') {
+      if (acqTab) url.searchParams.set('acqTab', acqTab);
+      else url.searchParams.delete('acqTab');
+
+      if (acqTab === 'media' && mediaTab) url.searchParams.set('mediaTab', mediaTab);
+      else url.searchParams.delete('mediaTab');
+
+      if (acqTab === 'media' && mediaTab === 'seo' && seoView) url.searchParams.set('seoView', seoView);
+      else url.searchParams.delete('seoView');
+    } else {
+      url.searchParams.delete('acqTab');
+      url.searchParams.delete('mediaTab');
+      url.searchParams.delete('seoView');
+    }
     return url.toString();
   } catch {
-    return `?tab=${encodeURIComponent(tab)}`;
+    const params = new URLSearchParams();
+    params.set('tab', route.tab);
+    if (route.tab === 'ai_acquisition') {
+      const acqTab = normalizeAcquisitionTab(route.acquisitionTargetTab);
+      const mediaTab = normalizeOwnMediaSubTab(route.ownMediaSubTab);
+      const seoView = normalizeSeoSubMode(route.seoSubMode);
+      if (acqTab) params.set('acqTab', acqTab);
+      if (acqTab === 'media' && mediaTab) params.set('mediaTab', mediaTab);
+      if (acqTab === 'media' && mediaTab === 'seo' && seoView) params.set('seoView', seoView);
+    }
+    return `?${params.toString()}`;
   }
 }
 
-export function resolveInitialWorkspaceRoute(): PersistedWorkspaceRoute {
-  if (typeof window === 'undefined') {
+export function buildWorkspaceUrlWithTab(currentHref: string, tab: UnifiedNavTab): string {
+  return buildWorkspaceUrl(currentHref, { tab });
+}
+
+export function resolveInitialWorkspaceRoute(hrefOverride?: string): PersistedWorkspaceRoute {
+  if (typeof window === 'undefined' && !hrefOverride) {
     return { tab: 'mst_dashboard' };
   }
   try {
-    const url = new URL(window.location.href);
+    const href = hrefOverride || window.location.href;
+    const url = new URL(href, 'https://app.local');
     const paramTab = normalizeWorkspaceTab(url.searchParams.get('tab'));
-    const rawSaved = localStorage.getItem(ROUTE_STORAGE_KEY);
-    const saved = rawSaved ? (JSON.parse(rawSaved) as Partial<PersistedWorkspaceRoute>) : {};
+    const paramAcqTab = normalizeAcquisitionTab(url.searchParams.get('acqTab'));
+    const paramMediaTab = normalizeOwnMediaSubTab(url.searchParams.get('mediaTab'));
+    const paramSeoView = normalizeSeoSubMode(url.searchParams.get('seoView'));
+
+    let saved: Partial<PersistedWorkspaceRoute> = {};
+    let savedMode: WorkspaceMode = 'mst';
+    if (typeof window !== 'undefined') {
+      const rawSaved = localStorage.getItem(ROUTE_STORAGE_KEY);
+      saved = rawSaved ? (JSON.parse(rawSaved) as Partial<PersistedWorkspaceRoute>) : {};
+      savedMode = localStorage.getItem(WORKSPACE_MODE_STORAGE_KEY) === 'ashista' ? 'ashista' : 'mst';
+    }
     const savedTab = normalizeWorkspaceTab(saved.tab);
-    const savedMode = localStorage.getItem(WORKSPACE_MODE_STORAGE_KEY) === 'ashista' ? 'ashista' : 'mst';
     const resolved = paramTab || savedTab || (savedMode === 'ashista' ? 'ashista_blog' : 'mst_dashboard');
+    const savedAcqTab = normalizeAcquisitionTab(saved.acquisitionTargetTab ?? saved.acquisitionTab);
+    const resolvedAcqTab = paramAcqTab || savedAcqTab || 'strategy';
+    const resolvedMediaTab = paramMediaTab || normalizeOwnMediaSubTab(saved.ownMediaSubTab) || 'articles';
+    const resolvedSeoView = paramSeoView || normalizeSeoSubMode(saved.seoSubMode) || 'seo';
+
     return {
       tab: resolved,
       inboxTargetChannel: saved.inboxTargetChannel ?? saved.inboxChannel,
-      acquisitionTargetTab: saved.acquisitionTargetTab ?? saved.acquisitionTab,
+      acquisitionTargetTab: resolvedAcqTab,
+      ownMediaSubTab: resolvedMediaTab,
+      seoSubMode: resolvedSeoView,
       customerWorkspaceContext: saved.customerWorkspaceContext ?? saved.context,
     };
   } catch {
@@ -144,7 +234,12 @@ export function persistWorkspaceRoute(route: PersistedWorkspaceRoute): void {
       JSON.stringify({
         tab: normalizedTab,
         inboxTargetChannel: route.inboxTargetChannel ?? route.inboxChannel,
-        acquisitionTargetTab: route.acquisitionTargetTab ?? route.acquisitionTab,
+        acquisitionTargetTab:
+          normalizeAcquisitionTab(route.acquisitionTargetTab ?? route.acquisitionTab) ||
+          route.acquisitionTargetTab ||
+          route.acquisitionTab,
+        ownMediaSubTab: normalizeOwnMediaSubTab(route.ownMediaSubTab),
+        seoSubMode: normalizeSeoSubMode(route.seoSubMode),
         customerWorkspaceContext: route.customerWorkspaceContext ?? route.context,
         updatedAt: Date.now(),
       }),

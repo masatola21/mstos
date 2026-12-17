@@ -221,7 +221,6 @@ import { MarketingLineInboxView } from './MarketingLineInboxView';
 import { MarketingLineSettingsView } from './MarketingLineSettingsView';
 import { MarketingEmailInboxView } from './MarketingEmailInboxView';
 import { SalesOperationsWorkspace } from '../SalesOperationsWorkspace';
-import { CommunicationTemplateLibraryView } from './CommunicationTemplateLibraryView';
 import { fetchMarketingAutomationHealth, MarketingAutomationHealth, MarketingAutomationJobsPanel } from './MarketingAutomationJobsPanel';
 import { deduplicateMarketingScenarios } from '../../utils/marketingStorage';
 import { MarketingFlowStudio } from './MarketingFlowStudio';
@@ -266,11 +265,11 @@ const lineMessageLabels: Record<MarketingLineMessageType, string> = { text: 'テ
 const workflowStages = [
   {
     title: '配信対象と開始条件を設定',
-    trigger: '配信対象リスト、または登録した開始条件を選ぶ',
+    trigger: '配信セグメント、または登録した開始条件を選ぶ',
     automation: '対応するCRM状態変化で、準備済みシナリオを起動して配信待ちに登録します。',
     ai: '対象者の条件を整理し、必要なら外部AIで施策案を作成できます。顧客データを外部AIへ貼り付けないでください。',
     approval: '配信対象と開始条件を人が確認します。',
-    data: '配信対象リスト・シナリオ設定',
+    data: '配信セグメント・シナリオ設定',
     status: '条件保存・対応イベントの自動起動',
   },
   {

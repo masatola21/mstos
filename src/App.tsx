@@ -62,11 +62,16 @@ import { formatHumanError } from './utils/humanErrorMessage';
 import {
   resolveInitialWorkspaceRoute,
   persistWorkspaceRoute,
-  buildWorkspaceUrlWithTab,
+  buildWorkspaceUrl,
   normalizeWorkspaceTab,
+  normalizeAcquisitionTab,
+  normalizeOwnMediaSubTab,
+  normalizeSeoSubMode,
   getSavedWorkspaceMode,
   persistWorkspaceMode,
   isAshistaWorkspaceTab,
+  type OwnMediaSubTab,
+  type SeoSubMode,
   type WorkspaceMode,
 } from './utils/workspaceRoutePersistence';
 
@@ -268,6 +273,8 @@ interface AppHistoryState {
   mst: true;
   tab: UnifiedNavTab;
   acquisitionTargetTab?: string;
+  ownMediaSubTab?: OwnMediaSubTab;
+  seoSubMode?: SeoSubMode;
   inboxTargetChannel?: 'line' | 'email' | 'forms';
   customerWorkspaceContext?: any;
   modal?: AppModalKey | null;
@@ -301,49 +308,52 @@ function AppContent() {
     switch (tab) {
       case 'mst_dashboard':
       case 'inflow_dashboard':
-        return '営業Dashboard';
-      case 'unified_calendar': return '予定カレンダー';
-      case 'inbox_hub': return '統合受信トレイ';
+        return 'ダッシュボード';
+      case 'unified_calendar': return 'カレンダー';
+      case 'inbox_hub': return '受信箱';
       case 'leads': return '反響リード';
-      case 'deals': return '商談一覧';
+      case 'deals': return '商談';
       case 'customers': return '契約顧客台帳';
       case 'document_templates': return '見積・契約・書類';
       case 'materials_hub': return '資料・成果物ハブ';
-      case 'customer_operations': return '契約・請求・顧問支援';
-      case 'mst_diagnoses': return 'フォーム作成・配布資料';
-      case 'contacts': return '連絡先・LINE友だち';
-      case 'prospects': return '見込み企業';
+      case 'customer_operations': return '契約・請求・支援';
+      case 'mst_diagnoses': return 'フォーム・診断資料';
+      case 'contacts': return '見込み企業・友だち';
+      case 'prospects': return '見込み企業・友だち';
       case 'ai_acquisition': return '集客戦略・SNS';
       case 'marketing_automation': return 'LINE・メール自動配信';
       case 'companies': return '会社・商品台帳';
-      case 'products': return '商品マスタ';
-      case 'product_hub': return '新規商品企画メモ';
+      case 'products': return '会社・商品台帳';
+      case 'product_hub': return '商品企画メモ';
       case 'ai_tasks':
       case 'ai_projects':
+        return 'タスク';
       case 'ai_approvals':
-        return '全社タスク・承認';
-      case 'ai_chat': return 'AI社長室・対話';
-      case 'ai_knowledge': return '社内ナレッジ保管庫';
-      case 'automations': return 'AI自動化ルール';
-      case 'muse_integration': return 'Muse連携API・承認';
+        return '承認';
+      case 'ai_chat': return 'AIに相談';
+      case 'ai_knowledge': return '社内ナレッジ';
+      case 'automations': return '自動化ルール';
+      case 'muse_integration': return '外部サービス連携';
       case 'ashista_inbox':
       case 'ashista_inquiries':
-        return 'アシスタ受信箱（メール・問い合わせ統合）';
+        return 'アシスタ受信箱';
       case 'ashista_blog': return 'アシスタブログ管理';
       case 'ashista_line': return 'アシスタ公式LINE';
       case 'communication_send':
       case 'deal_invitations':
       case 'customer_meeting_invitations':
-        return 'メール・LINE送信管理';
-      case 'custom_lists': return '配信対象セグメント';
+        return '送信管理・履歴';
+      case 'custom_lists': return '配信セグメント';
       default: return '画面';
     }
   };
 
-  const [customerWorkspaceContext, setCustomerWorkspaceContext] = useState<{ companyId?: string; leadId?: string; dealId?: string; section?: 'forms' | 'diagnoses' | 'answers' | 'materials'; materialsSection?: 'assets' | 'public_pdf' | 'knowledge' | 'templates' | 'snippets'; opsTab?: 'contracts' | 'invoices' | 'services'; supportSection?: 'overview' | 'meetings' | 'tasks' | 'delivery'; documentType?: 'invoice' | 'proposal' | 'estimate' | 'contract' | 'monthly_report'; documentId?: string; docView?: 'list' | 'editor'; sendKind?: 'document'|'form'|'diagnosis'|'deal'|'customer_meeting'|'announcement'; formId?: string; contactId?: string } | undefined>(initialRoute.customerWorkspaceContext as any);
+  const [customerWorkspaceContext, setCustomerWorkspaceContext] = useState<{ companyId?: string; leadId?: string; dealId?: string; section?: 'forms' | 'diagnoses' | 'answers' | 'materials'; materialsSection?: 'assets' | 'public_pdf' | 'knowledge' | 'templates' | 'snippets'; opsTab?: 'contracts' | 'invoices' | 'services'; supportSection?: 'overview' | 'meetings' | 'tasks' | 'delivery'; documentType?: 'invoice' | 'proposal' | 'estimate' | 'contract' | 'monthly_report'; documentId?: string; docView?: 'list' | 'editor'; sendKind?: 'document'|'form'|'diagnosis'|'deal'|'customer_meeting'|'announcement'; sendMode?: 'send' | 'broadcast' | 'templates' | 'history'; formId?: string; contactId?: string } | undefined>(initialRoute.customerWorkspaceContext as any);
   const [lineInboxContact, setLineInboxContact] = useState<{ contactId: string; lineUserId: string } | undefined>();
   const [inboxTargetChannel, setInboxTargetChannel] = useState<'line' | 'email' | 'forms' | undefined>(initialRoute.inboxTargetChannel);
   const [acquisitionTargetTab, setAcquisitionTargetTab] = useState<string | undefined>(initialRoute.acquisitionTargetTab);
+  const [ownMediaSubTab, setOwnMediaSubTab] = useState<OwnMediaSubTab | undefined>(initialRoute.ownMediaSubTab);
+  const [seoSubMode, setSeoSubMode] = useState<SeoSubMode | undefined>(initialRoute.seoSubMode);
 
   const [inboxAlertSummary, setInboxAlertSummary] = useState<InboxAlertSummary>({
     lineUnread: 0,
@@ -366,6 +376,8 @@ function AppContent() {
       inboxChannel?: 'line' | 'email' | 'forms';
       lineUserId?: string;
       acquisitionTab?: string;
+      mediaTab?: OwnMediaSubTab;
+      seoView?: SeoSubMode;
       studioMode?: 'broadcast' | 'dm_sales';
       context?: any;
       clearContext?: boolean;
@@ -391,12 +403,20 @@ function AppContent() {
     if (options?.lineUserId) {
       setLineInboxContact({ contactId: '', lineUserId: options.lineUserId });
     }
-    const nextAcquisitionTab = options?.acquisitionTab ?? acquisitionTargetTab;
+    const nextAcquisitionTab = normalizeAcquisitionTab(options?.acquisitionTab) ?? acquisitionTargetTab;
     if (options?.acquisitionTab) {
-      setAcquisitionTargetTab(options.acquisitionTab);
+      setAcquisitionTargetTab(nextAcquisitionTab);
       try {
-        localStorage.setItem('ai_acquisition_active_tab', options.acquisitionTab);
+        if (nextAcquisitionTab) localStorage.setItem('ai_acquisition_active_tab', nextAcquisitionTab);
       } catch {}
+    }
+    const nextMediaTab = normalizeOwnMediaSubTab(options?.mediaTab) ?? ownMediaSubTab;
+    if (options?.mediaTab) {
+      setOwnMediaSubTab(nextMediaTab);
+    }
+    const nextSeoView = normalizeSeoSubMode(options?.seoView) ?? seoSubMode;
+    if (options?.seoView) {
+      setSeoSubMode(nextSeoView);
     }
     if (options?.studioMode) {
       try {
@@ -428,6 +448,8 @@ function AppContent() {
     persistWorkspaceRoute({
       tab: targetTab,
       acquisitionTargetTab: nextAcquisitionTab,
+      ownMediaSubTab: nextMediaTab,
+      seoSubMode: nextSeoView,
       inboxTargetChannel: nextInboxChannel,
       customerWorkspaceContext: nextContext,
     });
@@ -440,6 +462,8 @@ function AppContent() {
         cur?.mst &&
         cur.tab === targetTab &&
         cur.acquisitionTargetTab === nextAcquisitionTab &&
+        cur.ownMediaSubTab === nextMediaTab &&
+        cur.seoSubMode === nextSeoView &&
         cur.inboxTargetChannel === nextInboxChannel &&
         sameContext &&
         !cur.modal
@@ -450,11 +474,22 @@ function AppContent() {
         mst: true,
         tab: targetTab,
         acquisitionTargetTab: nextAcquisitionTab,
+        ownMediaSubTab: nextMediaTab,
+        seoSubMode: nextSeoView,
         inboxTargetChannel: nextInboxChannel,
         customerWorkspaceContext: nextContext,
         modal: null,
       };
-      window.history.pushState(nextState, '', buildWorkspaceUrlWithTab(window.location.href, targetTab));
+      window.history.pushState(
+        nextState,
+        '',
+        buildWorkspaceUrl(window.location.href, {
+          tab: targetTab,
+          acquisitionTargetTab: nextAcquisitionTab,
+          ownMediaSubTab: nextMediaTab,
+          seoSubMode: nextSeoView,
+        }),
+      );
     }
   };
 
@@ -481,13 +516,14 @@ function AppContent() {
       const lineAwaitingReply = Number(data.lineAwaitingReply || 0);
       const emailUnread = resolveEmailUnreadCountFromSummary(data, loadLocalReadEmailIds());
       const formsReceived = Number(data.formsReceived || 0);
+      const lineBadgeCount = lineAwaitingReply > 0 ? lineAwaitingReply : lineUnread;
       const next: InboxAlertSummary = {
         lineUnread,
         lineAwaitingReply,
         emailUnread,
         formsReceived,
         totalUnreadCount: lineUnread + emailUnread,
-        totalAttentionCount: lineAwaitingReply + emailUnread + formsReceived,
+        totalAttentionCount: lineBadgeCount + emailUnread + formsReceived,
       };
       setInboxAlertSummary((prev) =>
         prev.lineUnread === next.lineUnread &&
@@ -531,7 +567,9 @@ function AppContent() {
       const res = await fetch('/api/ashista/inbox/summary', { headers });
       if (!res.ok) return;
       const data = await res.json();
-      const unreadCount = Math.max(0, Number(data.unreadEmailCount || 0));
+      const unreadCount =
+        Math.max(0, Number(data.unreadEmailCount || 0)) +
+        Math.max(0, Number(data.newInquiryCount || 0));
       setAshistaAttentionCount((prev) => (prev === unreadCount ? prev : unreadCount));
     } catch {
       // non-blocking
@@ -546,9 +584,14 @@ function AppContent() {
     const onUpdated = () => {
       void refreshInboxSummary();
     };
+    const onAshistaUpdated = () => {
+      void refreshAshistaInboxSummary();
+    };
     window.addEventListener('mst_inbox_counts_updated', onUpdated);
+    window.addEventListener('ashista_inbox_counts_updated', onAshistaUpdated);
     return () => {
       window.removeEventListener('mst_inbox_counts_updated', onUpdated);
+      window.removeEventListener('ashista_inbox_counts_updated', onAshistaUpdated);
     };
   }, [user?.id, workspaceReady]);
 
@@ -723,16 +766,33 @@ function AppContent() {
       mst: true,
       tab: initialRoute.tab,
       acquisitionTargetTab: initialRoute.acquisitionTargetTab,
+      ownMediaSubTab: initialRoute.ownMediaSubTab,
+      seoSubMode: initialRoute.seoSubMode,
       inboxTargetChannel: initialRoute.inboxTargetChannel,
       customerWorkspaceContext: initialRoute.customerWorkspaceContext,
       modal: null,
     };
     const existingState = window.history.state as AppHistoryState | null;
-    const syncedUrl = buildWorkspaceUrlWithTab(window.location.href, initialRoute.tab);
+    const syncedUrl = buildWorkspaceUrl(window.location.href, {
+      tab: initialRoute.tab,
+      acquisitionTargetTab: initialRoute.acquisitionTargetTab,
+      ownMediaSubTab: initialRoute.ownMediaSubTab,
+      seoSubMode: initialRoute.seoSubMode,
+    });
     if (!existingState?.mst || normalizeWorkspaceTab(existingState.tab) !== initialRoute.tab) {
       window.history.replaceState(initialState, '', syncedUrl);
     } else if (syncedUrl !== window.location.href) {
-      window.history.replaceState({ ...existingState, tab: initialRoute.tab }, '', syncedUrl);
+      window.history.replaceState(
+        {
+          ...existingState,
+          tab: initialRoute.tab,
+          acquisitionTargetTab: initialRoute.acquisitionTargetTab,
+          ownMediaSubTab: initialRoute.ownMediaSubTab,
+          seoSubMode: initialRoute.seoSubMode,
+        },
+        '',
+        syncedUrl,
+      );
     }
     persistWorkspaceRoute(initialRoute);
 
@@ -753,6 +813,12 @@ function AppContent() {
           }
         } catch {}
       }
+      if (state.ownMediaSubTab !== undefined) {
+        setOwnMediaSubTab(state.ownMediaSubTab);
+      }
+      if (state.seoSubMode !== undefined) {
+        setSeoSubMode(state.seoSubMode);
+      }
       if (state.inboxTargetChannel !== undefined) {
         setInboxTargetChannel(state.inboxTargetChannel);
         try {
@@ -765,6 +831,8 @@ function AppContent() {
       persistWorkspaceRoute({
         tab: resolvedTab,
         acquisitionTargetTab: state.acquisitionTargetTab,
+        ownMediaSubTab: state.ownMediaSubTab,
+        seoSubMode: state.seoSubMode,
         inboxTargetChannel: state.inboxTargetChannel,
         customerWorkspaceContext: state.customerWorkspaceContext,
       });
@@ -813,19 +881,34 @@ function AppContent() {
     persistWorkspaceRoute({
       tab: currentTab,
       acquisitionTargetTab,
+      ownMediaSubTab,
+      seoSubMode,
       inboxTargetChannel,
       customerWorkspaceContext,
     });
     if (typeof window === 'undefined' || isPopStateRef.current) return;
     const cur = window.history.state as AppHistoryState | null;
     if (cur?.mst && !cur.modal) {
-      const nextUrl = buildWorkspaceUrlWithTab(window.location.href, currentTab);
-      if (cur.tab !== currentTab || nextUrl !== window.location.href) {
+      const nextUrl = buildWorkspaceUrl(window.location.href, {
+        tab: currentTab,
+        acquisitionTargetTab,
+        ownMediaSubTab,
+        seoSubMode,
+      });
+      if (
+        cur.tab !== currentTab ||
+        cur.acquisitionTargetTab !== acquisitionTargetTab ||
+        cur.ownMediaSubTab !== ownMediaSubTab ||
+        cur.seoSubMode !== seoSubMode ||
+        nextUrl !== window.location.href
+      ) {
         window.history.replaceState(
           {
             ...cur,
             tab: currentTab,
             acquisitionTargetTab,
+            ownMediaSubTab,
+            seoSubMode,
             inboxTargetChannel,
             customerWorkspaceContext,
           },
@@ -834,7 +917,7 @@ function AppContent() {
         );
       }
     }
-  }, [currentTab, acquisitionTargetTab, inboxTargetChannel, customerWorkspaceContext]);
+  }, [currentTab, acquisitionTargetTab, ownMediaSubTab, seoSubMode, inboxTargetChannel, customerWorkspaceContext]);
 
   // Matrix & Product States
   const [products, setProducts] = useState<ManagedProduct[]>(() => matrixService.loadProducts());
@@ -3304,7 +3387,7 @@ function AppContent() {
         {currentTab === 'communication_send' && (
           <CommunicationSendCenter
             variant="page"
-            initialMode="history"
+            initialMode={customerWorkspaceContext?.sendMode || 'history'}
             initialKind={customerWorkspaceContext?.documentId ? "document" : customerWorkspaceContext?.sendKind || "form"}
             initialCompanyId={customerWorkspaceContext?.companyId}
             initialDocumentId={customerWorkspaceContext?.documentId}
@@ -3789,6 +3872,13 @@ function AppContent() {
               localStorage.getItem('ai_acquisition_active_tab') ||
               'strategy'
             }
+            initialMediaSubTab={ownMediaSubTab}
+            initialSeoSubMode={seoSubMode}
+            onRouteChange={({ acquisitionTab, mediaTab, seoView }) => {
+              if (acquisitionTab !== undefined) setAcquisitionTargetTab(acquisitionTab);
+              if (mediaTab !== undefined) setOwnMediaSubTab(mediaTab);
+              if (seoView !== undefined) setSeoSubMode(seoView);
+            }}
             onSendPresidentSummary={(summary) => {
               handleNavigateWorkspaceTab('ai_chat');
               void handleSendMessage(summary, 'president');

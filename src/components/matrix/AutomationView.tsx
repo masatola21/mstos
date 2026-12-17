@@ -40,7 +40,7 @@ const BUILT_IN_PROGRAM_AUTOMATIONS: BuiltInAutomationEntry[] = [
     trigger: 'TimeRex予約確定 / キャンセル受信、または定期同期',
     action: '商談予定・Googleカレンダーを自動同期し、予約確定メール・前日/当日リマインドを送信、待機中ナーチャリングを自動停止',
     stopOrSafety: '顧客の過去商談有無に応じ案内文面を自動切替',
-    manageWhere: '予定カレンダー / 商談パイプライン',
+    manageWhere: 'カレンダー / 商談',
   },
   {
     id: 'builtin-line-welcome',
@@ -58,7 +58,7 @@ const BUILT_IN_PROGRAM_AUTOMATIONS: BuiltInAutomationEntry[] = [
     trigger: '見込み→リード→商談→顧客への移行／提案書・見積書送信時',
     action: '次工程の準備タスクを自動起票し、人の確認後フォローや教育ステップ合流（4日後〜）を制御',
     stopOrSafety: '顧客への対外送信・請求確定はAIが自動実行せず必ず人が送信',
-    manageWhere: '全社タスク・承認 / 商談パイプライン',
+    manageWhere: 'タスク / 商談',
   },
 ];
 

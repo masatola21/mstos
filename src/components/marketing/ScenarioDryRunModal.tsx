@@ -315,7 +315,7 @@ export const ScenarioDryRunModal: React.FC<Props> = ({ scenario, isOpen, onClose
                 <div className="p-4 bg-amber-50 border border-amber-300 rounded-2xl text-amber-900 text-xs flex items-start gap-2.5">
                   <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
                   <div>
-                    <p className="font-bold">⚠️ キルスイッチ（緊急停止）作動中</p>
+                    <p className="font-bold">⚠️ 自動配信の緊急停止作動中</p>
                     <p className="mt-0.5">
                       理由: {result.killSwitch.reason || '配信停止中'}
                       <br />
@@ -381,7 +381,7 @@ export const ScenarioDryRunModal: React.FC<Props> = ({ scenario, isOpen, onClose
                             }`}
                           >
                             {job.channel === 'line' ? <MessageSquare className="w-3 h-3" /> : <Mail className="w-3 h-3" />}
-                            <span>{job.channel === 'line' ? 'LINE Messaging API' : 'メール (Resend)'}</span>
+                            <span>{job.channel === 'line' ? 'LINE' : 'メール'}</span>
                           </span>
 
                           <span className="text-xs font-semibold text-slate-700">宛先: {job.recipient}</span>

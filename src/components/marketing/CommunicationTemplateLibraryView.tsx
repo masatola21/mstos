@@ -167,7 +167,7 @@ export const CommunicationTemplateLibraryView: React.FC = () => {
 
   const load = async () => {
     if (!db) {
-      setError('Supabaseに接続してください。');
+      setError('データベースに接続できません。');
       setLoading(false);
       return;
     }
@@ -404,7 +404,7 @@ export const CommunicationTemplateLibraryView: React.FC = () => {
   const saveTemplate = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!db) {
-      setError('Supabaseに接続してください。');
+      setError('データベースに接続できません。');
       return;
     }
     if (!ownerId) {

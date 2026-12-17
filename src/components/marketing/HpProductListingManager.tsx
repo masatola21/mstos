@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Trash2, Pencil, Globe, CheckCircle2, EyeOff } from 'lucide-react';
+import { Plus, Trash2, Pencil, Globe, CheckCircle2, EyeOff, ChevronDown, ChevronUp, AlertTriangle } from 'lucide-react';
 import { getSupabase } from '../../lib/supabaseClient';
 import { HP_LEGACY_PRODUCT_IDS, HP_STATUS_OPTIONS, type HpProductStatusType } from '../../data/hpTemplateProducts';
 
@@ -42,7 +42,7 @@ const isPublished = (r: HpProductRow) => ['公開', 'published', '公開済み']
 
 /**
  * 公式HP「配布資料・ツール」掲載管理（無料配布資料および将来的な有料ツール対応）。
- * HP商品ページの主要9仕組みはHP側の新9点構成へ移行済みのため、旧4件テンプレートは非公開扱いとする。
+ * 非公開の配布資料・旧構成テンプレートは既定で折りたたみアーカイブへ格納する。
  */
 export const HpProductListingManager: React.FC<{
   rows: HpProductRow[];
@@ -57,11 +57,16 @@ export const HpProductListingManager: React.FC<{
         .sort((a, b) => Number(a.payload?.sortOrder || 999) - Number(b.payload?.sortOrder || 999) || a.updated_at.localeCompare(b.updated_at)),
     [rows]
   );
+  const publishedProducts = useMemo(() => products.filter((r) => isPublished(r)), [products]);
+  const unpublishedProducts = useMemo(() => products.filter((r) => !isPublished(r)), [products]);
+
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [isError, setIsError] = useState(false);
+  const [showArchive, setShowArchive] = useState(false);
+  const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<HpProductRow | null>(null);
   const unpublishedLegacyRef = useRef<Set<string>>(new Set());
 
   const say = (msg: string, error = false) => {
@@ -136,7 +141,7 @@ export const HpProductListingManager: React.FC<{
     const href = draft.href.trim();
     if (href && !/^(https:\/\/|\/)/.test(href)) return say('リンクは https:// か、/ から始まるHP内パスで入力してください。', true);
     const db = getSupabase();
-    if (!db || !userId) return say('Supabaseに接続してログインしてください。', true);
+    if (!db || !userId) return say('ログイン状態を確認できません。再度ログインしてください。', true);
 
     const existing = products.find((r) => r.id === editingId);
     const id = existing?.id || `hpproduct-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -173,23 +178,74 @@ export const HpProductListingManager: React.FC<{
     say(`保存しました。${deployNote(deployed)}`);
   };
 
-  const remove = async (r: HpProductRow) => {
-    if (!window.confirm(`「${r.title}」を削除しますか？`)) return;
+  const confirmRemove = async () => {
+    if (!confirmDeleteTarget) return;
+    const r = confirmDeleteTarget;
     const db = getSupabase();
     if (!db) return;
     setBusy(true);
     const { error } = await db.from('mst_ai_acquisition_records').delete().eq('user_id', userId).eq('id', r.id);
     if (error) {
       setBusy(false);
+      setConfirmDeleteTarget(null);
       return say('削除できませんでした: ' + error.message, true);
     }
     onRowsChange((prev) => prev.filter((x) => x.id !== r.id));
     const deployed = isPublished(r) ? await kickDeploy() : true;
     setBusy(false);
+    setConfirmDeleteTarget(null);
     say(`削除しました。${deployNote(deployed)}`);
   };
 
   const update = (patch: Partial<Draft>) => setDraft((d) => (d ? { ...d, ...patch } : d));
+
+  const renderProductRow = (r: HpProductRow) => {
+    const published = isPublished(r);
+    const isLegacy = HP_LEGACY_PRODUCT_IDS.includes(r.id);
+    return (
+      <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
+        <div className="min-w-0 space-y-0.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <h4 className="font-bold text-sm text-slate-900">{r.title}</h4>
+            <span
+              className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
+                published ? 'text-emerald-700' : 'text-slate-500'
+              }`}
+            >
+              {published ? <CheckCircle2 className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+              {published ? '公開中' : '非公開'}
+            </span>
+            {isLegacy && (
+              <span className="text-[11px] font-medium text-amber-700">· 旧構成アーカイブ</span>
+            )}
+          </div>
+          <p className="text-xs text-slate-500">
+            {r.payload?.category || 'カテゴリ未設定'} · {r.payload?.statusLabel || '-'} · {r.payload?.price || '価格表示なし'}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => startEdit(r)}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition cursor-pointer"
+          >
+            <Pencil className="h-3 w-3" />
+            編集
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setConfirmDeleteTarget(r)}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-500 hover:text-rose-600 hover:bg-rose-50 hover:border-rose-200 transition cursor-pointer"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            削除
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
@@ -198,22 +254,23 @@ export const HpProductListingManager: React.FC<{
           <div className="flex items-center gap-2">
             <Globe className="h-5 w-5 text-purple-600" />
             <h3 className="font-bold text-base text-slate-900">公式HP「配布資料・ツール」掲載管理</h3>
+            <span className="text-xs font-mono tabular-nums text-slate-500">
+              （公開 {publishedProducts.length}件 / 非公開 {unpublishedProducts.length}件）
+            </span>
           </div>
-          <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-            HP商品ページの主要9仕組みは新構成へ移行したため、旧4件は非公開に整理しています。今後この画面は、ページ末尾の「無料配布・実務資料」枠や将来的な有料ツール掲載の管理用として利用します。
+          <p className="mt-1 text-xs text-slate-500 leading-relaxed">
+            公式HPの配布資料・ツール枠の掲載内容を管理します。非公開アイテムは下のアーカイブに格納しています。
           </p>
         </div>
         {!draft && (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={startNew}
-              className="inline-flex items-center gap-2 rounded-xl bg-purple-600 hover:bg-purple-700 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition cursor-pointer"
-            >
-              <Plus className="h-4 w-4" />
-              資料・ツールを追加
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={startNew}
+            className="inline-flex items-center gap-2 rounded-xl bg-purple-600 hover:bg-purple-700 px-4 py-2 text-xs font-bold text-white shadow-xs transition cursor-pointer"
+          >
+            <Plus className="h-4 w-4" />
+            資料・ツールを追加
+          </button>
         )}
       </div>
 
@@ -294,59 +351,71 @@ export const HpProductListingManager: React.FC<{
           <p className="mt-1 text-xs text-slate-500">必要に応じて「資料・ツールを追加」から登録してください。</p>
         </div>
       ) : (
-        <div className="space-y-2">
-          {products.map((r) => {
-            const published = isPublished(r);
-            const isLegacy = HP_LEGACY_PRODUCT_IDS.includes(r.id);
-            return (
-              <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h4 className="font-bold text-sm text-slate-900">{r.title}</h4>
-                    {published ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
-                        <CheckCircle2 className="h-3 w-3" />
-                        公開中
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
-                        <EyeOff className="h-3 w-3" />
-                        非公開
-                      </span>
-                    )}
-                    {isLegacy && (
-                      <span className="inline-flex items-center rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                        旧HP構成・未反映
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-slate-500">
-                    {r.payload?.category || 'カテゴリ未設定'} ・ {r.payload?.statusLabel || '-'} ・ {r.payload?.price || '価格表示なし'}
-                  </p>
+        <div className="space-y-3">
+          {publishedProducts.length > 0 ? (
+            <div className="space-y-2">{publishedProducts.map(renderProductRow)}</div>
+          ) : (
+            <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-3 text-xs text-slate-500">
+              現在公開中の配布資料はありません（「非公開の配布資料アーカイブ」から確認・再公開できます）。
+            </p>
+          )}
+
+          {unpublishedProducts.length > 0 && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50/60">
+              <button
+                type="button"
+                onClick={() => setShowArchive((v) => !v)}
+                className="w-full flex items-center justify-between px-4 py-2.5 text-xs font-semibold text-slate-700 hover:text-slate-900 cursor-pointer"
+              >
+                <span className="flex items-center gap-1.5">
+                  <EyeOff className="h-3.5 w-3.5 text-slate-400" />
+                  非公開の配布資料アーカイブ（<span className="font-mono tabular-nums">{unpublishedProducts.length}</span>件）
+                </span>
+                {showArchive ? <ChevronUp className="h-4 w-4 text-slate-500" /> : <ChevronDown className="h-4 w-4 text-slate-500" />}
+              </button>
+              {showArchive && (
+                <div className="space-y-2 px-3 pb-3 pt-1 border-t border-slate-200/80">
+                  {unpublishedProducts.map(renderProductRow)}
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => startEdit(r)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition cursor-pointer"
-                  >
-                    <Pencil className="h-3 w-3" />
-                    編集
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void remove(r)}
-                    aria-label={`${r.title}を削除`}
-                    className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {confirmDeleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-xl">
+            <div className="flex items-start gap-3">
+              <div className="rounded-full bg-rose-50 p-2 text-rose-600 shrink-0">
+                <AlertTriangle className="w-5 h-5" />
               </div>
-            );
-          })}
+              <div className="space-y-1">
+                <h4 className="font-bold text-sm text-slate-900">配布資料・ツールを削除しますか？</h4>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  「{confirmDeleteTarget.title}」を削除します。この操作は元に戻せません。
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirmDeleteTarget(null)}
+                className="rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-3.5 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                キャンセル
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void confirmRemove()}
+                className="rounded-lg bg-rose-600 hover:bg-rose-700 px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+              >
+                {busy ? '削除中…' : '削除する'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
