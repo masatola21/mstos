@@ -510,23 +510,17 @@ export const MarketingLineSettingsView: React.FC<MarketingLineSettingsViewProps>
         </div>
       )}
 
-      {/* ─── 友だち追加ウェルカムFlexメッセージ（導線フローで一元管理） ─── */}
-      <section className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-6 shadow-xs">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <span className="p-2.5 rounded-xl bg-emerald-100 text-emerald-700 border border-emerald-200 shrink-0 mt-0.5">
-              <MessageSquare className="h-5 w-5" />
+      {/* ─── 友だち追加ウェルカム設定（導線フロー連動） ─── */}
+      <section className="rounded-xl border border-slate-200 bg-white px-5 py-3.5 shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="p-2 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+              <MessageSquare className="h-4 w-4" />
             </span>
             <div>
-              <div className="flex items-center gap-2">
-                <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold border border-emerald-300">
-                  📱 友だち追加時 自動送信（Flex）
-                </span>
-                <span className="text-xs text-slate-500">一元管理：導線フロー連動</span>
-              </div>
-              <h2 className="text-base font-bold text-slate-900 mt-1">友だち追加ウェルカムメッセージ</h2>
-              <p className="text-xs text-slate-600 mt-1 max-w-2xl leading-relaxed">
-                友だち追加（およびブロック解除）時に即時送信されるFlexメッセージや、3大ご相談メニュー（診断・個別相談・介護開業）の分岐は、設定の二重化を防ぐため「<strong className="text-emerald-800 font-semibold">🗺️ 導線フロー ＆ シナリオ管理</strong>」で一元管理されています。
+              <h2 className="text-sm font-bold text-slate-900">友だち追加ウェルカムメッセージ</h2>
+              <p className="text-xs text-slate-500">
+                追加時の自動メッセージは「導線フロー・シナリオ管理」で一元管理しています。
               </p>
             </div>
           </div>
@@ -534,10 +528,10 @@ export const MarketingLineSettingsView: React.FC<MarketingLineSettingsViewProps>
             <button
               type="button"
               onClick={onNavigateToWelcomeFlow}
-              className="inline-flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer shrink-0 self-start sm:self-auto"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold transition cursor-pointer shrink-0 self-start sm:self-auto"
             >
-              <span>🗺️ 導線フローでウェルカム文面を編集</span>
-              <ArrowRight className="h-4 w-4" />
+              <span>導線フローで文面を編集</span>
+              <ArrowRight className="h-3.5 w-3.5" />
             </button>
           )}
         </div>
@@ -545,21 +539,26 @@ export const MarketingLineSettingsView: React.FC<MarketingLineSettingsViewProps>
 
       {/* ─── LINEリッチメニュー ─── */}
       <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between border-b border-slate-100 pb-4">
-          <div>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 pb-4">
+          <div className="flex items-center gap-2">
             <h2 className="text-xl font-bold text-slate-900">LINEリッチメニュー</h2>
-            <p className="mt-1 text-sm text-slate-500">
-              5分割（上2:1・下3 / 上2・下3均等）を含むレイアウトを選び、各領域の動作とMSTデザイン画像を設定します。「LINEに反映」で公式アカウント全体の既定メニューが切り替わります。
-            </p>
+            <details className="relative">
+              <summary className="text-xs text-slate-500 hover:text-slate-700 cursor-pointer select-none">
+                設定ガイド
+              </summary>
+              <p className="mt-1.5 text-xs text-slate-600 max-w-xl leading-relaxed">
+                5分割などのレイアウトを選び、各領域の動作と画像を設定します。「LINEに反映」で公式アカウント全体のメニューが更新されます。
+              </p>
+            </details>
           </div>
           <button
             type="button"
             disabled={generatingImage}
             onClick={() => void applyMstRecommendedPreset()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2B6B] hover:bg-[#1B41AE] px-4 py-2.5 text-xs font-bold text-white shadow-xs transition disabled:opacity-50 cursor-pointer shrink-0 self-start"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 transition disabled:opacity-50 cursor-pointer shrink-0 self-start"
           >
-            <Sparkles className="h-3.5 w-3.5 text-[#E7D897]" />
-            <span>MSTおすすめ5分割構成をセット</span>
+            <Sparkles className="h-3.5 w-3.5 text-emerald-600" />
+            <span>おすすめ5分割構成をセット</span>
           </button>
         </div>
 
@@ -633,10 +632,10 @@ export const MarketingLineSettingsView: React.FC<MarketingLineSettingsViewProps>
                   type="button"
                   disabled={generatingImage}
                   onClick={() => void generateMstDesignImage(layout, actions, false)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 px-3 py-1.5 text-xs font-bold text-white shadow-xs transition disabled:opacity-50 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-800 shadow-xs transition disabled:opacity-50 cursor-pointer"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${generatingImage ? 'animate-spin' : ''}`} />
-                  <span>{generatingImage ? '生成中…' : 'MSTデザイン画像を再生成'}</span>
+                  <span>{generatingImage ? '生成中…' : 'デザイン画像を再生成'}</span>
                 </button>
                 <button
                   type="button"
@@ -793,12 +792,12 @@ export const MarketingLineSettingsView: React.FC<MarketingLineSettingsViewProps>
               )}
             </div>
 
-            {/* 領域別サイズ＆座標一覧（デザイナー・画像差し替え用） */}
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
-              <div className="text-[11px] font-bold text-slate-700">
-                画像作成・タップ座標の目安（全体 {RICH_MENU_WIDTH} × {RICH_MENU_HEIGHT} px）
-              </div>
-              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+            {/* 領域別サイズ＆座標一覧（折りたたみ） */}
+            <details className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+              <summary className="text-[11px] font-bold text-slate-700 cursor-pointer select-none">
+                画像サイズ・各枠の寸法目安を見る（全体 {RICH_MENU_WIDTH} × {RICH_MENU_HEIGHT} px）
+              </summary>
+              <div className="mt-2.5 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                 {layoutBounds.map((bounds, idx) => (
                   <div
                     key={idx}
@@ -807,17 +806,17 @@ export const MarketingLineSettingsView: React.FC<MarketingLineSettingsViewProps>
                     <span className="font-semibold text-slate-700 truncate pr-2">
                       #{idx + 1} {actions[idx]?.label || `領域${idx + 1}`}
                     </span>
-                    <span className="font-mono text-[10px] text-slate-500 shrink-0">
+                    <span className="font-mono text-[10px] text-slate-500 shrink-0 tabular-nums">
                       {bounds.width}×{bounds.height} px
                     </span>
                   </div>
                 ))}
               </div>
-            </div>
+            </details>
 
             {currentId && (
-              <p className="mt-2 break-all text-xs text-emerald-700 font-medium">
-                現在のリッチメニューID: {currentId}
+              <p className="mt-2 text-xs text-emerald-700 font-medium">
+                公式アカウントへメニューを反映済みです
               </p>
             )}
           </div>

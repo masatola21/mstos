@@ -4,6 +4,11 @@ function normalizeTaskTitle(title?: string | null): string {
   return String(title || '').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
+export function isClosedTaskStatus(status?: string | null): boolean {
+  const s = String(status || '').trim().toLowerCase();
+  return s === 'completed' || s === 'done' || s === 'canceled';
+}
+
 export function deduplicateWorkspaceTasks(tasks: TaskItem[]): TaskItem[] {
   if (!Array.isArray(tasks)) return [];
   const byId = new Map<string, TaskItem>();
@@ -19,7 +24,7 @@ export function deduplicateWorkspaceTasks(tasks: TaskItem[]): TaskItem[] {
 
   const result: TaskItem[] = [];
   for (const task of byId.values()) {
-    if (task.status !== 'completed') {
+    if (!isClosedTaskStatus(task.status)) {
       const openKey = `${normalizeTaskTitle(task.title)}::${task.projectId || ''}::${task.relatedRecord?.id || ''}`;
       if (seenOpenKeys.has(openKey)) continue;
       seenOpenKeys.add(openKey);
@@ -47,7 +52,7 @@ export function hasDuplicateOpenWorkspaceTask(
   const candRelType = candidate.relatedRecord?.type || null;
 
   return (tasks || []).some((t) => {
-    if (!t || t.status === 'completed') return false;
+    if (!t || isClosedTaskStatus(t.status)) return false;
     if (excludeTaskId && t.id === excludeTaskId) return false;
     if (normalizeTaskTitle(t.title) !== norm) return false;
     const tRelId = t.relatedRecord?.id || null;
@@ -83,7 +88,7 @@ export function findDuplicateSystemTaskMatch<
 
   for (const row of existingTasks) {
     if (!row) continue;
-    const isClosed = row.status === 'completed' || row.status === 'done' || row.status === 'canceled';
+    const isClosed = isClosedTaskStatus(row.status);
     if (!options?.includeClosed && isClosed) continue;
 
     if (needle && String(row.description || '').includes(needle)) {
@@ -111,7 +116,7 @@ export function deduplicateSystemTasks<
   const groups = new Map<string, T[]>();
   for (const row of rows || []) {
     if (!row || !row.id) continue;
-    const key = `${row.status === 'completed' ? 'done' : 'open'}::${normalizeTaskTitle(row.title)}::${row.related_record_id || ''}::${row.related_company_id || ''}`;
+    const key = `${isClosedTaskStatus(row.status) ? 'done' : 'open'}::${normalizeTaskTitle(row.title)}::${row.related_record_id || ''}::${row.related_company_id || ''}`;
     const arr = groups.get(key) || [];
     arr.push(row);
     groups.set(key, arr);

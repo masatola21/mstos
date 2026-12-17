@@ -12,6 +12,11 @@ import { Customer } from '../types/database';
 import { formatJapaneseDate, formatJapaneseDateTime } from '../utils/date';
 import { getViewCache, setViewCache } from '../utils/viewDataCache';
 import { summarizeSalesCatalogProducts } from '../utils/productSyncHelpers';
+import {
+  formatProductPrice,
+  formatProductTaxInclusiveLabel,
+  calculateTaxInclusiveAmount,
+} from '../services/productCatalogService';
 import { formatHumanError } from '../utils/humanErrorMessage';
 import { OverflowMenu } from './common/OverflowMenu';
 import { ListSkeleton } from './common/LoadingSkeleton';
@@ -850,12 +855,16 @@ export const TableManager: React.FC<TableManagerProps> = ({
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">
-              {currentTable === 'companies' || currentTable === 'products' ? '会社・商品台帳' : config.label}
+              {currentTable === 'companies'
+                ? '会社台帳'
+                : currentTable === 'products'
+                ? '販売商品・料金台帳'
+                : config.label}
             </h1>
           </div>
           {currentTable === 'products' && salesCatalogSummary && (
             <p className="text-xs text-slate-500 mt-0.5">
-              見積書・契約書・請求書で利用する販売商品台帳（
+              見積書・契約書・請求書で利用する販売商品・料金台帳（
               {loading
                 ? '読込中…'
                 : `全 ${salesCatalogSummary.total}件：販売中 ${salesCatalogSummary.active}件${salesCatalogSummary.draft > 0 ? `／下書き ${salesCatalogSummary.draft}件` : ''}${salesCatalogSummary.inactive > 0 ? `／停止 ${salesCatalogSummary.inactive}件` : ''}`}
@@ -864,24 +873,26 @@ export const TableManager: React.FC<TableManagerProps> = ({
           )}
         </div>
 
-        {/* Action Button: リスト取り込み (見込み企業) または 新規登録 (その他) */}
+        {/* Action Button: 0件時はEmpty State側の1ボタンのみ表示して重複を防ぐ */}
         <div className="flex flex-wrap items-center gap-2">
-          {currentTable === 'prospects' ? (
-            <button
-              onClick={() => setIsProspectImportOpen(true)}
-              className="px-4 py-2 rounded-lg font-bold text-xs bg-purple-600 hover:bg-purple-700 text-white flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
-            >
-              <Sparkles className="w-4 h-4 text-purple-200" />
-              <span>リストを取り込む（AI調査 / CSV）</span>
-            </button>
-          ) : (
-            <button
-              onClick={handleOpenCreate}
-              className="px-3 py-1.5 rounded-md font-medium text-xs bg-purple-600 hover:bg-purple-700 text-white flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>新規登録</span>
-            </button>
+          {data.length > 0 && (
+            currentTable === 'prospects' ? (
+              <button
+                onClick={() => setIsProspectImportOpen(true)}
+                className="px-4 py-2 rounded-lg font-bold text-xs bg-purple-600 hover:bg-purple-700 text-white flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4 text-purple-200" />
+                <span>リストを取り込む（AI調査 / CSV）</span>
+              </button>
+            ) : (
+              <button
+                onClick={handleOpenCreate}
+                className="px-3 py-1.5 rounded-md font-medium text-xs bg-purple-600 hover:bg-purple-700 text-white flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>新規登録</span>
+              </button>
+            )
           )}
           {selectedIds.length > 0 && (
             <button
@@ -1082,7 +1093,7 @@ export const TableManager: React.FC<TableManagerProps> = ({
           <div className="flex items-start sm:items-center gap-2">
             <GripVertical className="w-4 h-4 text-purple-600 shrink-0 mt-0.5 sm:mt-0" />
             <span>
-              対象範囲: 見積・契約・請求に公開済みのCRM販売商品マスタのみを表示しています（開発中・モニター品を含む社内全企画カタログは「新規商品企画」側で管理）。行のドラッグで並び替えも可能です。
+              見積書・契約書・請求書で利用する販売商品・料金台帳です（企画中の商品は「商品企画メモ」で管理）。行のドラッグで並び替えも可能です。
             </span>
           </div>
           {onOpenProductHub && (
@@ -1091,7 +1102,7 @@ export const TableManager: React.FC<TableManagerProps> = ({
               onClick={onOpenProductHub}
               className="text-purple-700 hover:text-purple-900 font-semibold hover:underline whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
             >
-              新規商品企画を見る →
+              商品企画メモを見る →
             </button>
           )}
         </div>
@@ -1104,7 +1115,7 @@ export const TableManager: React.FC<TableManagerProps> = ({
             <div className="font-bold flex items-center gap-1.5 text-amber-900">
               <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
               <span>
-                同じ会社（company_id）の重複行が {duplicateCompanySummary.duplicateCompanyCount}社分（計 +{duplicateCompanySummary.extraRowCount}行）見つかりました
+                同じ会社の重複データが {duplicateCompanySummary.duplicateCompanyCount}社分（計 +{duplicateCompanySummary.extraRowCount}件）見つかりました
               </span>
             </div>
             <p className="text-[11px] text-amber-800">
@@ -1166,7 +1177,7 @@ export const TableManager: React.FC<TableManagerProps> = ({
               className="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-semibold text-xs flex items-center gap-1.5 transition-colors shadow-xs"
             >
               <FileCode2 className="w-4 h-4" />
-              <span>RLS推奨SQLを確認して適用する</span>
+              <span>アクセス権限の設定を確認</span>
             </button>
             <button
               onClick={loadData}
@@ -1327,8 +1338,8 @@ export const TableManager: React.FC<TableManagerProps> = ({
                     {/* Cards container */}
                     <div className="space-y-2.5 overflow-y-auto flex-1 pr-1">
                       {columnRecords.map((item) => {
-                        const title = item.proposal_plan_name || item.company_name || item.company?.company_name || `レコード #${item.id}`;
-                        const subTitle = item.company?.company_name || (item.company_id ? `会社ID: ${item.company_id}` : undefined);
+                        const title = item.proposal_plan_name || item.company_name || item.company?.company_name || `案件 #${String(item.id).slice(0, 6)}`;
+                        const subTitle = item.company?.company_name || undefined;
                         const amount = item.total_amount ? Number(item.total_amount) : item.monthly_fee ? Number(item.monthly_fee) : null;
                         const dateField = item.meeting_date || item.proposal_date || item.last_contacted_at || item.contract_start_date;
                         const isChecked = selectedIds.includes(String(item.id));
@@ -1395,7 +1406,7 @@ export const TableManager: React.FC<TableManagerProps> = ({
                               <div className="font-mono">
                                 <span className="font-bold text-slate-900">¥{amount.toLocaleString()}</span>
                                 <span className="text-[10px] text-purple-700 ml-1">
-                                  (込 ¥{Math.floor(amount * 1.1).toLocaleString()})
+                                  (込 ¥{calculateTaxInclusiveAmount(amount).toLocaleString()})
                                 </span>
                               </div>
                             ) : item.ai_score !== undefined && item.ai_score !== null ? (
@@ -1472,7 +1483,7 @@ export const TableManager: React.FC<TableManagerProps> = ({
                                 type="button"
                                 onClick={() => handleOpenDetail(item)}
                                 className="p-1 text-slate-400 hover:text-purple-700 hover:bg-purple-50 rounded cursor-pointer"
-                                title="詳細ドロワーを開く"
+                                title="詳細パネルを開く"
                               >
                                 <Eye className="w-3.5 h-3.5" />
                               </button>
@@ -1696,15 +1707,18 @@ export const TableManager: React.FC<TableManagerProps> = ({
                         // 商品外部キーのレンダリング
                         if (colKey === 'product_id') {
                           const prod = item.product;
-                          const priceStr = prod ? (
-                            prod.pricing_model === 'starting_at'
-                              ? `最低月額: ¥${Number(prod.monthly_fee || prod.initial_fee || 0).toLocaleString()}〜 (商談で本決め)`
-                              : prod.pricing_model === 'range'
-                              ? `月額: ¥${Number(prod.monthly_fee || 0).toLocaleString()} 〜 ¥${Number(prod.price_range_max || 0).toLocaleString()}`
-                              : prod.pricing_model === 'custom_quote'
-                              ? '個別見積・商談時決定'
-                              : `月額: ¥${Number(prod.monthly_fee || 0).toLocaleString()}`
-                          ) : '';
+                          const prodShape = prod
+                            ? {
+                                pricingModel: prod.pricing_model,
+                                priceRangeMax: prod.price_range_max,
+                                salesInitialFee: prod.initial_fee,
+                                salesMonthlyFee: prod.monthly_fee,
+                                price: Number(prod.monthly_fee || prod.initial_fee || 0),
+                              }
+                            : null;
+                          const priceLabel = prodShape
+                            ? `${formatProductPrice(prodShape).label}（${formatProductTaxInclusiveLabel(prodShape)}）`
+                            : '';
                           return (
                             <td key={colKey} className="py-3 px-4">
                               {item.product?.product_name ? (
@@ -1717,12 +1731,12 @@ export const TableManager: React.FC<TableManagerProps> = ({
                                       </span>
                                     )}
                                   </div>
-                                  <div className="text-[10px] text-slate-500 font-mono">
-                                    {priceStr}
+                                  <div className="text-[10px] text-slate-500 font-mono tabular-nums">
+                                    {priceLabel}
                                   </div>
                                 </div>
                               ) : (
-                                <span className="font-mono text-slate-400">{val || '-'}</span>
+                                <span className="text-slate-400">未選択</span>
                               )}
                             </td>
                           );
@@ -1789,7 +1803,7 @@ export const TableManager: React.FC<TableManagerProps> = ({
                         if (['total_amount', 'monthly_fee', 'initial_fee', 'discount_amount'].includes(colKey)) {
                           if (val !== null && val !== undefined && val !== '' && !isNaN(Number(val))) {
                             const num = Number(val);
-                            const withTax = Math.floor(num * 1.1);
+                            const withTax = calculateTaxInclusiveAmount(num);
                             const isStartingAt = item.pricing_model === 'starting_at';
                             const suffix = isStartingAt ? '〜' : '';
                             return (
@@ -1907,7 +1921,7 @@ export const TableManager: React.FC<TableManagerProps> = ({
                       <td className="py-3 px-4 text-right whitespace-nowrap sticky right-0 bg-white/95 group-hover:bg-purple-50/95 backdrop-blur-xs z-10 shadow-[-6px_0_12px_rgba(0,0,0,0.06)]" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1.5">
                           {['prospects', 'leads', 'deals', 'customers'].includes(currentTable) && item.company_id && onOpenCustomerWorkspace && (
-                            <button onClick={() => handleOpenRecordSend(item)} className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-purple-50 text-purple-700 hover:bg-purple-600 hover:text-white border border-purple-200 flex items-center gap-1 transition-colors cursor-pointer" title="この会社の連絡先を選んで右側の送信ドロワーを開く">
+                            <button onClick={() => handleOpenRecordSend(item)} className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-purple-50 text-purple-700 hover:bg-purple-600 hover:text-white border border-purple-200 flex items-center gap-1 transition-colors cursor-pointer" title="この会社の連絡先を選んで送信パネルを開く">
                               <Send className="w-3.5 h-3.5" /><span>連絡・送信</span>
                             </button>
                           )}
@@ -2108,19 +2122,25 @@ export const TableManager: React.FC<TableManagerProps> = ({
                   {item.company_id && (
                     <div className="flex items-start gap-1.5">
                       <Building2 className="w-3.5 h-3.5 text-purple-600 shrink-0 mt-0.5" />
-                      <span className="text-[11px] leading-snug line-clamp-2 break-words">会社: {item.company?.company_name || item.company_id}</span>
+                      <span className="text-[11px] leading-snug line-clamp-2 break-words">会社: {item.company?.company_name || '未紐付け'}</span>
                     </div>
                   )}
                   {item.total_amount && (
-                    <div className="font-mono text-xs">
+                    <div className="font-mono text-xs tabular-nums">
                       <span className="text-slate-700">税抜: ¥{Number(item.total_amount).toLocaleString()}</span>
-                      <span className="ml-2 font-semibold text-purple-700">税込: ¥{Math.floor(Number(item.total_amount) * 1.1).toLocaleString()}</span>
+                      <span className="ml-2 font-semibold text-purple-700">税込: ¥{calculateTaxInclusiveAmount(Number(item.total_amount)).toLocaleString()}</span>
                     </div>
                   )}
-                  {item.monthly_fee && (
-                    <div className="font-mono text-xs">
+                  {item.monthly_fee !== undefined && item.monthly_fee !== null && Number(item.monthly_fee) > 0 && (
+                    <div className="font-mono text-xs tabular-nums">
                       <span className="text-slate-600">月額（税抜）: ¥{Number(item.monthly_fee).toLocaleString()}{item.pricing_model === 'starting_at' ? '〜' : ''}</span>
-                      <span className="ml-2 text-purple-700 font-semibold">（税込 ¥{Math.floor(Number(item.monthly_fee) * 1.1).toLocaleString()}{item.pricing_model === 'starting_at' ? '〜' : ''}）</span>
+                      <span className="ml-2 text-purple-700 font-semibold">（税込 ¥{calculateTaxInclusiveAmount(Number(item.monthly_fee)).toLocaleString()}{item.pricing_model === 'starting_at' ? '〜' : ''}）</span>
+                    </div>
+                  )}
+                  {item.initial_fee !== undefined && item.initial_fee !== null && Number(item.initial_fee) > 0 && (
+                    <div className="font-mono text-xs tabular-nums">
+                      <span className="text-slate-600">初期（税抜）: ¥{Number(item.initial_fee).toLocaleString()}{item.pricing_model === 'starting_at' ? '〜' : ''}</span>
+                      <span className="ml-2 text-purple-700 font-semibold">（税込 ¥{calculateTaxInclusiveAmount(Number(item.initial_fee)).toLocaleString()}{item.pricing_model === 'starting_at' ? '〜' : ''}）</span>
                     </div>
                   )}
                   {currentTable === 'products' && (
@@ -2156,7 +2176,7 @@ export const TableManager: React.FC<TableManagerProps> = ({
                   <span className="text-slate-400 text-[11px]">タップして詳細確認</span>
                   <div className="flex flex-wrap items-center gap-1.5">
                     {['prospects', 'leads', 'deals', 'customers'].includes(currentTable) && item.company_id && onOpenCustomerWorkspace && (
-                      <button onClick={() => handleOpenRecordSend(item)} className="px-2 py-1 rounded-lg bg-purple-50 text-purple-700 hover:bg-purple-600 hover:text-white border border-purple-200 flex items-center gap-1 text-[11px] font-semibold cursor-pointer" title="この会社の連絡先を選んで右側の送信ドロワーを開く">
+                      <button onClick={() => handleOpenRecordSend(item)} className="px-2 py-1 rounded-lg bg-purple-50 text-purple-700 hover:bg-purple-600 hover:text-white border border-purple-200 flex items-center gap-1 text-[11px] font-semibold cursor-pointer" title="この会社の連絡先を選んで送信パネルを開く">
                         <Send className="w-3 h-3" /><span>連絡・送信</span>
                       </button>
                     )}

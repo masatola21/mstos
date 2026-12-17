@@ -28,6 +28,7 @@ import {
   ManagedProduct 
 } from '../../types/matrix';
 import { TaskItem } from '../../types/ai-president';
+import { getInvoiceAmounts } from '../../utils/monthlyRevenue';
 
 interface CustomListManagerProps {
   customLists: CustomListDefinition[];
@@ -64,6 +65,7 @@ export const CustomListManager: React.FC<CustomListManagerProps> = ({
   const [selectedProductFilter, setSelectedProductFilter] = useState<string>('all');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('all');
   const [deleteError, setDeleteError] = useState('');
+  const [confirmDeleteInvoiceId, setConfirmDeleteInvoiceId] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
 
@@ -363,6 +365,7 @@ export const CustomListManager: React.FC<CustomListManagerProps> = ({
                   .filter((i) => !searchQuery || i.title.includes(searchQuery) || i.recipientName.includes(searchQuery))
                   .map((inv) => {
                     const prod = products.find((p) => p.id === inv.productId);
+                    const amounts = getInvoiceAmounts(inv);
                     return (
                       <tr key={inv.id} className="hover:bg-slate-800/40 transition-colors">
                         <td className="py-3 px-3 font-bold text-white">
@@ -371,10 +374,12 @@ export const CustomListManager: React.FC<CustomListManagerProps> = ({
                         </td>
                         <td className="py-3 px-3 text-slate-300">{inv.recipientName}</td>
                         <td className="py-3 px-3 text-slate-400">{prod ? prod.name : '一般'}</td>
-                        <td className="py-3 px-3 font-black text-cyan-400">
-                          <div>税込 ¥{(inv.amount + (inv.taxAmount ?? 0)).toLocaleString()}</div>
-                          <div className="mt-1 text-[10px] font-normal text-slate-400">税抜 ¥{inv.amount.toLocaleString()}</div>
-                          <div className="text-[10px] font-normal text-slate-400">{inv.taxAmount == null ? '税額未設定' : `消費税 ¥${inv.taxAmount.toLocaleString()}`}</div>
+                        <td className="py-3 px-3 font-black text-cyan-400 tabular-nums">
+                          <div>税込 ¥{amounts.totalWithTax.toLocaleString()}</div>
+                          <div className="mt-1 text-[10px] font-normal text-slate-400">税抜 ¥{amounts.subtotal.toLocaleString()}</div>
+                          <div className="text-[10px] font-normal text-slate-400">
+                            {inv.taxAmount == null ? `消費税（標準10%） ¥${amounts.taxAmount.toLocaleString()}` : `消費税 ¥${amounts.taxAmount.toLocaleString()}`}
+                          </div>
                           {editingTaxInvoiceId === inv.id ? (
                             <div className="mt-2 flex flex-wrap items-center gap-1.5">
                               <select value={editingTaxRate} onChange={(event) => setEditingTaxRate(event.target.value as '10' | '8' | '0')} className="rounded border border-slate-700 bg-slate-950 px-1.5 py-1 text-[10px] text-slate-200">
@@ -403,14 +408,36 @@ export const CustomListManager: React.FC<CustomListManagerProps> = ({
                             {inv.status === 'paid' ? '✓ 入金確認済' : '入金待ち (完了にする)'}
                           </button>
                           {inv.status === 'paid' && inv.paidDate && <div className="mt-1 text-[10px] text-slate-400">入金日: {inv.paidDate}</div>}
-                          <button type="button" onClick={async () => {
-                            const details = `請求番号: ${inv.invoiceNumber}\n件名: ${inv.title}\n税抜金額: ¥${inv.amount.toLocaleString()}\n消費税: ${inv.taxAmount == null ? '未設定' : `¥${inv.taxAmount.toLocaleString()}`}\n税込金額: ¥${(inv.amount + (inv.taxAmount ?? 0)).toLocaleString()}\n状態: ${inv.status}`;
-                            if (!window.confirm(`この請求を削除しますか？\n\n${details}`)) return;
-                            if (['issued', 'paid', 'overdue'].includes(String(inv.status).toLowerCase()) && !window.confirm('確定した記録です。会計・契約の記録として残す場合は、削除ではなく『取消』の状態にしてください。削除すると元に戻せません。')) return;
-                            setDeleteError('');
-                            if (!onDeleteInvoice) { setDeleteError('削除処理が接続されていません。'); return; }
-                            try { await onDeleteInvoice(inv.id); } catch (error) { setDeleteError(error instanceof Error ? error.message : '請求の削除に失敗しました。'); }
-                          }} className="ml-2 rounded border border-rose-500/40 px-2 py-1 text-[10px] text-rose-300 hover:bg-rose-500/10">削除</button>
+                          {confirmDeleteInvoiceId === inv.id ? (
+                            <span className="ml-2 inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  setDeleteError('');
+                                  if (!onDeleteInvoice) { setDeleteError('削除処理が接続されていません。'); return; }
+                                  try { await onDeleteInvoice(inv.id); setConfirmDeleteInvoiceId(''); } catch (error) { setDeleteError(error instanceof Error ? error.message : '請求の削除に失敗しました。'); }
+                                }}
+                                className="rounded bg-rose-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-rose-700"
+                              >
+                                削除確定
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteInvoiceId('')}
+                                className="rounded border border-slate-600 px-1.5 py-1 text-[10px] text-slate-300"
+                              >
+                                取消
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteInvoiceId(inv.id)}
+                              className="ml-2 rounded border border-rose-500/40 px-2 py-1 text-[10px] text-rose-300 hover:bg-rose-500/10"
+                            >
+                              削除
+                            </button>
+                          )}
                         </td>
                       </tr>
                     );

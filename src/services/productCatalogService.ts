@@ -16,11 +16,7 @@ export interface FormattedProductPrice {
   model: PricingModel;
 }
 
-/**
- * Formats a product's price for display across the CRM, handling fixed prices,
- * starting prices (e.g. ¥10,000〜), price ranges (¥10,000〜¥50,000), and custom quotes.
- */
-export function formatProductPrice(product: {
+export interface ProductPricingInput {
   initial_fee?: number | null;
   monthly_fee?: number | null;
   price?: number | null;
@@ -32,12 +28,46 @@ export function formatProductPrice(product: {
   priceRangeMax?: number | null;
   price_note?: string | null;
   priceNote?: string | null;
-}): FormattedProductPrice {
+  archetype?: string | null;
+}
+
+export function resolveProductPricingFees(product: ProductPricingInput): {
+  model: PricingModel;
+  initial: number;
+  monthly: number;
+  fallbackBase: number;
+  max: number | null;
+  note: string;
+} {
   const model = ((product.pricing_model || product.pricingModel || 'fixed') as PricingModel);
-  const initial = Number(product.initial_fee ?? product.salesInitialFee ?? 0);
-  const monthly = Number(product.monthly_fee ?? product.salesMonthlyFee ?? (model === 'fixed' && !initial ? product.price ?? 0 : 0));
-  const max = product.price_range_max ?? product.priceRangeMax ?? null;
-  const note = product.price_note || product.priceNote || '';
+  const rawInitial = product.initial_fee ?? product.salesInitialFee;
+  const rawMonthly = product.monthly_fee ?? product.salesMonthlyFee;
+  const fallbackBase = Math.max(0, Number(product.price ?? 0) || 0);
+
+  const initial = Math.max(0, Number(rawInitial ?? 0) || 0);
+  let monthly = Math.max(
+    0,
+    Number(rawMonthly ?? (model === 'fixed' && initial === 0 ? fallbackBase : 0)) || 0,
+  );
+
+  // Guard against stale salesMonthlyFee=0 when price is explicitly set on a retainer/fixed product
+  if (monthly === 0 && initial === 0 && fallbackBase > 0 && product.archetype === 'retainer') {
+    monthly = fallbackBase;
+  }
+
+  const maxRaw = product.price_range_max ?? product.priceRangeMax;
+  const max = maxRaw != null && Number.isFinite(Number(maxRaw)) ? Math.max(0, Number(maxRaw)) : null;
+  const note = String(product.price_note || product.priceNote || '');
+
+  return { model, initial, monthly, fallbackBase, max, note };
+}
+
+/**
+ * Formats a product's price for display across the CRM, handling fixed prices,
+ * starting prices (e.g. ¥10,000〜), price ranges (¥10,000〜¥50,000), and custom quotes.
+ */
+export function formatProductPrice(product: ProductPricingInput): FormattedProductPrice {
+  const { model, initial, monthly, fallbackBase, max, note } = resolveProductPricingFees(product);
 
   if (model === 'custom_quote') {
     return {
@@ -50,7 +80,7 @@ export function formatProductPrice(product: {
   }
 
   if (model === 'starting_at') {
-    const base = monthly > 0 ? monthly : initial > 0 ? initial : Number(product.price || 0);
+    const base = monthly > 0 ? monthly : initial > 0 ? initial : fallbackBase;
     const period = monthly > 0 ? '月額 ' : initial > 0 ? '初期 ' : '';
     return {
       label: `${period}¥${base.toLocaleString('ja-JP')}〜`,
@@ -62,9 +92,9 @@ export function formatProductPrice(product: {
   }
 
   if (model === 'range') {
-    const base = monthly > 0 ? monthly : initial > 0 ? initial : Number(product.price || 0);
+    const base = monthly > 0 ? monthly : initial > 0 ? initial : fallbackBase;
     const period = monthly > 0 ? '月額 ' : '';
-    const maxText = max ? `¥${Number(max).toLocaleString('ja-JP')}` : '上限応相談';
+    const maxText = max ? `¥${max.toLocaleString('ja-JP')}` : '上限応相談';
     return {
       label: `${period}¥${base.toLocaleString('ja-JP')} 〜 ${maxText}`,
       subLabel: note ? `商談で本決め（${note}）` : '商談で本決め',
@@ -79,8 +109,7 @@ export function formatProductPrice(product: {
   if (initial > 0) parts.push(`初期 ¥${initial.toLocaleString('ja-JP')}`);
   if (monthly > 0) parts.push(`月額 ¥${monthly.toLocaleString('ja-JP')}`);
   if (parts.length === 0) {
-    const p = Number(product.price || 0);
-    parts.push(p > 0 ? `¥${p.toLocaleString('ja-JP')}` : '¥0');
+    parts.push(fallbackBase > 0 ? `¥${fallbackBase.toLocaleString('ja-JP')}` : '¥0');
   }
 
   return {
@@ -92,22 +121,12 @@ export function formatProductPrice(product: {
   };
 }
 
-export function getProductEffectiveBasePrice(product: {
-  initial_fee?: number | null;
-  monthly_fee?: number | null;
-  price?: number | null;
-  salesInitialFee?: number | null;
-  salesMonthlyFee?: number | null;
-  pricing_model?: string | null;
-  pricingModel?: string | null;
-}): number {
-  const model = ((product.pricing_model || product.pricingModel || 'fixed') as PricingModel);
-  const initial = Math.max(0, Number(product.initial_fee ?? product.salesInitialFee ?? 0) || 0);
-  const monthly = Math.max(0, Number(product.monthly_fee ?? product.salesMonthlyFee ?? 0) || 0);
+export function getProductEffectiveBasePrice(product: ProductPricingInput): number {
+  const { model, initial, monthly, fallbackBase } = resolveProductPricingFees(product);
   if (monthly > 0) return monthly;
   if (initial > 0) return initial;
   if (model === 'custom_quote') return 0;
-  return Math.max(0, Number(product.price || 0) || 0);
+  return fallbackBase;
 }
 
 export function calculateTaxInclusiveAmount(baseAmount: number | null | undefined): number {
@@ -115,21 +134,11 @@ export function calculateTaxInclusiveAmount(baseAmount: number | null | undefine
   return Math.floor(amount * 1.1);
 }
 
-export function formatProductTaxInclusiveLabel(product: {
-  initial_fee?: number | null;
-  monthly_fee?: number | null;
-  price?: number | null;
-  salesInitialFee?: number | null;
-  salesMonthlyFee?: number | null;
-  pricing_model?: string | null;
-  pricingModel?: string | null;
-}): string {
-  const model = ((product.pricing_model || product.pricingModel || 'fixed') as PricingModel);
+export function formatProductTaxInclusiveLabel(product: ProductPricingInput): string {
+  const { model, initial, monthly, fallbackBase } = resolveProductPricingFees(product);
   if (model === 'custom_quote') {
     return '個別見積・商談時決定';
   }
-  const initial = Math.max(0, Number(product.initial_fee ?? product.salesInitialFee ?? 0) || 0);
-  const monthly = Math.max(0, Number(product.monthly_fee ?? product.salesMonthlyFee ?? 0) || 0);
   const parts: string[] = [];
   if (initial > 0) parts.push(`初期 税込 ¥${calculateTaxInclusiveAmount(initial).toLocaleString('ja-JP')}`);
   if (monthly > 0) parts.push(`月額 税込 ¥${calculateTaxInclusiveAmount(monthly).toLocaleString('ja-JP')}`);
@@ -137,7 +146,6 @@ export function formatProductTaxInclusiveLabel(product: {
   if (parts.length > 0) {
     return `${parts.join(' / ')}${suffix}`;
   }
-  const fallbackBase = Math.max(0, Number(product.price || 0) || 0);
   return `税込 ¥${calculateTaxInclusiveAmount(fallbackBase).toLocaleString('ja-JP')}${suffix}`;
 }
 
@@ -257,7 +265,7 @@ export async function publishManagedProductToSalesCatalog(
 ): Promise<void> {
   const supabase = getSupabase();
   if (!supabase) {
-    throw new Error('Supabaseに接続されていません。接続設定を確認してください。');
+    throw new Error('データベースに接続されていません。接続設定を確認してください。');
   }
 
   const payload: Record<string, any> = {
@@ -294,7 +302,7 @@ export async function publishManagedProductToSalesCatalog(
   }
 
   if (error) {
-    throw new Error(`営業商品マスタへの反映に失敗しました: ${error.message}`);
+    throw new Error(`販売商品・料金台帳への反映に失敗しました: ${error.message}`);
   }
 }
 

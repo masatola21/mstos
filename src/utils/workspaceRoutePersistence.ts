@@ -257,3 +257,31 @@ export function clearPersistedWorkspaceRoute(): void {
     // ignore
   }
 }
+
+export function readUrlSubTab<T extends string>(
+  paramName: string,
+  validValues: readonly T[],
+  fallback: T,
+): T {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const url = new URL(window.location.href);
+    const val = String(url.searchParams.get(paramName) || '').trim() as T;
+    return validValues.includes(val) ? val : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function writeUrlSubTab(paramName: string, value: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get(paramName) === value) return;
+    url.searchParams.set(paramName, value);
+    window.history.replaceState(null, '', url.toString());
+  } catch {
+    // ignore
+  }
+}
+

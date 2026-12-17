@@ -24,11 +24,11 @@ export function getInvoiceAmounts(inv: {
   tax_amount?: number | null;
   total_amount?: number | null;
 }): { subtotal: number; taxAmount: number; totalWithTax: number } {
-  const subtotal = Number(inv.subtotal_amount ?? inv.amount ?? 0) || 0;
+  const subtotal = Math.max(0, Number(inv.subtotal_amount ?? inv.amount ?? 0) || 0);
   const rawTax = inv.tax_amount ?? inv.taxAmount;
   const rawTotal = inv.total_amount ?? inv.totalAmount;
-  const taxAmount = rawTax != null ? Number(rawTax) || 0 : Math.round(subtotal * 0.1);
-  const totalWithTax = rawTotal != null ? Number(rawTotal) || 0 : subtotal + taxAmount;
+  const taxAmount = rawTax != null ? Math.max(0, Number(rawTax) || 0) : Math.floor(subtotal * 0.1);
+  const totalWithTax = rawTotal != null ? Math.max(subtotal, Number(rawTotal) || 0) : subtotal + taxAmount;
   return { subtotal, taxAmount, totalWithTax };
 }
 

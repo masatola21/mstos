@@ -25,6 +25,7 @@ import {
 } from '../../utils/lineRichMenuLayouts';
 import { HelpTip } from '../common/HelpTip';
 import { CardGridSkeleton } from '../common/LoadingSkeleton';
+import { readUrlSubTab, writeUrlSubTab } from '../../utils/workspaceRoutePersistence';
 
 interface KeywordRule {
   id: string;
@@ -101,7 +102,13 @@ function formatDateTimeJp(iso?: string | null): string {
 export const AshistaLineManagerView: React.FC = () => {
   const [statusData, setStatusData] = useState<AshistaLineStatusResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'rich_menu' | 'auto_reply'>('rich_menu');
+  const [activeTab, setActiveTabState] = useState<'rich_menu' | 'auto_reply'>(() =>
+    readUrlSubTab('ashistaLineTab', ['rich_menu', 'auto_reply'] as const, 'rich_menu'),
+  );
+  const setActiveTab = (next: 'rich_menu' | 'auto_reply') => {
+    setActiveTabState(next);
+    writeUrlSubTab('ashistaLineTab', next);
+  };
   const [savingAutoReply, setSavingAutoReply] = useState(false);
   const [savingRichMenu, setSavingRichMenu] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -700,25 +707,32 @@ export const AshistaLineManagerView: React.FC = () => {
                 ))}
               </div>
 
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => void handleSaveRichMenu(false)}
-                  disabled={savingRichMenu}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>設定だけ保存</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleSaveRichMenu(true)}
-                  disabled={savingRichMenu || !statusData?.tokenConfigured}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <MessageSquareText className="w-3.5 h-3.5" />
-                  <span>{savingRichMenu ? '反映中...' : '保存してLINEへ反映'}</span>
-                </button>
+              <div className="flex flex-col items-end gap-1.5 pt-2 border-t border-slate-100">
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveRichMenu(false)}
+                    disabled={savingRichMenu}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>設定だけ保存</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveRichMenu(true)}
+                    disabled={savingRichMenu || !statusData?.tokenConfigured}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <MessageSquareText className="w-3.5 h-3.5" />
+                    <span>{savingRichMenu ? '反映中...' : '保存してLINEへ反映'}</span>
+                  </button>
+                </div>
+                {!loading && statusData !== null && !statusData.tokenConfigured && (
+                  <p className="text-[11px] text-amber-700">
+                    送信連携トークンが未設定のため「設定だけ保存」のみ利用できます。
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -808,13 +822,13 @@ export const AshistaLineManagerView: React.FC = () => {
                   <div className="flex items-center gap-2">
                     <h2 className="text-sm font-bold text-slate-900">友だち追加時のあいさつメッセージ</h2>
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                      className={`text-[11px] font-semibold ${
                         greetingEnabled
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : 'bg-slate-100 text-slate-500 border-slate-200'
+                          ? 'text-emerald-700'
+                          : 'text-slate-500'
                       }`}
                     >
-                      {greetingEnabled ? '有効' : '無効'}
+                      · {greetingEnabled ? '有効' : '無効'}
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-500 mt-0.5">友だち追加時に自動送信されます</p>
@@ -862,13 +876,13 @@ export const AshistaLineManagerView: React.FC = () => {
                   <div className="flex items-center gap-2">
                     <h2 className="text-sm font-bold text-slate-900">営業時間外の自動応答</h2>
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                      className={`text-[11px] font-semibold ${
                         afterHoursEnabled
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : 'bg-slate-100 text-slate-500 border-slate-200'
+                          ? 'text-emerald-700'
+                          : 'text-slate-500'
                       }`}
                     >
-                      {afterHoursEnabled ? '有効' : '無効'}
+                      · {afterHoursEnabled ? '有効' : '無効'}
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-500 mt-0.5">
@@ -944,16 +958,16 @@ export const AshistaLineManagerView: React.FC = () => {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2 min-w-0">
                           <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                            className={`text-[11px] font-semibold ${
                               rule.enabled
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                : 'bg-slate-100 text-slate-500 border-slate-200'
+                                ? 'text-emerald-700'
+                                : 'text-slate-500'
                             }`}
                           >
-                            {rule.enabled ? '有効' : '無効'}
+                            ● {rule.enabled ? '有効' : '無効'}
                           </span>
-                          <span className="px-2 py-0.5 rounded bg-slate-100 text-[10px] font-semibold text-slate-600">
-                            {rule.matchType === 'exact' ? '完全一致' : '部分一致'}
+                          <span className="text-[11px] text-slate-500">
+                            · {rule.matchType === 'exact' ? '完全一致' : '部分一致'}
                           </span>
                           <span className="text-xs font-bold text-slate-800 truncate">
                             {rule.keywords.length > 0 ? rule.keywords.join(' / ') : '（キーワード未設定）'}

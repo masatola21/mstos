@@ -41,6 +41,7 @@ import { LinkifiedText } from '../common/LinkifiedText';
 import { HelpTip } from '../common/HelpTip';
 import { OverflowMenu } from '../common/OverflowMenu';
 import { ListSkeleton, StatPillSkeleton } from '../common/LoadingSkeleton';
+import { readUrlSubTab, writeUrlSubTab } from '../../utils/workspaceRoutePersistence';
 
 type AshistaEmailCategory =
   | 'unassigned'
@@ -361,7 +362,12 @@ function buildAshistaReplyTemplate(
 }
 
 export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpdated }) => {
-  const [subTab, setSubTab] = useState<WorkspaceSubTab>('all');
+  const [subTab, setSubTab] = useState<WorkspaceSubTab>(() =>
+    readUrlSubTab<WorkspaceSubTab>('ashistaTab', ['all', 'email', 'inquiry', 'outbox'], 'all'),
+  );
+  useEffect(() => {
+    writeUrlSubTab('ashistaTab', subTab);
+  }, [subTab]);
   const [emails, setEmails] = useState<AshistaEmailMessage[]>([]);
   const [inquiries, setInquiries] = useState<AshistaInquiryItem[]>([]);
   const [outboxItems, setOutboxItems] = useState<AshistaOutboxItem[]>([]);
@@ -566,10 +572,14 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
     });
   }, [unifiedFeed, subTab, categoryFilter, statusFilter, unreadOnly, searchQuery]);
 
-  const selectedFeedItem = useMemo(
-    () => filteredFeed.find((item) => item.feedKey === selectedFeedKey) || null,
-    [filteredFeed, selectedFeedKey],
-  );
+  const selectedFeedItem = useMemo(() => {
+    if (subTab === 'outbox') return null;
+    const found = filteredFeed.find((item) => item.feedKey === selectedFeedKey) || null;
+    if (!found) return null;
+    if (subTab === 'inquiry' && found.channel !== 'inquiry') return null;
+    if (subTab === 'email' && found.channel !== 'email') return null;
+    return found;
+  }, [filteredFeed, selectedFeedKey, subTab]);
 
   // Auto-select first visible item in active tab/filter, and clear stale selection
   useEffect(() => {
@@ -898,7 +908,7 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
         finalItem = sendData.item;
         showToast(`${toEmail} 宛に承認して送信しました（From: ${connectedAddress}）。`);
       } else if (mode === 'awaiting_approval') {
-        showToast('承認待ちキューに登録しました（「下書き・承認・送信管理」で確認できます）。');
+        showToast('承認待ち一覧に登録しました（「下書き・承認・送信」タブで確認できます）。');
       } else {
         showToast('返信下書きを保存しました。');
       }
@@ -1407,17 +1417,19 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
             <HelpTip title="アシスタ受信箱について">
               <p>アシスタ大垣専用の受信メール（{connectedAddress}）とHPフォームの問い合わせを一元管理します。</p>
             </HelpTip>
-            <span
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] font-bold ${connectionTone}`}
-              title={diagnostics?.statusLabel || '接続状態'}
-            >
-              {diagnostics?.connectionStatus === 'connected' ? (
-                <CheckCircle2 className="w-3 h-3" />
-              ) : (
-                <WifiOff className="w-3 h-3" />
-              )}
-              <span>{connectionBadgeShort}</span>
-            </span>
+            {!(loading && !diagnostics) && (
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] font-bold ${connectionTone}`}
+                title={diagnostics?.statusLabel || '接続状態'}
+              >
+                {diagnostics?.connectionStatus === 'connected' ? (
+                  <CheckCircle2 className="w-3 h-3" />
+                ) : (
+                  <WifiOff className="w-3 h-3" />
+                )}
+                <span>{connectionBadgeShort}</span>
+              </span>
+            )}
           </div>
           {loading && emails.length === 0 && inquiries.length === 0 ? (
             <div className="mt-1.5">
@@ -1480,16 +1492,16 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
           <button
             type="button"
             onClick={() => setIsComposeOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
           >
-            <PenSquare className="w-3.5 h-3.5" />
+            <PenSquare className="w-3.5 h-3.5 text-orange-600" />
             <span>新規作成</span>
           </button>
         </div>
       </div>
 
       {/* Live Unconnected / Partial Warning Banner */}
-      {diagnostics && diagnostics.connectionStatus !== 'connected' && (
+      {!loading && diagnostics && diagnostics.connectionStatus !== 'connected' && (
         <div
           className={`rounded-xl border px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3 ${
             diagnostics.connectionStatus === 'unconnected'
@@ -1500,7 +1512,7 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
           <div className="space-y-1 text-xs">
             <div className="font-bold flex items-center gap-1.5">
               <WifiOff className="w-4 h-4 shrink-0" />
-              <span>メール受信設定の確認が必要です（{diagnostics.statusLabel}）</span>
+              <span>メール受信設定の確認が必要です</span>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1515,7 +1527,7 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
         </div>
       )}
 
-      {!diagnostics && !resendConfigured && (
+      {!loading && !diagnostics && !resendConfigured && (
         <div className="flex items-center gap-2 bg-rose-50 border border-rose-200 text-rose-900 rounded-xl px-4 py-3 text-xs font-medium">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>メール送信設定が未完了のため、外部メールの送受信ができません。受信・転送設定から確認してください。</span>
@@ -1538,58 +1550,63 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
       {/* Channel & Workflow Tabs（中立セグメントコントロール） */}
       <div className="border-b border-slate-200 pb-3">
         <div className="inline-flex flex-wrap items-center bg-slate-100 p-1 rounded-xl border border-slate-200 gap-1">
-          {(
-            [
-              {
-                id: 'all',
-                label: `すべて（${unifiedFeed.length}）`,
-                badge: emailUnreadCount + inquiryNewCount,
-              },
-              {
-                id: 'email',
-                label: `直接メール (${emails.length})`,
-                badge: emailUnreadCount,
-              },
-              {
-                id: 'inquiry',
-                label: `HP問い合わせ (${inquiries.length})`,
-                badge: inquiryNewCount,
-              },
-              {
-                id: 'outbox',
-                label: `下書き・承認・送信 (${outboxItems.length})`,
-                badge: awaitingApprovalCount + approvedReadyCount,
-              },
-            ] as const
-          ).map((tab) => {
-            const active = subTab === tab.id;
+          {(() => {
+            const countsReady = !(loading && emails.length === 0 && inquiries.length === 0 && outboxItems.length === 0);
             return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setSubTab(tab.id);
-                  if (tab.id !== subTab) {
-                    setSelectedFeedKey(null);
-                    setSelectedEmailDetail(null);
-                    setCheckedEmailIds([]);
-                  }
-                }}
-                className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
-                  active
-                    ? 'bg-white text-slate-900 font-bold shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <span>{tab.label}</span>
-                {tab.badge > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums bg-rose-100 text-rose-700">
-                    {tab.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+              [
+                {
+                  id: 'all',
+                  label: countsReady ? `すべて（${unifiedFeed.length}）` : 'すべて',
+                  badge: countsReady ? emailUnreadCount + inquiryNewCount : 0,
+                },
+                {
+                  id: 'email',
+                  label: countsReady ? `直接メール (${emails.length})` : '直接メール',
+                  badge: countsReady ? emailUnreadCount : 0,
+                },
+                {
+                  id: 'inquiry',
+                  label: countsReady ? `HP問い合わせ (${inquiries.length})` : 'HP問い合わせ',
+                  badge: countsReady ? inquiryNewCount : 0,
+                },
+                {
+                  id: 'outbox',
+                  label: countsReady ? `下書き・承認・送信 (${outboxItems.length})` : '下書き・承認・送信',
+                  badge: countsReady ? awaitingApprovalCount + approvedReadyCount : 0,
+                },
+              ] as const
+            ).map((tab) => {
+              const active = subTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setSubTab(tab.id);
+                    if (tab.id !== subTab) {
+                      setSelectedFeedKey(null);
+                      setSelectedEmailDetail(null);
+                      setCheckedEmailIds([]);
+                      setReplySubject('');
+                      setReplyBody('');
+                    }
+                  }}
+                  className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                    active
+                      ? 'bg-white text-slate-900 font-bold shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  {tab.badge > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums bg-rose-100 text-rose-700">
+                      {tab.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            });
+          })()}
         </div>
       </div>
 
@@ -1627,12 +1644,16 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
             {/* Queue List */}
             <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl overflow-hidden">
               <div className="divide-y divide-slate-100 max-h-[640px] overflow-y-auto">
-                {filteredOutbox.length === 0 ? (
+                {loading && outboxItems.length === 0 ? (
+                  <div className="p-4">
+                    <ListSkeleton rows={4} compact />
+                  </div>
+                ) : filteredOutbox.length === 0 ? (
                   <div className="p-10 text-center space-y-2 text-xs text-slate-500">
                     <Send className="w-7 h-7 text-slate-300 mx-auto" />
                     <p className="font-semibold text-slate-700">該当する下書き・送信予定はありません</p>
                     <p className="text-[11px] text-slate-400">
-                      「新規作成」または受信メール／HP問い合わせの返信欄から「下書き保存」「承認申請」を行うとここへ並びます。
+                      「新規作成」または直接メールの返信欄から「下書き保存」「承認申請」を行うとここへ並びます。
                     </p>
                   </div>
                 ) : (
@@ -2298,10 +2319,20 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
                         type="button"
                         onClick={() => void handleSaveDetailMeta()}
                         disabled={savingMeta}
-                        className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                        className={`inline-flex items-center gap-1 px-3 py-1 rounded-lg disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
+                          subTab === 'inquiry'
+                            ? 'bg-orange-600 hover:bg-orange-700'
+                            : 'bg-slate-900 hover:bg-slate-800'
+                        }`}
                       >
                         <Save className="w-3.5 h-3.5" />
-                        <span>{savingMeta ? '保存中...' : '振り分け・メモ保存'}</span>
+                        <span>
+                          {savingMeta
+                            ? '保存中...'
+                            : subTab === 'inquiry'
+                              ? '対応状況・メモを保存'
+                              : '振り分け・メモ保存'}
+                        </span>
                       </button>
                     </div>
 
@@ -2488,7 +2519,8 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
                     />
                   </div>
 
-                  {/* Reply Composer: Draft -> Approval -> Send */}
+                  {/* Reply Composer: Strictly hidden on HP問い合わせ tab to match tab scope and prevent accidental email sends */}
+                  {subTab !== 'inquiry' ? (
                   <div className="pt-4 border-t border-slate-200 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-sm font-bold text-slate-900">
@@ -2619,6 +2651,11 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
                       </>
                     )}
                   </div>
+                  ) : (
+                    <div className="pt-3 border-t border-slate-100 text-[11px] text-slate-500">
+                      メールで返信を作成・送信する場合は「直接メール」または「すべて」タブから操作してください。
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -2794,107 +2831,114 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
               </p>
             </div>
 
-            {diagnostics && (
-              <div className="space-y-4">
-                {/* Connection Diagnostic Card */}
-                <div className={`rounded-xl border p-3.5 text-xs space-y-2 ${connectionTone}`}>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="font-bold flex items-center gap-1.5">
-                      {diagnostics.connectionStatus === 'connected' ? (
-                        <CheckCircle2 className="w-4 h-4" />
-                      ) : (
-                        <WifiOff className="w-4 h-4" />
-                      )}
-                      <span>現在の接続状態：{diagnostics.statusLabel}</span>
-                    </div>
-                    <span className="text-[11px] font-semibold tabular-nums">
-                      外部実メール受信数: {diagnostics.externalInboundCount}件
-                    </span>
-                  </div>
-                  <div className="text-[11px] leading-relaxed">
-                    ドメイン <strong>{diagnostics.domain}</strong> のMXレコード：
-                    {diagnostics.mxRecords.length > 0
-                      ? diagnostics.mxRecords.map((r) => `${r.exchange} (優先度 ${r.priority})`).join(', ')
-                      : diagnostics.mxLookupError || '取得できませんでした'}
-                  </div>
-                  {diagnostics.issues.length > 0 && (
-                    <ul className="list-disc pl-5 space-y-1 text-[11px]">
-                      {diagnostics.issues.map((issue, idx) => (
-                        <li key={idx}>{issue}</li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-
-                {/* Required Environment Variables */}
-                <div className="space-y-2">
-                  <div className="text-xs font-bold text-slate-900">必要な環境変数一覧</div>
-                  <div className="border border-slate-200 rounded-lg divide-y divide-slate-200 text-xs">
-                    {diagnostics.envRequirements.map((envItem) => (
-                      <div key={envItem.key} className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                        <div className="space-y-0.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <code className="font-mono font-bold text-slate-900">{envItem.key}</code>
-                            <span
-                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                                envItem.required ? 'bg-orange-100 text-orange-800' : 'bg-slate-100 text-slate-600'
-                              }`}
-                            >
-                              {envItem.required ? '必須' : '推奨 / 任意'}
-                            </span>
-                            <span className="text-[11px] text-slate-500">例: {envItem.exampleValue}</span>
-                          </div>
-                          <div className="text-[11px] text-slate-600">{envItem.purpose}</div>
+            <details className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
+              <summary className="cursor-pointer text-xs font-bold text-slate-800 select-none">
+                接続診断・技術設定（詳細）
+              </summary>
+              <div className="mt-3 space-y-4">
+                {diagnostics && (
+                  <div className="space-y-4">
+                    {/* Connection Diagnostic Card */}
+                    <div className={`rounded-xl border p-3.5 text-xs space-y-2 ${connectionTone}`}>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="font-bold flex items-center gap-1.5">
+                          {diagnostics.connectionStatus === 'connected' ? (
+                            <CheckCircle2 className="w-4 h-4" />
+                          ) : (
+                            <WifiOff className="w-4 h-4" />
+                          )}
+                          <span>現在の接続状態：{diagnostics.statusLabel}</span>
                         </div>
-                        <span
-                          className={`px-2 py-0.5 rounded border text-[11px] font-bold shrink-0 ${
-                            envItem.configured
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                              : 'bg-rose-50 text-rose-700 border-rose-200'
-                          }`}
-                        >
-                          {envItem.configured ? '設定済' : '未設定'}
+                        <span className="text-[11px] font-semibold tabular-nums">
+                          外部実メール受信数: {diagnostics.externalInboundCount}件
                         </span>
                       </div>
-                    ))}
-                  </div>
-                </div>
+                      <div className="text-[11px] leading-relaxed">
+                        ドメイン <strong>{diagnostics.domain}</strong> のMXレコード：
+                        {diagnostics.mxRecords.length > 0
+                          ? diagnostics.mxRecords.map((r) => `${r.exchange} (優先度 ${r.priority})`).join(', ')
+                          : diagnostics.mxLookupError || '取得できませんでした'}
+                      </div>
+                      {diagnostics.issues.length > 0 && (
+                        <ul className="list-disc pl-5 space-y-1 text-[11px]">
+                          {diagnostics.issues.map((issue, idx) => (
+                            <li key={idx}>{issue}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
 
-                {/* Webhook URL & Setup Steps */}
-                <div className="rounded-lg bg-slate-50 border border-slate-200 p-3.5 text-xs space-y-2.5">
-                  <div className="font-bold text-slate-900">メール連携 / 転送設定手順</div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[11px] text-slate-600 font-semibold">受信連携URL:</span>
-                    <code className="px-2 py-1 rounded bg-white border border-slate-200 font-mono text-[11px] text-slate-900 break-all">
-                      {diagnostics.webhookUrl}
-                    </code>
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyWebhookUrl()}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer"
-                    >
-                      <Copy className="w-3 h-3" />
-                      <span>{copiedWebhook ? 'コピー済' : 'コピー'}</span>
-                    </button>
+                    {/* Required Environment Variables */}
+                    <div className="space-y-2">
+                      <div className="text-xs font-bold text-slate-900">サーバー設定項目一覧</div>
+                      <div className="border border-slate-200 rounded-lg divide-y divide-slate-200 text-xs bg-white">
+                        {diagnostics.envRequirements.map((envItem) => (
+                          <div key={envItem.key} className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div className="space-y-0.5">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <code className="font-mono font-bold text-slate-900">{envItem.key}</code>
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                    envItem.required ? 'bg-orange-100 text-orange-800' : 'bg-slate-100 text-slate-600'
+                                  }`}
+                                >
+                                  {envItem.required ? '必須' : '推奨 / 任意'}
+                                </span>
+                                <span className="text-[11px] text-slate-500">例: {envItem.exampleValue}</span>
+                              </div>
+                              <div className="text-[11px] text-slate-600">{envItem.purpose}</div>
+                            </div>
+                            <span
+                              className={`px-2 py-0.5 rounded border text-[11px] font-bold shrink-0 ${
+                                envItem.configured
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : 'bg-rose-50 text-rose-700 border-rose-200'
+                              }`}
+                            >
+                              {envItem.configured ? '設定済' : '未設定'}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Auto Receive URL & Setup Steps */}
+                    <div className="rounded-lg bg-white border border-slate-200 p-3.5 text-xs space-y-2.5">
+                      <div className="font-bold text-slate-900">メール連携 / 転送設定手順</div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[11px] text-slate-600 font-semibold">自動受信URL:</span>
+                        <code className="px-2 py-1 rounded bg-slate-50 border border-slate-200 font-mono text-[11px] text-slate-900 break-all">
+                          {diagnostics.webhookUrl}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyWebhookUrl()}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                        >
+                          <Copy className="w-3 h-3" />
+                          <span>{copiedWebhook ? 'コピー済' : 'コピー'}</span>
+                        </button>
+                      </div>
+                      <ol className="space-y-1 text-[11px] text-slate-700 leading-relaxed">
+                        {diagnostics.setupSteps.map((step, i) => (
+                          <li key={i}>{step}</li>
+                        ))}
+                      </ol>
+                    </div>
                   </div>
-                  <ol className="space-y-1 text-[11px] text-slate-700 leading-relaxed">
-                    {diagnostics.setupSteps.map((step, i) => (
-                      <li key={i}>{step}</li>
-                    ))}
-                  </ol>
+                )}
+
+                <div className="rounded-lg bg-white border border-slate-200 p-3.5 text-xs text-slate-700 space-y-1 leading-relaxed">
+                  <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                    <ShieldAlert className="w-3.5 h-3.5 text-orange-600" />
+                    <span>専用アドレス分離設定</span>
+                  </div>
+                  <p>
+                    宛先または転送ヘッダーに <code className="px-1.5 py-0.5 rounded bg-slate-50 border border-slate-200 font-mono">{connectedAddress}</code> を含むメールは同期時に自動分離され、アシスタ受信箱にのみ格納されます。
+                  </p>
                 </div>
               </div>
-            )}
-
-            <div className="rounded-lg bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-700 space-y-1 leading-relaxed">
-              <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                <ShieldAlert className="w-3.5 h-3.5 text-orange-600" />
-                <span>分離受信ルーティング仕様</span>
-              </div>
-              <p>
-                宛先または転送ヘッダーに <code className="px-1.5 py-0.5 rounded bg-white border border-slate-200 font-mono">{connectedAddress}</code>（または <code className="px-1.5 py-0.5 rounded bg-white border border-slate-200 font-mono">ashista@*.resend.app</code>）を含むメールは同期時に自動分離され、アシスタ受信箱にのみ格納されます（MST CRM・MST受信箱には混在しません）。
-              </p>
-            </div>
+            </details>
 
             <div className="space-y-2.5">
               <div className="text-xs font-bold text-slate-800">受信拒否ルールを追加</div>

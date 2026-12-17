@@ -157,6 +157,7 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
   const [syncStatusMsg, setSyncStatusMsg] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
   const [timeRexSyncing, setTimeRexSyncing] = useState(false);
   const [timeRexSyncMsg, setTimeRexSyncMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [confirmClearGoogleSync, setConfirmClearGoogleSync] = useState(false);
 
   // Modals
   const [selectedEvent, setSelectedEvent] = useState<CalendarItem | null>(null);
@@ -358,16 +359,15 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
     }
   };
 
-  const handleClearGoogleSync = () => {
-    if (window.confirm('Googleカレンダーの同期設定を解除し、取り込んだ予定を削除しますか？')) {
-      clearGoogleCalendarSync();
-      void clearServerGoogleSyncConfig();
-      setGoogleEvents([]);
-      setGoogleIcalUrl('');
-      setSyncUrlInput('');
-      setGoogleSyncInfo({ lastSync: null, calendarName: '事業用Googleカレンダー' });
-      setSyncStatusMsg({ type: 'info', text: 'Googleカレンダーの同期（サーバー定期自動同期を含む）を解除しました。' });
-    }
+  const executeClearGoogleSync = () => {
+    clearGoogleCalendarSync();
+    void clearServerGoogleSyncConfig();
+    setGoogleEvents([]);
+    setGoogleIcalUrl('');
+    setSyncUrlInput('');
+    setGoogleSyncInfo({ lastSync: null, calendarName: '事業用Googleカレンダー' });
+    setConfirmClearGoogleSync(false);
+    setSyncStatusMsg({ type: 'info', text: 'Googleカレンダーの同期（サーバー定期自動同期を含む）を解除しました。' });
   };
 
   const handleImportIcsFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -748,30 +748,22 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
             className="px-3 py-1.5 rounded-md bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-medium text-xs transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             title="受信箱の予約通知メール（予約・変更・キャンセル）を反響リード・商談へ反映します"
           >
-            <Mail className={`w-3.5 h-3.5 text-slate-500 ${timeRexSyncing ? 'animate-pulse' : ''}`} />
+            <Mail className="w-3.5 h-3.5 text-slate-500" />
             <span>{timeRexSyncing ? '予約メール同期中...' : '予約メール同期'}</span>
           </button>
 
           <button
             onClick={() => {
               setSyncStatusMsg(null);
+              setConfirmClearGoogleSync(false);
               setSyncUrlInput(googleIcalUrl);
               setIsGoogleSyncModalOpen(true);
             }}
             className="px-3 py-1.5 rounded-md bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-medium text-xs transition flex items-center gap-1.5 cursor-pointer"
             title="事業用Googleカレンダーの予定を非公開URLで安全に同期"
           >
-            <Globe className="w-3.5 h-3.5 text-sky-600" />
+            <Globe className={`w-3.5 h-3.5 ${googleIcalUrl ? 'text-emerald-600' : 'text-sky-600'}`} />
             <span>Googleカレンダー同期</span>
-            {googleIcalUrl ? (
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono">
-                {googleEvents.length}件
-              </span>
-            ) : (
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200">
-                未設定
-              </span>
-            )}
           </button>
 
           <button
@@ -851,7 +843,7 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
               onClick={() => setViewMode('month')}
               className={`px-3 py-1.5 rounded-lg font-medium transition cursor-pointer flex items-center gap-1.5 ${
                 viewMode === 'month'
-                  ? 'bg-purple-600 text-white font-bold shadow-sm'
+                  ? 'bg-white text-slate-900 font-bold shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -863,7 +855,7 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
               onClick={() => setViewMode('week')}
               className={`px-3 py-1.5 rounded-lg font-medium transition cursor-pointer flex items-center gap-1.5 ${
                 viewMode === 'week'
-                  ? 'bg-purple-600 text-white font-bold shadow-sm'
+                  ? 'bg-white text-slate-900 font-bold shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -875,7 +867,7 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
               onClick={() => setViewMode('agenda')}
               className={`px-3 py-1.5 rounded-lg font-medium transition cursor-pointer flex items-center gap-1.5 ${
                 viewMode === 'agenda'
-                  ? 'bg-purple-600 text-white font-bold shadow-sm'
+                  ? 'bg-white text-slate-900 font-bold shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -894,11 +886,11 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
               onClick={() => setSelectedCategory('all')}
               className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
                 selectedCategory === 'all'
-                  ? 'bg-purple-600 text-white font-bold shadow-2xs'
+                  ? 'bg-slate-900 text-white font-bold shadow-2xs'
                   : 'bg-slate-100 text-slate-600 hover:text-slate-900 hover:bg-slate-200'
               }`}
             >
-              すべて ({loading && allCalendarItems.length === 0 ? '…' : allCalendarItems.length})
+              {loading && allCalendarItems.length === 0 ? 'すべて' : `すべて (${allCalendarItems.length})`}
             </button>
 
             {(Object.keys(CATEGORY_CONFIG) as CalendarEventCategory[]).map((cat) => {
@@ -917,7 +909,9 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
                 >
                   <span className={`w-2 h-2 rounded-full ${conf.dot}`} />
                   <span>{conf.label}</span>
-                  <span className="text-[10px] opacity-75">({loading && allCalendarItems.length === 0 ? '…' : count})</span>
+                  {!(loading && allCalendarItems.length === 0) && (
+                    <span className="text-[10px] opacity-75">({count})</span>
+                  )}
                 </button>
               );
             })}
@@ -1139,7 +1133,11 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
 
                 {/* Day Events Stack */}
                 <div className="space-y-2 flex-1 overflow-y-auto max-h-[460px] pr-1">
-                  {dayEvents.length === 0 ? (
+                  {loading && allCalendarItems.length === 0 ? (
+                    <div className="text-[11px] text-slate-400 text-center py-8">
+                      読み込み中…
+                    </div>
+                  ) : dayEvents.length === 0 ? (
                     <div className="text-[11px] text-slate-400 text-center py-8">
                       予定なし
                     </div>
@@ -1172,8 +1170,8 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
                           )}
 
                           {event.amount !== undefined && (
-                            <div className="mt-1 text-[10px] text-emerald-700 font-mono font-semibold">
-                              税抜 ¥{event.amount.toLocaleString()} + 税10% = 税込 ¥{(event.totalAmount || event.amount * 1.1).toLocaleString()}
+                            <div className="mt-1 text-[10px] text-emerald-700 font-mono font-semibold tabular-nums">
+                              税抜 ¥{event.amount.toLocaleString()} + 税10% = 税込 ¥{(event.totalAmount ?? (event.amount + Math.floor(event.amount * 0.1))).toLocaleString()}
                             </div>
                           )}
                         </div>
@@ -1214,9 +1212,9 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
           <div className="bg-white border border-purple-200 rounded-2xl p-4 shadow-sm">
             <div className="flex items-center justify-between mb-3 pb-2 border-b border-slate-100">
               <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-purple-600 animate-pulse" />
+                <span className="w-2.5 h-2.5 rounded-full bg-purple-600" />
                 <h2 className="text-sm font-bold text-slate-900">
-                  本日の予定 ({loading && allCalendarItems.length === 0 ? '…' : `${agendaGroups.today.length}件`})
+                  {loading && allCalendarItems.length === 0 ? '本日の予定' : `本日の予定 (${agendaGroups.today.length}件)`}
                 </h2>
                 <span className="text-xs text-slate-400 font-mono">{todayJst()}</span>
               </div>
@@ -1230,7 +1228,7 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
             </div>
 
             {loading && allCalendarItems.length === 0 ? (
-              <div className="text-xs text-slate-400 py-4 text-center animate-pulse">
+              <div className="text-xs text-slate-400 py-4 text-center">
                 本日の予定を読み込み中…
               </div>
             ) : agendaGroups.today.length === 0 ? (
@@ -1401,8 +1399,8 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
                     <span className="text-emerald-700 font-bold">
                       税抜 ¥{selectedEvent.amount.toLocaleString()}
                     </span>
-                    <span className="text-slate-500 ml-2">
-                      （消費税10% ¥{(selectedEvent.taxAmount ?? Math.round(selectedEvent.amount * 0.1)).toLocaleString()} / 税込 ¥{(selectedEvent.totalAmount ?? Math.round(selectedEvent.amount * 1.1)).toLocaleString()}）
+                    <span className="text-slate-500 ml-2 tabular-nums">
+                      （消費税10% ¥{(selectedEvent.taxAmount ?? Math.floor(selectedEvent.amount * 0.1)).toLocaleString()} / 税込 ¥{(selectedEvent.totalAmount ?? (selectedEvent.amount + Math.floor(selectedEvent.amount * 0.1))).toLocaleString()}）
                     </span>
                   </div>
                 </div>
@@ -1857,7 +1855,7 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
                   </span>
                 </h3>
                 <p className="text-xs text-slate-500">
-                  個人アカウント（masato.la21@gmail.com等）と混同せず、事業用カレンダーの予定のみを安全に本アプリへ取り込みます。
+                  個人用Googleアカウントと混同せず、事業用カレンダーの予定のみを安全に本アプリへ取り込みます。
                 </p>
               </div>
             </div>
@@ -1949,43 +1947,69 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
 
               {/* Current Connection Status Box */}
               {googleIcalUrl && (
-                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                      <span className="font-semibold text-slate-900">
-                        {googleSyncInfo.calendarName || '事業用Googleカレンダー'}
-                      </span>
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-mono font-semibold">
-                        {googleEvents.length} 件の予定を同期中
-                      </span>
+                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                        <span className="font-semibold text-slate-900">
+                          {googleSyncInfo.calendarName || '事業用Googleカレンダー'}
+                        </span>
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-mono font-semibold tabular-nums">
+                          {googleEvents.length} 件の予定を同期中
+                        </span>
+                      </div>
+                      {googleSyncInfo.lastSync && (
+                        <p className="text-[10px] text-slate-500 mt-1">
+                          最終同期日時: {new Date(googleSyncInfo.lastSync).toLocaleString('ja-JP')}
+                        </p>
+                      )}
                     </div>
-                    {googleSyncInfo.lastSync && (
-                      <p className="text-[10px] text-slate-500 mt-1">
-                        最終同期日時: {new Date(googleSyncInfo.lastSync).toLocaleString('ja-JP')}
-                      </p>
-                    )}
-                  </div>
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={handlePerformGoogleSync}
-                      disabled={syncLoading}
-                      className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition text-xs flex items-center gap-1.5 shadow-2xs"
-                      title="最新の予定を再取得"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${syncLoading ? 'animate-spin' : ''}`} />
-                      <span>再取得</span>
-                    </button>
-                    <button
-                      onClick={handleClearGoogleSync}
-                      className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition text-xs flex items-center gap-1.5"
-                      title="連携を解除して取り込んだ予定を消去"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>同期解除</span>
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={handlePerformGoogleSync}
+                        disabled={syncLoading}
+                        className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition text-xs flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                        title="最新の予定を再取得"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${syncLoading ? 'animate-spin' : ''}`} />
+                        <span>再取得</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClearGoogleSync(true)}
+                        className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition text-xs flex items-center gap-1.5 cursor-pointer"
+                        title="連携を解除して取り込んだ予定を消去"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>同期解除</span>
+                      </button>
+                    </div>
                   </div>
+                  {confirmClearGoogleSync && (
+                    <div className="rounded-xl border border-rose-200 bg-rose-50 p-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-rose-900 font-semibold">
+                        Googleカレンダーの同期設定を解除し、取り込んだ予定を削除しますか？
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setConfirmClearGoogleSync(false)}
+                          className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 font-semibold cursor-pointer"
+                        >
+                          キャンセル
+                        </button>
+                        <button
+                          type="button"
+                          onClick={executeClearGoogleSync}
+                          className="px-2.5 py-1 rounded-lg bg-rose-600 text-white font-semibold cursor-pointer"
+                        >
+                          解除する
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -2062,8 +2086,8 @@ const AgendaEventCard: React.FC<AgendaEventCardProps> = ({ item, onSelect, onJum
         )}
 
         {item.amount !== undefined && (
-          <div className="mt-1 text-[11px] text-emerald-700 font-mono font-semibold">
-            税抜 ¥{item.amount.toLocaleString()} + 税10% = 税込 ¥{(item.totalAmount || item.amount * 1.1).toLocaleString()}
+          <div className="mt-1 text-[11px] text-emerald-700 font-mono font-semibold tabular-nums">
+            税抜 ¥{item.amount.toLocaleString()} + 税10% = 税込 ¥{(item.totalAmount ?? (item.amount + Math.floor(item.amount * 0.1))).toLocaleString()}
           </div>
         )}
 

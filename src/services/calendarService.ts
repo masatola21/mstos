@@ -336,8 +336,8 @@ export function buildAggregatedCalendarItems(payload: CalendarDataPayload): Cale
   // 1. Deals (商談面談・フォロー期日)
   uniqueDeals.forEach((deal) => {
     const compName = deal.company?.company_name || companyMap.get(deal.company_id) || '企業未設定';
-    const baseAmt = typeof deal.total_amount === 'number' ? deal.total_amount : undefined;
-    const taxAmt = baseAmt !== undefined ? Math.round(baseAmt * 0.1) : undefined;
+    const baseAmt = typeof deal.total_amount === 'number' ? Math.max(0, deal.total_amount) : undefined;
+    const taxAmt = baseAmt !== undefined ? Math.floor(baseAmt * 0.1) : undefined;
     const totalAmt = baseAmt !== undefined ? baseAmt + (taxAmt || 0) : undefined;
 
     if (deal.meeting_date) {
@@ -514,8 +514,8 @@ export function buildAggregatedCalendarItems(payload: CalendarDataPayload): Cale
   uniqueInvoices.forEach((inv) => {
     if (inv.dueDate) {
       const compName = inv.recipientName || (inv.companyId ? companyMap.get(inv.companyId) : undefined) || '請求先';
-      const baseAmt = inv.amount;
-      const taxAmt = inv.taxAmount ?? Math.round(baseAmt * 0.1);
+      const baseAmt = Math.max(0, Number(inv.amount) || 0);
+      const taxAmt = inv.taxAmount != null ? Math.max(0, Number(inv.taxAmount) || 0) : Math.floor(baseAmt * 0.1);
       const totalAmt = baseAmt + taxAmt;
 
       const statusMap: Record<string, string> = {
@@ -612,7 +612,8 @@ export function buildAggregatedCalendarItems(payload: CalendarDataPayload): Cale
   });
 
   // 8. Custom Calendar Events (直接登録した予定)
-  payload.customEvents.forEach((evt) => {
+  const uniqueCustomEvents = dedupeByKey(payload.customEvents || [], (evt, i) => String(evt?.id || `custom-${evt?.date}-${evt?.title}-${i}`));
+  uniqueCustomEvents.forEach((evt) => {
     items.push({
       id: `custom-event-${evt.id}`,
       source: 'custom',
@@ -634,7 +635,27 @@ export function buildAggregatedCalendarItems(payload: CalendarDataPayload): Cale
   });
 
   // 9. Google Calendar Synced Events (事業用Googleカレンダーから同期された予定)
-  (payload.googleEvents || []).forEach((gEvt) => {
+  const uniqueGoogleEvents = dedupeByKey(
+    payload.googleEvents || [],
+    (gEvt, i) => `${gEvt?.rawUid || gEvt?.id || i}::${gEvt?.date || ''}::${gEvt?.startTime || ''}::${gEvt?.title || ''}`,
+  );
+  const crmMeetingKeys = new Map<string, CalendarItem>();
+  items.forEach((it) => {
+    if ((it.source === 'deal' || it.source === 'lead') && it.startTime) {
+      crmMeetingKeys.set(`${it.date}::${it.startTime}`, it);
+    }
+  });
+
+  uniqueGoogleEvents.forEach((gEvt) => {
+    const slotKey = gEvt.startTime ? `${gEvt.date}::${gEvt.startTime}` : '';
+    const existingCrmMeeting = slotKey ? crmMeetingKeys.get(slotKey) : undefined;
+    const isTimeRexOrConsult = /timerex|面談|相談|ヒアリング|mtg/i.test(`${gEvt.title} ${gEvt.notes || ''}`);
+    if (existingCrmMeeting && isTimeRexOrConsult) {
+      if (!existingCrmMeeting.meetUrl && gEvt.meetUrl) existingCrmMeeting.meetUrl = gEvt.meetUrl;
+      if (!existingCrmMeeting.location && gEvt.location) existingCrmMeeting.location = gEvt.location;
+      return;
+    }
+
     items.push({
       id: gEvt.id,
       source: 'google',
@@ -652,15 +673,21 @@ export function buildAggregatedCalendarItems(payload: CalendarDataPayload): Cale
     });
   });
 
+  // 同一日時・カテゴリ・タイトルの重複表示を1件に統合（データは削除しない）
+  const dedupedItems = dedupeByKey(
+    items,
+    (it) => `${it.category}::${it.date}::${it.startTime || ''}::${it.title}::${it.companyId || ''}`,
+  );
+
   // 日付・時間順でソート
-  items.sort((a, b) => {
+  dedupedItems.sort((a, b) => {
     if (a.date !== b.date) return a.date.localeCompare(b.date);
     const timeA = a.startTime || '99:99';
     const timeB = b.startTime || '99:99';
     return timeA.localeCompare(timeB);
   });
 
-  return items;
+  return dedupedItems;
 }
 
 /**

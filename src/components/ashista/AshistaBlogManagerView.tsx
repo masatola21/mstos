@@ -380,44 +380,52 @@ export const AshistaBlogManagerView: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl px-5 py-4">
         <div>
           <div className="flex items-center gap-2 text-xs text-slate-500 font-medium">
-            <span>アシスタ大垣 OS</span>
+            <span>アシスタ大垣</span>
             <span>/</span>
-            <span className="text-orange-700 font-semibold">ブログ管理（MST本体記事と完全分離）</span>
+            <span className="text-orange-700 font-semibold">ブログ管理</span>
           </div>
           <h1 className="text-xl font-bold text-slate-900 mt-0.5">アシスタブログ管理</h1>
           <p className="text-xs text-slate-500 mt-1 tabular-nums">
-            登録 {articles.length}件（公開 {publishedCount}件 · 下書き {draftCount}件）＋ 初期静的5記事と自動マージ
+            {loading && articles.length === 0
+              ? '記事一覧を読み込み中…'
+              : `保存記事 ${articles.length}件（公開 ${publishedCount}件 · 下書き ${draftCount}件）· 基本記事5件とあわせて公開中`}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <a
-            href="https://ashista.mstcorp.info/blog/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0"
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-            <span>公開ブログを見る</span>
-          </a>
-          <button
-            type="button"
-            onClick={() => setShowHookConfig((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Settings className="w-3.5 h-3.5" />
-            <span>HP自動更新URL設定</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleManualDeploy}
-            disabled={deploying || !deployHook?.configured}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
-            title={deployHook?.configured ? '公式HPへ最新記事を反映します' : '先にHP自動更新URLを設定してください'}
-          >
-            <Rocket className="w-3.5 h-3.5" />
-            <span>{deploying ? '実行中...' : 'HPへ公開反映'}</span>
-          </button>
+        <div className="flex flex-col items-end gap-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href="https://ashista.mstcorp.info/blog/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>公開ブログを見る</span>
+            </a>
+            <button
+              type="button"
+              onClick={() => setShowHookConfig((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Settings className="w-3.5 h-3.5" />
+              <span>HP自動更新URL設定</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleManualDeploy}
+              disabled={deploying || !deployHook?.configured}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Rocket className="w-3.5 h-3.5" />
+              <span>{deploying ? '実行中...' : 'HPへ公開反映'}</span>
+            </button>
+          </div>
+          {!loading && deployHook !== null && !deployHook.configured && (
+            <p className="text-[11px] text-amber-700">
+              「HP自動更新URL設定」から反映先URLを登録すると公開反映できます。
+            </p>
+          )}
         </div>
       </div>
 
@@ -442,14 +450,14 @@ export const AshistaBlogManagerView: React.FC = () => {
               type="url"
               value={deployHookInput}
               onChange={(e) => setDeployHookInput(e.target.value)}
-              placeholder="https://...（HP自動更新用Webhook URL）"
+              placeholder="https://...（HP自動更新用URL）"
               className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:border-orange-500"
             />
             <button
               type="button"
               onClick={handleSaveDeployHook}
               disabled={savingHook}
-              className="px-4 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+              className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
             >
               {savingHook ? '保存中...' : 'URLを保存'}
             </button>
@@ -475,7 +483,7 @@ export const AshistaBlogManagerView: React.FC = () => {
         {/* Left: Article List */}
         <div className="lg:col-span-4 bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col">
           <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-700">記事一覧（DB保存分）</span>
+            <span className="text-xs font-bold text-slate-700">保存済み記事一覧</span>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
@@ -488,7 +496,7 @@ export const AshistaBlogManagerView: React.FC = () => {
               <button
                 type="button"
                 onClick={handleStartNew}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>新規作成</span>
@@ -504,7 +512,7 @@ export const AshistaBlogManagerView: React.FC = () => {
                 <FileText className="w-7 h-7 text-slate-300 mx-auto" />
                 <p className="text-xs font-medium text-slate-600">追加記事はまだありません</p>
                 <p className="text-[11px] text-slate-400 leading-relaxed">
-                  右側のエディタから新規記事を作成すると、初期5記事に加えてアシスタHPへ静的生成されます。
+                  右側のエディタから新規記事を作成すると、基本5記事に加えてアシスタHPのお役立ち情報に公開されます。
                 </p>
               </div>
             ) : (
@@ -546,7 +554,7 @@ export const AshistaBlogManagerView: React.FC = () => {
                 {isEditingExisting ? '記事を編集' : '新規記事を作成'}
               </h2>
               <p className="text-[11px] text-slate-500">
-                公開URLプレビュー：https://ashista.mstcorp.info/blog/{effectiveSlugPreview || 'slug'}/
+                公開URLプレビュー：https://ashista.mstcorp.info/blog/{effectiveSlugPreview || 'article-url'}/
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -599,7 +607,7 @@ export const AshistaBlogManagerView: React.FC = () => {
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                英語スラッグ（任意・空欄で自動生成）
+                公開URL名（英語・空欄で自動設定）
               </label>
               <input
                 type="text"

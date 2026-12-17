@@ -232,8 +232,17 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
       .filter((p) => selectedCategoryFilter === 'ALL' || p.category === selectedCategoryFilter);
   }, [products, productListView, selectedCategoryFilter]);
 
+  React.useEffect(() => {
+    setSelectedProductId('');
+    setShowRemovalConfirmation(false);
+    setEditProductDraft(null);
+    setIsPublishModalOpen(false);
+    setProductActionMessage('');
+    setActiveTab('overview');
+  }, [productListView, selectedCategoryFilter]);
+
   const selectedProduct = React.useMemo(
-    () => displayProducts.find((p) => p.id === selectedProductId) || displayProducts[0] || null,
+    () => (selectedProductId ? displayProducts.find((p) => p.id === selectedProductId) : null) || displayProducts[0] || null,
     [displayProducts, selectedProductId],
   );
 
@@ -269,20 +278,11 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
       setEditProductError('商品名を入力してください。');
       return;
     }
-    let customFields: Record<string, any>;
-    try {
-      const parsed: unknown = JSON.parse(editCustomFieldsJson || '{}');
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
-      customFields = parsed as Record<string, any>;
-    } catch {
-      setEditProductError('追加項目はJSONオブジェクト形式で入力してください。');
-      return;
-    }
     const id = editProductDraft.id;
     const liveKpi = calculateProductKPIs(editProductDraft, contracts, invoices);
     const updates: Partial<ManagedProduct> = {
       ...editProductDraft,
-      customFields,
+      customFields: editProductDraft.customFields || {},
       kpis: {
         targetRevenue: editProductDraft.kpis?.targetRevenue ?? 0,
         currentRevenue: liveKpi.currentRevenue,
@@ -294,7 +294,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
     delete updates.createdAt;
     onUpdateProduct(id, updates);
     setEditProductDraft(null);
-    setProductActionMessage('AIプロダクトを更新しました。');
+    setProductActionMessage('商品企画メモを更新しました。');
     setProductActionIsError(false);
   };
 
@@ -396,7 +396,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
         <div>
           <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">商品企画メモ</h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            商品名・想定価格・目標売上メモを書き留める企画ノートです。商品の正マスタは「会社・商品台帳」で管理します。
+            商品名・想定価格・目標売上メモを書き留める企画ノートです。商品の正式マスタは「販売商品・料金台帳」で管理します。
           </p>
         </div>
 
@@ -425,7 +425,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
           <div className="flex items-center gap-2 flex-wrap">
             <div className="flex gap-1 bg-slate-100 p-0.5 rounded-xl border border-slate-200">
               {([
-                ['active', `運用・掲載メモ (${productCounts.active})`],
+                ['active', `運用中 (${productCounts.active})`],
                 ['developing', `企画・検討中 (${productCounts.developing})`],
                 ['archived', `停止・保管 (${productCounts.archived})`],
               ] as const).map(([view, label]) => (
@@ -452,11 +452,10 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
             <span>
               企画メモ全 <strong className="text-slate-700">{productCounts.total}</strong> 件
               （運用中 {productCounts.active}・企画中 {productCounts.developing}・停止 {productCounts.archived}）
-              · 販売商品台帳{' '}
+              · 販売商品・料金台帳{' '}
               <strong className="text-purple-700">
-                {crmCatalogSummary ? crmCatalogSummary.total : productCounts.crmLinked}
-              </strong>{' '}
-              件
+                {crmCatalogSummary ? `${crmCatalogSummary.total} 件` : '読込中…'}
+              </strong>
               {crmCatalogSummary && `（連携済 ${productCounts.crmLinked} 件）`}
             </span>
           </div>
@@ -464,7 +463,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-2 border-b border-slate-100 bg-purple-50/40 text-[11px] text-slate-600">
           <span>
-            商品の正式マスタ・見積単価の正は「会社・商品台帳」です。ここで固まった企画のみ商品台帳へ反映してください。
+            商品の正式マスタ・見積単価の正は「販売商品・料金台帳」です。ここで固まった企画のみ販売商品・料金台帳へ反映してください。
           </span>
           {onOpenSalesLedger && (
             <button
@@ -472,7 +471,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
               onClick={onOpenSalesLedger}
               className="text-purple-700 hover:text-purple-900 font-semibold hover:underline whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
             >
-              会社・商品台帳（正マスタ）を開く →
+              販売商品・料金台帳を開く →
             </button>
           )}
         </div>
@@ -658,20 +657,21 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
                 </p>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <button type="button" onClick={openProductEditor} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 shadow-2xs transition">
-                    <Edit2 className="h-3.5 w-3.5" />AIプロダクトを編集
+                    <Edit2 className="h-3.5 w-3.5" />商品企画メモを編集
                   </button>
                   <button type="button" onClick={() => {
-                    setPublishInitialFee(String(selectedProduct.salesInitialFee ?? selectedProduct.price ?? 0));
-                    setPublishMonthlyFee(String(selectedProduct.salesMonthlyFee ?? 0));
+                    const isRetainer = selectedProduct.archetype === 'retainer';
+                    setPublishInitialFee(String(selectedProduct.salesInitialFee ?? (isRetainer ? 0 : selectedProduct.price ?? 0)));
+                    setPublishMonthlyFee(String(selectedProduct.salesMonthlyFee ?? (isRetainer ? selectedProduct.price ?? 0 : 0)));
                     setPublishError('');
                     setIsPublishModalOpen(true);
                   }} className="inline-flex items-center gap-2 rounded-xl border border-purple-200 bg-purple-50 px-3 py-1.5 text-xs font-semibold text-purple-700 hover:bg-purple-100 shadow-2xs transition">
                     {selectedProduct.salesCatalogPublishedAt ? <Check className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
-                    {selectedProduct.salesCatalogPublishedAt ? '営業商品マスタを更新' : '営業商品マスタに反映'}
+                    {selectedProduct.salesCatalogPublishedAt ? '販売商品・料金台帳を更新' : '販売商品・料金台帳に反映'}
                   </button>
                   {(crmProductIds ? crmProductIds.has(selectedProduct.id) : Boolean(selectedProduct.salesCatalogPublishedAt)) && (
                     <span className="text-[10px] text-emerald-700 font-semibold bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
-                      販売商品台帳と連携済
+                      販売商品・料金台帳と連携済
                     </span>
                   )}
                   {selectedProduct.status === 'archived' ? (
@@ -704,7 +704,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
                         setProductActionMessage('');
                         setRemovalMode('delete');
                         setShowRemovalConfirmation(true);
-                      }} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100" title="商品マスタおよびプロダクト一覧から完全に抹消します">
+                      }} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100" title="販売商品・料金台帳および商品企画メモから完全に削除します">
                         <Trash2 className="h-3.5 w-3.5" />完全削除
                       </button>
                     </div>
@@ -715,7 +715,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
                     <span className="mr-2">
                       {removalMode === 'archive'
                         ? `「${selectedProduct.name}」の取扱を停止（アーカイブ）します。過去の商談・契約などの関連記録は保持されます。`
-                        : `「${selectedProduct.name}」を商品マスタおよびプロダクト一覧から完全に削除します（関連データがある場合は参照を安全に解除して削除します）。この操作は元に戻せません。`}
+                        : `「${selectedProduct.name}」を販売商品・料金台帳および商品企画メモから完全に削除します（関連データがある場合は参照を安全に解除して削除します）。この操作は元に戻せません。`}
                     </span>
                     <button type="button" disabled={isProductActionPending} onClick={() => void requestProductRemoval(removalMode)} className={`rounded ${removalMode === 'archive' ? 'bg-amber-600 hover:bg-amber-700' : 'bg-rose-600 hover:bg-rose-700'} px-3 py-1.5 font-semibold text-white disabled:opacity-50`}>
                       {isProductActionPending ? '処理中…' : removalMode === 'archive' ? '取扱停止を確定' : '完全削除を実行'}
@@ -848,7 +848,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
                 <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
                   <span className="text-xs font-medium text-slate-500 block mb-1">企画概要・メモ</span>
                   <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">
-                    {selectedProduct.description || '企画メモは未入力です。「AIプロダクトを編集」から商品名・価格・メモを更新できます。'}
+                    {selectedProduct.description || '企画メモは未入力です。「商品企画メモを編集」から商品名・価格・メモを更新できます。'}
                   </p>
                 </div>
 
@@ -929,7 +929,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
                             task.status === 'completed'
                               ? 'bg-emerald-500'
                               : task.status === 'in_progress'
-                              ? 'bg-purple-600 animate-pulse'
+                              ? 'bg-purple-600'
                               : 'bg-slate-300'
                           }`} />
                           <div>
@@ -1040,8 +1040,8 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
             }
           }} className="w-full max-w-lg space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
             <div>
-              <h3 className="text-lg font-bold text-slate-900">営業商品マスタに反映</h3>
-              <p className="mt-1 text-xs leading-5 text-slate-500">「{selectedProduct.name}」をCRM商品マスタへ登録します。商品IDは維持し、同じIDを参照する契約・請求・商談と紐づけます。</p>
+              <h3 className="text-lg font-bold text-slate-900">販売商品・料金台帳に反映</h3>
+              <p className="mt-1 text-xs leading-5 text-slate-500">「{selectedProduct.name}」を販売商品・料金台帳へ登録・更新し、契約・請求・商談と紐づけます。</p>
             </div>
             {selectedProduct.pricingModel && selectedProduct.pricingModel !== 'fixed' && (
               <div className="rounded-xl border border-purple-200 bg-purple-50/70 p-3 text-xs text-purple-900 space-y-1">
@@ -1067,10 +1067,10 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
               )}
             </label>
             {publishError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">{publishError}</p>}
-            <p className="text-[11px] leading-5 text-slate-400">実行するとCRM商品マスタを作成または更新します。ローカルの商品・契約・請求データは削除しません。</p>
+            <p className="text-[11px] leading-5 text-slate-400">実行すると販売商品・料金台帳を作成または更新します。既存の商品・契約・請求データは保持されます。</p>
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" disabled={isPublishing} onClick={() => setIsPublishModalOpen(false)} className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition">キャンセル</button>
-              <button type="submit" disabled={isPublishing} className="rounded-xl bg-purple-600 px-4 py-2 text-xs font-semibold text-white hover:bg-purple-700 disabled:opacity-50 shadow-sm transition">{isPublishing ? '反映中…' : 'CRM商品マスタに保存'}</button>
+              <button type="submit" disabled={isPublishing} className="rounded-xl bg-purple-600 px-4 py-2 text-xs font-semibold text-white hover:bg-purple-700 disabled:opacity-50 shadow-sm transition">{isPublishing ? '反映中…' : '台帳に保存'}</button>
             </div>
           </form>
         </div>
@@ -1079,8 +1079,8 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
       {editProductDraft && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
           <form onSubmit={saveProductEditor} className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
-            <h3 className="mb-1 text-lg font-bold text-slate-900">AIプロダクトを編集</h3>
-            <p className="mb-5 text-xs text-slate-500">コード・価格・状態・KPI・追加項目を更新できます。IDは関連する契約やタスクの紐付け維持のため変更できません。</p>
+            <h3 className="mb-1 text-lg font-bold text-slate-900">商品企画メモを編集</h3>
+            <p className="mb-5 text-xs text-slate-500">管理番号・価格・状態・目標売上・詳細項目を更新できます。関連する契約やタスクとの紐付けを維持したまま保存します。</p>
             <div className="grid gap-4 md:grid-cols-2">
               <label className="space-y-1 text-xs font-medium text-slate-700">商品コード<input value={editProductDraft.code || ''} onChange={e=>setEditProductDraft({...editProductDraft,code:e.target.value})} className="w-full rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs" /></label>
               <label className="space-y-1 text-xs font-medium text-slate-700">商品名<input required value={editProductDraft.name} onChange={e=>setEditProductDraft({...editProductDraft,name:e.target.value})} className="w-full rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs" /></label>
@@ -1152,14 +1152,14 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
                 )}
               </label>
               <label className="space-y-1 text-xs font-medium text-slate-700">
-                {editProductDraft.pricingModel === 'starting_at' ? '営業マスタ 最低初期費用（税抜・円）' : '営業マスタ 初期費用（税抜・円）'}
+                {editProductDraft.pricingModel === 'starting_at' ? '販売台帳 最低初期費用（税抜・円）' : '販売台帳 初期費用（税抜・円）'}
                 <input type="number" min="0" value={editProductDraft.salesInitialFee ?? ''} onChange={e=>setEditProductDraft({...editProductDraft,salesInitialFee:e.target.value===''?undefined:Number(e.target.value)})} className="w-full rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs" />
                 {editProductDraft.salesInitialFee != null && !isNaN(editProductDraft.salesInitialFee) && (
                   <span className="block text-[11px] text-purple-700 font-semibold">税込 (10%): ¥{calculateTaxInclusiveAmount(editProductDraft.salesInitialFee).toLocaleString()}</span>
                 )}
               </label>
               <label className="space-y-1 text-xs font-medium text-slate-700">
-                {editProductDraft.pricingModel === 'starting_at' ? '営業マスタ 最低月額費用（税抜・円）' : '営業マスタ 月額費用（税抜・円）'}
+                {editProductDraft.pricingModel === 'starting_at' ? '販売台帳 最低月額費用（税抜・円）' : '販売台帳 月額費用（税抜・円）'}
                 <input type="number" min="0" value={editProductDraft.salesMonthlyFee ?? ''} onChange={e=>setEditProductDraft({...editProductDraft,salesMonthlyFee:e.target.value===''?undefined:Number(e.target.value)})} className="w-full rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs" />
                 {editProductDraft.salesMonthlyFee != null && !isNaN(editProductDraft.salesMonthlyFee) && (
                   <span className="block text-[11px] text-purple-700 font-semibold">税込 (10%): ¥{calculateTaxInclusiveAmount(editProductDraft.salesMonthlyFee).toLocaleString()}</span>
@@ -1193,7 +1193,6 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
               </div>
               {PRODUCT_ARCHETYPES[editProductDraft.archetype]?.customFieldTemplates.map((field) => <label key={field.key} className="space-y-1 text-xs font-medium text-slate-700">{field.label}<input type={field.type==='date'?'date':field.type==='number'?'number':field.type==='url'?'url':'text'} value={String(editProductDraft.customFields?.[field.key] ?? '')} onChange={e=>{const next={...(editProductDraft.customFields||{}),[field.key]:field.type==='number'?(e.target.value===''?undefined:Number(e.target.value)):e.target.value};setEditProductDraft({...editProductDraft,customFields:next});setEditCustomFieldsJson(JSON.stringify(next,null,2))}} className="w-full rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs" /></label>)}
               <label className="space-y-1 text-xs font-medium text-slate-700 md:col-span-2">説明<textarea rows={4} value={editProductDraft.description || ''} onChange={e=>setEditProductDraft({...editProductDraft,description:e.target.value})} className="w-full rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs" /></label>
-              <details className="md:col-span-2"><summary className="cursor-pointer text-xs font-medium text-slate-500 hover:text-purple-600">その他の追加項目をJSONで編集</summary><textarea aria-label="すべての追加項目（JSON）" rows={7} value={editCustomFieldsJson} onChange={e=>setEditCustomFieldsJson(e.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 p-2 font-mono text-xs text-slate-900 focus:outline-none focus:border-purple-500" /><span className="text-[10px] text-slate-400">標準項目にない独自の追加項目はこちらで編集できます。</span></details>
             </div>
             {editProductError && <p role="alert" className="mt-3 text-sm font-medium text-rose-600 bg-rose-50 border border-rose-200 rounded-xl p-3">{editProductError}</p>}
             <div className="mt-5 flex justify-end gap-2"><button type="button" onClick={()=>setEditProductDraft(null)} className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition">キャンセル</button><button type="submit" className="rounded-xl bg-purple-600 px-4 py-2 text-xs font-semibold text-white hover:bg-purple-700 shadow-sm transition">変更を保存</button></div>
@@ -1224,7 +1223,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
       {isNewProductModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs">
           <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg p-6 shadow-xl">
-            <h3 className="text-base font-bold text-slate-900 mb-4">プロダクトを登録</h3>
+            <h3 className="text-base font-bold text-slate-900 mb-4">商品企画メモを登録</h3>
             <form onSubmit={handleManualCreate} className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">商品名</label>
@@ -1330,7 +1329,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
                 <textarea
                   value={manualDesc}
                   onChange={(e) => setManualDesc(e.target.value)}
-                  placeholder="プロダクトの内容を入力"
+                  placeholder="商品の内容やメモを入力"
                   rows={3}
                   className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs"
                 />

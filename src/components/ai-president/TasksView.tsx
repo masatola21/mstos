@@ -50,8 +50,9 @@ import { ApprovalsView } from './ApprovalsView';
 import { AI_WORK_MODES, RoleAIOverrides, resolveWorkMode } from '../../data/aiWorkModes';
 import { dateAfterDaysJst, todayJst } from '../../utils/date';
 import { formatHumanError } from '../../utils/humanErrorMessage';
+import { getViewCache, setViewCache } from '../../utils/viewDataCache';
 import { deduplicateSystemTasks, deduplicateWorkspaceTasks, hasDuplicateOpenWorkspaceTask } from '../../utils/taskDeduplication';
-import { summarizeTaskCounts } from '../../utils/taskMetrics';
+import { summarizeTaskCounts, SYSTEM_TASKS_CACHE_KEY } from '../../utils/taskMetrics';
 import {
   MANUAL_COMMAND_OPTIONS,
   ManualTaskCommandId,
@@ -193,10 +194,14 @@ export const TasksView: React.FC<TasksViewProps> = ({
     return () => window.removeEventListener('mst_menu_visibility_change', handleVisibilityChange);
   }, []);
 
-  // System Auto-Created Tasks State
-  const [systemTasks, setSystemTasks] = useState<SystemTask[]>([]);
+  // System Auto-Created Tasks State (Dashboardと同一スナップショット共有)
+  const initialSystemTasksRef = useRef<SystemTask[] | null>(null);
+  if (initialSystemTasksRef.current === null) {
+    initialSystemTasksRef.current = getViewCache<SystemTask[]>(SYSTEM_TASKS_CACHE_KEY);
+  }
+  const [systemTasks, setSystemTasks] = useState<SystemTask[]>(() => initialSystemTasksRef.current || []);
   const duplicateSystemTaskIdsRef = useRef<Record<string, string[]>>({});
-  const [systemTasksLoading, setSystemTasksLoading] = useState(false);
+  const [systemTasksLoading, setSystemTasksLoading] = useState(() => !initialSystemTasksRef.current);
   const [systemTasksError, setSystemTasksError] = useState<string | null>(null);
   const [completingSystemTaskId, setCompletingSystemTaskId] = useState<string | null>(null);
   const [systemTaskActionError, setSystemTaskActionError] = useState<string | null>(null);
@@ -220,9 +225,9 @@ export const TasksView: React.FC<TasksViewProps> = ({
   const showLogsTab = showAllMenus || activeSection === 'logs' || initialSection === 'logs';
 
   const visibleSections = [
-    { id: 'tasks' as const, label: `タスク (${taskCounts.inProgressCount})` },
-    ...(showApprovalsTab ? [{ id: 'approvals' as const, label: `承認 (${pendingApprovalsCount})` }] : []),
-    ...(showLogsTab ? [{ id: 'logs' as const, label: `活動履歴 (${activityLogs.length})` }] : []),
+    { id: 'tasks' as const, label: systemTasksLoading && systemTasks.length === 0 ? 'タスク' : `タスク (${taskCounts.inProgressCount})` },
+    ...(showApprovalsTab ? [{ id: 'approvals' as const, label: `承認待ち (${pendingApprovalsCount}件)` }] : []),
+    ...(showLogsTab ? [{ id: 'logs' as const, label: `活動履歴 (${activityLogs.length}件)` }] : []),
   ];
 
   useEffect(() => {
@@ -388,18 +393,27 @@ export const TasksView: React.FC<TasksViewProps> = ({
       if (!supabase) {
         throw new Error('データベースに接続できませんでした。');
       }
-      const { data, error } = await supabase
+      let res = await supabase
         .from('tasks')
         .select('id,title,description,status,priority,due_date,created_at')
         .order('created_at', { ascending: false })
-        .limit(100);
+        .limit(500);
 
-      if (error) {
-        throw error;
+      if (res.error) {
+        res = await supabase
+          .from('tasks')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(500);
       }
-      const { tasks: dedupedSystemTasks, siblingIdsByCanonicalId } = deduplicateSystemTasks((data || []) as SystemTask[]);
+
+      if (res.error) {
+        throw res.error;
+      }
+      const { tasks: dedupedSystemTasks, siblingIdsByCanonicalId } = deduplicateSystemTasks((res.data || []) as SystemTask[]);
       duplicateSystemTaskIdsRef.current = siblingIdsByCanonicalId;
       setSystemTasks(dedupedSystemTasks);
+      setViewCache<SystemTask[]>(SYSTEM_TASKS_CACHE_KEY, dedupedSystemTasks);
       void loadSubmissionReportContext(supabase);
     } catch (err: any) {
       setSystemTasksError(err?.message || '不明なエラー');
@@ -515,9 +529,11 @@ export const TasksView: React.FC<TasksViewProps> = ({
       if (error) {
         throw error;
       }
-      setSystemTasks((prev) =>
-        prev.map((t) => (t.id === taskId ? { ...t, status: 'done' } : t))
-      );
+      setSystemTasks((prev) => {
+        const next = prev.map((t) => (t.id === taskId ? { ...t, status: 'done' } : t));
+        setViewCache<SystemTask[]>(SYSTEM_TASKS_CACHE_KEY, next);
+        return next;
+      });
       window.dispatchEvent(new CustomEvent('mst:crm-data-changed', { detail: { tableKey: 'tasks' } }));
     } catch (err: any) {
       setSystemTaskActionError(`タスクの完了更新に失敗しました: ${err?.message || '不明なエラー'}`);
@@ -557,7 +573,11 @@ export const TasksView: React.FC<TasksViewProps> = ({
         throw error;
       }
       const idSet = new Set(ids);
-      setSystemTasks((prev) => prev.filter((t) => !idSet.has(t.id)));
+      setSystemTasks((prev) => {
+        const next = prev.filter((t) => !idSet.has(t.id));
+        setViewCache<SystemTask[]>(SYSTEM_TASKS_CACHE_KEY, next);
+        return next;
+      });
       setSelectedSystemTaskIds((prev) => prev.filter((id) => !idSet.has(id)));
       setSystemDeleteConfirm(null);
       window.dispatchEvent(new CustomEvent('mst:crm-data-changed', { detail: { tableKey: 'tasks' } }));
@@ -803,7 +823,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
     } else if (assigneeType === 'external_ai') {
       assignee = { type: 'external_ai', name: '外部AI' };
     } else if (assigneeType === 'dev_agent') {
-      assignee = { type: 'dev_agent', name: '開発エージェント' };
+      assignee = { type: 'dev_agent', name: '開発支援AI' };
     } else if (assigneeType.startsWith('role:')) {
       const roleId = assigneeType.replace('role:', '');
       const mode = AI_WORK_MODES.find((m) => m.id === roleId);
@@ -1471,7 +1491,9 @@ export const TasksView: React.FC<TasksViewProps> = ({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  完了済み ({taskCounts.completedCount})
+                  {systemTasksLoading && totalTaskCount === 0
+                    ? '完了済み'
+                    : `完了済み (${taskCounts.completedCount})`}
                 </button>
               </div>
 
@@ -1625,7 +1647,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                       <option value="external_ai">外部AI（手動依頼）</option>
                       <option value="ai_ceo">AI社長</option>
                       <option value="role_ai">役割AI</option>
-                      <option value="dev_agent">開発エージェント</option>
+                      <option value="dev_agent">開発支援AI</option>
                       <option value="custom_ai">登録専門AI</option>
                     </select>
                   </div>
@@ -1904,7 +1926,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                           </button>
 
                           {expandedSystemTaskIds.has(st.id) && (
-                            <div className="mt-2 p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 font-mono whitespace-pre-wrap leading-relaxed">
+                            <div className="mt-2 p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 whitespace-pre-wrap leading-relaxed">
                               {st.description}
                             </div>
                           )}
@@ -2413,7 +2435,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                       >
                         <option value="human">👤 人間 (あなた)</option>
                         <option value="external_ai">🌐 外部AI（手動依頼）</option>
-                        <option value="dev_agent">⚙️ 開発エージェント</option>
+                        <option value="dev_agent">⚙️ 開発支援AI</option>
                         <optgroup label="役割AI">
                           {AI_WORK_MODES.map((mode) => {
                             const resolved = resolveWorkMode(mode, roleOverrides);

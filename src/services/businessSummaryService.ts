@@ -158,7 +158,7 @@ export function generateBusinessSummaryContext(input: ExecutiveSummaryInput): st
     `- 稼働中（契約締結済）クライアント数: ${signedClients.size} 社`,
     '',
     `【商品別稼働状況（全${activeProducts.length}商品）】`,
-    productSummaries.length > 0 ? productSummaries.join('\n') : '- 登録中のAIプロダクトはありません。',
+    productSummaries.length > 0 ? productSummaries.join('\n') : '- 登録中の商品はありません。',
     '',
     '【業務タスク進捗状況】',
     `- 全体: ${totalTasks}件中 ${completedTasks}件完了（進行中: ${inProgressTasks}件, 未着手: ${waitingTasks}件, 承認待ち: ${pendingApprovalTasks}件, 滞留/中断: ${blockedTasks}件）`,

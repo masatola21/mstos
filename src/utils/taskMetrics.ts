@@ -1,5 +1,8 @@
 import type { TaskItem } from '../types';
-import { deduplicateSystemTasks, deduplicateWorkspaceTasks } from './taskDeduplication';
+import { deduplicateSystemTasks, deduplicateWorkspaceTasks, isClosedTaskStatus } from './taskDeduplication';
+
+export const SYSTEM_TASKS_CACHE_KEY = 'system_tasks_snapshot';
+export { isClosedTaskStatus };
 
 export interface SystemTaskSummaryLike {
   id: string;
@@ -15,12 +18,11 @@ export interface SystemTaskSummaryLike {
 }
 
 export function isActiveSystemTask(task: { status?: string | null }): boolean {
-  const s = String(task?.status || '').trim().toLowerCase();
-  return s !== 'done' && s !== 'completed' && s !== 'canceled';
+  return !isClosedTaskStatus(task?.status);
 }
 
 export function isCompletedWorkspaceTask(task: { status?: string | null }): boolean {
-  return String(task?.status || '').trim().toLowerCase() === 'completed';
+  return isClosedTaskStatus(task?.status);
 }
 
 export function summarizeTaskCounts<T extends SystemTaskSummaryLike>(input: {

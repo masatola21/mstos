@@ -2,6 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { getSupabase, getAuthHeaders } from '../lib/supabaseClient';
 import { TableKey, TABLE_CONFIGS } from '../types/database';
 import { formatJapaneseDate, formatJapaneseDateTime } from '../utils/date';
+import {
+  formatProductPrice,
+  formatProductTaxInclusiveLabel,
+  calculateTaxInclusiveAmount,
+} from '../services/productCatalogService';
 import { 
   X, 
   Edit3, 
@@ -48,7 +53,6 @@ export const RecordDetailModal: React.FC<RecordDetailModalProps> = ({
   onTransitionStage,
   onOpenCustomerWorkspace,
 }) => {
-  if (!record) return null;
   const config = TABLE_CONFIGS[tableKey];
 
   const [commHistory, setCommHistory] = useState<any[]>([]);
@@ -108,7 +112,7 @@ export const RecordDetailModal: React.FC<RecordDetailModalProps> = ({
     setLinkedMeetingCtx(null);
     setMeetingModalOpen(false);
     setMeetingCompleteResult(null);
-    if (!['leads', 'deals', 'customers'].includes(tableKey)) return () => { cancelled = true; };
+    if (!record || !['leads', 'deals', 'customers'].includes(tableKey)) return () => { cancelled = true; };
     const supabase = getSupabase();
     if (!supabase) return () => { cancelled = true; };
     const resolvedLeadId = tableKey === 'leads' ? String(record.id) : record.lead_id ? String(record.lead_id) : undefined;
@@ -183,6 +187,8 @@ export const RecordDetailModal: React.FC<RecordDetailModalProps> = ({
     }
   };
 
+  if (!record) return null;
+
   // 標準フィールド一覧のキー
   const knownFieldKeys = new Set(config.fields.map(f => f.key));
   knownFieldKeys.add('id');
@@ -247,13 +253,7 @@ export const RecordDetailModal: React.FC<RecordDetailModalProps> = ({
               <Building2 className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-lg font-bold text-slate-900">{config.label} 詳細ドロワー</h2>
-                <span className="text-xs px-2.5 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200 font-mono">
-                  ID: {record.id}
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 font-mono">テーブル: {tableKey}</p>
+              <h2 className="text-lg font-bold text-slate-900">{config.label} 詳細パネル</h2>
             </div>
           </div>
           <button
@@ -392,16 +392,13 @@ export const RecordDetailModal: React.FC<RecordDetailModalProps> = ({
                 <div className="flex items-center gap-2 text-xs font-bold text-purple-950">
                   <MessageSquare className="w-4 h-4 text-purple-600" />
                   <span>
-                    {tableKey === 'leads' && '📝 相談メモ・ヒアリング詳細'}
-                    {tableKey === 'deals' && '📝 商談メモ・ヒアリング記録'}
-                    {tableKey === 'prospects' && '📝 アプローチメモ・ヒアリング記録'}
-                    {tableKey === 'customers' && '📝 顧客契約・支援メモ'}
-                    {!['leads', 'deals', 'prospects', 'customers'].includes(tableKey) && '📝 メモ・特記事項'}
+                    {tableKey === 'leads' && '相談メモ・ヒアリング詳細'}
+                    {tableKey === 'deals' && '商談メモ・ヒアリング記録'}
+                    {tableKey === 'prospects' && 'アプローチメモ・ヒアリング記録'}
+                    {tableKey === 'customers' && '顧客契約・支援メモ'}
+                    {!['leads', 'deals', 'prospects', 'customers'].includes(tableKey) && 'メモ・特記事項'}
                   </span>
                 </div>
-                <span className="text-[10px] text-slate-400 font-mono">
-                  {record.notes ? 'notes' : 'memo'}
-                </span>
               </div>
               <div className="text-xs leading-relaxed text-slate-800 whitespace-pre-wrap font-sans bg-white p-3 rounded-lg border border-slate-200 shadow-2xs">
                 {record.notes || record.memo}
@@ -422,8 +419,7 @@ export const RecordDetailModal: React.FC<RecordDetailModalProps> = ({
                 return (
                   <div key={field.key} className="sm:col-span-2 bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-1">
                     <div className="flex items-center justify-between text-xs text-slate-500">
-                      <span className="font-semibold text-purple-700">{field.label} ({field.key})</span>
-                      <span className="font-mono text-[11px] text-slate-400">会社ID: {rawValue || '未設定'}</span>
+                      <span className="font-semibold text-purple-700">{field.label}</span>
                     </div>
                     {linkedComp ? (
                       <div className="pt-1 text-slate-900 font-bold text-base flex items-center justify-between">
@@ -435,7 +431,7 @@ export const RecordDetailModal: React.FC<RecordDetailModalProps> = ({
                         )}
                       </div>
                     ) : (
-                      <div className="text-slate-400 text-xs font-mono">{rawValue || '未設定'}</div>
+                      <div className="text-slate-400 text-xs">未紐付け</div>
                     )}
                   </div>
                 );
@@ -444,21 +440,29 @@ export const RecordDetailModal: React.FC<RecordDetailModalProps> = ({
               // 商品リレーション表示
               if (field.type === 'fk_product') {
                 const linkedProd = record.product;
+                const priceProductShape = linkedProd
+                  ? {
+                      pricingModel: linkedProd.pricing_model,
+                      priceRangeMax: linkedProd.price_range_max,
+                      salesInitialFee: linkedProd.initial_fee,
+                      salesMonthlyFee: linkedProd.monthly_fee,
+                      price: Number(linkedProd.monthly_fee || linkedProd.initial_fee || 0),
+                    }
+                  : null;
                 return (
                   <div key={field.key} className="sm:col-span-2 bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-1">
                     <div className="flex items-center justify-between text-xs text-slate-500">
-                      <span className="font-semibold text-purple-700">{field.label} ({field.key})</span>
-                      <span className="font-mono text-[11px] text-slate-400">商品ID: {rawValue || '未設定'}</span>
+                      <span className="font-semibold text-purple-700">{field.label}</span>
                     </div>
-                    {linkedProd ? (
-                      <div className="pt-1 text-slate-900 font-bold flex items-center justify-between">
+                    {linkedProd && priceProductShape ? (
+                      <div className="pt-1 text-slate-900 font-bold flex flex-wrap items-center justify-between gap-2">
                         <span>{linkedProd.product_name}</span>
-                        <span className="text-xs font-mono font-medium text-emerald-700">
-                          月額: ¥{Number(linkedProd.monthly_fee || 0).toLocaleString()}
+                        <span className="text-xs font-mono font-medium text-emerald-700 tabular-nums">
+                          {formatProductPrice(priceProductShape).label}（{formatProductTaxInclusiveLabel(priceProductShape)}）
                         </span>
                       </div>
                     ) : (
-                      <div className="text-slate-400 text-xs font-mono">{rawValue || '未設定'}</div>
+                      <div className="text-slate-400 text-xs">未設定</div>
                     )}
                   </div>
                 );
@@ -470,20 +474,21 @@ export const RecordDetailModal: React.FC<RecordDetailModalProps> = ({
                 return (
                   <div key={field.key} className="sm:col-span-2 bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-1">
                     <div className="flex items-center justify-between text-xs text-slate-500">
-                      <span className="font-semibold text-purple-700">{field.label} ({field.key})</span>
-                      <span className="font-mono text-[11px] text-slate-400">リードID: {rawValue || '未設定'}</span>
+                      <span className="font-semibold text-purple-700">{field.label}</span>
                     </div>
                     {linkedLead ? (
                       <div className="pt-1 text-slate-900 text-xs space-y-0.5">
                         <div className="font-bold">
-                          {linkedLead.service_type || linkedLead.source ? `${linkedLead.service_type || linkedLead.source} (${linkedLead.status || 'ステータス未設定'})` : `リード ID: ${linkedLead.id}`}
+                          {linkedLead.service_type || linkedLead.source
+                            ? `${linkedLead.service_type || linkedLead.source} (${linkedLead.status || 'ステータス未設定'})`
+                            : '反響リード連携済み'}
                         </div>
                         {linkedLead.priority_channel && (
                           <div className="text-slate-500 text-[11px]">優先チャネル: {linkedLead.priority_channel}</div>
                         )}
                       </div>
                     ) : (
-                      <div className="text-slate-400 text-xs font-mono">{rawValue || '未設定'}</div>
+                      <div className="text-slate-400 text-xs">未設定</div>
                     )}
                   </div>
                 );
@@ -491,6 +496,7 @@ export const RecordDetailModal: React.FC<RecordDetailModalProps> = ({
 
               // 通常フィールド表示
               const isFullWidth = field.type === 'textarea' || field.key === 'company_name' || field.key === 'proposal_plan_name';
+              const isMoneyField = ['total_amount', 'monthly_fee', 'initial_fee', 'discount_amount', 'price'].includes(field.key);
 
               return (
                 <div 
@@ -499,19 +505,27 @@ export const RecordDetailModal: React.FC<RecordDetailModalProps> = ({
                     isFullWidth ? 'sm:col-span-2' : ''
                   }`}
                 >
-                  <div className="text-[11px] font-semibold text-slate-500 flex items-center justify-between">
+                  <div className="text-[11px] font-semibold text-slate-500">
                     <span>{field.label}</span>
-                    <span className="font-mono text-[10px] text-slate-400">{field.key}</span>
                   </div>
                   <div className="font-medium text-slate-900 break-words">
                     {field.key === 'ai_score' && rawValue !== null && rawValue !== undefined ? (
-                      <span className="font-mono text-purple-700 font-bold">
+                      <span className="font-mono text-purple-700 font-bold tabular-nums">
                         {rawValue} 点
                       </span>
                     ) : field.type === 'number' && typeof rawValue === 'number' ? (
-                      <span className="font-mono text-slate-900 font-semibold">
-                        ¥{rawValue.toLocaleString()}
-                      </span>
+                      isMoneyField ? (
+                        <span className="font-mono text-slate-900 font-semibold tabular-nums">
+                          税抜 ¥{rawValue.toLocaleString()}
+                          <span className="ml-2 text-xs text-purple-700">
+                            （税込 ¥{calculateTaxInclusiveAmount(rawValue).toLocaleString()}）
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="font-mono text-slate-900 font-semibold tabular-nums">
+                          {rawValue.toLocaleString()}
+                        </span>
+                      )
                     ) : field.type === 'url' && rawValue ? (
                       <a 
                         href={rawValue} 
@@ -611,7 +625,7 @@ export const RecordDetailModal: React.FC<RecordDetailModalProps> = ({
                 <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-center text-xs text-slate-500 space-y-1">
                   <p>この顧客・リードへの送信履歴はまだありません。</p>
                   <p className="text-[11px] text-slate-400">
-                    フォーム受付時のサンクスメールや送信ドロワーからのメッセージが自動記録されます。
+                    フォーム受付時の自動返信や送信パネルからのメッセージが自動記録されます。
                   </p>
                 </div>
               ) : (
@@ -659,7 +673,7 @@ export const RecordDetailModal: React.FC<RecordDetailModalProps> = ({
                                   : isFailed
                                   ? 'bg-rose-100 text-rose-700'
                                   : isSending
-                                  ? 'bg-amber-100 text-amber-800 animate-pulse'
+                                  ? 'bg-amber-100 text-amber-800'
                                   : 'bg-slate-100 text-slate-600'
                               }`}
                             >
@@ -696,38 +710,38 @@ export const RecordDetailModal: React.FC<RecordDetailModalProps> = ({
 
           {/* Timestamps */}
           {(record.created_at || record.updated_at) && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-slate-200 text-xs text-slate-500 font-mono">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-slate-200 text-xs text-slate-500">
               {record.created_at && (
                 <div>
-                  <span className="text-slate-400">作成日時 (created_at): </span>
-                  <span className="text-slate-700 font-semibold">{new Date(record.created_at).toLocaleString('ja-JP')}</span>
+                  <span className="text-slate-400">作成日時: </span>
+                  <span className="text-slate-700 font-semibold tabular-nums">{new Date(record.created_at).toLocaleString('ja-JP')}</span>
                 </div>
               )}
               {record.updated_at && (
                 <div>
-                  <span className="text-slate-400">更新日時 (updated_at): </span>
-                  <span className="text-slate-700 font-semibold">{new Date(record.updated_at).toLocaleString('ja-JP')}</span>
+                  <span className="text-slate-400">更新日時: </span>
+                  <span className="text-slate-700 font-semibold tabular-nums">{new Date(record.updated_at).toLocaleString('ja-JP')}</span>
                 </div>
               )}
             </div>
           )}
 
-          {/* Additional Columns from live DB */}
+          {/* Additional Columns (collapsed by default) */}
           {extraFields.length > 0 && (
-            <div className="pt-4 border-t border-slate-200 space-y-3">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500">
+            <details className="pt-4 border-t border-slate-200">
+              <summary className="cursor-pointer flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-purple-700 select-none">
                 <Info className="w-4 h-4 text-purple-600" />
-                <span>その他の追加列 (データベースの実スキーマより検出)</span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <span>補助項目を表示（{extraFields.length}件）</span>
+              </summary>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
                 {extraFields.map((key) => (
                   <div key={key} className="bg-slate-50 p-2.5 rounded-xl border border-slate-200 text-xs space-y-1">
-                    <div className="font-mono text-slate-400 text-[10px]">{key}</div>
+                    <div className="text-slate-400 text-[10px]">{key}</div>
                     <div className="text-slate-800">{formatFieldValue(record[key], key)}</div>
                   </div>
                 ))}
               </div>
-            </div>
+            </details>
           )}
         </div>
 
@@ -860,10 +874,10 @@ export const RecordDetailModal: React.FC<RecordDetailModalProps> = ({
                       });
                     }}
                     className="px-3 py-1.5 rounded-lg text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                    title="詳細モーダルを閉じて右側の送信ドロワーを開きます"
+                    title="詳細画面を閉じて送信パネルを開きます"
                   >
                     <Mail className="w-3.5 h-3.5" />
-                    <span>送信ドロワー</span>
+                    <span>送信パネル</span>
                   </button>
                 </>
               );

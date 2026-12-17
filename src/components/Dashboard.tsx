@@ -14,7 +14,7 @@ import {
   getInvoiceAmounts,
 } from '../utils/monthlyRevenue';
 import { deduplicateSystemTasks, hasDuplicateOpenWorkspaceTask } from '../utils/taskDeduplication';
-import { summarizeTaskCounts, type SystemTaskSummaryLike } from '../utils/taskMetrics';
+import { summarizeTaskCounts, SYSTEM_TASKS_CACHE_KEY, type SystemTaskSummaryLike } from '../utils/taskMetrics';
 import { isUnrespondedLeadStatus, summarizeLeadCounts } from '../utils/crmPipelineFlow';
 import { formatHumanError } from '../utils/humanErrorMessage';
 import {
@@ -195,9 +195,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [supabaseInvoices, setSupabaseInvoices] = useState<ManagedInvoice[] | null>(() =>
     initialCache?.supabaseInvoices ?? null,
   );
-  const [systemTasks, setSystemTasks] = useState<SystemTaskSummaryLike[]>(() =>
-    initialCache?.systemTasks || [],
-  );
+  const [systemTasks, setSystemTasks] = useState<SystemTaskSummaryLike[]>(() => {
+    if (initialCache?.systemTasks) return initialCache.systemTasks;
+    const shared = getViewCache<SystemTaskSummaryLike[]>(SYSTEM_TASKS_CACHE_KEY);
+    return shared || [];
+  });
   const [completingSystemTaskIds, setCompletingSystemTaskIds] = useState<Set<string>>(() => new Set());
   const [revenueAnchorMonth, setRevenueAnchorMonth] = useState<string>(() => todayStr.slice(0, 7));
   const [revenueMonthRange, setRevenueMonthRange] = useState<6 | 12>(6);
@@ -245,6 +247,45 @@ export const Dashboard: React.FC<DashboardProps> = ({
     try {
       const supabase = getSupabase();
 
+      const fetchDeals = async () => {
+        if (!supabase) return { data: null };
+        const res = await supabase
+          .from('deals')
+          .select('id, company_id, lead_id, product_id, deal_name, proposal_plan_name, total_amount, amount, proposal_status, stage, status, close_date, meeting_date, next_followup_at, memo, created_at, updated_at')
+          .order('created_at', { ascending: false })
+          .limit(500);
+        if (res.error) {
+          return await supabase.from('deals').select('*').order('created_at', { ascending: false }).limit(500);
+        }
+        return res;
+      };
+
+      const fetchProspects = async () => {
+        if (!supabase) return { data: null };
+        const res = await supabase
+          .from('prospects')
+          .select('id, company_id, approach_method, status, email, contact_person, target_flag, last_contacted_at, created_at')
+          .order('created_at', { ascending: false })
+          .limit(500);
+        if (res.error) {
+          return await supabase.from('prospects').select('*').order('created_at', { ascending: false }).limit(500);
+        }
+        return res;
+      };
+
+      const fetchSystemTasks = async () => {
+        if (!supabase) return { data: null };
+        const res = await supabase
+          .from('tasks')
+          .select('id,title,description,status,priority,due_date,created_at')
+          .order('created_at', { ascending: false })
+          .limit(500);
+        if (res.error) {
+          return await supabase.from('tasks').select('*').order('created_at', { ascending: false }).limit(500);
+        }
+        return res;
+      };
+
       const [
         tableRes,
         diagRes,
@@ -259,13 +300,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         fetchTableCounts(),
         fetchDiagnosisCounts(),
         fetchCompaniesList(),
-        supabase
-          ? supabase
-              .from('deals')
-              .select('id, company_id, lead_id, product_id, deal_name, proposal_plan_name, total_amount, amount, proposal_status, stage, status, close_date, meeting_date, next_followup_at, memo, created_at, updated_at')
-              .order('created_at', { ascending: false })
-              .limit(100)
-          : Promise.resolve({ data: null }),
+        fetchDeals(),
         supabase
           ? supabase
               .from('leads')
@@ -273,13 +308,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               .order('created_at', { ascending: false })
               .limit(1000)
           : Promise.resolve({ data: null }),
-        supabase
-          ? supabase
-              .from('prospects')
-              .select('id, company_id, approach_method, status, email, contact_person, target_flag, last_contacted_at, created_at')
-              .order('created_at', { ascending: false })
-              .limit(100)
-          : Promise.resolve({ data: null }),
+        fetchProspects(),
         supabase
           ? supabase
               .from('customer_invoices')
@@ -287,13 +316,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               .order('created_at', { ascending: false })
               .limit(500)
           : Promise.resolve({ data: null }),
-        supabase
-          ? supabase
-              .from('tasks')
-              .select('id,title,description,status,priority,due_date,created_at')
-              .order('created_at', { ascending: false })
-              .limit(100)
-          : Promise.resolve({ data: null }),
+        fetchSystemTasks(),
         supabase
           ? getAuthHeaders()
               .then((authHeaders) => fetch('/api/inbox/summary', { headers: authHeaders }))
@@ -425,6 +448,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         const { tasks: dedupedSystemTasks } = deduplicateSystemTasks(systemTasksData as SystemTaskSummaryLike[]);
         nextSystemTasks = dedupedSystemTasks;
         setSystemTasks(dedupedSystemTasks);
+        setViewCache<SystemTaskSummaryLike[]>(SYSTEM_TASKS_CACHE_KEY, dedupedSystemTasks);
       }
 
       let nextAwaitingLine = awaitingLineChats;
@@ -558,7 +582,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
     try {
       const { error } = await supabase.from('tasks').update({ status: 'done' }).eq('id', taskId);
       if (error) throw error;
-      setSystemTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, status: 'done' } : t)));
+      setSystemTasks((prev) => {
+        const next = prev.map((t) => (t.id === taskId ? { ...t, status: 'done' } : t));
+        setViewCache<SystemTaskSummaryLike[]>(SYSTEM_TASKS_CACHE_KEY, next);
+        return next;
+      });
       window.dispatchEvent(new CustomEvent('mst:crm-data-changed', { detail: { tableKey: 'tasks' } }));
     } catch {
       // ignore non-blocking error; user can retry in TasksView
@@ -1295,7 +1323,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <Briefcase className="w-4 h-4 text-indigo-600 shrink-0" />
               <span className="font-bold text-sm text-slate-900">営業パイプライン・ファネル動向</span>
               <span className="text-xs text-slate-500 font-mono tabular-nums truncate">
-                (リード {totalLeads} / 商談中 {pipelineSummary.count} / 受注 {pipelineSummary.wonCount})
+                {loading && !initialCache
+                  ? '（読み込み中…）'
+                  : `(リード ${totalLeads} / 商談中 ${pipelineSummary.count} / 受注 ${pipelineSummary.wonCount})`}
               </span>
             </div>
             {isFunnelOpen ? (
@@ -1315,7 +1345,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   className="p-3.5 rounded-xl bg-amber-50/60 border border-amber-200/80 hover:bg-amber-50 text-left cursor-pointer"
                 >
                   <div className="text-xs font-bold text-amber-900">1. 反響リード</div>
-                  <div className="mt-1.5 text-xl font-black font-mono tabular-nums text-amber-950">{totalLeads}</div>
+                  <div className="mt-1.5 text-xl font-black font-mono tabular-nums text-amber-950">
+                    {loading && !initialCache ? '…' : totalLeads}
+                  </div>
                 </button>
                 <button
                   type="button"
@@ -1324,7 +1356,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 >
                   <div className="text-xs font-bold text-indigo-900">2. 面談予定</div>
                   <div className="mt-1.5 text-xl font-black font-mono tabular-nums text-indigo-950">
-                    {scheduledMeetingsTotal}
+                    {loading && !initialCache ? '…' : scheduledMeetingsTotal}
                   </div>
                 </button>
                 <button
@@ -1333,7 +1365,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   className="p-3.5 rounded-xl bg-purple-50/60 border border-purple-200/80 hover:bg-purple-50 text-left cursor-pointer"
                 >
                   <div className="text-xs font-bold text-purple-900">3. 提案・商談中</div>
-                  <div className="mt-1.5 text-xl font-black font-mono tabular-nums text-purple-950">{pipelineSummary.count}</div>
+                  <div className="mt-1.5 text-xl font-black font-mono tabular-nums text-purple-950">
+                    {loading && !initialCache ? '…' : pipelineSummary.count}
+                  </div>
                 </button>
                 <button
                   type="button"
@@ -1341,7 +1375,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   className="p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200/80 hover:bg-emerald-50 text-left cursor-pointer"
                 >
                   <div className="text-xs font-bold text-emerald-900">4. 受注・契約</div>
-                  <div className="mt-1.5 text-xl font-black font-mono tabular-nums text-emerald-950">{pipelineSummary.wonCount}</div>
+                  <div className="mt-1.5 text-xl font-black font-mono tabular-nums text-emerald-950">
+                    {loading && !initialCache ? '…' : pipelineSummary.wonCount}
+                  </div>
                 </button>
               </div>
 
@@ -1357,7 +1393,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     すべて見る →
                   </button>
                 </div>
-                {dealsList.length === 0 ? (
+                {loading && !initialCache && dealsList.length === 0 ? (
+                  <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500">
+                    商談データを読み込み中…
+                  </div>
+                ) : dealsList.length === 0 ? (
                   <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500">
                     進行中の商談はまだありません（右上の「商談を登録」から追加できます）
                   </div>
@@ -1421,7 +1461,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     リード一覧へ →
                   </button>
                 </div>
-                {unrespondedLeads.length === 0 ? (
+                {loading && !initialCache && unrespondedLeads.length === 0 ? (
+                  <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500">
+                    反響リードを読み込み中…
+                  </div>
+                ) : unrespondedLeads.length === 0 ? (
                   <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
                     <span>
                       {totalLeads === 0
@@ -1484,7 +1528,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <FileText className="w-4 h-4 text-cyan-600 shrink-0" />
               <span className="font-bold text-sm text-slate-900">台帳サマリ（契約・請求・会社・顧客）</span>
               <span className="text-xs text-slate-500 font-mono tabular-nums truncate">
-                (顧客 {counts.customers}社 / 会社 {counts.companies}社 / 契約 {contracts.length}件)
+                {loading && !initialCache
+                  ? '（読み込み中…）'
+                  : `(顧客 ${counts.customers}社 / 会社 ${counts.companies}社 / 契約 ${contracts.length}件)`}
               </span>
             </div>
             {isLedgerSummaryOpen ? (
@@ -1508,13 +1554,17 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     今月発行請求 ({formatYearMonthLabel(currentMonthKey)})
                   </span>
                   <span className="text-xl font-black font-mono tabular-nums text-slate-900 mt-1 block">
-                    {currentMonthIssuedSummary.totalWithTax > 0 ? `¥${currentMonthIssuedSummary.totalWithTax.toLocaleString()}` : <span className="text-slate-400 text-base">未発行</span>}
+                    {loading && !initialCache
+                      ? '読込中…'
+                      : currentMonthIssuedSummary.totalWithTax > 0
+                      ? `¥${currentMonthIssuedSummary.totalWithTax.toLocaleString()}`
+                      : <span className="text-slate-400 text-base">未発行</span>}
                   </span>
                 </div>
                 <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
                   <span className="text-xs text-slate-500 block">成約企業（顧客台帳）</span>
                   <span className="text-xl font-black font-mono tabular-nums text-emerald-700 mt-1 block">
-                    {counts.customers} 社
+                    {loading && !initialCache ? '読込中…' : `${counts.customers} 社`}
                   </span>
                 </div>
               </div>
@@ -1537,7 +1587,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     <span className="text-[11px] font-medium text-slate-500 block">{item.label}</span>
                     <div className="flex items-baseline justify-between mt-1">
                       <span className={`text-lg font-black font-mono tabular-nums ${item.color}`}>
-                        {item.count.toLocaleString()}
+                        {loading && !initialCache ? '…' : item.count.toLocaleString()}
                       </span>
                       <span className="text-[10px] text-slate-400">件</span>
                     </div>
