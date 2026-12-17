@@ -683,7 +683,7 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
               <span>承認待ちリクエスト</span>
             </div>
             <p className="mt-1.5 text-sm font-bold text-slate-900 tabular-nums">
-              {loading && requests.length === 0 ? '確認中…' : `${pendingCount} 件`}
+              {loading && actions.length === 0 ? '確認中…' : `${pendingCount} 件`}
             </p>
             <p className="mt-1 text-[11px] text-slate-500">
               承認するとHP記事のステータスが「公開」に切り替わります

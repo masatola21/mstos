@@ -193,6 +193,22 @@ export const TasksView: React.FC<TasksViewProps> = ({
     return () => window.removeEventListener('mst_menu_visibility_change', handleVisibilityChange);
   }, []);
 
+  // System Auto-Created Tasks State
+  const [systemTasks, setSystemTasks] = useState<SystemTask[]>([]);
+  const duplicateSystemTaskIdsRef = useRef<Record<string, string[]>>({});
+  const [systemTasksLoading, setSystemTasksLoading] = useState(false);
+  const [systemTasksError, setSystemTasksError] = useState<string | null>(null);
+  const [completingSystemTaskId, setCompletingSystemTaskId] = useState<string | null>(null);
+  const [systemTaskActionError, setSystemTaskActionError] = useState<string | null>(null);
+  const [expandedSystemTaskIds, setExpandedSystemTaskIds] = useState<Set<string>>(() => new Set());
+  const [selectedSystemTaskIds, setSelectedSystemTaskIds] = useState<string[]>([]);
+  const [systemDeleteConfirm, setSystemDeleteConfirm] = useState<{
+    mode: 'single' | 'selected' | 'all';
+    ids: string[];
+    title?: string;
+  } | null>(null);
+  const [isBulkDeletingSystemTasks, setIsBulkDeletingSystemTasks] = useState(false);
+
   const taskCounts = useMemo(
     () => summarizeTaskCounts({ workspaceTasks: tasks, systemTasks }),
     [tasks, systemTasks],
@@ -295,22 +311,6 @@ export const TasksView: React.FC<TasksViewProps> = ({
   const [taskToDelete, setTaskToDelete] = useState<TaskItem | null>(null);
   const [isDeletingTask, setIsDeletingTask] = useState(false);
   const [deleteTaskError, setDeleteTaskError] = useState('');
-
-  // System Auto-Created Tasks State
-  const [systemTasks, setSystemTasks] = useState<SystemTask[]>([]);
-  const duplicateSystemTaskIdsRef = useRef<Record<string, string[]>>({});
-  const [systemTasksLoading, setSystemTasksLoading] = useState(false);
-  const [systemTasksError, setSystemTasksError] = useState<string | null>(null);
-  const [completingSystemTaskId, setCompletingSystemTaskId] = useState<string | null>(null);
-  const [systemTaskActionError, setSystemTaskActionError] = useState<string | null>(null);
-  const [expandedSystemTaskIds, setExpandedSystemTaskIds] = useState<Set<string>>(() => new Set());
-  const [selectedSystemTaskIds, setSelectedSystemTaskIds] = useState<string[]>([]);
-  const [systemDeleteConfirm, setSystemDeleteConfirm] = useState<{
-    mode: 'single' | 'selected' | 'all';
-    ids: string[];
-    title?: string;
-  } | null>(null);
-  const [isBulkDeletingSystemTasks, setIsBulkDeletingSystemTasks] = useState(false);
 
   // Diagnosis Submission & AI Report Generation Context
   const [diagnosisSubmissions, setDiagnosisSubmissions] = useState<DiagnosisSubmissionSummary[]>([]);
