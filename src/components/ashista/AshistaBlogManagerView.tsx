@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   CheckCircle2,
   ExternalLink,
   FileText,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 import { getAuthHeaders } from '../../lib/supabaseClient';
 import { buildReadableArticleSlug } from '../../utils/articleSlug';
+import { evaluateAshistaBlogSeo } from '../../utils/ashistaBlogSeoCheck';
 import { parseVideoEmbed } from '../../utils/mediaVideoEmbed';
 import { ListSkeleton } from '../common/LoadingSkeleton';
 
@@ -166,6 +168,32 @@ export const AshistaBlogManagerView: React.FC = () => {
   }, [form.title, form.slug, form.id, form.keywordsText, form.category]);
 
   const parsedVideo = useMemo(() => parseVideoEmbed(form.videoUrl), [form.videoUrl]);
+
+  const seoCheck = useMemo(
+    () =>
+      evaluateAshistaBlogSeo({
+        id: form.id,
+        title: form.title,
+        slug: form.slug,
+        effectiveSlug: effectiveSlugPreview,
+        keywordsText: form.keywordsText,
+        description: form.description,
+        eyecatchImage: form.eyecatchImage,
+        videoUrl: form.videoUrl,
+        existingArticles: articles,
+      }),
+    [
+      form.id,
+      form.title,
+      form.slug,
+      effectiveSlugPreview,
+      form.keywordsText,
+      form.description,
+      form.eyecatchImage,
+      form.videoUrl,
+      articles,
+    ],
+  );
 
   const handleImageFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -691,6 +719,40 @@ export const AshistaBlogManagerView: React.FC = () => {
                 </div>
               )}
             </div>
+          </div>
+
+          {/* Lightweight Non-Blocking SEO Check */}
+          <div
+            data-testid="ashista-seo-check"
+            className={`rounded-lg border px-3.5 py-2.5 text-xs ${
+              seoCheck.ok
+                ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                : 'border-amber-200 bg-amber-50/80 text-amber-950'
+            }`}
+          >
+            {seoCheck.ok ? (
+              <div className="flex items-center gap-2 font-medium">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>SEO基本項目チェック：不足なし</span>
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 font-semibold">
+                  <span className="inline-flex items-center gap-1.5">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>SEO不足チェック（{seoCheck.warnings.length}件・保存や公開はそのまま可能です）</span>
+                  </span>
+                </div>
+                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 pl-5 list-disc text-[11px] text-amber-900">
+                  {seoCheck.warnings.map((w) => (
+                    <li key={w.code}>
+                      <span className="font-semibold">{w.label}：</span>
+                      {w.message}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
 
           {/* Body Editor / Preview */}
