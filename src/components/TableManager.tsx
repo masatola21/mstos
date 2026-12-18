@@ -931,7 +931,7 @@ export const TableManager: React.FC<TableManagerProps> = ({
       </div>
 
       {/* Search and Filters Toolbar (staged: hidden when 0 records unless searching) */}
-      {(loading || data.length > 0 || searchQuery.trim() !== '' || statusFilter !== 'ALL') && (
+      {(data.length > 0 || searchQuery.trim() !== '' || statusFilter !== 'ALL') && (
         <div className="space-y-3">
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
             {/* Keyword Search Input */}
