@@ -251,10 +251,10 @@ export const LineFriendManager: React.FC = () => {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-2xl font-black text-white">LINE友だち・タグ</h1>
-              <span className="rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-1 text-[11px] font-semibold text-emerald-300">LINE友だち同期・自動タグ連携中</span>
+              <span className="rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-1 text-[11px] font-semibold text-emerald-300">友だち・タグ管理</span>
             </div>
             <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300">
-              Webhookから取り込まれた友だちを連絡先に紐付け、タグで分類します。テスト用の友だちデータはいつでも削除できます。
+              LINE公式アカウントから取り込んだ友だちを連絡先に紐付け、タグで分類します。テスト用の友だちデータはいつでも削除できます。
             </p>
           </div>
           <button onClick={() => void load()} disabled={loading} className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs text-slate-200 hover:bg-slate-700">
@@ -293,7 +293,7 @@ export const LineFriendManager: React.FC = () => {
                 <div className="flex flex-wrap gap-2">
                   {tags.map(tag => <button key={tag.id} onClick={() => toggleTag(tag.id)} className={`rounded-full border px-2.5 py-1 text-xs ${selectedTags.includes(tag.id) ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200' : 'border-slate-700 text-slate-400'}`}>{tag.name}</button>)}
                 </div>
-                <button onClick={() => void assignSelectedTags()} disabled={saving || !selectedTags.length} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">{saving ? '処理中…' : '選択したタグを付与'}</button>
+                <button onClick={() => void assignSelectedTags()} disabled={saving || !selectedTags.length} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">{saving ? '処理中…' : '選択したタグを付与'}</button>{!selectedTags.length && <span className="text-xs text-slate-400">付与するタグを選択してください</span>}
               </div>
               <InlineDeleteButton
                 onConfirm={() => void bulkDeleteSelectedFriends()}
@@ -311,7 +311,7 @@ export const LineFriendManager: React.FC = () => {
             : visibleFriends.length === 0 ? <div className="p-10 text-center">
               <WifiOff className="mx-auto h-8 w-8 text-slate-600" />
               <p className="mt-3 text-sm font-semibold text-slate-300">{friends.length ? '条件に一致する友だちはいません' : 'LINE友だちはまだ登録されていません'}</p>
-              <p className="mt-2 text-xs leading-5 text-slate-500">友だち追加イベントの自動取込には、次段階でLINE Messaging APIのWebhookを接続します。</p>
+              <p className="mt-2 text-xs leading-5 text-slate-500">LINE公式アカウントからの友だち情報の自動取込は、現在利用できません。</p>
             </div> : <div className="divide-y divide-slate-800">
               {visibleFriends.map(friend => <article key={friend.id} className="flex items-start gap-3 p-4">
                 <input aria-label={`${friend.display_name || friend.line_user_id}を選択`} type="checkbox" checked={selectedFriends.includes(friend.id)} onChange={() => toggleFriend(friend.id)} className="mt-1 accent-emerald-500 cursor-pointer" />
@@ -404,8 +404,8 @@ export const LineFriendManager: React.FC = () => {
             <p className="mt-4 text-[10px] leading-5 text-slate-500">タグの一括付与には、一覧で友だちを選択してからタグを選んでください。</p>
           </section>
           <section className="rounded-2xl border border-emerald-500/20 bg-emerald-950/10 p-5">
-            <h3 className="text-xs font-bold text-emerald-200">機能・連携状況</h3>
-            <p className="mt-2 text-xs leading-5 text-emerald-100/80">この画面はLINE友だちとタグマスタを管理します。LINE Webhook受信、個別チャット、自動返信、ステップ配信、リッチメニューは「統合受信箱」「自動配信」「LINE設定」で稼働しています。</p>
+            <h3 className="text-xs font-bold text-emerald-200">LINE機能の使い分け</h3>
+            <p className="mt-2 text-xs leading-5 text-emerald-100/80">メッセージへの返信は「受信箱」、自動返信や配信は「自動配信」、メニュー設定は「LINE設定」から行えます。</p>
           </section>
         </aside>
       </div>
