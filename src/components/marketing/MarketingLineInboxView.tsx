@@ -738,7 +738,7 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
       setBotUserId(payload.userId);
       const {error:e}=await db.from('line_channel_integrations').upsert({owner_id:ownerId,bot_user_id:payload.userId,updated_at:new Date().toISOString()},{onConflict:'owner_id'});
       if(e)throw e;
-      setNotice('LINEアカウントをこのワークスペースに関連付けました。Webhookの送信先IDとも一致する場合に受信を記録します。');
+      setNotice('LINEアカウントをこの画面に紐づけました。LINEから届くメッセージの送信先も一致した場合に、受信箱へ表示します。');
       await load();
     }catch(e:any){setError(e.message||'LINE連携を確認できませんでした。')}
     finally{setBusy(false)}
@@ -1854,7 +1854,7 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
                   <p className="text-sm text-slate-400 py-4 text-center">
                     {conversationFilter === 'awaiting'
                       ? '現在「要返信」の相手はいません。'
-                      : 'Webhookで受信したメッセージはここに表示されます。'}
+                      : 'LINEから受信したメッセージがここに表示されます。'}
                   </p>
                 ) : (
                   visibleConversations.map((conversation) => {
