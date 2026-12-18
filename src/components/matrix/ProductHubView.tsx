@@ -480,7 +480,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
               <strong className="text-purple-700">
                 {crmCatalogSummary ? `${crmCatalogSummary.total} 件` : '読込中…'}
               </strong>
-              {crmCatalogSummary && `（連携済 ${productCounts.crmLinked} 件）`}
+              {crmCatalogSummary && `（企画メモ未反映 ${Math.max(0, productCounts.total - productCounts.crmLinked)} 件）`}
             </span>
           </div>
         </div>
