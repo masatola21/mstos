@@ -436,7 +436,7 @@ export const AshistaBlogManagerView: React.FC = () => {
             <div>
               <h2 className="text-sm font-bold text-slate-800">HP自動更新URL設定</h2>
               <p className="text-xs text-slate-500">
-                公開・更新時に自動実行されます。現在：{deployHook?.configured ? `設定済み（${deployHook.source === 'db' ? '画面保存' : 'サーバー設定'} · ${deployHook.hookUrlMasked}）` : '未設定'}
+                公開・更新時に自動実行されます。現在：{loading && deployHook === null ? '確認中…' : deployHook?.configured ? `設定済み（${deployHook.source === 'db' ? '画面保存' : 'サーバー設定'} · ${deployHook.hookUrlMasked}）` : '未設定'}
               </p>
             </div>
             {deployHook?.lastDeployAt && (
