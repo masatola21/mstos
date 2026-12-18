@@ -294,18 +294,46 @@ export async function fetchTableData(
   }
 
   try {
-    // 基本クエリ（画面で必要なカラムのみ指定し、リミット100件を付与してパフォーマンスを最適化）
+    // 基本クエリ（画面で必要なカラムのみ指定）
     const columns = TABLE_SELECT_COLUMNS[tableKey] || '*';
-    let query = supabase.from(tableKey).select(columns);
-    query = query.order('created_at', { ascending: false });
-    let { data, error } = (await query.limit(1000)) as { data: any[] | null; error: any };
-    
-    // リモートDBに未マイグレーションの列がある場合は select('*') で安全にフォールバック取得
-    if (error && (error.code === '42703' || error.message?.includes('column') || error.message?.includes('schema cache'))) {
-      const fallback = (await supabase.from(tableKey).select('*').order('created_at', { ascending: false }).limit(1000)) as { data: any[] | null; error: any };
-      if (!fallback.error) {
-        data = fallback.data;
-        error = null;
+    let data: any[] | null = null;
+    let error: any = null;
+
+    if (tableKey === 'leads') {
+      // ダッシュボードと件数・空状態を揃えるため、反響リードはページ単位で全件取得する。
+      const pageSize = 1000;
+      const allRows: any[] = [];
+      for (let offset = 0; ; offset += pageSize) {
+        let page = await supabase.from(tableKey).select(columns)
+          .order('created_at', { ascending: false })
+          .range(offset, offset + pageSize - 1);
+        if (page.error && (page.error.code === '42703' || page.error.message?.includes('column') || page.error.message?.includes('schema cache'))) {
+          page = await supabase.from(tableKey).select('*')
+            .order('created_at', { ascending: false })
+            .range(offset, offset + pageSize - 1);
+        }
+        if (page.error) {
+          error = page.error;
+          break;
+        }
+        const rows = page.data || [];
+        allRows.push(...rows);
+        if (rows.length < pageSize) break;
+      }
+      if (!error) data = allRows;
+    } else {
+      let query = supabase.from(tableKey).select(columns).order('created_at', { ascending: false });
+      const result = (await query.limit(1000)) as { data: any[] | null; error: any };
+      data = result.data;
+      error = result.error;
+
+      // リモートDBに未マイグレーションの列がある場合は select('*') で安全にフォールバック取得
+      if (error && (error.code === '42703' || error.message?.includes('column') || error.message?.includes('schema cache'))) {
+        const fallback = (await supabase.from(tableKey).select('*').order('created_at', { ascending: false }).limit(1000)) as { data: any[] | null; error: any };
+        if (!fallback.error) {
+          data = fallback.data;
+          error = null;
+        }
       }
     }
 
