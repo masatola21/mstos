@@ -1266,7 +1266,7 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
           <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs flex flex-col">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-bold text-slate-900 text-xs flex items-center gap-1.5 flex-wrap tabular-nums">
-                <span>受信した友だち ({visibleConversations.length}/{conversations.length}名)</span>
+                <span>受信した友だち ({!hasLoadedData && conversations.length === 0 ? '—' : `${visibleConversations.length}/${conversations.length}名`})</span>
               </h3>
               {totalUnread > 0 && (
                 <button
@@ -1292,7 +1292,7 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  すべて ({conversations.length})
+                  すべて ({!hasLoadedData && conversations.length === 0 ? '—' : conversations.length})
                 </button>
                 <button
                   type="button"
@@ -1305,7 +1305,7 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
                         : 'text-slate-500 hover:text-slate-900'
                   }`}
                 >
-                  要返信 ({awaitingReplyCount})
+                  要返信 ({!hasLoadedData && conversations.length === 0 ? '—' : awaitingReplyCount})
                 </button>
                 <button
                   type="button"
@@ -1316,7 +1316,7 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  未読 ({conversations.filter((c) => c.unreadCount > 0).length})
+                  未読 ({!hasLoadedData && conversations.length === 0 ? '—' : conversations.filter((c) => c.unreadCount > 0).length})
                 </button>
               </div>
               <button
@@ -1794,7 +1794,7 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
             onClick={() => setActiveView('templates')}
             className={`rounded-lg px-4 py-1.5 text-sm font-medium transition cursor-pointer tabular-nums ${activeView === 'templates' ? 'bg-white text-slate-900 font-bold shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
           >
-            テンプレート管理（{templates.length}）
+            テンプレート管理（{!hasLoadedData && templates.length === 0 ? '—' : templates.length}）
           </button>
         </div>
       </nav>
@@ -1840,17 +1840,19 @@ export const MarketingLineInboxView: React.FC<MarketingLineInboxViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setConversationFilter('awaiting')}
-                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer tabular-nums ${
                     conversationFilter === 'awaiting'
                       ? 'bg-rose-600 text-white'
                       : 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
                   }`}
                 >
-                  要返信 ({awaitingReplyCount})
+                  要返信 ({!hasLoadedData && conversations.length === 0 ? '—' : awaitingReplyCount})
                 </button>
               </div>
               <div className="mt-3 max-h-[560px] space-y-1 overflow-auto">
-                {visibleConversations.length === 0 ? (
+                {(!hasLoadedData || loadingData) && visibleConversations.length === 0 ? (
+                  <ListSkeleton rows={3} compact />
+                ) : visibleConversations.length === 0 ? (
                   <p className="text-sm text-slate-400 py-4 text-center">
                     {conversationFilter === 'awaiting'
                       ? '現在「要返信」の相手はいません。'

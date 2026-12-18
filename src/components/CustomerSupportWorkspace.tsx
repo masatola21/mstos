@@ -129,12 +129,13 @@ interface Props {
   onCompleteMilestone: (engagement: Row, milestoneId: string) => Promise<void>;
   onDeleteMilestone?: (engagement: Row, milestoneId: string) => Promise<void>;
   onToggleMilestone?: (engagement: Row, milestoneId: string, nextStatus: 'pending' | 'completed') => Promise<void>;
+  parentLoading?: boolean;
 }
 
 export const CustomerSupportWorkspace: React.FC<Props> = ({
   companyId, initialSection, companies, engagements, invoices, tasks,
   onCreateTask, onUpdateTask, onDeleteTask, onRefresh, onAddMilestone, onCompleteMilestone,
-  onDeleteMilestone, onToggleMilestone,
+  onDeleteMilestone, onToggleMilestone, parentLoading = false,
 }) => {
   const [selectedId, setSelectedId] = useState('');
   const [activeSection, setActiveSection] = useState<'overview' | 'meetings' | 'tasks' | 'delivery'>(initialSection || 'overview');
@@ -188,7 +189,7 @@ export const CustomerSupportWorkspace: React.FC<Props> = ({
       return true;
     });
   }, [invoices, selectedCompanyId]);
-  const companyName = (id?: string) => companies.find((item) => item.id === id)?.company_name || id || '会社未設定';
+  const companyName = (id?: string) => companies.find((item) => item.id === id)?.company_name || '会社未設定';
 
   const rawMilestones = Array.isArray(selected?.milestone_data) ? selected.milestone_data : [];
   const normalizedMilestones = useMemo(() => {
@@ -646,8 +647,14 @@ export const CustomerSupportWorkspace: React.FC<Props> = ({
 
     <div className="grid gap-3.5 lg:grid-cols-[minmax(280px,0.85fr)_minmax(0,1.65fr)]">
       <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-        <h3 className="font-bold text-sm text-slate-900">顧客支援一覧 ({engagements.length})</h3>
-        {engagements.length === 0 ? <p className="text-xs text-slate-400 py-6 text-center">顧客支援がありません。「支援を登録」から作成できます。</p> :
+        <h3 className="font-bold text-sm text-slate-900 tabular-nums">
+          顧客支援一覧 ({parentLoading && engagements.length === 0 ? '—' : engagements.length})
+        </h3>
+        {parentLoading && engagements.length === 0 ? (
+          <p className="text-xs text-slate-400 py-6 text-center">顧客支援データを読み込み中...</p>
+        ) : engagements.length === 0 ? (
+          <p className="text-xs text-slate-400 py-6 text-center">顧客支援がありません。「支援を登録」から作成できます。</p>
+        ) : (
           <ul className="space-y-2">{engagements.map((item) => {
             const itemDetail = (item.support_details && typeof item.support_details === 'object' ? item.support_details : {}) as SupportDetails;
             const itemTasks = tasks.filter((task) => task.supportEngagementId === item.id);
@@ -706,7 +713,7 @@ export const CustomerSupportWorkspace: React.FC<Props> = ({
               <Trash2 className="h-4 w-4" />
             </button>
           </li>;
-          })}</ul>}
+          })}</ul>)}
       </section>
 
       {selected ? <section className="min-w-0 rounded-2xl border border-slate-200 bg-white shadow-xs">

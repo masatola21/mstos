@@ -26,7 +26,6 @@ const VALID_ACQUISITION_TABS = new Set<string>([
   'funnel',
   'social_studio',
   'media',
-  'assets',
   'analysis',
 ]);
 
@@ -172,10 +171,21 @@ export function buildWorkspaceUrl(
     }
     if (route.tab !== 'marketing_automation') url.searchParams.delete('autoTab');
     if (route.tab !== 'muse_integration') url.searchParams.delete('museTab');
-    if (route.tab !== 'customer_operations') url.searchParams.delete('opsTab');
+    if (route.tab !== 'customer_operations') {
+      url.searchParams.delete('opsTab');
+      url.searchParams.delete('supportSection');
+    }
     if (route.tab !== 'communication_send') url.searchParams.delete('sendTab');
+    if (route.tab !== 'product_hub') {
+      url.searchParams.delete('productStatus');
+      url.searchParams.delete('productTab');
+    }
     if (route.tab !== 'ashista_inbox' && route.tab !== 'ashista_inquiries') {
       url.searchParams.delete('ashistaInboxTab');
+      url.searchParams.delete('ashistaTab');
+    }
+    if (route.tab !== 'ashista_line') {
+      url.searchParams.delete('ashistaLineTab');
     }
     return url.toString();
   } catch {
@@ -223,18 +233,32 @@ export function resolveInitialWorkspaceRoute(hrefOverride?: string): PersistedWo
     }
     const savedTab = normalizeWorkspaceTab(saved.tab);
     const resolved = paramTab || savedTab || (savedMode === 'ashista' ? 'ashista_blog' : 'mst_dashboard');
-    const savedAcqTab = normalizeAcquisitionTab(saved.acquisitionTargetTab ?? saved.acquisitionTab);
-    const resolvedAcqTab = paramAcqTab || savedAcqTab || 'strategy';
-    const resolvedMediaTab = paramMediaTab || normalizeOwnMediaSubTab(saved.ownMediaSubTab) || 'articles';
-    const resolvedSeoView = paramSeoView || normalizeSeoSubMode(saved.seoSubMode) || 'seo';
+    const allowSavedSubState = !paramTab || paramTab === savedTab;
+
+    const savedAcqTab = allowSavedSubState
+      ? normalizeAcquisitionTab(saved.acquisitionTargetTab ?? saved.acquisitionTab)
+      : undefined;
+    const resolvedAcqTab =
+      resolved === 'ai_acquisition' ? paramAcqTab || savedAcqTab || 'strategy' : 'strategy';
+    const resolvedMediaTab =
+      resolved === 'ai_acquisition'
+        ? paramMediaTab || (allowSavedSubState ? normalizeOwnMediaSubTab(saved.ownMediaSubTab) : undefined) || 'articles'
+        : 'articles';
+    const resolvedSeoView =
+      resolved === 'ai_acquisition'
+        ? paramSeoView || (allowSavedSubState ? normalizeSeoSubMode(saved.seoSubMode) : undefined) || 'seo'
+        : 'seo';
 
     return {
       tab: resolved,
-      inboxTargetChannel: validParamInboxTab ?? saved.inboxTargetChannel ?? saved.inboxChannel,
+      inboxTargetChannel:
+        resolved === 'inbox_hub'
+          ? validParamInboxTab ?? (allowSavedSubState ? saved.inboxTargetChannel ?? saved.inboxChannel : undefined)
+          : undefined,
       acquisitionTargetTab: resolvedAcqTab,
       ownMediaSubTab: resolvedMediaTab,
       seoSubMode: resolvedSeoView,
-      customerWorkspaceContext: saved.customerWorkspaceContext ?? saved.context,
+      customerWorkspaceContext: allowSavedSubState ? saved.customerWorkspaceContext ?? saved.context : undefined,
     };
   } catch {
     return { tab: 'mst_dashboard' };

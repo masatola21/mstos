@@ -8,6 +8,8 @@ export interface AIModelSettings {
   roleOverrides: RoleAIOverrides;
   /** デフォルトモデル設定の更新タイムスタンプ(ms) */
   defaultSettingUpdatedAt?: number;
+  /** 新規ナレッジ登録を承認待ちにせず自動承認して即時反映するか */
+  knowledgeAutoApprove?: boolean;
 }
 
 const KEY = 'mst_ai_model_settings_v1';
@@ -46,6 +48,9 @@ export function normalizeAIModelSettings(raw: unknown): AIModelSettings {
     parsed.defaultSettingUpdatedAt > 0
   ) {
     result.defaultSettingUpdatedAt = parsed.defaultSettingUpdatedAt;
+  }
+  if (typeof parsed.knowledgeAutoApprove === 'boolean') {
+    result.knowledgeAutoApprove = parsed.knowledgeAutoApprove;
   }
   return result;
 }

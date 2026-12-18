@@ -7,6 +7,7 @@ import {
   formatProductTaxInclusiveLabel,
   calculateTaxInclusiveAmount,
 } from '../services/productCatalogService';
+import { formatHumanError } from '../utils/humanErrorMessage';
 import { 
   X, 
   Edit3, 
@@ -198,8 +199,10 @@ export const RecordDetailModal: React.FC<RecordDetailModalProps> = ({
   knownFieldKeys.add('product');
   knownFieldKeys.add('lead');
 
-  // 未定義の追加カラムを抽出
-  const extraFields = Object.keys(record).filter(k => !knownFieldKeys.has(k));
+  // 未定義の追加カラムを抽出（ID系・内部キーは通常表示から除外）
+  const extraFields = Object.keys(record).filter(
+    (k) => !knownFieldKeys.has(k) && k !== 'id' && !k.endsWith('_id') && k !== 'legacy_id',
+  );
 
   const formatFieldValue = (val: any, fieldKey?: string) => {
     if (val === null || val === undefined || val === '') {
@@ -555,8 +558,8 @@ export const RecordDetailModal: React.FC<RecordDetailModalProps> = ({
                   <div className="p-1.5 rounded-lg bg-purple-100 text-purple-700">
                     <Mail className="w-4 h-4" />
                   </div>
-                  <h3 className="font-bold text-xs text-slate-900">
-                    ✉️ メール・LINE送信・配信履歴 ({commHistory.length}件)
+                  <h3 className="font-bold text-xs text-slate-900 tabular-nums">
+                    ✉️ メール・LINE送信・配信履歴 ({loadingComm && commHistory.length === 0 ? '—' : `${commHistory.length}件`})
                   </h3>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -695,9 +698,9 @@ export const RecordDetailModal: React.FC<RecordDetailModalProps> = ({
                         )}
 
                         {isFailed && item.error_message && (
-                          <div className="text-[10px] text-rose-600 flex items-center gap-1 bg-rose-100/80 px-2 py-1 rounded font-mono">
+                          <div className="text-[10px] text-rose-700 flex items-center gap-1 bg-rose-100/80 px-2 py-1 rounded">
                             <AlertTriangle className="w-3 h-3 shrink-0" />
-                            <span>エラー: {item.error_message}</span>
+                            <span>{formatHumanError(item.error_message, '送信時にエラーが発生しました。宛先や設定をご確認ください。').summary}</span>
                           </div>
                         )}
                       </div>

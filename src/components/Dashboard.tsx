@@ -833,14 +833,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
               <div className="space-y-1 text-xs">
                 <p className="font-bold text-amber-950">{formattedFetchError.summary}</p>
-                {formattedFetchError.technicalDetail && (
-                  <details className="text-[11px] text-amber-800">
-                    <summary className="cursor-pointer font-semibold underline">技術詳細を表示</summary>
-                    <pre className="mt-1 p-2 rounded bg-amber-100/80 font-mono text-[10px] whitespace-pre-wrap break-all">
-                      {formattedFetchError.technicalDetail}
-                    </pre>
-                  </details>
-                )}
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -919,14 +911,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
             {pendingApprovalsCount > 0 && (
               <button
                 type="button"
-                onClick={() => onNavigateTab('ai_tasks')}
+                onClick={() => onNavigateTab('ai_approvals')}
                 className="w-full p-3.5 rounded-xl border border-amber-200 bg-amber-50/80 hover:bg-amber-50 transition-colors flex items-center justify-between gap-3 text-left cursor-pointer"
               >
                 <div className="flex items-center gap-2.5">
                   <CheckCircle2 className="w-4 h-4 text-amber-600 shrink-0" />
                   <div>
                     <div className="text-xs font-bold text-amber-900">承認待ち</div>
-                    <p className="text-[11px] text-amber-700">クリックしてタスク画面で確認</p>
+                    <p className="text-[11px] text-amber-700">クリックして承認画面で確認</p>
                   </div>
                 </div>
                 <span className="text-xl font-black font-mono tabular-nums text-amber-800 shrink-0">

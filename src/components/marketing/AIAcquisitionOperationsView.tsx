@@ -21,7 +21,7 @@ import { readAiChatResponseText } from '../../utils/aiChatResponse';
 import type { OwnMediaSubTab, SeoSubMode } from '../../utils/workspaceRoutePersistence';
 
 type RecordType = 'strategy' | 'content' | 'social' | 'video' | 'ad' | 'media' | 'funnel' | 'result' | 'proposal';
-type ViewTab = RecordType | 'analysis' | 'media' | 'assets' | 'social_studio';
+type ViewTab = RecordType | 'analysis' | 'media' | 'social_studio';
 type Field = { key: string; label: string; kind?: 'textarea' | 'number' | 'date' | 'select' | 'multiselect'; options?: string[]; placeholder?: string };
 type AcquisitionRecord = { id: string; record_type: RecordType; title: string; product_id: string | null; status: string | null; payload: Record<string, string>; created_at: string; updated_at: string };
 type Product = {
@@ -231,19 +231,12 @@ export const AIAcquisitionOperationsView: React.FC<{
     if (initialTab && tabs.some((t) => t.id === initialTab)) {
       return initialTab as ViewTab;
     }
-    try {
-      const saved = localStorage.getItem('ai_acquisition_active_tab') as ViewTab | null;
-      if (saved && tabs.some((t) => t.id === saved)) return saved;
-    } catch {}
     return initialTab === 'dashboard' ? 'strategy' : (initialTab as ViewTab);
   });
   const [mediaReloadTrigger, setMediaReloadTrigger] = useState(0);
 
   const selectAcquisitionTab = (nextTab: ViewTab) => {
     setActiveTab(nextTab);
-    try {
-      localStorage.setItem('ai_acquisition_active_tab', nextTab);
-    } catch {}
     onRouteChange?.({ acquisitionTab: nextTab });
   };
 
@@ -751,25 +744,6 @@ export const AIAcquisitionOperationsView: React.FC<{
                   : ''
               }
             />
-          )}
-
-          {activeTab === 'assets' && (
-            <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-3 shadow-xs">
-              <h2 className="text-sm font-bold text-slate-900">資料・成果物の管理は「資料・成果物ハブ」に統一しました</h2>
-              <p className="text-xs text-slate-600">
-                配布資料・PDF・動画・LP・AI作成物の一覧や登録は、集客メニューの「資料・成果物ハブ」から行えます。
-              </p>
-              {onNavigateTab && (
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('materials_hub')}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 px-3.5 py-2 text-xs font-semibold text-white cursor-pointer"
-                >
-                  <span>資料・成果物ハブを開く</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </section>
           )}
 
           {activeTab === 'analysis' && (

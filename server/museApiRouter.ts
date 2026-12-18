@@ -1157,7 +1157,15 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       const tags = body.tags === undefined && existingItem ? splitKeywordList(existingItem.tags) : splitKeywordList(body.tags);
       const knowledgeId = requestedKnowledgeId || `muse-know-${Date.now()}-${randomUUID().slice(0, 6)}`;
       const keyScope = ((req as any).museKeyScope || 'legacy') as MuseKeyScope;
-      const autoApply = keyScope !== 'write' && body.autoApply === true && body.requireApproval !== true;
+      const { data: prefRow } = await db
+        .from('mst_ai_user_preferences')
+        .select('ai_model_settings')
+        .eq('user_id', ownerId)
+        .maybeSingle();
+      const knowledgeAutoApprove = Boolean((prefRow?.ai_model_settings as Record<string, unknown> | null)?.knowledgeAutoApprove);
+      const autoApply =
+        body.requireApproval !== true &&
+        (knowledgeAutoApprove || (keyScope !== 'write' && body.autoApply === true));
       const nowMs = Date.now();
       const nowIso = new Date(nowMs).toISOString();
 
@@ -1190,12 +1198,15 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         await appendActivityLog(db, ownerId, {
           actionType: 'task_updated',
           actor: 'Muse API',
-          summary: `Muse連携によりナレッジ「${title}」を登録しました`,
+          summary: knowledgeAutoApprove
+            ? `Muse連携（自動承認設定）によりナレッジ「${title}」を登録しました`
+            : `Muse連携によりナレッジ「${title}」を登録しました`,
         });
         return res.status(201).json({
           success: true,
           knowledgeId,
           status: 'applied',
+          autoApproved: knowledgeAutoApprove,
         });
       }
 

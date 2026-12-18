@@ -230,19 +230,6 @@ const DiagnosisRecordsView: React.FC<DiagnosisManagerProps> = ({ onOpenRls, init
         </div>
       </div>
 
-      {/* 安全ガード告知バナー */}
-      <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-start gap-3 text-amber-800">
-        <ShieldCheck className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-        <div className="space-y-1 text-xs sm:text-sm">
-          <p className="font-semibold text-amber-900">
-            【安全ガード作動中】設問定義・必須設問IDが未確定のため、完了（completed）への確定遷移は安全のため意図的にロックされています
-          </p>
-          <p className="text-amber-800/90 leading-relaxed text-xs">
-            送信済みフォーム回答は「未確認」として診断に引き継がれます。内容を確認して必要な修正を保存してください。
-          </p>
-        </div>
-      </div>
-
       {/* 成功バナー */}
       {successBanner && (
         <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-2xl text-xs sm:text-sm flex items-center justify-between animate-fade-in shadow-2xs">
@@ -283,7 +270,7 @@ const DiagnosisRecordsView: React.FC<DiagnosisManagerProps> = ({ onOpenRls, init
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
-            placeholder="対象会社名・ID・種別・メモで検索..."
+            placeholder="対象会社名・種別・メモで検索..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 transition-colors"
@@ -368,7 +355,7 @@ const DiagnosisRecordsView: React.FC<DiagnosisManagerProps> = ({ onOpenRls, init
                       {/* 対象会社 */}
                       <td className="py-3.5 px-4">
                         <div className="font-semibold text-slate-900 group-hover:text-purple-600 transition-colors">
-                          {diag.company?.company_name || diag.company_id}
+                          {diag.company?.company_name || '会社未設定'}
                         </div>
                         {diag.lead?.service_type && (
                           <div className="text-[11px] text-purple-700 mt-0.5 truncate max-w-[200px]">
@@ -382,9 +369,6 @@ const DiagnosisRecordsView: React.FC<DiagnosisManagerProps> = ({ onOpenRls, init
                         <div className="font-medium text-slate-800">
                           {DIAGNOSIS_TYPE_LABELS[diag.diagnosis_type] || diag.diagnosis_type}
                         </div>
-                        <span className="text-[10px] text-slate-400 font-mono">
-                          {diag.questionnaire_version}
-                        </span>
                       </td>
 
                       {/* 回答状況 / スコア */}

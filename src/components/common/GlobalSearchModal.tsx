@@ -13,24 +13,39 @@ interface GlobalSearchModalProps {
   knowledgeItems: KnowledgeItem[];
 }
 
-const ROUTE_SHORTCUTS: Array<{ id: UnifiedNavTab; label: string; category: string; keywords: string }> = [
+const ROUTE_SHORTCUTS: Array<{
+  key?: string;
+  id: UnifiedNavTab;
+  label: string;
+  category: string;
+  keywords: string;
+  options?: any;
+}> = [
   { id: 'mst_dashboard', label: 'ダッシュボード', category: '日常業務', keywords: 'dashboard ダッシュボード top 営業' },
   { id: 'unified_calendar', label: 'カレンダー', category: '日常業務', keywords: 'calendar スケジュール 面談 予定' },
   { id: 'inbox_hub', label: '受信箱', category: '日常業務', keywords: 'inbox 受信 トレイ メール line フォーム' },
-  { id: 'ai_tasks', label: 'タスク', category: '日常業務', keywords: 'task 承認 承認待ち 実行履歴 todo プロジェクト' },
+  { id: 'ai_tasks', label: 'タスク', category: '日常業務', keywords: 'task 実行履歴 todo プロジェクト' },
+  { id: 'ai_approvals', label: '承認', category: '日常業務', keywords: '承認 承認待ち review approval' },
   { id: 'communication_send', label: '送信管理・履歴', category: '管理', keywords: 'send outbox 送信 履歴 文例 テンプレート' },
-  { id: 'ai_acquisition', label: '集客戦略・SNS', category: '集客', keywords: 'sns seo 記事 hp メディア' },
+  { id: 'ai_acquisition', label: '集客戦略・SNS', category: '集客', keywords: 'sns seo hp メディア' },
+  {
+    key: 'ai_acquisition_articles',
+    id: 'ai_acquisition',
+    label: '記事管理（自社メディア）',
+    category: '集客',
+    keywords: '記事 article ブログ メディア seo',
+    options: { acquisitionTab: 'media', mediaTab: 'articles' },
+  },
   { id: 'contacts', label: '見込み企業・友だち', category: '集客', keywords: 'contacts line 友だち 見込み' },
   { id: 'marketing_automation', label: 'LINE・メール自動配信', category: '集客', keywords: 'ステップ 配信 broadcast' },
-  { id: 'mst_diagnoses', label: 'フォーム・診断資料', category: '集客', keywords: '診断 フォーム 資料' },
-  { id: 'materials_hub', label: '資料・成果物ハブ', category: '集客', keywords: '資料 成果物 ファイル' },
+  { id: 'mst_diagnoses', label: 'フォーム・診断', category: '集客', keywords: '診断 フォーム' },
+  { id: 'materials_hub', label: '資料', category: '集客', keywords: '資料 成果物 ファイル' },
   { id: 'leads', label: '反響リード', category: '顧客・契約', keywords: 'lead deal 反響 商談' },
   { id: 'document_templates', label: '見積・契約・書類', category: '顧客・契約', keywords: '書類 見積 契約 請求 提案' },
   { id: 'customer_operations', label: '契約・請求・支援', category: '顧客・契約', keywords: '契約 請求 顧問 顧客' },
-  { id: 'companies', label: '会社・商品台帳', category: '管理', keywords: '会社 商品 マスタ' },
+  { id: 'products', label: '商品・会社台帳', category: '管理', keywords: '商品 会社 マスタ 料金' },
   { id: 'custom_lists', label: '配信セグメント', category: '管理', keywords: 'セグメント リスト 条件' },
   { id: 'ai_knowledge', label: '社内ナレッジ', category: '管理', keywords: 'ナレッジ knowledge' },
-  { id: 'product_hub', label: '商品企画メモ', category: '管理', keywords: '商品企画 メモ' },
   { id: 'ai_chat', label: 'AIに相談', category: 'AI相談', keywords: 'chat ai 相談' },
 ];
 
@@ -122,10 +137,10 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
               {matchedRoutes.map((route) => (
                 <button
-                  key={route.id}
+                  key={route.key || route.id}
                   type="button"
                   onClick={() => {
-                    onNavigateTab(route.id);
+                    onNavigateTab(route.id, route.options);
                     onClose();
                   }}
                   className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-purple-50 hover:border-purple-200 px-3 py-2 text-left text-xs transition cursor-pointer"

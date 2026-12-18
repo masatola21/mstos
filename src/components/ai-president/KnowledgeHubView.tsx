@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, FilePlus2, Search, Trash2, Save, Download, Paperclip, Loader2, RefreshCw, X, Pencil } from 'lucide-react';
+import { BookOpen, FilePlus2, Search, Trash2, Save, Download, Paperclip, Loader2, RefreshCw, X, Pencil, Zap } from 'lucide-react';
 import { KnowledgeAttachment, KnowledgeCategory, KnowledgeItem } from '../types';
 import { AI_WORK_MODES, AIWorkModeId } from '../../data/aiWorkModes';
 import { OverflowMenu } from '../common/OverflowMenu';
+import { ListSkeleton } from '../common/LoadingSkeleton';
 
 interface KnowledgeHubViewProps {
   items: KnowledgeItem[];
+  loading?: boolean;
   onSave: (item: KnowledgeItem) => void;
   onDelete: (id: string) => void;
   onSyncOfficialKnowledge?: () => { addedCount: number; updatedCount: number };
@@ -13,6 +15,8 @@ interface KnowledgeHubViewProps {
   onUploadAttachment: (itemId: string, file: File) => Promise<KnowledgeAttachment>;
   onDownloadAttachment: (attachment: KnowledgeAttachment) => Promise<Blob>;
   onDeleteAttachment: (attachment: KnowledgeAttachment) => Promise<void>;
+  knowledgeAutoApprove?: boolean;
+  onToggleKnowledgeAutoApprove?: (enabled: boolean) => void;
 }
 
 const CATEGORIES: { id: KnowledgeCategory; label: string }[] = [
@@ -37,6 +41,7 @@ const blankItem = (): KnowledgeItem => ({
 
 export const KnowledgeHubView: React.FC<KnowledgeHubViewProps> = ({
   items,
+  loading = false,
   onSave,
   onDelete,
   onSyncOfficialKnowledge,
@@ -44,6 +49,8 @@ export const KnowledgeHubView: React.FC<KnowledgeHubViewProps> = ({
   onUploadAttachment,
   onDownloadAttachment,
   onDeleteAttachment,
+  knowledgeAutoApprove = false,
+  onToggleKnowledgeAutoApprove,
 }) => {
   const [activeCategory, setActiveCategory] = useState<KnowledgeCategory | 'all'>('all');
   const [activeRoleId, setActiveRoleId] = useState<AIWorkModeId | 'all'>('all');
@@ -228,7 +235,12 @@ export const KnowledgeHubView: React.FC<KnowledgeHubViewProps> = ({
     <div className="max-w-6xl mx-auto px-4 py-6 space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-2">
         <div>
-          <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">社内ナレッジ</h1>
+          <div className="flex items-center gap-2.5">
+            <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">社内ナレッジ</h1>
+            <span className="text-xs font-semibold text-slate-500 tabular-nums">
+              全 {loading && items.length === 0 ? '—' : `${items.length}件`}
+            </span>
+          </div>
           <p className="mt-1 text-xs text-slate-500">
             AIが対話や文面作成で参照する事業方針・商品情報・社内ルールを保管します。カードをクリックすると内容を閲覧できます。
           </p>
@@ -238,7 +250,7 @@ export const KnowledgeHubView: React.FC<KnowledgeHubViewProps> = ({
             <button
               type="button"
               onClick={handleSyncOfficial}
-              className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 flex items-center gap-1.5 hover:bg-slate-50 transition cursor-pointer shadow-2xs"
+              className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 flex items-center gap-1.5 hover:bg-slate-50 transition cursor-pointer shadow-2xs whitespace-nowrap"
               title="公式HPや基本情報から作成した標準ナレッジを取り込み・最新化します"
             >
               <RefreshCw className="w-3.5 h-3.5 text-slate-500" />
@@ -247,13 +259,41 @@ export const KnowledgeHubView: React.FC<KnowledgeHubViewProps> = ({
           )}
           <button
             onClick={startNew}
-            className="shrink-0 rounded-md bg-purple-600 px-3 py-1.5 text-xs font-medium text-white flex items-center gap-1.5 hover:bg-purple-700 transition cursor-pointer shadow-xs"
+            className="shrink-0 rounded-md bg-purple-600 px-3 py-1.5 text-xs font-medium text-white flex items-center gap-1.5 hover:bg-purple-700 transition cursor-pointer shadow-xs whitespace-nowrap"
           >
             <FilePlus2 className="w-3.5 h-3.5" />
             資料を追加
           </button>
         </div>
       </div>
+
+      {onToggleKnowledgeAutoApprove && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-2xs">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <Zap className={`w-4 h-4 shrink-0 mt-0.5 ${knowledgeAutoApprove ? 'text-purple-600' : 'text-slate-400'}`} />
+            <div>
+              <div className="text-xs font-bold text-slate-800">
+                新規ナレッジ登録の自動承認
+              </div>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                ONにすると、AIタスクの成果物や外部連携からのナレッジ登録を承認待ちにせず自動で社内ナレッジへ反映します。
+              </p>
+            </div>
+          </div>
+          <label className="inline-flex items-center gap-2 shrink-0 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={knowledgeAutoApprove}
+              onChange={(e) => onToggleKnowledgeAutoApprove(e.target.checked)}
+              className="sr-only peer"
+            />
+            <span className="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full bg-slate-200 transition-colors peer-checked:bg-purple-600 after:content-[''] after:absolute after:left-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow-xs after:transition-transform peer-checked:after:translate-x-4" />
+            <span className={`text-xs font-bold whitespace-nowrap ${knowledgeAutoApprove ? 'text-purple-700' : 'text-slate-600'}`}>
+              {knowledgeAutoApprove ? '自動承認 ON' : '手動承認（OFF）'}
+            </span>
+          </label>
+        </div>
+      )}
 
       {syncNotice && (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800">
@@ -401,11 +441,15 @@ export const KnowledgeHubView: React.FC<KnowledgeHubViewProps> = ({
             </article>
           );
         })}
-        {visibleItems.length === 0 && (
+        {loading && items.length === 0 ? (
+          <div className="md:col-span-2">
+            <ListSkeleton rows={3} />
+          </div>
+        ) : visibleItems.length === 0 ? (
           <div className="md:col-span-2 rounded-2xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-400 bg-white">
             資料はまだありません。最初の方針書や社内資料を登録できます。
           </div>
-        )}
+        ) : null}
       </div>
 
       {/* Read-Only Viewing Modal */}

@@ -325,7 +325,6 @@ export const RecordFormModal: React.FC<RecordFormModalProps> = ({
               <h2 className="text-lg font-bold text-slate-900">
                 {isEditing ? `${config.label} 編集` : `${config.label} 新規登録`}
               </h2>
-              <p className="text-xs text-slate-500 font-mono">テーブル: {tableKey}</p>
             </div>
           </div>
           <button
@@ -347,14 +346,6 @@ export const RecordFormModal: React.FC<RecordFormModalProps> = ({
                     <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 mt-0.5" />
                     <div className="space-y-1 min-w-0">
                       <p className="font-medium leading-relaxed">{formatted.summary}</p>
-                      {formatted.technicalDetail && formatted.technicalDetail !== formatted.summary && (
-                        <details className="text-[11px] text-rose-700/80">
-                          <summary className="cursor-pointer hover:underline">技術的な詳細を表示</summary>
-                          <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[10px] bg-white/70 p-2 rounded border border-rose-200">
-                            {formatted.technicalDetail}
-                          </pre>
-                        </details>
-                      )}
                     </div>
                   </div>
                   <button
@@ -391,37 +382,17 @@ export const RecordFormModal: React.FC<RecordFormModalProps> = ({
                   field.key === 'pricing_model' ||
                   field.key === 'price_note';
 
-                // 会社ID・商談ID・商品コードはDBで採番する。編集時のみ参照用に表示する。
-                if (field.key === 'id' && !isEditing && ['companies', 'deals', 'products'].includes(tableKey)) {
+                // ID・主キーは通常画面から隠す
+                if (field.key === 'id') {
                   return null;
-                }
-
-                // 主キー (編集時は編集不可にする)
-                if (field.key === 'id' && isEditing) {
-                  return (
-                    <div key={field.key} className="space-y-1">
-                      <label className="block text-xs font-medium text-slate-500">
-                        {field.label} (主キー: 変更不可)
-                      </label>
-                      <input
-                        type="text"
-                        disabled
-                        value={value}
-                        className="w-full px-3 py-2 rounded-xl bg-slate-100 border border-slate-200 text-slate-500 text-xs font-mono cursor-not-allowed"
-                      />
-                    </div>
-                  );
                 }
 
                 // 会社リレーション（プルダウン）
                 if (field.type === 'fk_company') {
                   return (
                     <div key={field.key} className={`space-y-1.5 ${isFullWidth ? 'sm:col-span-2' : ''}`}>
-                      <label className="block text-xs font-semibold text-slate-700 flex items-center justify-between">
-                        <span>
-                          {field.label} {field.required && <span className="text-rose-500">*</span>}
-                        </span>
-                        <span className="font-mono text-[10px] text-slate-400">{field.key}</span>
+                      <label className="block text-xs font-semibold text-slate-700">
+                        {field.label} {field.required && <span className="text-rose-500">*</span>}
                       </label>
 
                       {loadingLookups ? (
@@ -440,7 +411,7 @@ export const RecordFormModal: React.FC<RecordFormModalProps> = ({
                           <option value="">-- 対象会社を選択してください --</option>
                           {companies.map((c) => (
                             <option key={c.id} value={c.id}>
-                              {c.company_name} ({c.id}) {c.industry ? `- ${c.industry}` : ''}
+                              {c.company_name}{c.industry ? ` - ${c.industry}` : ''}
                             </option>
                           ))}
                         </select>
@@ -488,9 +459,8 @@ export const RecordFormModal: React.FC<RecordFormModalProps> = ({
                   return (
                     <React.Fragment key={field.key}>
                       <div className={`space-y-1.5 ${isFullWidth ? 'sm:col-span-2' : ''}`}>
-                        <label className="block text-xs font-semibold text-slate-700 flex items-center justify-between">
-                          <span>{field.label} {field.required && <span className="text-rose-500">*</span>}</span>
-                          <span className="font-mono text-[10px] text-slate-400">{field.key}</span>
+                        <label className="block text-xs font-semibold text-slate-700">
+                          {field.label} {field.required && <span className="text-rose-500">*</span>}
                         </label>
                         <select
                           value={value}
@@ -535,11 +505,8 @@ export const RecordFormModal: React.FC<RecordFormModalProps> = ({
                 if (field.type === 'fk_lead') {
                   return (
                     <div key={field.key} className={`space-y-1.5 ${isFullWidth ? 'sm:col-span-2' : ''}`}>
-                      <label className="block text-xs font-semibold text-slate-700 flex items-center justify-between">
-                        <span>
-                          {field.label} {field.required && <span className="text-rose-500">*</span>}
-                        </span>
-                        <span className="font-mono text-[10px] text-slate-400">{field.key}</span>
+                      <label className="block text-xs font-semibold text-slate-700">
+                        {field.label} {field.required && <span className="text-rose-500">*</span>}
                       </label>
 
                       <select
@@ -552,7 +519,7 @@ export const RecordFormModal: React.FC<RecordFormModalProps> = ({
                         <option value="">-- 紐づくリードを選択（任意） --</option>
                         {leads.map((l) => (
                           <option key={l.id} value={l.id}>
-                            ID: {l.id} - {l.service_type || l.source || 'リード'} ({l.status || '新規'})
+                            {l.service_type || l.source || 'リード'} ({l.status || '新規'})
                           </option>
                         ))}
                       </select>
@@ -566,11 +533,8 @@ export const RecordFormModal: React.FC<RecordFormModalProps> = ({
                   const isCustomChoice = field.allowCustom && value === '__custom';
                   return (
                     <div key={field.key} className={`space-y-1.5 ${isFullWidth ? 'sm:col-span-2' : ''}`}>
-                      <label className="block text-xs font-semibold text-slate-700 flex items-center justify-between">
-                        <span>
-                          {field.label} {field.required && <span className="text-rose-500">*</span>}
-                        </span>
-                        <span className="font-mono text-[10px] text-slate-400">{field.key}</span>
+                      <label className="block text-xs font-semibold text-slate-700">
+                        {field.label} {field.required && <span className="text-rose-500">*</span>}
                       </label>
 
                       <select
@@ -640,11 +604,8 @@ export const RecordFormModal: React.FC<RecordFormModalProps> = ({
                 if (field.type === 'textarea') {
                   return (
                     <div key={field.key} className="sm:col-span-2 space-y-1.5">
-                      <label className="block text-xs font-semibold text-slate-700 flex items-center justify-between">
-                        <span>
-                          {field.label} {field.required && <span className="text-rose-500">*</span>}
-                        </span>
-                        <span className="font-mono text-[10px] text-slate-400">{field.key}</span>
+                      <label className="block text-xs font-semibold text-slate-700">
+                        {field.label} {field.required && <span className="text-rose-500">*</span>}
                       </label>
                       <textarea
                         rows={3}
@@ -682,11 +643,8 @@ export const RecordFormModal: React.FC<RecordFormModalProps> = ({
                 // 通常の input (text, number, date, email, url, tel)
                 return (
                   <div key={field.key} className={`space-y-1.5 ${isFullWidth ? 'sm:col-span-2' : ''}`}>
-                    <label className="block text-xs font-semibold text-slate-700 flex items-center justify-between">
-                      <span>
-                        {displayLabel} {field.required && <span className="text-rose-500">*</span>}
-                      </span>
-                      <span className="font-mono text-[10px] text-slate-400">{field.key}</span>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      {displayLabel} {field.required && <span className="text-rose-500">*</span>}
                     </label>
                     <input
                       type={field.type}

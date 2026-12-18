@@ -537,7 +537,7 @@ export const AshistaBlogManagerView: React.FC = () => {
                       {art.title}
                     </div>
                     <div className="text-[11px] text-slate-500 mt-1 truncate">
-                      {art.category} · /{art.slug}/
+                      {art.category}
                     </div>
                   </button>
                 );
@@ -554,7 +554,7 @@ export const AshistaBlogManagerView: React.FC = () => {
                 {isEditingExisting ? '記事を編集' : '新規記事を作成'}
               </h2>
               <p className="text-[11px] text-slate-500">
-                公開URLプレビュー：https://ashista.mstcorp.info/blog/{effectiveSlugPreview || 'article-url'}/
+                公開URLは保存時に記事タイトルから自動設定されます
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -602,19 +602,6 @@ export const AshistaBlogManagerView: React.FC = () => {
                 onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))}
                 placeholder="例：大垣市で病院付き添いを依頼する方法｜介護保険外サービスの活用ポイント"
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:border-orange-500"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                公開URL名（英語・空欄で自動設定）
-              </label>
-              <input
-                type="text"
-                value={form.slug}
-                onChange={(e) => setForm((p) => ({ ...p, slug: e.target.value }))}
-                placeholder="ogaki-hospital-escort-guide"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono focus:outline-none focus:border-orange-500"
               />
             </div>
 

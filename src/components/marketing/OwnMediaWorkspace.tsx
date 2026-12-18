@@ -2162,22 +2162,7 @@ export const OwnMediaWorkspace: React.FC<{
                         </div>
                       </div>
 
-                      <div className="grid gap-4 md:grid-cols-3">
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700">
-                            公式HPの記事URL末尾（空欄で自動作成）
-                          </label>
-                          <input
-                            value={payload.slug || ''}
-                            onChange={(e) => setPayload((p) => ({ ...p, slug: e.target.value }))}
-                            placeholder="例: ai-automation-roadmap"
-                            className={cls}
-                          />
-                          <p className="mt-1 text-[11px] text-slate-500 font-mono truncate">
-                            公開URL: {customMediaUrl.replace(/\/+$/, '')}/{(payload.slug || '').trim() ? (payload.slug || '').trim().replace(/^https?:\/\/[^/]+\/?(media\/)?/i, '').toLowerCase().replace(/[^a-z0-9_-]/g, '-').replace(/-+/g, '-').replace(/^-+|-+$/g, '') || 'auto-slug' : (editing?.id ? editing.id.replace(/^article-/, '') : '自動生成')}/
-                          </p>
-                        </div>
-
+                      <div className="grid gap-4 md:grid-cols-2">
                         <div>
                           <label className="block text-xs font-semibold text-slate-700">
                             自社メディア カテゴリ
@@ -4387,11 +4372,8 @@ export const OwnMediaWorkspace: React.FC<{
                                     )}
                                   </div>
                                   <h4 className="font-bold text-slate-900 text-sm leading-snug">{article.title}</h4>
-                                  <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-400">
-                                    <span className="font-mono text-slate-500 truncate max-w-[320px]">
-                                      {slug ? `/media/${safeDecodeDisplayUrl(slug)}/` : '記事URL末尾未設定（保存時に自動作成）'}
-                                    </span>
-                                    {isPub && articleUrl && (
+                                  {isPub && articleUrl && (
+                                    <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-400">
                                       <a
                                         href={articleUrl}
                                         target="_blank"
@@ -4399,10 +4381,10 @@ export const OwnMediaWorkspace: React.FC<{
                                         className="inline-flex items-center gap-0.5 text-purple-600 hover:underline shrink-0"
                                       >
                                         <ExternalLink className="h-3 w-3" />
-                                        ページを開く
+                                        公開ページを開く
                                       </a>
-                                    )}
-                                  </div>
+                                    </div>
+                                  )}
                                 </div>
                                 <div className="flex items-center gap-2 shrink-0">
                                   <button

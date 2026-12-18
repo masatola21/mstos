@@ -600,7 +600,9 @@ async function loadRelationalAIOperations(userId: string): Promise<RelationalAIO
   const hasSavedModelSettings = Boolean(
     savedModelSettings &&
       typeof savedModelSettings === 'object' &&
-      (savedModelSettings.defaultSetting || savedModelSettings.roleOverrides)
+      (savedModelSettings.defaultSetting ||
+        savedModelSettings.roleOverrides ||
+        typeof savedModelSettings.knowledgeAutoApprove === 'boolean')
   );
   const aiModelSettings = hasSavedModelSettings
     ? normalizeAIModelSettings(savedModelSettings)

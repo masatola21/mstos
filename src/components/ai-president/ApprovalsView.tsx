@@ -456,16 +456,8 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
 
                     {/* Human error summary if failed */}
                     {humanFailError && (
-                      <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 space-y-1.5">
+                      <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800">
                         <div className="font-semibold">{humanFailError.summary}</div>
-                        {humanFailError.technicalDetail && (
-                          <details className="text-[11px] text-rose-700">
-                            <summary className="cursor-pointer font-medium">技術詳細を見る</summary>
-                            <pre className="mt-1 whitespace-pre-wrap break-all rounded bg-white/80 p-2 font-mono text-[10px] border border-rose-200">
-                              {humanFailError.technicalDetail}
-                            </pre>
-                          </details>
-                        )}
                       </div>
                     )}
 

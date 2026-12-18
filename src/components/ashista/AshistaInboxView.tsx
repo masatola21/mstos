@@ -1553,7 +1553,7 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
       )}
 
       {/* Channel & Workflow Tabs（中立セグメントコントロール） */}
-      <div className="border-b border-slate-200 pb-3">
+      <div className="border-b border-slate-200 pb-3 space-y-2">
         <div className="inline-flex flex-wrap items-center bg-slate-100 p-1 rounded-xl border border-slate-200 gap-1">
           {(() => {
             const countsReady = !(loading && emails.length === 0 && inquiries.length === 0 && outboxItems.length === 0);
@@ -1561,22 +1561,22 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
               [
                 {
                   id: 'all',
-                  label: countsReady ? `すべて（${unifiedFeed.length}）` : 'すべて',
+                  label: countsReady ? `すべて（${unifiedFeed.length}）` : 'すべて（—）',
                   badge: countsReady ? emailUnreadCount + inquiryNewCount : 0,
                 },
                 {
                   id: 'email',
-                  label: countsReady ? `直接メール (${emails.length})` : '直接メール',
+                  label: countsReady ? `直接メール (${emails.length})` : '直接メール (—)',
                   badge: countsReady ? emailUnreadCount : 0,
                 },
                 {
                   id: 'inquiry',
-                  label: countsReady ? `HP問い合わせ (${inquiries.length})` : 'HP問い合わせ',
+                  label: countsReady ? `HP問い合わせ (${inquiries.length})` : 'HP問い合わせ (—)',
                   badge: countsReady ? inquiryNewCount : 0,
                 },
                 {
                   id: 'outbox',
-                  label: countsReady ? `下書き・承認・送信 (${outboxItems.length})` : '下書き・承認・送信',
+                  label: countsReady ? `下書き・承認・送信 (${outboxItems.length})` : '下書き・承認・送信 (—)',
                   badge: countsReady ? awaitingApprovalCount + approvedReadyCount : 0,
                 },
               ] as const
@@ -1614,6 +1614,9 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
             });
           })()}
         </div>
+        <p className="text-[11px] text-slate-500">
+          件数定義: 各タブの()内＝登録全件数 ／ すべて・受信タブの赤バッジ＝未読メール（迷惑・対象外除く）＋未対応のHP問い合わせ ／ 送信タブバッジ＝承認待ち＋送信待ち件数
+        </p>
       </div>
 
       {/* SubTab: Outbox Approval & Send Queue */}
@@ -1622,21 +1625,24 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
           {(outboxItems.length > 0 || outboxStatusFilter !== 'all') && (
           <div className="flex flex-wrap items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-4 py-3 text-xs">
             <span className="text-slate-500 font-semibold mr-1">承認・送信状態:</span>
-            {(
-              [
-                ['all', 'すべて'],
-                ['draft', `下書き (${draftCount})`],
-                ['awaiting_approval', `承認待ち (${awaitingApprovalCount})`],
-                ['approved', `承認済 (${approvedReadyCount})`],
-                ['sent', '送信完了'],
-                ['failed', '送信失敗'],
-              ] as const
-            ).map(([val, label]) => (
+            {(() => {
+              const outboxReady = !(loading && outboxItems.length === 0);
+              return (
+                [
+                  ['all', 'すべて'],
+                  ['draft', `下書き (${outboxReady ? draftCount : '—'})`],
+                  ['awaiting_approval', `承認待ち (${outboxReady ? awaitingApprovalCount : '—'})`],
+                  ['approved', `承認済 (${outboxReady ? approvedReadyCount : '—'})`],
+                  ['sent', '送信完了'],
+                  ['failed', '送信失敗'],
+                ] as const
+              );
+            })().map(([val, label]) => (
               <button
                 key={val}
                 type="button"
                 onClick={() => setOutboxStatusFilter(val)}
-                className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer tabular-nums whitespace-nowrap shrink-0 ${
                   outboxStatusFilter === val ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
                 }`}
               >

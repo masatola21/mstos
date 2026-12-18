@@ -539,6 +539,15 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
     return days;
   }, [currentYear, currentMonth]);
 
+  // Visible-range items so category pill counts match the active calendar viewport 1:1
+  const visibleRangeItems = useMemo(() => {
+    if (viewMode === 'agenda') return allCalendarItems;
+    const validDates = new Set(
+      (viewMode === 'month' ? monthDays : weekDays).map((d) => d.dateStr),
+    );
+    return allCalendarItems.filter((item) => validDates.has(item.date));
+  }, [allCalendarItems, viewMode, monthDays, weekDays]);
+
   // Agenda Groups
   const agendaGroups = useMemo(() => {
     const today = todayJst();
@@ -879,29 +888,30 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
 
         {/* Filter Pills & Search (hidden when empty after load) */}
         {(loading || allCalendarItems.length > 0 || searchQuery.trim() !== '' || selectedCategory !== 'all') && (
-        <div className="mt-4 pt-3 border-t border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="mt-4 pt-3 border-t border-slate-100 space-y-2.5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           {/* Category Filter Pills */}
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               onClick={() => setSelectedCategory('all')}
-              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
+              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer tabular-nums whitespace-nowrap shrink-0 ${
                 selectedCategory === 'all'
                   ? 'bg-slate-900 text-white font-bold shadow-2xs'
                   : 'bg-slate-100 text-slate-600 hover:text-slate-900 hover:bg-slate-200'
               }`}
             >
-              {loading && allCalendarItems.length === 0 ? 'すべて' : `すべて (${allCalendarItems.length})`}
+              {loading && allCalendarItems.length === 0 ? 'すべて (—)' : `すべて (${visibleRangeItems.length})`}
             </button>
 
             {(Object.keys(CATEGORY_CONFIG) as CalendarEventCategory[]).map((cat) => {
               const conf = CATEGORY_CONFIG[cat];
-              const count = allCalendarItems.filter((i) => i.category === cat).length;
+              const count = visibleRangeItems.filter((i) => i.category === cat).length;
               const isSelected = selectedCategory === cat;
               return (
                 <button
                   key={cat}
                   onClick={() => setSelectedCategory(cat)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 border ${
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 border tabular-nums whitespace-nowrap shrink-0 ${
                     isSelected
                       ? `${conf.badgeBg} ${conf.text} ${conf.border} font-bold ring-1 ring-purple-500`
                       : 'bg-white text-slate-600 border-slate-200 hover:text-slate-900 hover:bg-slate-50'
@@ -909,9 +919,9 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
                 >
                   <span className={`w-2 h-2 rounded-full ${conf.dot}`} />
                   <span>{conf.label}</span>
-                  {!(loading && allCalendarItems.length === 0) && (
-                    <span className="text-[10px] opacity-75">({count})</span>
-                  )}
+                  <span className="text-[10px] opacity-75">
+                    ({loading && allCalendarItems.length === 0 ? '—' : count})
+                  </span>
                 </button>
               );
             })}
@@ -939,11 +949,24 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
           </div>
           )}
         </div>
+          <p className="text-[11px] text-slate-500 tabular-nums">
+            件数定義: {viewMode === 'month'
+              ? `表示中の月カレンダー枠内（${monthDays[0]?.dateStr || ''}〜${monthDays[monthDays.length - 1]?.dateStr || ''}）の予定・期限件数`
+              : viewMode === 'week'
+                ? `表示中の週間枠内（${weekDays[0]?.dateStr || ''}〜${weekDays[weekDays.length - 1]?.dateStr || ''}）の予定・期限件数`
+                : '登録済みの全期間アジェンダ件数'}
+            {!(loading && allCalendarItems.length === 0) && (searchQuery.trim() !== '' || selectedCategory !== 'all')
+              ? ` ／ 絞り込み後: ${viewMode === 'agenda'
+                  ? filteredItems.length
+                  : visibleRangeItems.filter((item) => filteredItems.some((f) => f.id === item.id)).length}件`
+              : ''}
+          </p>
+        </div>
         )}
       </div>
 
       {/* Synced Events Month Jump Notice (when synced events exist outside current month) */}
-      {viewMode === 'month' && (() => {
+      {viewMode === 'month' && !loading && (() => {
         const currentMonthDates = new Set(monthDays.map((d) => d.dateStr));
         const visibleGoogleCount = googleEvents.filter((e) => currentMonthDates.has(e.date)).length;
         if (googleEvents.length === 0 || visibleGoogleCount > 0) return null;
@@ -1213,8 +1236,8 @@ export const IntegratedCalendarWorkspace: React.FC<Props> = ({
             <div className="flex items-center justify-between mb-3 pb-2 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-purple-600" />
-                <h2 className="text-sm font-bold text-slate-900">
-                  {loading && allCalendarItems.length === 0 ? '本日の予定' : `本日の予定 (${agendaGroups.today.length}件)`}
+                <h2 className="text-sm font-bold text-slate-900 tabular-nums">
+                  {loading && allCalendarItems.length === 0 ? '本日の予定 (—)' : `本日の予定 (${agendaGroups.today.length}件)`}
                 </h2>
                 <span className="text-xs text-slate-400 font-mono">{todayJst()}</span>
               </div>

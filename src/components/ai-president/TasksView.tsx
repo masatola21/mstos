@@ -240,13 +240,11 @@ export const TasksView: React.FC<TasksViewProps> = ({
   );
   const uniqueTasks = taskCounts.uniqueWorkspaceTasks;
 
-  const showApprovalsTab =
-    showAllMenus || pendingApprovalsCount > 0 || activeSection === 'approvals' || initialSection === 'approvals';
+  const showApprovalsTab = false;
   const showLogsTab = showAllMenus || activeSection === 'logs' || initialSection === 'logs';
 
   const visibleSections = [
     { id: 'tasks' as const, label: 'タスク' },
-    ...(showApprovalsTab ? [{ id: 'approvals' as const, label: '承認待ち' }] : []),
     ...(showLogsTab ? [{ id: 'logs' as const, label: '活動履歴' }] : []),
   ];
 
@@ -254,7 +252,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
     if (!visibleSections.some((s) => s.id === activeSection)) {
       setActiveSection('tasks');
     }
-  }, [showApprovalsTab, showLogsTab, activeSection]);
+  }, [showLogsTab, activeSection]);
   const [filterProject, setFilterProject] = useState<string>(selectedProjectId || 'all');
   const [filterStatus, setFilterStatus] = useState<string>('incomplete');
   const [filterAssignee, setFilterAssignee] = useState<string>('all');
@@ -262,21 +260,11 @@ export const TasksView: React.FC<TasksViewProps> = ({
   const [filterTaskKind, setFilterTaskKind] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
-  const [taskFocusMode, setTaskFocusMode] = useState<'all' | 'important_manual'>(() => {
-    try {
-      const saved = localStorage.getItem('mst_tasks_focus_mode');
-      return saved === 'important_manual' ? 'important_manual' : 'all';
-    } catch {
-      return 'all';
-    }
-  });
+  const [taskFocusMode, setTaskFocusMode] = useState<'all' | 'important_manual'>('all');
   const [manualCommandFilter, setManualCommandFilter] = useState<ManualTaskCommandId>('all');
 
   const handleSelectFocusMode = (mode: 'all' | 'important_manual') => {
     setTaskFocusMode(mode);
-    try {
-      localStorage.setItem('mst_tasks_focus_mode', mode);
-    } catch {}
   };
 
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -2024,14 +2012,6 @@ export const TasksView: React.FC<TasksViewProps> = ({
               <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 flex items-start justify-between gap-2">
                 <div className="space-y-1 min-w-0">
                   <p className="font-medium">{formatted.summary}</p>
-                  {formatted.technicalDetail && formatted.technicalDetail !== formatted.summary && (
-                    <details className="text-[11px] text-rose-700/80">
-                      <summary className="cursor-pointer hover:underline">技術的な詳細を表示</summary>
-                      <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[10px] bg-white/70 p-2 rounded border border-rose-200">
-                        {formatted.technicalDetail}
-                      </pre>
-                    </details>
-                  )}
                 </div>
                 <button
                   type="button"

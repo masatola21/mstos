@@ -7,6 +7,7 @@ import {
   Inbox,
   Calendar,
   CheckSquare,
+  ShieldCheck,
   Settings,
   ChevronDown,
   ChevronRight,
@@ -53,6 +54,7 @@ const DAILY_ITEMS: Array<{
   { id: 'mst_dashboard', label: 'ダッシュボード', icon: LayoutDashboard },
   { id: 'inbox_hub', label: '受信箱', icon: Inbox },
   { id: 'ai_tasks', label: 'タスク', icon: CheckSquare },
+  { id: 'ai_approvals', label: '承認', icon: ShieldCheck },
   { id: 'deals', label: '商談', icon: Handshake },
   { id: 'unified_calendar', label: 'カレンダー', icon: Calendar },
 ];
@@ -65,11 +67,11 @@ const NAV_GROUPS: NavGroupConfig[] = [
     label: '集客',
     icon: Megaphone,
     items: [
-      { id: 'ai_acquisition', label: '集客戦略・SNS' },
+      { id: 'ai_acquisition', label: '集客・記事管理' },
       { id: 'contacts', label: '見込み企業・友だち' },
       { id: 'marketing_automation', label: 'LINE・メール自動配信' },
-      { id: 'mst_diagnoses', label: 'フォーム・診断資料' },
-      { id: 'materials_hub', label: '資料・成果物ハブ' },
+      { id: 'mst_diagnoses', label: 'フォーム・診断' },
+      { id: 'materials_hub', label: '資料' },
     ],
   },
   {
@@ -91,11 +93,10 @@ const NAV_GROUPS: NavGroupConfig[] = [
       { id: 'admin_settings', label: 'AI・システム管理' },
       { id: 'communication_send', label: '送信管理・履歴' },
       { id: 'custom_lists', label: '配信セグメント' },
-      { id: 'companies', label: '会社・商品台帳' },
-      { id: 'product_hub', label: '商品企画メモ' },
+      { id: 'products', label: '商品・会社台帳' },
       { id: 'ai_knowledge', label: '社内ナレッジ' },
       { id: 'automations', label: '自動化ルール' },
-      { id: 'muse_integration', label: 'Muse連携承認' },
+      { id: 'muse_integration', label: 'Muse連携設定' },
     ],
   },
 ];
@@ -132,7 +133,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = React.memo(({
     const activeGroup = NAV_GROUPS.find((group) =>
       group.items.some((item) =>
         item.id === currentTab ||
-        (item.id === 'companies' && currentTab === 'products') ||
+        (item.id === 'products' && (currentTab === 'companies' || currentTab === 'product_hub')) ||
         (item.id === 'contacts' && currentTab === 'prospects') ||
         (item.id === 'communication_send' &&
           (currentTab === 'deal_invitations' || currentTab === 'customer_meeting_invitations')),
@@ -165,8 +166,9 @@ export const AppSidebar: React.FC<AppSidebarProps> = React.memo(({
   const isTabActive = (tabId: string): boolean => {
     if (currentTab === tabId) return true;
     if (tabId === 'mst_dashboard' && (currentTab === 'mst_dashboard' || currentTab === 'inflow_dashboard')) return true;
-    if (tabId === 'ai_tasks' && (currentTab === 'ai_tasks' || currentTab === 'ai_projects' || currentTab === 'ai_approvals')) return true;
-    if (tabId === 'companies' && (currentTab === 'companies' || currentTab === 'products')) return true;
+    if (tabId === 'ai_tasks' && (currentTab === 'ai_tasks' || currentTab === 'ai_projects')) return true;
+    if (tabId === 'ai_approvals' && currentTab === 'ai_approvals') return true;
+    if (tabId === 'products' && (currentTab === 'companies' || currentTab === 'products' || currentTab === 'product_hub')) return true;
     if (tabId === 'contacts' && currentTab === 'prospects') return true;
     if (tabId === 'communication_send' && (currentTab === 'deal_invitations' || currentTab === 'customer_meeting_invitations')) return true;
     return false;
@@ -356,7 +358,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = React.memo(({
                 const badgeCount =
                   item.id === 'inbox_hub'
                     ? inboxAttentionCount
-                    : item.id === 'ai_tasks'
+                    : item.id === 'ai_approvals'
                     ? pendingApprovalsCount
                     : 0;
 
@@ -380,13 +382,13 @@ export const AppSidebar: React.FC<AppSidebarProps> = React.memo(({
                     {badgeCount > 0 && (
                       <span
                         className={`px-1.5 py-0.5 text-[10px] font-bold rounded-full border tabular-nums shrink-0 ${
-                          item.id === 'ai_tasks'
+                          item.id === 'ai_approvals'
                             ? 'bg-amber-100 text-amber-800 border-amber-200'
                             : 'bg-rose-100 text-rose-800 border-rose-200'
                         }`}
-                        title={item.id === 'ai_tasks' ? `承認待ち ${badgeCount}件` : undefined}
+                        title={item.id === 'ai_approvals' ? `承認待ち ${badgeCount}件` : undefined}
                       >
-                        {item.id === 'ai_tasks' ? `承認待ち ${badgeCount > 99 ? '99+' : badgeCount}` : badgeCount > 99 ? '99+' : badgeCount}
+                        {badgeCount > 99 ? '99+' : badgeCount}
                       </span>
                     )}
                   </button>

@@ -26,6 +26,7 @@ const ChatView = React.lazy(() => tabLoaders.ChatView().then((m) => ({ default: 
 const KnowledgeHubView = React.lazy(() => tabLoaders.KnowledgeHubView().then((m) => ({ default: m.KnowledgeHubView })));
 const ProjectsView = React.lazy(() => import('./components/ai-president/ProjectsView').then((m) => ({ default: m.ProjectsView })));
 const TasksView = React.lazy(() => tabLoaders.TasksView().then((m) => ({ default: m.TasksView })));
+const ApprovalsView = React.lazy(() => tabLoaders.ApprovalsView().then((m) => ({ default: m.ApprovalsView })));
 const CharacterEditor = React.lazy(() => import('./components/ai-president/CharacterEditor').then((m) => ({ default: m.CharacterEditor })));
 const UserProfileEditor = React.lazy(() => import('./components/ai-president/UserProfileEditor').then((m) => ({ default: m.UserProfileEditor })));
 const PlanRegistrationModal = React.lazy(() => import('./components/ai-president/PlanRegistrationModal').then((m) => ({ default: m.PlanRegistrationModal })));
@@ -383,6 +384,7 @@ function AppContent() {
     }
   ) => {
     const targetTab = normalizeWorkspaceTab(String(tab)) || (tab as UnifiedNavTab);
+    const isSwitchingTopTab = targetTab !== currentTab;
     preloadTabChunk(targetTab);
     if (targetTab === 'communication_send' && currentTab !== 'communication_send') {
       setSendOriginContext({
@@ -392,43 +394,60 @@ function AppContent() {
         customerWorkspaceContext,
       });
     }
-    const nextInboxChannel = options?.inboxChannel ?? inboxTargetChannel;
-    if (options?.inboxChannel) {
-      setInboxTargetChannel(options.inboxChannel);
-      try {
-        localStorage.setItem('unified_inbox_active_channel', options.inboxChannel);
-      } catch {}
-    }
+    const nextInboxChannel =
+      options?.inboxChannel ?? (targetTab === 'inbox_hub' && !isSwitchingTopTab ? inboxTargetChannel : 'forms');
+    setInboxTargetChannel(nextInboxChannel);
     if (options?.lineUserId) {
       setLineInboxContact({ contactId: '', lineUserId: options.lineUserId });
+    } else if (isSwitchingTopTab) {
+      setLineInboxContact(undefined);
     }
-    const nextAcquisitionTab = normalizeAcquisitionTab(options?.acquisitionTab) ?? acquisitionTargetTab;
-    if (options?.acquisitionTab) {
-      setAcquisitionTargetTab(nextAcquisitionTab);
-      try {
-        if (nextAcquisitionTab) localStorage.setItem('ai_acquisition_active_tab', nextAcquisitionTab);
-      } catch {}
-    }
-    const nextMediaTab = normalizeOwnMediaSubTab(options?.mediaTab) ?? ownMediaSubTab;
-    if (options?.mediaTab) {
-      setOwnMediaSubTab(nextMediaTab);
-    }
-    const nextSeoView = normalizeSeoSubMode(options?.seoView) ?? seoSubMode;
-    if (options?.seoView) {
-      setSeoSubMode(nextSeoView);
-    }
-    if (options?.studioMode) {
-      try {
+
+    const nextAcquisitionTab =
+      normalizeAcquisitionTab(options?.acquisitionTab) ??
+      (targetTab === 'ai_acquisition' && !isSwitchingTopTab ? acquisitionTargetTab : 'strategy');
+    setAcquisitionTargetTab(nextAcquisitionTab);
+
+    const nextMediaTab =
+      normalizeOwnMediaSubTab(options?.mediaTab) ??
+      (targetTab === 'ai_acquisition' && nextAcquisitionTab === 'media' && !isSwitchingTopTab
+        ? ownMediaSubTab
+        : 'articles');
+    setOwnMediaSubTab(nextMediaTab);
+
+    const nextSeoView =
+      normalizeSeoSubMode(options?.seoView) ??
+      (targetTab === 'ai_acquisition' && nextAcquisitionTab === 'media' && nextMediaTab === 'seo' && !isSwitchingTopTab
+        ? seoSubMode
+        : 'seo');
+    setSeoSubMode(nextSeoView);
+
+    try {
+      if (isSwitchingTopTab || !options?.inboxChannel) {
+        localStorage.removeItem('unified_inbox_active_channel');
+      }
+      if (isSwitchingTopTab || !options?.acquisitionTab) {
+        localStorage.removeItem('ai_acquisition_active_tab');
+      }
+      if (options?.studioMode) {
         localStorage.setItem('social_studio_mode', options.studioMode);
-      } catch {}
-    }
+      } else if (isSwitchingTopTab) {
+        localStorage.removeItem('social_studio_mode');
+      }
+      if (isSwitchingTopTab) {
+        localStorage.removeItem('mst_tasks_focus_mode');
+      }
+    } catch {}
+
     const hasContextOverride = Boolean(options?.clearContext || (options && 'context' in options));
     const nextContext = options?.clearContext
       ? undefined
       : options && 'context' in options
         ? options.context
-        : customerWorkspaceContext;
-    if (hasContextOverride) {
+        : isSwitchingTopTab
+          ? undefined
+          : customerWorkspaceContext;
+    if (hasContextOverride || isSwitchingTopTab) {
       setCustomerWorkspaceContext(nextContext);
     }
     if (targetTab === 'ai_tasks') setSelectedTaskWorkspaceSection('tasks');
@@ -443,7 +462,6 @@ function AppContent() {
       persistWorkspaceMode('mst');
     }
 
-    setCurrentTab(targetTab);
     persistWorkspaceRoute({
       tab: targetTab,
       acquisitionTargetTab: nextAcquisitionTab,
@@ -458,38 +476,41 @@ function AppContent() {
       const sameContext =
         JSON.stringify(cur?.customerWorkspaceContext ?? null) === JSON.stringify(nextContext ?? null);
       if (
-        cur?.mst &&
-        cur.tab === targetTab &&
-        cur.acquisitionTargetTab === nextAcquisitionTab &&
-        cur.ownMediaSubTab === nextMediaTab &&
-        cur.seoSubMode === nextSeoView &&
-        cur.inboxTargetChannel === nextInboxChannel &&
-        sameContext &&
-        !cur.modal
+        !(
+          cur?.mst &&
+          cur.tab === targetTab &&
+          cur.acquisitionTargetTab === nextAcquisitionTab &&
+          cur.ownMediaSubTab === nextMediaTab &&
+          cur.seoSubMode === nextSeoView &&
+          cur.inboxTargetChannel === nextInboxChannel &&
+          sameContext &&
+          !cur.modal
+        )
       ) {
-        return;
-      }
-      const nextState: AppHistoryState = {
-        mst: true,
-        tab: targetTab,
-        acquisitionTargetTab: nextAcquisitionTab,
-        ownMediaSubTab: nextMediaTab,
-        seoSubMode: nextSeoView,
-        inboxTargetChannel: nextInboxChannel,
-        customerWorkspaceContext: nextContext,
-        modal: null,
-      };
-      window.history.pushState(
-        nextState,
-        '',
-        buildWorkspaceUrl(window.location.href, {
+        const nextState: AppHistoryState = {
+          mst: true,
           tab: targetTab,
           acquisitionTargetTab: nextAcquisitionTab,
           ownMediaSubTab: nextMediaTab,
           seoSubMode: nextSeoView,
-        }),
-      );
+          inboxTargetChannel: nextInboxChannel,
+          customerWorkspaceContext: nextContext,
+          modal: null,
+        };
+        window.history.pushState(
+          nextState,
+          '',
+          buildWorkspaceUrl(window.location.href, {
+            tab: targetTab,
+            acquisitionTargetTab: nextAcquisitionTab,
+            ownMediaSubTab: nextMediaTab,
+            seoSubMode: nextSeoView,
+          }),
+        );
+      }
     }
+
+    setCurrentTab(targetTab);
   };
 
   const customerWorkspaceCompanyId = customerWorkspaceContext?.companyId;
@@ -1714,22 +1735,60 @@ function AppContent() {
     const sourceAutomationRule = task.sourceAutomationId
       ? automations.find((rule) => rule.id === task.sourceAutomationId)
       : undefined;
-    const requiresArtifactApproval = sourceAutomationRule?.approvalPolicy === 'always';
+    const knowledgeAutoApprove = Boolean(aiModelSettings.knowledgeAutoApprove);
+    const requiresArtifactApproval =
+      !knowledgeAutoApprove && sourceAutomationRule?.approvalPolicy === 'always';
+    let autoSavedKnowledge: KnowledgeItem | undefined;
+    if (knowledgeAutoApprove) {
+      const existingKnowledge = task.knowledgeItemId
+        ? knowledgeItems.find((item) => item.id === task.knowledgeItemId)
+        : knowledgeItems.find((item) => item.sourceTaskId === task.id);
+      autoSavedKnowledge = {
+        id: existingKnowledge?.id || `knowledge-task-${task.id}`,
+        title: draftArtifact.title,
+        category: draftArtifact.category,
+        content: draftArtifact.content,
+        tags: [...new Set([...(existingKnowledge?.tags || []), ...draftArtifact.tags])],
+        createdAt: existingKnowledge?.createdAt || draftArtifact.createdAt,
+        updatedAt: now,
+        sourceTaskId: task.id,
+        sourceRoleId: draftArtifact.sourceRoleId,
+      };
+      const nextKnowledge = existingKnowledge
+        ? knowledgeItems.map((item) => (item.id === autoSavedKnowledge!.id ? autoSavedKnowledge! : item))
+        : [autoSavedKnowledge, ...knowledgeItems];
+      setKnowledgeItems(nextKnowledge);
+      saveKnowledgeItems(nextKnowledge);
+    }
+
     const updatedTask: TaskItem = {
       ...task,
-      status: requiresArtifactApproval ? 'pending_approval' : 'waiting',
+      status: knowledgeAutoApprove
+        ? 'completed'
+        : requiresArtifactApproval
+          ? 'pending_approval'
+          : 'waiting',
       automationAutoRun: false,
-      resultNotes: requiresArtifactApproval
-        ? `${resolvedMode.name}の成果物を確認してください。承認後にナレッジへ登録されます。`
-        : `${resolvedMode.name}が成果物を作成しました。内容を確認し、問題なければ「完了にする」を押してください。`,
-      draftArtifact,
+      knowledgeItemId: autoSavedKnowledge?.id || task.knowledgeItemId,
+      draftArtifact: knowledgeAutoApprove ? undefined : draftArtifact,
+      resultNotes: knowledgeAutoApprove
+        ? `${resolvedMode.name}の成果物を自動承認設定により承認待ちをスキップして社内ナレッジ「${autoSavedKnowledge?.title}」へ登録しました。`
+        : requiresArtifactApproval
+          ? `${resolvedMode.name}の成果物を確認してください。承認後にナレッジへ登録されます。`
+          : `${resolvedMode.name}が成果物を作成しました。内容を確認し、問題なければ「完了にする」を押してください。`,
       updatedAt: now,
     };
     const nextTasks = tasks.map((item) => item.id === task.id ? updatedTask : item);
     setTasks(nextTasks);
     saveTasks(nextTasks);
 
-    if (requiresArtifactApproval) {
+    if (knowledgeAutoApprove && autoSavedKnowledge) {
+      recordActivityLog(
+        'task_status_changed',
+        `${resolvedMode.name}の成果物を自動承認設定により社内ナレッジ「${autoSavedKnowledge.title}」へ登録しました（タスク「${task.title}」）`,
+        resolvedMode.name,
+      );
+    } else if (requiresArtifactApproval) {
       const approval: ApprovalItem = {
         id: `appr-${now}`,
         taskId: task.id,
@@ -3295,8 +3354,7 @@ function AppContent() {
         {currentTab === 'inbox_hub' && (
           <UnifiedInboxView
             initialChannel={
-              inboxTargetChannel ||
-              (lineInboxContact ? 'line' : (localStorage.getItem('unified_inbox_active_channel') as any) || 'forms')
+              inboxTargetChannel || (lineInboxContact ? 'line' : 'forms')
             }
             initialLineUserId={lineInboxContact?.lineUserId}
             initialCompanyId={customerWorkspaceCompanyId}
@@ -3866,11 +3924,7 @@ function AppContent() {
 
         {currentTab === 'ai_acquisition' && (
           <AIAcquisitionOperationsView
-            initialTab={
-              acquisitionTargetTab ||
-              localStorage.getItem('ai_acquisition_active_tab') ||
-              'strategy'
-            }
+            initialTab={acquisitionTargetTab || 'strategy'}
             initialMediaSubTab={ownMediaSubTab}
             initialSeoSubMode={seoSubMode}
             onRouteChange={({ acquisitionTab, mediaTab, seoView }) => {
@@ -3920,6 +3974,7 @@ function AppContent() {
         {currentTab === 'ai_knowledge' && (
           <KnowledgeHubView
             items={knowledgeItems}
+            loading={!workspaceReady}
             onSave={handleSaveKnowledgeItem}
             onDelete={handleDeleteKnowledgeItem}
             onSyncOfficialKnowledge={handleSyncOfficialKnowledge}
@@ -3927,10 +3982,14 @@ function AppContent() {
             onUploadAttachment={handleUploadKnowledgeAttachment}
             onDownloadAttachment={handleDownloadKnowledgeAttachment}
             onDeleteAttachment={handleRemoveKnowledgeAttachment}
+            knowledgeAutoApprove={Boolean(aiModelSettings.knowledgeAutoApprove)}
+            onToggleKnowledgeAutoApprove={(enabled) => {
+              updateAiModelSettings({ ...aiModelSettings, knowledgeAutoApprove: enabled });
+            }}
           />
         )}
 
-        {(currentTab === 'ai_tasks' || currentTab === 'ai_projects' || currentTab === 'ai_approvals') && (
+        {(currentTab === 'ai_tasks' || currentTab === 'ai_projects') && (
           <TasksView
             tasks={tasks}
             projects={projects}
@@ -3961,10 +4020,47 @@ function AppContent() {
             onDeleteActivityLog={handleDeleteActivityLog}
             onBatchDeleteActivityLogs={handleBatchDeleteActivityLogs}
             onClearActivityLogs={handleClearActivityLogs}
-            initialSection={currentTab === 'ai_approvals' ? 'approvals' : selectedTaskWorkspaceSection}
-            onSectionChange={setSelectedTaskWorkspaceSection}
+            initialSection={selectedTaskWorkspaceSection === 'logs' ? 'logs' : 'tasks'}
+            onSectionChange={(section) => setSelectedTaskWorkspaceSection(section)}
             onNavigateTab={(tab, options) => handleNavigateWorkspaceTab(tab, options)}
           />
+        )}
+
+        {currentTab === 'ai_approvals' && (
+          <div className="space-y-6">
+            <ApprovalsView
+              tasks={tasks}
+              approvals={approvals.filter((a) => a.sourceAutomationId !== 'muse_api' && !a.id.startsWith('muse-appr-art-'))}
+              activityLogs={activityLogs}
+              onResolveApproval={handleResolveApproval}
+              onDeleteApproval={handleDeleteApproval}
+              onBatchDeleteApprovals={handleBatchDeleteApprovals}
+              onClearApprovals={handleClearApprovals}
+              onDeleteActivityLog={handleDeleteActivityLog}
+              onBatchDeleteActivityLogs={handleBatchDeleteActivityLogs}
+              onClearActivityLogs={handleClearActivityLogs}
+              initialTab="approvals"
+            />
+            <div className="max-w-6xl mx-auto px-4 sm:px-6 pb-6">
+              <MuseIntegrationView
+                mode="approvals_only"
+                onKnowledgeOrRuleApplied={(actionType) => {
+                  if (
+                    user &&
+                    (actionType === 'automation_rule_change' ||
+                      actionType === 'knowledge_create' ||
+                      actionType === 'knowledge_update' ||
+                      actionType === 'task_upsert' ||
+                      actionType === 'article_publish')
+                  ) {
+                    void reloadWorkspaceFromCloudPurely(user.id)
+                      .then((data) => hydrateWorkspaceState(data))
+                      .catch(() => {});
+                  }
+                }}
+              />
+            </div>
+          </div>
         )}
 
         {currentTab === 'admin_settings' && (
@@ -4004,6 +4100,14 @@ function AppContent() {
 
         {currentTab === 'muse_integration' && (
           <MuseIntegrationView
+            mode="settings"
+            onOpenApprovals={() => handleNavigateWorkspaceTab('ai_approvals')}
+            onOpenArticles={() =>
+              handleNavigateWorkspaceTab('ai_acquisition', {
+                acquisitionTab: 'media',
+                mediaTab: 'articles',
+              })
+            }
             onKnowledgeOrRuleApplied={(actionType) => {
               if (
                 user &&
@@ -4082,23 +4186,6 @@ function AppContent() {
                   )}
                 </div>
               </div>
-
-              {formattedSyncError.technicalDetail && (
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => setIsSyncErrorDetailOpen((prev) => !prev)}
-                    className="text-xs font-semibold text-indigo-700 hover:text-indigo-800 underline cursor-pointer"
-                  >
-                    {isSyncErrorDetailOpen ? '技術詳細を閉じる' : '技術詳細を表示'}
-                  </button>
-                  {isSyncErrorDetailOpen && (
-                    <div className="mt-2 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-800 whitespace-pre-wrap break-words font-mono">
-                      {formattedSyncError.technicalDetail}
-                    </div>
-                  )}
-                </div>
-              )}
 
               <div className="flex flex-col gap-2 pt-1">
                 <button

@@ -477,7 +477,7 @@ export const TableManager: React.FC<TableManagerProps> = ({
     force = false,
     cascadeOptions?: { deleteDocuments?: boolean; deleteLinkedCrm?: boolean },
   ) => {
-    const label = record.company_name || record.full_name || record.proposal_plan_name || record.product_name || record.contact_name || String(record.id);
+    const label = record.company_name || record.full_name || record.proposal_plan_name || record.product_name || record.contact_name || '選択したデータ';
     setDeletingRecordId(String(record.id));
     setRowActionError(null);
     setSuccessBanner(null);
@@ -626,7 +626,7 @@ export const TableManager: React.FC<TableManagerProps> = ({
   };
 
   const handleQuickPricingModelChange = async (product: any, newModel: string) => {
-    const label = product.product_name || product.id;
+    const label = product.product_name || '選択した商品';
     const modelLabels: Record<string, string> = {
       fixed: '固定価格',
       starting_at: '最低価格〜（商談で本決め）',
@@ -669,7 +669,7 @@ export const TableManager: React.FC<TableManagerProps> = ({
       await loadData();
       return;
     }
-    setSuccessBanner(`「${record.company_name || record.proposal_plan_name || record.id}」の状態を「${newStatus}」に更新しました。`);
+    setSuccessBanner(`「${record.company_name || record.proposal_plan_name || record.product_name || record.full_name || '対象データ'}」の状態を「${newStatus}」に更新しました。`);
     if (currentTable === 'products') onProductsCatalogChanged?.();
     window.setTimeout(() => setSuccessBanner(null), 3000);
   };
@@ -714,7 +714,7 @@ export const TableManager: React.FC<TableManagerProps> = ({
       const cid = String(row.company_id || '').trim();
       if (!cid) continue;
       const cur = counts.get(cid);
-      const label = row.company?.company_name || row.company_name || cid;
+      const label = row.company?.company_name || row.company_name || '名称未設定の会社';
       if (cur) {
         cur.count += 1;
       } else {
@@ -756,7 +756,7 @@ export const TableManager: React.FC<TableManagerProps> = ({
           <div>
             <p className="font-semibold text-sm">【削除の確認】関連データが存在します</p>
             <p className="text-xs text-amber-800 mt-0.5">
-              「{forceDeleteConfirmRecord.record.company_name || forceDeleteConfirmRecord.record.product_name || forceDeleteConfirmRecord.record.proposal_plan_name || forceDeleteConfirmRecord.record.id}」は「{forceDeleteConfirmRecord.blockedBy}」等に紐付いています。関連付け解除または連動削除を実行しますか？
+              「{forceDeleteConfirmRecord.record.company_name || forceDeleteConfirmRecord.record.product_name || forceDeleteConfirmRecord.record.proposal_plan_name || '対象データ'}」は「{forceDeleteConfirmRecord.blockedBy}」等に紐付いています。関連付け解除または連動削除を実行しますか？
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -799,14 +799,6 @@ export const TableManager: React.FC<TableManagerProps> = ({
               <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
               <div className="space-y-1 min-w-0">
                 <span className="font-semibold block">{formatted.summary}</span>
-                {formatted.technicalDetail && (
-                  <details className="text-[11px] text-rose-700">
-                    <summary className="cursor-pointer font-medium">技術詳細を見る</summary>
-                    <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[10px] bg-white/80 p-2 rounded border border-rose-200">
-                      {formatted.technicalDetail}
-                    </pre>
-                  </details>
-                )}
               </div>
             </div>
             <button
@@ -1204,14 +1196,6 @@ export const TableManager: React.FC<TableManagerProps> = ({
               <p className="text-xs text-rose-800 leading-relaxed">
                 {formatted.summary}
               </p>
-              {formatted.technicalDetail && (
-                <details className="text-[11px] text-rose-700 text-left max-w-md mx-auto">
-                  <summary className="cursor-pointer font-medium text-center">技術詳細を見る</summary>
-                  <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[10px] bg-white/80 p-2 rounded border border-rose-200">
-                    {formatted.technicalDetail}
-                  </pre>
-                </details>
-              )}
             </div>
             <div className="pt-2 flex justify-center gap-3">
               <button

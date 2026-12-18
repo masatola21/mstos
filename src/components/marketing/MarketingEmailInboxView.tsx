@@ -1570,8 +1570,8 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
                   <span>受信メッセージ（{messages.length}）</span>
                 </label>
               ) : (
-                <span className="text-sm font-bold text-slate-900">
-                  受信メッセージ{hasLoaded ? `（${messages.length}）` : ''}
+                <span className="text-sm font-bold text-slate-900 tabular-nums">
+                  受信メッセージ（{hasLoaded ? messages.length : '—'}）
                 </span>
               )}
               {!hasLoaded && messages.length === 0 ? (

@@ -1063,14 +1063,6 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, hidePageTitle =
         <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 shadow-2xs flex items-start justify-between gap-2">
           <div className="space-y-1 min-w-0">
             <div className="font-semibold">{formatted.summary}</div>
-            {formatted.technicalDetail && (
-              <details className="text-[11px] text-rose-700">
-                <summary className="cursor-pointer font-medium">技術詳細を見る</summary>
-                <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[10px] bg-white/80 p-2 rounded border border-rose-200">
-                  {formatted.technicalDetail}
-                </pre>
-              </details>
-            )}
           </div>
           <button
             type="button"
@@ -1697,6 +1689,7 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, hidePageTitle =
             engagements={records}
             invoices={invoices}
             tasks={tasks}
+            parentLoading={loading}
             onCreateTask={(task) => onCreateTask?.(task)}
             onUpdateTask={(task) => onUpdateTask?.(task)}
             onDeleteTask={(id) => onDeleteTask?.(id)}
@@ -1805,7 +1798,7 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, hidePageTitle =
               </div>
               <div className="flex flex-wrap items-center gap-4 text-xs pt-1 tabular-nums">
                 {loadingRecurring || !recurringSummary ? (
-                  <span className="text-slate-500 animate-pulse">月次請求の対象契約を集計中…</span>
+                  <span className="text-slate-500">継続契約: — 社 ／ 月額売上見込: —</span>
                 ) : (
                   <>
                     <div className="text-slate-600">
@@ -2199,7 +2192,33 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, hidePageTitle =
                 return true;
               });
 
-        return loading ? (
+        const signedContractCount = activeOpsTab === 'contracts'
+          ? displayedRecords.filter((rec) => normalizeContractUiStatus(rec.status) === 'signed').length
+          : 0;
+        const draftContractCount = activeOpsTab === 'contracts'
+          ? displayedRecords.filter((rec) => normalizeContractUiStatus(rec.status) === 'draft').length
+          : 0;
+        const canceledContractCount = activeOpsTab === 'contracts'
+          ? displayedRecords.filter((rec) => normalizeContractUiStatus(rec.status) === 'canceled').length
+          : 0;
+
+        return (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-[11px] text-slate-600 tabular-nums">
+              {activeOpsTab === 'contracts' ? (
+                <span>
+                  表示契約数: <strong className="text-slate-900">{loading && records.length === 0 ? '—' : `${displayedRecords.length}件`}</strong>
+                  （重複統合済み一覧の実数
+                  {!(loading && records.length === 0) && ` ／ 締結済み ${signedContractCount}件・未締結 ${draftContractCount}件・終了 ${canceledContractCount}件`}）
+                </span>
+              ) : (
+                <span>
+                  表示請求数: <strong className="text-slate-900">{loading && records.length === 0 ? '—' : `${displayedRecords.length}件`}</strong>
+                  （重複統合済み・対象月および入金区分での絞り込み後実数）
+                </span>
+              )}
+            </div>
+            {loading ? (
         <ListSkeleton rows={4} />
       ) : displayedRecords.length === 0 ? (
         <p className="py-8 text-center text-xs text-slate-400">
@@ -2354,7 +2373,9 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, hidePageTitle =
             </tbody>
           </table>
         </div>
-      );
+      )}
+          </div>
+        );
       })()}
       </>}
     </section>}

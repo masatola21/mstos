@@ -24,6 +24,9 @@ import { readUrlSubTab, writeUrlSubTab } from '../../utils/workspaceRoutePersist
 import { ListSkeleton } from '../common/LoadingSkeleton';
 
 export interface MuseIntegrationViewProps {
+  mode?: 'settings' | 'approvals_only';
+  onOpenApprovals?: () => void;
+  onOpenArticles?: () => void;
   onKnowledgeOrRuleApplied?: (actionType: string) => void;
 }
 
@@ -135,6 +138,9 @@ function formatMuseDateTime(iso?: string | null): string {
 }
 
 export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
+  mode = 'settings',
+  onOpenApprovals,
+  onOpenArticles,
   onKnowledgeOrRuleApplied,
 }) => {
   const [status, setStatus] = useState<MuseStatusData | null>(null);
@@ -144,12 +150,14 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
   const [articles, setArticles] = useState<MuseArticleItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [processingId, setProcessingId] = useState<string | null>(null);
-  const [activeSubTab, setActiveSubTab] = useState<'approvals' | 'articles' | 'api_keys' | 'endpoints'>(() =>
-    readUrlSubTab('museTab', ['approvals', 'articles', 'api_keys', 'endpoints'] as const, 'approvals'),
+  const [activeSubTab, setActiveSubTab] = useState<'api_keys' | 'endpoints'>(() =>
+    readUrlSubTab('museTab', ['api_keys', 'endpoints'] as const, 'api_keys'),
   );
   useEffect(() => {
-    writeUrlSubTab('museTab', activeSubTab);
-  }, [activeSubTab]);
+    if (mode === 'settings') {
+      writeUrlSubTab('museTab', activeSubTab);
+    }
+  }, [activeSubTab, mode]);
   const [statusFilter, setStatusFilter] = useState<'pending' | 'approved' | 'failed' | 'rejected'>('pending');
   const [expandedActionIds, setExpandedActionIds] = useState<Set<string>>(() => new Set());
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -384,39 +392,6 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
     }
   };
 
-  const handlePublishArticle = async (article: MuseArticleItem) => {
-    setProcessingId(article.id);
-    setNotice(null);
-    try {
-      const headers = await getAuthHeaders();
-      const res = await fetch(`/api/muse/articles/${encodeURIComponent(article.id)}/publish`, {
-        method: 'POST',
-        headers: {
-          ...headers,
-          'Content-Type': 'application/json',
-        },
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data?.error || '記事の公開処理に失敗しました。');
-      }
-      setNotice({
-        type: 'success',
-        text: `記事「${article.title}」を公式HPへ公開しました${data?.deployTriggered ? '（公式HPへの更新反映を送信済み）' : ''}。`,
-        url: data?.publishedUrl ? String(data.publishedUrl) : undefined,
-      });
-      await loadAll();
-      onKnowledgeOrRuleApplied?.('article_publish');
-    } catch (err: any) {
-      setNotice({
-        type: 'error',
-        text: err?.message || '記事の公開処理に失敗しました。',
-      });
-    } finally {
-      setProcessingId(null);
-    }
-  };
-
   const handleIssueScopedKey = async (scope: 'read' | 'write') => {
     setIssuingScope(scope);
     setNotice(null);
@@ -577,17 +552,20 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
   const readConfigured = Boolean(keysState?.readKey?.configured ?? status?.hasReadKey);
   const writeConfigured = Boolean(keysState?.writeKey?.configured ?? status?.hasWriteKey);
 
+  const showApprovalsPanel = mode === 'approvals_only';
+  const showSettingsPanels = mode === 'settings';
+
   return (
     <div className="space-y-5">
-      {/* Header & Connection Status */}
+      {showSettingsPanels && (
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <PlugZap className="h-5 w-5 text-purple-600 shrink-0" />
             <div>
-              <h1 className="text-lg font-bold text-slate-900">Muse連携承認</h1>
+              <h1 className="text-lg font-bold text-slate-900">Muse連携設定</h1>
               <p className="text-xs text-slate-500">
-                Museから送信された公式HP記事の下書き・ナレッジ提案を確認し、承認で即時公開・反映します。
+                Museとの連携APIキーや接続状況を確認・管理します。承認は「承認」画面、記事は「記事管理」画面で行います。
               </p>
             </div>
           </div>
@@ -639,13 +617,7 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                 {loading && !status ? (
                   '連携状態を確認しています…'
                 ) : statusError ? (
-                  <>
-                    <span>{formatHumanError(statusError, '連携先の状態を取得できませんでした。').summary}</span>
-                    <details className="mt-1 text-[10px] text-rose-700">
-                      <summary className="cursor-pointer font-medium">技術詳細を見る</summary>
-                      <span className="mt-1 block font-mono break-all">{statusError}</span>
-                    </details>
-                  </>
+                  <span>{formatHumanError(statusError, '連携先の状態を取得できませんでした。').summary}</span>
                 ) : status?.enabled
                   ? `読み取り用: ${readConfigured ? '設定済' : '未発行'} / 書き込み用: ${writeConfigured ? '設定済' : '未発行'}${status?.hasEnvToken ? ' / サーバー標準設定あり' : ''}`
                   : '「連携キー管理」タブから連携キーを発行してください。'}
@@ -690,35 +662,60 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
             )}
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
-            <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
-              <Clock className="h-4 w-4 text-amber-600" />
-              <span>承認待ちリクエスト</span>
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 flex flex-col justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
+                <Clock className="h-4 w-4 text-amber-600" />
+                <span>承認待ちリクエスト</span>
+              </div>
+              <p className="mt-1.5 text-sm font-bold text-slate-900 tabular-nums">
+                {loading && actions.length === 0 ? '—' : `${pendingCount} 件`}
+              </p>
+              <p className="mt-1 text-[11px] text-slate-500">
+                外部提案の確認・承認は「承認」画面に一本化されています
+              </p>
             </div>
-            <p className="mt-1.5 text-sm font-bold text-slate-900 tabular-nums">
-              {loading && actions.length === 0 ? '確認中…' : `${pendingCount} 件`}
-            </p>
-            <p className="mt-1 text-[11px] text-slate-500">
-              承認するとHP記事のステータスが「公開」に切り替わります
-            </p>
+            {onOpenApprovals && (
+              <button
+                type="button"
+                onClick={onOpenApprovals}
+                className="self-start inline-flex items-center gap-1 text-xs font-semibold text-purple-700 hover:text-purple-900 hover:underline cursor-pointer"
+              >
+                <span>承認画面を開く</span>
+                <ExternalLink className="h-3 w-3" />
+              </button>
+            )}
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
-            <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
-              <Globe className="h-4 w-4 text-purple-600" />
-              <span>Muse経由のHP記事</span>
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 flex flex-col justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
+                <Globe className="h-4 w-4 text-purple-600" />
+                <span>Muse経由のHP記事</span>
+              </div>
+              <p className="mt-1.5 text-sm font-bold text-slate-900 tabular-nums">
+                {loading && articles.length === 0
+                  ? '—'
+                  : `公開 ${articles.filter((a) => a.status === '公開').length} 件 / 下書き ${articles.filter((a) => a.status !== '公開').length} 件`}
+              </p>
+              <p className="mt-1 text-[11px] text-slate-500">
+                記事の作成・公開は「集客・記事管理」に一本化されています
+              </p>
             </div>
-            <p className="mt-1.5 text-sm font-bold text-slate-900 tabular-nums">
-              {loading && articles.length === 0
-                ? '確認中…'
-                : `公開 ${articles.filter((a) => a.status === '公開').length} 件 / 下書き ${articles.filter((a) => a.status !== '公開').length} 件`}
-            </p>
-            <p className="mt-1 text-[11px] text-slate-500">
-              自社メディア運用画面とも自動同期されます
-            </p>
+            {onOpenArticles && (
+              <button
+                type="button"
+                onClick={onOpenArticles}
+                className="self-start inline-flex items-center gap-1 text-xs font-semibold text-purple-700 hover:text-purple-900 hover:underline cursor-pointer"
+              >
+                <span>記事管理（自社メディア）を開く</span>
+                <ExternalLink className="h-3 w-3" />
+              </button>
+            )}
           </div>
         </div>
       </div>
+      )}
 
       {notice && (
         <div
@@ -730,14 +727,6 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
         >
           <div className="space-y-1 flex-1 min-w-0">
             <span className="font-semibold block">{notice.text}</span>
-            {notice.technicalDetail && (
-              <details className="text-[11px] opacity-85">
-                <summary className="cursor-pointer">技術詳細を見る</summary>
-                <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[10px]">
-                  {notice.technicalDetail}
-                </pre>
-              </details>
-            )}
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {notice.url && (
@@ -764,62 +753,48 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
       )}
 
       {/* Sub Navigation Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
-        <div className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1">
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('approvals')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer tabular-nums ${
-              activeSubTab === 'approvals'
-                ? 'bg-white text-purple-700 shadow-2xs border border-purple-200'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            承認待ち一覧
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('articles')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer tabular-nums ${
-              activeSubTab === 'articles'
-                ? 'bg-white text-purple-700 shadow-2xs border border-purple-200'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Muse記事一覧
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('api_keys')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-              activeSubTab === 'api_keys'
-                ? 'bg-white text-purple-700 shadow-2xs border border-purple-200'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            連携キー管理
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('endpoints')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-              activeSubTab === 'endpoints'
-                ? 'bg-white text-purple-700 shadow-2xs border border-purple-200'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            接続情報・詳細
-          </button>
+      {showSettingsPanels && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+          <div className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1">
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('api_keys')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                activeSubTab === 'api_keys'
+                  ? 'bg-white text-purple-700 shadow-2xs border border-purple-200'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              連携キー管理
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('endpoints')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                activeSubTab === 'endpoints'
+                  ? 'bg-white text-purple-700 shadow-2xs border border-purple-200'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              接続情報・詳細
+            </button>
+          </div>
         </div>
+      )}
 
-        {activeSubTab === 'approvals' && (
+      {showApprovalsPanel && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">外部連携からの承認リクエスト（Muse）</h2>
+            <p className="text-xs text-slate-500">Museから送信されたHP記事・ナレッジ登録の確認と承認を行います。</p>
+          </div>
           <div className="flex items-center gap-1.5 flex-wrap" role="tablist" aria-label="Muse承認ステータス">
             {(
               [
-                ['pending', '承認待ち'],
-                ['approved', '実行済み'],
-                ['failed', '失敗'],
-                ['rejected', '却下'],
+                ['pending', `承認待ち (${loading && actions.length === 0 ? '—' : pendingCount})`],
+                ['approved', `実行済み (${loading && actions.length === 0 ? '—' : approvedCount})`],
+                ['failed', `失敗 (${loading && actions.length === 0 ? '—' : failedCount})`],
+                ['rejected', `却下 (${loading && actions.length === 0 ? '—' : rejectedCount})`],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -838,11 +813,11 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
               </button>
             ))}
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
-      {/* Tab 1: Approval Queue */}
-      {activeSubTab === 'approvals' && (
+      {/* Approval Queue (canonical ai_approvals unified view) */}
+      {showApprovalsPanel && (
         <div className="space-y-3">
           {loading && actions.length === 0 ? (
             <ListSkeleton rows={3} />
@@ -952,15 +927,10 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                                 )}
                               </div>
                               <div>
-                                <span className="text-[11px] text-slate-400 block">記事URL名 / キーワード</span>
-                                <span className="font-mono text-[11px] text-slate-800">
-                                  {item.draftSummary.slug || '-'}
+                                <span className="text-[11px] text-slate-400 block">キーワード</span>
+                                <span className="text-[11px] text-slate-700">
+                                  {item.draftSummary.keyword || '未設定'}
                                 </span>
-                                {item.draftSummary.keyword && (
-                                  <span className="block text-[11px] text-slate-600 mt-0.5">
-                                    {item.draftSummary.keyword}
-                                  </span>
-                                )}
                               </div>
                               <div>
                                 <span className="text-[11px] text-slate-400 block">公開先URL</span>
@@ -1057,77 +1027,8 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
         </div>
       )}
 
-      {/* Tab 2: Muse Articles List */}
-      {activeSubTab === 'articles' && (
-        <div className="space-y-3">
-          {loading && articles.length === 0 ? (
-            <ListSkeleton rows={3} />
-          ) : articles.length === 0 ? (
-            <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center space-y-2">
-              <FileText className="h-8 w-8 text-slate-400 mx-auto" />
-              <h3 className="text-sm font-bold text-slate-800">Muse経由で登録された記事はまだありません</h3>
-            </div>
-          ) : (
-            articles.map((art) => {
-              const isPublished = art.status === '公開';
-              const isBusy = processingId === art.id;
-              return (
-                <div
-                  key={art.id}
-                  className="rounded-2xl border border-slate-200 bg-white p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span
-                        className={`px-2 py-0.5 rounded-lg text-[11px] font-bold border ${
-                          isPublished
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            : 'bg-amber-50 text-amber-800 border-amber-200'
-                        }`}
-                      >
-                        {isPublished ? '公開中' : '下書き'}
-                      </span>
-                      <span className="text-sm font-bold text-slate-900 truncate">{art.title}</span>
-                    </div>
-                    <div className="text-[11px] text-slate-500 flex flex-wrap gap-x-3 gap-y-1">
-                      <span>カテゴリ: {art.category || '未設定'}</span>
-                      <span>記事URL名: {art.slug || '-'}</span>
-                      {art.keyword && <span>キーワード: {art.keyword}</span>}
-                    </div>
-                    {art.publishedUrl && (
-                      <a
-                        href={art.publishedUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-purple-700 hover:underline"
-                      >
-                        <span>{art.publishedUrl}</span>
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
-                    )}
-                  </div>
-                  <div className="shrink-0">
-                    {!isPublished && (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => void handlePublishArticle(art)}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-1.5 text-xs font-bold text-white transition cursor-pointer disabled:opacity-50"
-                      >
-                        <Globe className="h-3.5 w-3.5" />
-                        <span>{isBusy ? '公開中...' : '公式HPに公開'}</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-      )}
-
-      {/* Tab 3: API Key Management (Read / Write) */}
-      {activeSubTab === 'api_keys' && (
+      {/* Tab: API Key Management (Read / Write) */}
+      {showSettingsPanels && activeSubTab === 'api_keys' && (
         <div className="grid gap-4 md:grid-cols-2">
           {/* Read-Only Key Panel */}
           <div className="rounded-2xl border border-slate-200 bg-white p-5 flex flex-col justify-between gap-4 shadow-2xs">

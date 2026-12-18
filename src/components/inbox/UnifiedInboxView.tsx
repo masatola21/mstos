@@ -125,13 +125,6 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
   const [activeChannel, setActiveChannel] = useState<InboxChannel>(() => {
     const fromUrl = readUrlSubTab<'forms' | 'line' | 'email' | ''>('inboxTab', ['forms', 'line', 'email', ''] as const, '');
     if (fromUrl) return fromUrl;
-    if (initialChannel && initialChannel !== 'forms') return initialChannel;
-    try {
-      const saved = localStorage.getItem('unified_inbox_active_channel') as InboxChannel | null;
-      if (saved && ['line', 'email', 'forms'].includes(saved)) {
-        return saved;
-      }
-    } catch {}
     return initialChannel || 'forms';
   });
 
@@ -154,9 +147,6 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
     setSubmissionNotice('');
     setSubmissionError('');
     setMeetingSub(null);
-    try {
-      localStorage.setItem('unified_inbox_active_channel', ch);
-    } catch {}
   };
 
   // Badge counters
@@ -1052,11 +1042,11 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
       </div>
 
       {/* ── Channel Navigation Tabs (中立セグメントタブ) ── */}
-      <div className="border-b border-slate-200 pb-3">
+      <div className="border-b border-slate-200 pb-3 space-y-2">
         <div className="inline-flex flex-wrap items-center bg-slate-100 p-1 rounded-xl border border-slate-200 gap-1">
           <button
             onClick={() => handleSelectChannel('forms')}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition cursor-pointer ${
+            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
               activeChannel === 'forms'
                 ? 'bg-white text-slate-900 font-bold shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
@@ -1064,6 +1054,9 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
           >
             <FileText className={`w-4 h-4 ${activeChannel === 'forms' ? 'text-purple-600' : 'text-slate-400'}`} />
             <span>フォーム・無料診断回答</span>
+            <span className="text-[11px] font-medium tabular-nums text-slate-500">
+              ({countsLoaded ? counts.formsTotal : '—'})
+            </span>
             {!countsLoaded ? (
               <StatPillSkeleton />
             ) : counts.formsReceived > 0 ? (
@@ -1075,7 +1068,7 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
 
           <button
             onClick={() => handleSelectChannel('line')}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition cursor-pointer ${
+            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
               activeChannel === 'line'
                 ? 'bg-white text-slate-900 font-bold shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
@@ -1098,7 +1091,7 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
 
           <button
             onClick={() => handleSelectChannel('email')}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition cursor-pointer ${
+            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
               activeChannel === 'email'
                 ? 'bg-white text-slate-900 font-bold shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
@@ -1106,11 +1099,9 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
           >
             <Mail className={`w-4 h-4 ${activeChannel === 'email' ? 'text-sky-600' : 'text-slate-400'}`} />
             <span>メール受信箱</span>
-            {countsLoaded && counts.emailTotal > 0 && (
-              <span className="text-[11px] font-medium tabular-nums text-slate-400">
-                ({counts.emailTotal})
-              </span>
-            )}
+            <span className="text-[11px] font-medium tabular-nums text-slate-500">
+              ({countsLoaded ? counts.emailTotal : '—'})
+            </span>
             {!countsLoaded ? (
               <StatPillSkeleton />
             ) : counts.emailUnread > 0 ? (
@@ -1120,6 +1111,14 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
             ) : null}
           </button>
         </div>
+        <p className="text-[11px] text-slate-500 tabular-nums">
+          件数定義: フォーム＝全受信件数・未対応件数 ／ LINE＝要返信人数（要返信0時は未読メッセージ件数） ／ メール＝全受信件数・未読件数
+          {activeChannel === 'forms' && (
+            <span className="ml-2 text-slate-700 font-medium">
+              ｜ 現在表示: {submissionsLoaded ? `${visibleSubmissions.length}件 / 全${submissions.length}件` : '—件 / 全—件'}
+            </span>
+          )}
+        </p>
       </div>
 
       {/* ── Notification & Alert Banners ── */}
@@ -1164,7 +1163,7 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
                     {matchedCompanyName ? `「${matchedCompanyName}」` : '特定顧客'} のフォーム回答履歴
                   </span>
                   <span className="ml-1 text-purple-800 font-semibold tabular-nums">
-                    ({visibleSubmissions.length} 件)
+                    ({!submissionsLoaded && submissions.length === 0 ? '—' : visibleSubmissions.length} 件)
                   </span>
                 </div>
               </div>
