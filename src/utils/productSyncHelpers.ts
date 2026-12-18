@@ -18,7 +18,7 @@ export function countProductsByStatus(
       active += 1;
     }
     const isLinked = crmProductIds
-      ? crmProductIds.has(p.id) || (p.code ? crmProductIds.has(p.code) : false)
+      ? crmProductIds.has(p.id)
       : p.salesCatalogPublishedAt != null;
     if (isLinked) {
       crmLinked += 1;
