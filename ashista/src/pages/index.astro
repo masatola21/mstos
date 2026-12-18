@@ -91,9 +91,8 @@ const latestPosts = (await getLatestPosts(3)).map((post) => {
       <div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
         <!-- ご本人様のお悩み（全6項目を常時表示） -->
         <div class="bg-white rounded-3xl p-6 sm:p-8 border border-warm-200 shadow-sm">
-          <div class="flex items-center gap-3 mb-4">
-            <img src="/images/legacy/theme-img1.png" alt="" class="w-12 h-12 object-contain" loading="lazy" />
-            <h3 class="text-xl font-extrabold text-warm-900">ご本人様のお悩み</h3>
+          <div class="mb-4 pb-3 border-b border-warm-100 border-l-4 border-ashista-500 pl-4">
+            <h3 class="text-xl sm:text-2xl font-extrabold text-warm-900">ご本人様のお悩み</h3>
           </div>
           <ul class="space-y-3 text-base text-warm-800">
             <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>気軽に買い物やゴミ捨てを頼みたい</span></li>
@@ -107,9 +106,8 @@ const latestPosts = (await getLatestPosts(3)).map((post) => {
 
         <!-- ご家族様のお悩み（全6項目を常時表示） -->
         <div class="bg-white rounded-3xl p-6 sm:p-8 border border-warm-200 shadow-sm">
-          <div class="flex items-center gap-3 mb-4">
-            <img src="/images/legacy/theme-img2_20250512012701784.png" alt="" class="w-12 h-12 object-contain" loading="lazy" />
-            <h3 class="text-xl font-extrabold text-warm-900">ご家族様のお悩み</h3>
+          <div class="mb-4 pb-3 border-b border-warm-100 border-l-4 border-ashista-500 pl-4">
+            <h3 class="text-xl sm:text-2xl font-extrabold text-warm-900">ご家族様のお悩み</h3>
           </div>
           <ul class="space-y-3 text-base text-warm-800">
             <li class="flex items-start gap-2.5"><span class="text-ashista-500 font-bold">☑</span><span>遠方で会えず、普段どう過ごしているか心配</span></li>
