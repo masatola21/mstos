@@ -56,7 +56,7 @@ const fields: Record<RecordType, Field[]> = {
     { key: 'goal', label: '集客目標・目的（LINE友だち追加／診断／資料請求／問い合わせ など）', kind: 'textarea' },
     { key: 'needs', label: '顧客の課題・ニーズ', kind: 'textarea' },
     { key: 'strengths', label: '強み・訴求ポイント', kind: 'textarea' },
-    { key: 'snsPlatforms', label: '使うSNS（1〜2つ推奨、最大3）', kind: 'multiselect', options: ['Threads', 'Facebook', 'LinkedIn', 'Instagram', 'X', 'YouTube'] },
+    { key: 'snsPlatforms', label: '使うSNS（6種類から選択・1〜2つ推奨、最大3）', kind: 'multiselect', options: ['Threads', 'Facebook', 'LinkedIn', 'Instagram', 'X', 'YouTube'] },
     { key: 'postingFrequency', label: '投稿頻度', kind: 'select', options: ['週2〜3回（推奨）', '平日毎日', '週1回', '月数回'] },
     { key: 'contentPillars', label: '投稿の柱（複数選択可）', kind: 'multiselect', options: ['記事の要約・ノウハウ', '改善事例・実績', 'よくある質問（FAQ）', 'お知らせ・最新情報', '日々の気づき・経営コラム'] },
     { key: 'channels', label: '使う運用ツール（通常戦略）', kind: 'multiselect', options: expandableToolTypes },
