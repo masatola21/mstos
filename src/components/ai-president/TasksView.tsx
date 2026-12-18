@@ -413,24 +413,25 @@ export const TasksView: React.FC<TasksViewProps> = ({
       if (!supabase) {
         throw new Error('データベースに接続できませんでした。');
       }
-      let res = await supabase
-        .from('tasks')
-        .select('id,title,description,status,priority,due_date,created_at')
-        .order('created_at', { ascending: false })
-        .limit(500);
-
-      if (res.error) {
-        res = await supabase
+      const pageSize = 500;
+      const allTasks: SystemTask[] = [];
+      for (let offset = 0; ; offset += pageSize) {
+        const primary = await supabase
           .from('tasks')
-          .select('*')
+          .select('id,title,description,status,priority,due_date,created_at')
           .order('created_at', { ascending: false })
-          .limit(500);
+          .range(offset, offset + pageSize - 1);
+        const page = !primary.error
+          ? primary
+          : await supabase.from('tasks').select('*')
+              .order('created_at', { ascending: false })
+              .range(offset, offset + pageSize - 1);
+        if (page.error) throw page.error;
+        const rows = (page.data || []) as SystemTask[];
+        allTasks.push(...rows);
+        if (rows.length < pageSize) break;
       }
-
-      if (res.error) {
-        throw res.error;
-      }
-      const { tasks: dedupedSystemTasks, siblingIdsByCanonicalId } = deduplicateSystemTasks((res.data || []) as SystemTask[]);
+      const { tasks: dedupedSystemTasks, siblingIdsByCanonicalId } = deduplicateSystemTasks(allTasks);
       duplicateSystemTaskIdsRef.current = siblingIdsByCanonicalId;
       setSystemTasks(dedupedSystemTasks);
       setViewCache<SystemTask[]>(SYSTEM_TASKS_CACHE_KEY, dedupedSystemTasks);
