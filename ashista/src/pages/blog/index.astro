@@ -2,8 +2,20 @@
 import Layout from '../../layouts/Layout.astro';
 import CtaBanner from '../../components/CtaBanner.astro';
 import { getAllBlogPosts } from '../../data/blogPosts';
+import { parseVideoEmbed } from '../../lib/videoEmbed';
 
-const posts = await getAllBlogPosts();
+const DEFAULT_BLOG_IMAGE = '/images/hero-accompany.jpg';
+const posts = (await getAllBlogPosts()).map((post) => {
+  const videoEmbed = post.videoUrl ? parseVideoEmbed(post.videoUrl) : null;
+  const isYoutubeVideo = videoEmbed?.provider === 'youtube' && Boolean(videoEmbed.thumbnailUrl);
+  const fallbackImage = String(post.eyecatchImage || '').trim() || DEFAULT_BLOG_IMAGE;
+  return {
+    post,
+    isYoutubeVideo,
+    cardImage: isYoutubeVideo && videoEmbed?.thumbnailUrl ? videoEmbed.thumbnailUrl : fallbackImage,
+    fallbackImage,
+  };
+});
 ---
 
 <Layout
@@ -33,17 +45,18 @@ const posts = await getAllBlogPosts();
   <section class="py-12 sm:py-16 bg-white">
     <div class="max-w-6xl mx-auto px-4">
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {posts.map((post) => (
+        {posts.map(({ post, isYoutubeVideo, cardImage, fallbackImage }) => (
           <a
             href={`/blog/${post.slug}/`}
             class="group flex flex-col bg-warm-50 rounded-3xl border border-warm-200 overflow-hidden shadow-sm hover:shadow-md transition-all"
           >
-            <div class="h-52 overflow-hidden bg-warm-200">
+            <div class="relative aspect-video overflow-hidden bg-warm-200">
               <img
-                src={post.eyecatchImage}
-                alt={post.title}
-                class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                src={cardImage}
+                alt={isYoutubeVideo ? `${post.title}（YouTube動画サムネイル）` : post.title}
+                class="w-full h-full object-contain"
                 loading="lazy"
+                onerror={`this.onerror=null;this.src='${fallbackImage}';`}
               />
             </div>
             <div class="p-6 flex-1 flex flex-col justify-between">
