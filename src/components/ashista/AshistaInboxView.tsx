@@ -213,6 +213,8 @@ type UnifiedFeedItem =
 
 type WorkspaceSubTab = 'all' | 'email' | 'inquiry' | 'outbox';
 
+const canShowEmailDetails = (tab: WorkspaceSubTab): boolean => tab === 'all' || tab === 'email';
+
 export interface AshistaInboxViewProps {
   onSummaryUpdated?: () => void;
 }
@@ -602,7 +604,7 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
   // Fetch full email detail & mark read when selecting an email
   const openEmailItem = useCallback(
     async (emailId: string) => {
-      if (activeSubTabRef.current === 'inquiry' || activeSubTabRef.current === 'outbox') {
+      if (!canShowEmailDetails(activeSubTabRef.current)) {
         return;
       }
       setSelectedFeedKey(`email:${emailId}`);
@@ -613,7 +615,7 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
           headers,
         });
         const data = await res.json().catch(() => ({}));
-        if (activeSubTabRef.current === 'inquiry' || activeSubTabRef.current === 'outbox') {
+        if (!canShowEmailDetails(activeSubTabRef.current)) {
           return;
         }
         if (res.ok && data.message) {
