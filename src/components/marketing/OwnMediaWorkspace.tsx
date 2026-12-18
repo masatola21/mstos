@@ -179,7 +179,7 @@ export function classifySeoRecordBadge(
     }
     return {
       kind: 'gsc_cached',
-      label: '過去GSC同期データ（現在API未接続）',
+      label: '過去Google同期データ（現在API未接続）',
       isRealData: true,
       badgeClass: 'bg-amber-50 border-amber-200 text-amber-800',
     };
@@ -1273,7 +1273,7 @@ export const OwnMediaWorkspace: React.FC<{
     const keyJson = googleKeyJson || (() => { try { return localStorage.getItem('mst_google_sa_key') || ''; } catch { return ''; } })();
     setError('');
     if (!keyJson) {
-      setError('Google API連携設定からサービスアカウントキーを登録してください。');
+      setError('Google検索データの連携設定からサービスアカウントキーを登録してください。');
       setShowGoogleModal(true);
       return;
     }
@@ -2165,7 +2165,7 @@ export const OwnMediaWorkspace: React.FC<{
                       <div className="grid gap-4 md:grid-cols-3">
                         <div>
                           <label className="block text-xs font-semibold text-slate-700">
-                            公式HP URLスラッグ（空欄で自動生成）
+                            公式HPの記事URL末尾（空欄で自動作成）
                           </label>
                           <input
                             value={payload.slug || ''}
@@ -3734,7 +3734,7 @@ export const OwnMediaWorkspace: React.FC<{
                       <h3 className="font-bold text-base text-slate-900">SEO分析＆リライト管理</h3>
                     </div>
                     <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                      公開記事 {publishedArticles.length} / {articles.length}件 · HP掲載商品 {publishedProducts.length} / {allProducts.length}件 · {hasDeployHook ? '自動再構築フック有効' : '更新フック未設定'}
+                      公開記事 {publishedArticles.length} / {articles.length}件 · HP掲載商品 {publishedProducts.length} / {allProducts.length}件 · {hasDeployHook ? 'サイト自動更新設定あり' : '自動更新の設定なし'}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -3792,7 +3792,7 @@ export const OwnMediaWorkspace: React.FC<{
                       className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition shadow-2xs cursor-pointer"
                     >
                       <Key className="h-3.5 w-3.5 text-slate-500" />
-                      <span>{isGoogleConnected ? 'Google API連携設定' : '連携設定'}</span>
+                      <span>{isGoogleConnected ? 'Google検索データの連携設定' : '連携設定'}</span>
                     </button>
                     {isGoogleConnected && (
                       <button
@@ -3803,7 +3803,7 @@ export const OwnMediaWorkspace: React.FC<{
                         title="Google Search Console API から直近28日分のSEO実績を同期"
                       >
                         <RefreshCw className={`h-3.5 w-3.5 ${gscSyncing ? 'animate-spin' : ''}`} />
-                        <span>{gscSyncing ? '同期中…' : 'Googleと同期'}</span>
+                        <span>{gscSyncing ? '同期中…' : 'Google検索データを更新'}</span>
                       </button>
                     )}
                   </div>
@@ -3814,7 +3814,7 @@ export const OwnMediaWorkspace: React.FC<{
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2 text-xs text-emerald-900">
                     <span className="inline-flex items-center gap-2 font-medium">
                       <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-                      Google Search Console API 接続済み（実データのみ表示{lastSyncedAt ? ` · 最終同期 ${lastSyncedAt}` : ''}）
+                      Google検索データと連携済み（実データのみ表示{lastSyncedAt ? ` · 最終同期 ${lastSyncedAt}` : ''}）
                     </span>
                     {!hasDeployHook && (
                       <button
@@ -3822,7 +3822,7 @@ export const OwnMediaWorkspace: React.FC<{
                         onClick={() => selectOwnMediaTab('settings')}
                         className="text-[11px] font-semibold text-emerald-900 underline cursor-pointer"
                       >
-                        更新フックを設定
+                        自動更新を設定
                       </button>
                     )}
                   </div>
@@ -3831,7 +3831,7 @@ export const OwnMediaWorkspace: React.FC<{
                     <div className="flex items-center gap-2 min-w-0">
                       <AlertCircle className="h-4 w-4 text-amber-600 shrink-0" />
                       <span className="truncate font-medium">
-                        Search Console API未接続（手動/CSV運用中{seoBreakdown.gsc > 0 ? ` · 過去GSC同期 ${seoBreakdown.gsc}件` : ''}）
+                        Google検索データとの連携は未設定（手動入力・CSV取込中{seoBreakdown.gsc > 0 ? ` · 過去Google同期 ${seoBreakdown.gsc}件` : ''}）
                       </span>
                     </div>
                     <button
@@ -3839,7 +3839,7 @@ export const OwnMediaWorkspace: React.FC<{
                       onClick={() => setShowGoogleModal(true)}
                       className="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 px-3 py-1.5 text-xs font-bold text-white shadow-xs transition cursor-pointer shrink-0"
                     >
-                      Google APIを接続
+                      Google検索データと連携
                     </button>
                   </div>
                 )}
@@ -3974,7 +3974,7 @@ export const OwnMediaWorkspace: React.FC<{
                         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-[11px]">
                           <div className="flex flex-wrap items-center gap-2 text-slate-600 tabular-nums">
                             <span className="font-semibold text-slate-800">内訳:</span>
-                            <span>{isGoogleConnected ? 'GSC同期' : '過去GSC'} {seoBreakdown.gsc}件</span>
+                            <span>{isGoogleConnected ? 'Google同期' : '過去のGoogle取得'} {seoBreakdown.gsc}件</span>
                             <span>· CSV {seoBreakdown.csv}件</span>
                             <span>· 手動 {seoBreakdown.manual}件</span>
                             {seoBreakdown.sample > 0 && <span className="text-rose-700 font-semibold">· サンプル {seoBreakdown.sample}件</span>}
@@ -4003,7 +4003,7 @@ export const OwnMediaWorkspace: React.FC<{
 
                         {visibleSeoRows.length === 0 ? (
                           <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center text-xs text-slate-500">
-                            実データ（GSC同期・CSV取込）に該当するレコードがまだありません。「すべて」に切り替えるか、Google API接続・CSV取り込みを行ってください。
+                            実データ（Google同期・CSV取込）に該当するレコードがまだありません。「すべて」に切り替えるか、Google連携設定・CSV取り込みを行ってください。
                           </div>
                         ) : (() => {
                           const toggleSort = (key: 'impressions' | 'ctr' | 'avgPosition') => {
@@ -4302,7 +4302,7 @@ export const OwnMediaWorkspace: React.FC<{
                         );
                       })() : (
                         <p className="text-[11px] text-slate-500 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2">
-                          Search Consoleの `/products/` 実績はまだ同期されていません（「Googleと同期」またはCSV取り込みで数値が紐付きます）。
+                          Search Consoleの `/products/` 実績はまだ同期されていません（「Google検索データを更新」またはCSV取り込みで数値が紐付きます）。
                         </p>
                       )}
 
@@ -4389,7 +4389,7 @@ export const OwnMediaWorkspace: React.FC<{
                                   <h4 className="font-bold text-slate-900 text-sm leading-snug">{article.title}</h4>
                                   <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-400">
                                     <span className="font-mono text-slate-500 truncate max-w-[320px]">
-                                      {slug ? `/media/${safeDecodeDisplayUrl(slug)}/` : 'スラッグ未設定（保存時に自動設定）'}
+                                      {slug ? `/media/${safeDecodeDisplayUrl(slug)}/` : '記事URL末尾未設定（保存時に自動作成）'}
                                     </span>
                                     {isPub && articleUrl && (
                                       <a
@@ -4476,7 +4476,7 @@ export const OwnMediaWorkspace: React.FC<{
                                 );
                               })() : (
                                 <p className="text-[11px] text-slate-500 rounded-lg bg-slate-50 border border-slate-200 px-3 py-1.5">
-                                  Search Console実績未連携（Google側のインデックス後に「Googleと同期」またはCSV取り込みで検索順位・クリック数が紐付きます）
+                                  Search Console実績未連携（Google側のインデックス後に「Google検索データを更新」またはCSV取り込みで検索順位・クリック数が紐付きます）
                                 </p>
                               )}
                             </article>
@@ -4681,7 +4681,7 @@ export const OwnMediaWorkspace: React.FC<{
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 outline-none focus:border-purple-500 font-mono"
                 />
                 <p className="text-[10px] text-slate-500 mt-1">
-                  ※ 記事公開時に <code>{tempMediaUrl ? tempMediaUrl.replace(/\/$/, '') : 'https://...'}/[記事スラッグ]</code> のURLが生成されます。
+                  ※ 記事公開時に <code>{tempMediaUrl ? tempMediaUrl.replace(/\/$/, '') : 'https://...'}/[記事URL末尾]</code> のURLが生成されます。
                 </p>
               </div>
 
@@ -4881,7 +4881,7 @@ export const OwnMediaWorkspace: React.FC<{
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2 font-bold text-base text-slate-900">
                 <Key className="h-5 w-5 text-purple-600" />
-                <span>Google Search Console ＆ GA4 自動連携設定</span>
+                <span>Google検索・アクセスデータの連携設定</span>
               </div>
               <button
                 type="button"
