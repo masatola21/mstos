@@ -40,17 +40,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onOpenConfig, onOpenRls 
     try {
       const supabase = getSupabase();
       if (!supabase) {
-        setPingStatus({ testing: false, success: false, message: '接続情報が未設定です。「接続設定」からURLとAPIキーを保存してください。' });
+        setPingStatus({ testing: false, success: false, message: '接続情報が未設定です。「接続設定」から必要な情報を保存してください。' });
         return;
       }
       const { error } = await supabase.auth.getSession();
       if (error) {
-        setPingStatus({ testing: false, success: false, message: `通信エラー: ${error.message}` });
+        setPingStatus({ testing: false, success: false, message: '接続を確認できませんでした。通信状態を確認してください。' });
       } else {
-        setPingStatus({ testing: false, success: true, message: 'Supabaseプロジェクトと正常に通信できています！' });
+        setPingStatus({ testing: false, success: true, message: 'データサーバーに接続できました。' });
       }
     } catch (err: any) {
-      setPingStatus({ testing: false, success: false, message: `例外エラー: ${err?.message || '通信失敗'}` });
+      setPingStatus({ testing: false, success: false, message: '接続を確認できませんでした。通信状態を確認してください。' });
     }
   };
 
@@ -60,8 +60,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onOpenConfig, onOpenRls 
 
     if (!config.isConfigured) {
       setErrorDetails({
-        message: 'Supabaseの接続情報（URLと公開キー）が設定されていません。',
-        solution: '画面右上の「接続設定」を開き、SupabaseのProject URLとanon public keyを設定してください。'
+        message: 'データ接続の設定がありません。',
+        solution: '画面右上の「接続設定」を開き、接続先の情報を設定してください。'
       });
       return;
     }
@@ -109,7 +109,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onOpenConfig, onOpenRls 
               className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-700/80 transition-colors flex items-center gap-1.5"
             >
               <FileCode2 className="w-3.5 h-3.5 text-indigo-400" />
-              <span>RLSポリシー設定</span>
+              <span>セキュリティガイド</span>
             </button>
             <button
               onClick={onOpenConfig}
@@ -120,7 +120,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onOpenConfig, onOpenRls 
               }`}
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>{config.isConfigured ? '接続設定済' : '接続設定（環境変数）'}</span>
+              <span>{config.isConfigured ? '接続設定済' : '接続設定が必要'}</span>
             </button>
           </div>
         </div>
@@ -136,19 +136,22 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onOpenConfig, onOpenRls 
                 <AlertCircle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
                 <div className="space-y-1">
                   <h3 className="text-sm font-semibold text-amber-300">
-                    Supabase環境変数が未設定です
+                    データ接続の設定が必要です
                   </h3>
                   <p className="text-xs text-amber-200/90 leading-relaxed">
-                    データベースへ接続するための環境変数が未検出です。以下のいずれかの方法で設定を行ってください。
+                    データを読み込む接続設定がありません。管理者が接続設定を確認してください。
                   </p>
                 </div>
               </div>
 
-              <div className="text-xs bg-slate-900/90 rounded-xl p-3 border border-amber-500/20 font-mono text-slate-300 space-y-1">
-                <div className="text-slate-400"># 必要な環境変数</div>
-                <div>NEXT_PUBLIC_SUPABASE_URL</div>
-                <div>NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY</div>
-              </div>
+              <details className="text-xs text-slate-300">
+                <summary className="cursor-pointer text-amber-200">管理者向けの設定情報</summary>
+                <div className="mt-2 bg-slate-900/90 rounded-xl p-3 border border-amber-500/20 font-mono space-y-1">
+                  <div className="text-slate-400"># 必要な環境変数</div>
+                  <div>NEXT_PUBLIC_SUPABASE_URL</div>
+                  <div>NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY</div>
+                </div>
+              </details>
 
               <button
                 onClick={onOpenConfig}
@@ -216,11 +219,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onOpenConfig, onOpenRls 
                   className="text-slate-400 hover:text-blue-300 flex items-center gap-1 transition-colors"
                 >
                   <RefreshCw className={`w-3 h-3 ${pingStatus?.testing ? 'animate-spin' : ''}`} />
-                  <span>Supabaseとの接続をテスト</span>
+                  <span>接続を確認</span>
                 </button>
                 {config.isConfigured ? (
                   <span className="text-[11px] text-emerald-400 flex items-center gap-1">
-                    <CheckCircle2 className="w-3 h-3" /> URL・Key設定済
+                    <CheckCircle2 className="w-3 h-3" /> 接続情報を設定済み
                   </span>
                 ) : (
                   <button
@@ -299,7 +302,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onOpenConfig, onOpenRls 
             </form>
 
             {/* Internal System Policy notice */}
-            <div className="mt-6 pt-5 border-t border-slate-800 space-y-3">
+            <details className="mt-6 pt-5 border-t border-slate-800">
+              <summary className="cursor-pointer text-center text-xs text-slate-300 font-semibold">アカウント登録方法（管理者向け）</summary>
+              <div className="mt-3 space-y-3">
               <div className="flex items-center justify-center gap-1.5 text-xs text-slate-300 font-semibold">
                 <ShieldCheck className="w-4 h-4 text-emerald-400" />
                 <span>パスワードとお持ちのアカウントについて</span>
@@ -309,7 +314,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onOpenConfig, onOpenRls 
                   🔑 <strong>固定の初期パスワードはありません</strong>
                 </p>
                 <p className="leading-relaxed">
-                  本アプリはSupabase Authと連携しているため、<strong>接続先のSupabaseプロジェクトに登録されているユーザーのパスワード</strong>を入力します。
+                  社内アカウントとして登録したメールアドレスとパスワードでログインしてください。
                 </p>
                 <div className="pt-1 border-t border-slate-800/80 text-[11px] space-y-1">
                   <div className="text-slate-300 font-semibold">【アカウント作成手順（1分で完了）】</div>
@@ -320,14 +325,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onOpenConfig, onOpenRls 
                   <div className="text-blue-400 pt-0.5">※作成後、そのメールとパスワードで即座にログイン可能です。</div>
                 </div>
               </div>
-            </div>
+              </div>
+            </details>
           </div>
         </div>
       </main>
 
       {/* Footer */}
       <footer className="border-t border-slate-800/80 py-4 px-4 text-center text-xs text-slate-400">
-        <p>© 2026 MST AI経営OS - 営業管理プラットフォーム (Supabase 連携)</p>
+        <p>© 2026 MST AI経営OS - 営業管理プラットフォーム </p>
       </footer>
     </div>
   );
