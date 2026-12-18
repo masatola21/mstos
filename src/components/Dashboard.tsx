@@ -303,13 +303,27 @@ export const Dashboard: React.FC<DashboardProps> = ({
         fetchDeals(),
         (async () => {
           if (!supabase) return { data: null };
-          const primary = await supabase
-            .from('leads')
-            .select('id, company_id, contact_id, line_user_id, source, service_type, inquiry_type, status, priority_channel, meeting_date, meeting_start_time, next_action_at, notes, created_at')
-            .order('created_at', { ascending: false })
-            .limit(1000);
-          if (!primary.error) return primary;
-          return supabase.from('leads').select('*').order('created_at', { ascending: false }).limit(1000);
+          const pageSize = 1000;
+          const allLeads: any[] = [];
+          for (let offset = 0; ; offset += pageSize) {
+            const primary = await supabase
+              .from('leads')
+              .select('id, company_id, contact_id, line_user_id, source, service_type, inquiry_type, status, priority_channel, meeting_date, meeting_start_time, next_action_at, notes, created_at')
+              .order('created_at', { ascending: false })
+              .range(offset, offset + pageSize - 1);
+            const page = !primary.error
+              ? primary
+              : await supabase
+                  .from('leads')
+                  .select('*')
+                  .order('created_at', { ascending: false })
+                  .range(offset, offset + pageSize - 1);
+            if (page.error) return { data: null, error: page.error };
+            const rows = page.data || [];
+            allLeads.push(...rows);
+            if (rows.length < pageSize) break;
+          }
+          return { data: allLeads, error: null };
         })(),
         fetchProspects(),
         supabase
