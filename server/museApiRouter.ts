@@ -597,7 +597,16 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
     const bodyText = String(basePayload.body || basePayload.content || overrideData?.body || '').trim();
     const metaDesc = String(basePayload.metaDescription || basePayload.excerpt || overrideData?.metaDescription || '').trim();
     const category = String(basePayload.category || overrideData?.category || '経営改善・利益改善').trim();
-    const contentFingerprint = sha256Hex([title.trim().toLowerCase(), category.trim().toLowerCase(), bodyText.trim()].join('\n'));
+    const cleanVideo = sanitizeMediaUrl(basePayload.videoUrl);
+    const videoMeta = parseVideoEmbed(cleanVideo);
+    const autoYoutubeThumb = videoMeta?.provider === 'youtube' ? sanitizeMediaUrl(videoMeta.thumbnailUrl) : '';
+    const cleanThumbnail =
+      sanitizeMediaUrl(
+        basePayload.thumbnailUrl || basePayload.heroImage || basePayload.eyecatchImage || basePayload.image,
+      ) || autoYoutubeThumb;
+    const contentFingerprint = sha256Hex(
+      [title.trim().toLowerCase(), category.trim().toLowerCase(), bodyText.trim(), metaDesc, cleanVideo, cleanThumbnail].join('\n'),
+    );
 
     const cleanSlug = buildReadableArticleSlug({
       title,
@@ -682,9 +691,9 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       keyword: keywordSync.keyword,
       keywords: keywordSync.keywords,
       slug: cleanSlug,
-      thumbnailUrl: String(basePayload.thumbnailUrl || basePayload.heroImage || ''),
-      heroImage: String(basePayload.thumbnailUrl || basePayload.heroImage || ''),
-      videoUrl: String(basePayload.videoUrl || ''),
+      thumbnailUrl: cleanThumbnail,
+      heroImage: cleanThumbnail,
+      videoUrl: cleanVideo,
       relatedServiceName: related.relatedServiceName,
       relatedServiceHref: related.relatedServiceHref,
       publishedUrl: hpUrl,
