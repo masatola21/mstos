@@ -1209,7 +1209,9 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         taskTitle: `Museナレッジ提案: ${title}`,
         actionTitle: `社内ナレッジ登録の承認: ${title}`,
         reason: String(body.reason || 'Museからのナレッジ追加・更新リクエスト'),
-        status: 'pending',
+        status: String(matchedApproval?.status || 'pending'),
+        resolvedAt: matchedApproval?.payload?.resolvedAt,
+        resolutionNote: matchedApproval?.payload?.resolutionNote,
         requestedBy: String(body.requestedBy || 'Muse AI'),
         createdAt: nowMs,
         reviewArtifact: {
@@ -1233,7 +1235,7 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
           user_id: ownerId,
           id: approvalId,
           task_id: null,
-          status: 'pending',
+          status: approvalPayload.status,
           action_title: approvalPayload.actionTitle,
           requested_by: approvalPayload.requestedBy,
           source_automation_id: 'muse_api',
@@ -1337,7 +1339,11 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         return res.status(404).json({ success: false, error: '対象オーナーが見つかりません。' });
       }
 
-      const articleId = String(body.id || body.articleId || `muse-article-${Date.now()}-${randomUUID().slice(0, 6)}`).trim();
+      const idempotencyKey = String(body.idempotencyKey || req.header('Idempotency-Key') || '').trim();
+      const stableArticleKey = idempotencyKey || sha256Hex(
+        [title.toLowerCase(), rawBody, outline, String(body.mediaId || ''), String(body.category || '')].join('\n'),
+      ).slice(0, 32);
+      const articleId = String(body.id || body.articleId || `muse-article-${stableArticleKey}`).trim();
       const category = String(body.category || '経営改善・利益改善').trim();
       const metaDescription = String(body.metaDescription || body.excerpt || body.description || '').trim();
       const metaTitle = String(body.metaTitle || title).trim();
@@ -1418,6 +1424,33 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         sourceMemo: String(body.sourceMemo || body.reason || 'Muse API経由で下書き作成'),
       };
 
+      const { data: priorArticle, error: priorArticleErr } = await db
+        .from('mst_ai_acquisition_records')
+        .select('id, title, status, payload')
+        .eq('user_id', ownerId)
+        .eq('record_type', 'article')
+        .eq('id', articleId)
+        .maybeSingle();
+      if (priorArticleErr) throw priorArticleErr;
+      if (
+        priorArticle &&
+        isPublishedStatus(priorArticle.status, priorArticle.payload?.publishStatus) &&
+        String(priorArticle.payload?.publishedUrl || '')
+      ) {
+        return res.status(200).json({
+          success: true,
+          id: priorArticle.id,
+          articleId: priorArticle.id,
+          status: '公開',
+          publishStatus: '公開',
+          approvalStatus: 'approved',
+          slug: String(priorArticle.payload?.slug || cleanSlug),
+          publishedUrl: String(priorArticle.payload?.publishedUrl),
+          deployTriggered: false,
+          alreadyPublished: true,
+        });
+      }
+
       const { error: upsertArticleErr } = await db.from('mst_ai_acquisition_records').upsert(
         {
           user_id: ownerId,
@@ -1462,15 +1495,14 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       }
 
       // Queue approval item in mst_ai_approvals so OS screen shows draft -> approve -> publish
-      const { data: existingPending } = await db
+      const { data: existingMuseApprovals } = await db
         .from('mst_ai_approvals')
-        .select('id, payload')
+        .select('id, status, payload')
         .eq('user_id', ownerId)
-        .eq('status', 'pending')
         .eq('source_automation_id', 'muse_api')
-        .limit(50);
+        .limit(100);
 
-      const matchedApproval = (existingPending || []).find(
+      const matchedApproval = (existingMuseApprovals || []).find(
         (row: any) => row.payload?.articleId === articleId && row.payload?.actionType === 'article_publish',
       );
       const approvalId = matchedApproval?.id || `muse-appr-art-${Date.now()}-${randomUUID().slice(0, 6)}`;
@@ -1523,12 +1555,14 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       );
       if (apprErr) throw apprErr;
 
-      await appendActivityLog(db, ownerId, {
-        actionType: 'approval_requested',
-        actor: 'Muse API',
-        summary: `Museから記事下書き「${title}」を受信し承認待ちに登録しました`,
-        details: `slug: ${cleanSlug}`,
-      });
+      if (!matchedApproval) {
+        await appendActivityLog(db, ownerId, {
+          actionType: 'approval_requested',
+          actor: 'Muse API',
+          summary: `Museから記事下書き「${title}」を受信し承認待ちに登録しました`,
+          details: `slug: ${cleanSlug}`,
+        });
+      }
 
       return res.status(201).json({
         success: true,
@@ -1537,7 +1571,8 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         approvalId,
         status: '下書き',
         publishStatus: '下書き',
-        approvalStatus: 'pending',
+        approvalStatus: approvalPayload.status,
+        alreadyReceived: Boolean(matchedApproval),
         slug: cleanSlug,
         previewUrl,
         relatedServiceName: related.relatedServiceName,
