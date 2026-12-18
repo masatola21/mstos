@@ -813,7 +813,7 @@ export const ContactsLineHub: React.FC<Props> = ({
       {/* メイン台帳セクション */}
       <section className="rounded-2xl border border-slate-200 bg-white shadow-xs">
         {/* 検索・基本フィルター（0件時は非表示） */}
-        {(loading || people.length > 0 || search.trim() !== '' || filter !== 'all' || selectedTagFilter !== null) && (
+        {(people.length > 0 || search.trim() !== '' || filter !== 'all' || selectedTagFilter !== null) && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 p-4 rounded-t-2xl">
           {(people.length >= 5 || search.trim() !== '') && (
             <div className="relative min-w-48 flex-1 sm:max-w-xs">
