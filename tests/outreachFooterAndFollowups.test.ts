@@ -1260,7 +1260,7 @@ console.log('Test 44: classifySeoRecordBadge aligns row badges with Google API c
 
   const gscDisconnectedBadge = classifySeoRecordBadge(gscRow, false);
   assert.equal(gscDisconnectedBadge.kind, 'gsc_cached');
-  assert.equal(gscDisconnectedBadge.label, '過去GSC同期データ（現在API未接続）');
+  assert.equal(gscDisconnectedBadge.label, '過去Google同期データ（現在API未接続）');
   assert.equal(gscDisconnectedBadge.isRealData, true);
 
   const csvBadge = classifySeoRecordBadge(csvRow, false);
