@@ -2732,7 +2732,7 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
               <span>
                 ※ ブロック解除や新規追加時にLINEから「昔の挨拶メッセージ」が届く場合は、
                 <strong className="text-slate-800">LINE Official Account Manager（設定 → 応答設定 → あいさつメッセージ）を「オフ」</strong>
-                にしてください（本システムのWebhook配信と重複・競合するのを防ぎます）。
+                にしてください（このシステムからのあいさつと二重に届くのを防げます）。
               </span>
               {lastWelcomeLog?.body && (
                 <span className="shrink-0 font-mono text-[10px] text-slate-500 bg-white border border-slate-200 rounded px-2 py-0.5">
@@ -3537,7 +3537,7 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
                       </div>
                       <div>
                         <label className="font-bold text-slate-700 block mb-1">
-                          案内メッセージ（<code className="text-emerald-700">{'{recipient_name}'}</code> 差し込み可）
+                          案内メッセージ（相手の名前を自動で表示できます）
                         </label>
                         <textarea
                           rows={7}
@@ -3906,7 +3906,7 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
                       </div>
                       <div>
                         <label className="font-bold text-slate-700 block mb-1">
-                          導入・挨拶文（<code className="text-purple-700">{'{recipient_name}'}</code> 差し込み可）
+                          導入・挨拶文（相手の名前を自動で表示できます）
                         </label>
                         <textarea
                           rows={7}
@@ -4320,7 +4320,7 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
                           </div>
                           <div>
                             <label className="font-bold text-slate-700 block mb-1">
-                              Q1 挨拶・導入文（<code className="text-sky-700">{'{recipient_name}'}</code> 差し込み可）
+                              最初の質問の挨拶文（相手の名前を自動で表示できます）
                             </label>
                             <textarea
                               rows={6}
