@@ -313,7 +313,7 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
 
     if (autoSave) {
       const supabase = getSupabase();
-      if (!supabase) { setError('データベースに接続できません。'); setLoading(false); return; }
+      if (!supabase) { setError('データベースに接続できません。'); return; }
       setLoading(true); setError(''); setNotice('');
       try {
         const payload = {
@@ -360,7 +360,7 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
 
   const load = async () => {
     const supabase = getSupabase();
-    if (!supabase) { setError('データベースに接続できません。'); return; }
+    if (!supabase) { setError('データベースに接続できません。'); setLoading(false); return; }
     setLoading(true); setError('');
     try {
       const [formResult, answerResult, materialResult, salesSettingRes] = await Promise.all([
