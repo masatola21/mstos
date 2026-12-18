@@ -513,7 +513,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
         </div>
 
         {/* Draggable Category Filter Bar */}
-        {distinctCategories.length > 0 && (products.some((p) => matchesListView(p.status)) || selectedCategoryFilter !== 'ALL') && (
+        {distinctCategories.length > 0 && (products.some((p) => matchesListView(p)) || selectedCategoryFilter !== 'ALL') && (
           <div className="flex items-center gap-1.5 overflow-x-auto px-4 py-2 border-b border-slate-100 bg-slate-50/70 text-xs no-scrollbar">
             <span className="text-[10px] text-slate-500 shrink-0 font-semibold uppercase tracking-wider">カテゴリ:</span>
             <button
