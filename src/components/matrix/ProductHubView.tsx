@@ -36,6 +36,7 @@ import {
 import { calculateProductKPIs } from '../../services/businessSummaryService';
 import { matrixService } from '../../services/matrixService';
 import { getSupabase } from '../../lib/supabaseClient';
+import { readUrlSubTab, writeUrlSubTab } from '../../utils/workspaceRoutePersistence';
 import {
   countProductsByStatus,
   reconcileManagedProductsWithCrm,
@@ -82,7 +83,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
   userProfile,
 }) => {
   const [selectedProductId, setSelectedProductId] = useState<string>(products[0]?.id || '');
-  const [productListView, setProductListView] = useState<'active' | 'developing' | 'archived'>('active');
+  const [productListView, setProductListView] = useState<'active' | 'developing' | 'archived'>(() => readUrlSubTab('productStatus', ['active', 'developing', 'archived'] as const, 'active'));
   const [crmProductIds, setCrmProductIds] = useState<Set<string> | undefined>(undefined);
   const [crmCatalogSummary, setCrmCatalogSummary] = useState<{ total: number; active: number; draft: number; inactive: number } | null>(null);
   const productsRef = React.useRef(products);
@@ -210,7 +211,15 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
   const [isProductActionPending, setIsProductActionPending] = useState(false);
   const [productActionMessage, setProductActionMessage] = useState('');
   const [productActionIsError, setProductActionIsError] = useState(false);
-  const [activeTab, setActiveTab] = useState<'overview' | 'tasks' | 'marketing' | 'finance'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'tasks' | 'marketing' | 'finance'>(() => readUrlSubTab('productTab', ['overview', 'tasks', 'marketing', 'finance'] as const, 'overview'));
+  React.useEffect(() => {
+    writeUrlSubTab('productStatus', productListView);
+  }, [productListView]);
+
+  React.useEffect(() => {
+    writeUrlSubTab('productTab', activeTab);
+  }, [activeTab]);
+
   const [isWizardOpen, setIsWizardOpen] = useState(false);
   const [isNewProductModalOpen, setIsNewProductModalOpen] = useState(false);
   const [isPublishModalOpen, setIsPublishModalOpen] = useState(false);
