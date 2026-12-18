@@ -3252,7 +3252,7 @@ function AppContent() {
       }}
       workspaceMode={workspaceMode}
       onSwitchWorkspaceMode={handleSwitchWorkspaceMode}
-      pendingApprovalsCount={approvals.filter((a) => a.status === 'pending').length}
+      pendingApprovalsCount={approvals.filter((a) => a.status === 'pending' && a.sourceAutomationId !== 'muse_api' && !a.id.startsWith('muse-appr-art-')).length}
       inboxAlertSummary={inboxAlertSummary}
       ashistaAttentionCount={ashistaAttentionCount}
       onOpenInboxChannel={(channel) => handleNavigateWorkspaceTab('inbox_hub', { inboxChannel: channel })}
@@ -3952,7 +3952,7 @@ function AppContent() {
               handleNavigateWorkspaceTab('ai_knowledge');
             }}
             onRequestApproval={handleRequestApproval}
-            approvals={approvals}
+            approvals={approvals.filter((a) => a.sourceAutomationId !== 'muse_api' && !a.id.startsWith('muse-appr-art-'))}
             activityLogs={activityLogs}
             onResolveApproval={handleResolveApproval}
             onDeleteApproval={handleDeleteApproval}
