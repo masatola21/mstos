@@ -1679,6 +1679,7 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
           museApprovals.unshift({
             id: `article-draft:${art.id}`,
             status: 'pending',
+            executionIssue: '',
             actionType: 'article_publish',
             actionTitle: `公式HP記事の公開承認: ${art.title}`,
             taskTitle: `公式HP記事ドラフト: ${art.title}`,
