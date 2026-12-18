@@ -491,9 +491,9 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
               <Activity className="h-5 w-5" />
             </span>
             <div>
-              <h2 className="text-base font-bold text-slate-900">自動配信 診断コンソール ＆ 稼働状況</h2>
+              <h2 className="text-base font-bold text-slate-900">自動配信の状況</h2>
               <p className="text-xs text-slate-500 font-normal mt-0.5">
-                緊急停止状態、最終実行時刻、次回予定、エラー内容をリアルタイムで確認します。
+                自動配信の停止状態や、最後に実行した時刻、次回予定、エラーを確認できます。
               </p>
             </div>
           </div>
@@ -567,7 +567,7 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
             <div className="flex items-center justify-between mb-2">
               <span className="font-bold flex items-center gap-1.5 text-xs text-slate-700">
                 <Clock className="w-4 h-4 text-purple-600" />
-                <span>最終実行時刻（永続記録）</span>
+                <span>最後に実行した時刻</span>
               </span>
               <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                 loading && !health
@@ -585,9 +585,9 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
                     : hasOverdueQueuedJob
                       ? '遅延あり（要確認）'
                       : runnerIsStale
-                        ? '26時間以上未実行'
+                        ? '26時間以上実行されていません'
                         : cronIsStale
-                          ? '定期自動実行 停止/遅延'
+                          ? '定期実行が停止または遅延しています'
                           : Date.now() - Date.parse(health.runnerLastRunAt) <= 15 * 60 * 1000
                             ? '高頻度稼働中'
                             : '待機・正常'}
