@@ -147,18 +147,21 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
   });
 
   const matchesListView = React.useCallback(
-    (status?: string) => {
-      if (productListView === 'archived') return status === 'archived';
-      if (productListView === 'developing') return status === 'planning' || status === 'developing';
-      return status !== 'archived' && status !== 'planning' && status !== 'developing';
+    (product: ManagedProduct) => {
+      if (productListView === 'archived') return product.status === 'archived';
+      const isLinkedToSalesLedger = crmProductIds
+        ? crmProductIds.has(product.id)
+        : product.salesCatalogPublishedAt != null;
+      if (productListView === 'developing') return product.status !== 'archived' && !isLinkedToSalesLedger;
+      return product.status !== 'archived' && isLinkedToSalesLedger;
     },
-    [productListView],
+    [productListView, crmProductIds],
   );
 
   const distinctCategories = React.useMemo(() => {
     const cats = new Set<string>();
     products
-      .filter((p) => matchesListView(p.status))
+      .filter((p) => matchesListView(p))
       .forEach((p) => {
         if (p.category && p.category.trim()) cats.add(p.category.trim());
       });
@@ -242,7 +245,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
 
   const displayProducts = React.useMemo(() => {
     return products
-      .filter((p) => matchesListView(p.status))
+      .filter((p) => matchesListView(p))
       .filter((p) => selectedCategoryFilter === 'ALL' || p.category === selectedCategoryFilter);
   }, [products, matchesListView, selectedCategoryFilter]);
 
@@ -458,8 +461,8 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
           <div className="flex items-center gap-2 flex-wrap">
             <div className="flex gap-1 bg-slate-100 p-0.5 rounded-xl border border-slate-200">
               {([
-                ['active', `運用中 (${productCounts.active})`],
-                ['developing', `企画・検討中 (${productCounts.developing})`],
+                ['active', `台帳掲載中 (${productCounts.active})`],
+                ['developing', `企画・未掲載 (${productCounts.developing})`],
                 ['archived', `停止・保管 (${productCounts.archived})`],
               ] as const).map(([view, label]) => (
                 <button
@@ -484,12 +487,12 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
           <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap tabular-nums">
             <span>
               企画メモ全 <strong className="text-slate-700">{productCounts.total}</strong> 件
-              （運用中 {productCounts.active}・企画中 {productCounts.developing}・停止 {productCounts.archived}）
+              （台帳掲載 {productCounts.active}・未掲載 {productCounts.developing}・停止 {productCounts.archived}）
               · 販売商品・料金台帳{' '}
               <strong className="text-purple-700">
                 {crmCatalogSummary ? `${crmCatalogSummary.total} 件` : '読込中…'}
               </strong>
-              {crmCatalogSummary && `（企画メモ未反映 ${Math.max(0, productCounts.total - productCounts.crmLinked)} 件）`}
+              {crmCatalogSummary && `（企画メモ未掲載 ${productCounts.developing} 件）`}
             </span>
           </div>
         </div>
@@ -510,7 +513,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
         </div>
 
         {/* Draggable Category Filter Bar */}
-        {distinctCategories.length > 0 && (products.some((p) => matchesListView(p.status)) || selectedCategoryFilter !== 'ALL') && (
+        {distinctCategories.length > 0 && (products.some((p) => matchesListView(p)) || selectedCategoryFilter !== 'ALL') && (
           <div className="flex items-center gap-1.5 overflow-x-auto px-4 py-2 border-b border-slate-100 bg-slate-50/70 text-xs no-scrollbar">
             <span className="text-[10px] text-slate-500 shrink-0 font-semibold uppercase tracking-wider">カテゴリ:</span>
             <button
@@ -669,11 +672,17 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
                     {PRODUCT_ARCHETYPES[selectedProduct.archetype]?.label}
                   </span>
                   <span className={`text-[10px] px-2 py-0.5 rounded font-semibold ${
-                    selectedProduct.status === 'active' 
-                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                      : 'bg-amber-50 text-amber-700 border border-amber-200'
+                    selectedProduct.status === 'archived'
+                      ? 'bg-slate-100 text-slate-600 border border-slate-200'
+                      : (crmProductIds ? crmProductIds.has(selectedProduct.id) : Boolean(selectedProduct.salesCatalogPublishedAt))
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : 'bg-amber-50 text-amber-700 border border-amber-200'
                   }`}>
-                    {selectedProduct.status === 'active' ? '運用中' : selectedProduct.status === 'archived' ? '取扱停止' : '準備中'}
+                    {selectedProduct.status === 'archived'
+                      ? '停止・保管'
+                      : (crmProductIds ? crmProductIds.has(selectedProduct.id) : Boolean(selectedProduct.salesCatalogPublishedAt))
+                        ? '台帳掲載中'
+                        : '企画メモ（未掲載）'}
                   </span>
                 </div>
                 <h3 className="text-2xl font-black text-slate-900">{selectedProduct.name}</h3>
@@ -1111,7 +1120,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
               <label className="space-y-1 text-xs font-medium text-slate-700">商品名<input required value={editProductDraft.name} onChange={e=>setEditProductDraft({...editProductDraft,name:e.target.value})} className="w-full rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs" /></label>
               <label className="space-y-1 text-xs font-medium text-slate-700">商品タイプ<select value={editProductDraft.archetype} onChange={e=>setEditProductDraft({...editProductDraft,archetype:e.target.value as ProductArchetype})} className="w-full rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs">{(Object.keys(PRODUCT_ARCHETYPES) as ProductArchetype[]).map(key=><option key={key} value={key}>{PRODUCT_ARCHETYPES[key].label}</option>)}</select></label>
               <label className="space-y-1 text-xs font-medium text-slate-700">分類<input value={editProductDraft.category || ''} onChange={e=>setEditProductDraft({...editProductDraft,category:e.target.value})} className="w-full rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs" /></label>
-              <label className="space-y-1 text-xs font-medium text-slate-700">状態<select value={editProductDraft.status} onChange={e=>setEditProductDraft({...editProductDraft,status:e.target.value as ManagedProduct['status']})} className="w-full rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs"><option value="planning">企画中</option><option value="developing">準備中</option><option value="active">運用中</option><option value="archived">取扱停止</option></select></label>
+              <label className="space-y-1 text-xs font-medium text-slate-700">状態<select value={editProductDraft.status} onChange={e=>setEditProductDraft({...editProductDraft,status:e.target.value as ManagedProduct['status']})} className="w-full rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs"><option value="planning">企画中</option><option value="developing">準備中</option><option value="active">メモ管理中</option><option value="archived">取扱停止</option></select></label>
               <div className="md:col-span-2 rounded-xl border border-purple-200 bg-purple-50/50 p-4 space-y-3">
                 <div>
                   <h4 className="text-xs font-bold text-purple-900 flex items-center gap-1.5">
