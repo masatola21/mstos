@@ -10,18 +10,16 @@ export function countProductsByStatus(
   let crmLinked = 0;
 
   for (const p of products) {
-    if (p.status === 'archived') {
-      archived += 1;
-    } else if (p.status === 'planning' || p.status === 'developing') {
-      developing += 1;
-    } else {
-      active += 1;
-    }
     const isLinked = crmProductIds
       ? crmProductIds.has(p.id)
       : p.salesCatalogPublishedAt != null;
-    if (isLinked) {
+    if (p.status === 'archived') {
+      archived += 1;
+    } else if (isLinked) {
+      active += 1;
       crmLinked += 1;
+    } else {
+      developing += 1;
     }
   }
 
