@@ -214,7 +214,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
               className="flex-1 py-2 px-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-xs"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>JSONファイル保存</span>
+              <span>バックアップをファイル保存</span>
             </button>
             <button
               type="button"
@@ -222,7 +222,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
               className="flex-1 py-2 px-3 rounded-xl bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer border border-slate-200 shadow-2xs"
             >
               {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copied ? 'コピー完了' : 'JSON文字列をコピー'}</span>
+              <span>{copied ? 'コピー完了' : 'バックアップデータをコピー'}</span>
             </button>
           </div>
         </div>
@@ -230,13 +230,13 @@ export const BackupModal: React.FC<BackupModalProps> = ({
         {/* Import Section */}
         <div className="space-y-2 pt-2 border-t border-slate-200">
           <label className="block text-xs font-bold text-purple-700 uppercase tracking-wider">
-            2. JSONから復元・インポート (旧形式互換対応)
+            2. バックアップから復元
           </label>
           <textarea
             rows={4}
             value={importText}
             onChange={(e) => setImportText(e.target.value)}
-            placeholder="ここにエクスポートしたJSONを貼り付けてください..."
+            placeholder="保存したバックアップデータを貼り付けてください..."
             className="w-full rounded-xl bg-white border border-slate-200 p-2.5 text-xs text-slate-900 font-mono focus:outline-none focus:border-purple-500 shadow-2xs"
           />
           {importStatus && (
