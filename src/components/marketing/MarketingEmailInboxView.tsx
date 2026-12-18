@@ -1866,7 +1866,7 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
                         });
                       }}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold border border-slate-200 shadow-xs cursor-pointer transition"
-                      title="この送信者宛てにフォーム案内ドロワーを開きます"
+                      title="この送信者宛てにフォーム案内を作成します"
                     >
                       <FileText className="h-4 w-4 text-slate-500" />
                       <span>フォームを送る</span>
@@ -1875,10 +1875,10 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
                       type="button"
                       onClick={handleReplySelected}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-purple-50 text-purple-700 border border-purple-200 text-xs font-bold shadow-xs cursor-pointer transition"
-                      title="左のメール本文を見ながら右側のドロワーで返信を作成します"
+                      title="左のメール本文を見ながら右側で返信を作成します"
                     >
                       <Reply className="h-4 w-4" />
-                      <span>返信する（ドロワー）</span>
+                      <span>返信する</span>
                     </button>
                     <button
                       type="button"
@@ -2149,7 +2149,7 @@ export const MarketingEmailInboxView: React.FC<MarketingEmailInboxViewProps> = (
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold cursor-pointer transition whitespace-nowrap shrink-0"
                   >
                     <Reply className="h-4 w-4" />
-                    <span>返信する（ドロワー）</span>
+                    <span>返信する</span>
                   </button>
                   <button
                     type="button"
