@@ -774,7 +774,7 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            {loading && actions.length === 0 ? '承認待ち一覧' : `承認待ち一覧 (${pendingCount}件)`}
+            承認待ち一覧
           </button>
           <button
             type="button"
@@ -785,7 +785,7 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            {loading && articles.length === 0 ? 'Muse記事一覧' : `Muse記事一覧 (${articles.length})`}
+            Muse記事一覧
           </button>
           <button
             type="button"
@@ -815,10 +815,10 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
           <div className="flex items-center gap-1.5 flex-wrap" role="tablist" aria-label="Muse承認ステータス">
             {(
               [
-                ['pending', loading && actions.length === 0 ? '承認待ち' : `承認待ち (${pendingCount})`],
-                ['approved', loading && actions.length === 0 ? '実行済み' : `実行済み (${approvedCount})`],
-                ['failed', loading && actions.length === 0 ? '失敗' : `失敗 (${failedCount})`],
-                ['rejected', loading && actions.length === 0 ? '却下' : `却下 (${rejectedCount})`],
+                ['pending', '承認待ち'],
+                ['approved', '実行済み'],
+                ['failed', '失敗'],
+                ['rejected', '却下'],
               ] as const
             ).map(([key, label]) => (
               <button
