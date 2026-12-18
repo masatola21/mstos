@@ -245,7 +245,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
 
   const displayProducts = React.useMemo(() => {
     return products
-      .filter((p) => matchesListView(p.status))
+      .filter((p) => matchesListView(p))
       .filter((p) => selectedCategoryFilter === 'ALL' || p.category === selectedCategoryFilter);
   }, [products, matchesListView, selectedCategoryFilter]);
 
