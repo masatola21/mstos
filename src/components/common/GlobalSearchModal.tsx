@@ -25,7 +25,7 @@ const ROUTE_SHORTCUTS: Array<{
   { id: 'unified_calendar', label: 'カレンダー', category: '日常業務', keywords: 'calendar スケジュール 面談 予定' },
   { id: 'inbox_hub', label: '受信箱', category: '日常業務', keywords: 'inbox 受信 トレイ メール line フォーム' },
   { id: 'ai_tasks', label: 'タスク', category: '日常業務', keywords: 'task 実行履歴 todo プロジェクト' },
-  { id: 'ai_approvals', label: '承認', category: '日常業務', keywords: '承認 承認待ち review approval' },
+  { id: 'ai_approvals', label: '実行履歴・緊急停止', category: '日常業務', keywords: '承認 承認待ち 実行履歴 緊急停止 review approval' },
   { id: 'communication_send', label: '送信管理・履歴', category: '管理', keywords: 'send outbox 送信 履歴 文例 テンプレート' },
   { id: 'ai_acquisition', label: '集客戦略・SNS', category: '集客', keywords: 'sns seo hp メディア' },
   {

@@ -62,7 +62,7 @@ const fields: Record<RecordType, Field[]> = {
     { key: 'channels', label: '使う運用ツール（通常戦略）', kind: 'multiselect', options: expandableToolTypes },
     { key: 'contentPolicy', label: 'コンテンツ方針', kind: 'textarea' },
     { key: 'destination', label: '誘導先（HP・LINE友だち追加・診断・資料など）' },
-    { key: 'audienceSegmentId', label: '連携する配信セグメント' },
+    { key: 'audienceSegmentId', label: '連携する対象リスト（旧：配信セグメント）' },
     { key: 'kpi', label: 'KPI（目標数値）' },
     { key: 'reviewDate', label: '見直し日（または実施期限）', kind: 'date' },
     { key: 'budget', label: '予算（円）', kind: 'number' },
@@ -1125,7 +1125,7 @@ export const AIAcquisitionOperationsView: React.FC<{
                           onChange={(event) => setPayload((previous) => ({ ...previous, [field.key]: event.target.value }))}
                           className="mt-1 block w-full rounded-lg border border-slate-200 bg-white p-2.5 text-slate-900 focus:border-purple-600 focus:outline-none"
                         >
-                          <option value="">配信セグメントを選択（任意）</option>
+                          <option value="">対象リストを選択（任意・全対象）</option>
                           {segments.map((segment) => (
                             <option key={segment.id} value={segment.id}>{segment.name}</option>
                           ))}
@@ -1319,7 +1319,7 @@ const RecordList: React.FC<{
                   <dt className="text-[11px] font-medium text-slate-500">{field.label}</dt>
                   <dd className="whitespace-pre-wrap break-words text-xs text-slate-800 mt-0.5">
                     {field.key === 'audienceSegmentId'
-                      ? segments.find((segment) => segment.id === record.payload[field.key])?.name || '配信セグメント（未選択）'
+                      ? segments.find((segment) => segment.id === record.payload[field.key])?.name || '対象リスト（未選択）'
                       : field.key === 'channels'
                       ? record.payload[field.key].split('|').map((toolType) => typeLabels[toolType as RecordType] || toolType).join('、')
                       : record.payload[field.key]}

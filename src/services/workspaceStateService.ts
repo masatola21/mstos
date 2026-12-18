@@ -615,7 +615,9 @@ async function loadRelationalAIOperations(userId: string): Promise<RelationalAIO
     aiModelSettings,
     projects: records(projects.data) as Project[],
     tasks: records(tasks.data) as TaskItem[],
-    approvals: records(approvals.data) as ApprovalItem[],
+    approvals: (records(approvals.data) as Array<ApprovalItem & { approvalStage?: string }>).filter(
+      (item) => item && item.approvalStage !== 'chat_draft',
+    ),
     automations: records(automations.data) as AutomationRule[],
     activityLogs: records(activityLogs.data) as ActivityLog[],
     pricingRates: records(pricingRates.data) as ModelPricingRate[],

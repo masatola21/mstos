@@ -1211,6 +1211,7 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         body.executeNow === true ||
         String(body.status || '').trim().toLowerCase() === 'applied' ||
         String(body.status || '').trim().toLowerCase() === 'approved';
+      const isDraftKnowledgePath = req.path.includes('/drafts');
       const forcePending =
         body.requireApproval === true ||
         body.requireOsApproval === true ||
@@ -1220,7 +1221,11 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         body.chatApproved === false;
       const autoApply =
         !forcePending &&
-        (knowledgeAutoApprove || explicitChatApproved || Boolean(routeKnowledgeId) || Boolean(body.approvalToken || body.chatApprovalToken || body.chatApprovalId || req.header('x-muse-approval-token')));
+        (!isDraftKnowledgePath ||
+          knowledgeAutoApprove ||
+          explicitChatApproved ||
+          Boolean(routeKnowledgeId) ||
+          Boolean(body.approvalToken || body.chatApprovalToken || body.chatApprovalId || req.header('x-muse-approval-token')));
       const nowMs = Date.now();
       const nowIso = new Date(nowMs).toISOString();
 
@@ -1403,15 +1408,110 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       return res.status(500).json({ success: false, error: err?.message || 'ナレッジ登録に失敗しました。' });
     }
   };
+  const handleKnowledgeDelete: express.RequestHandler = async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
+    let ownerId = '';
+    const routeKnowledgeId = String(req.params.id || '').trim();
+    const body = { ...(req.body && typeof req.body === 'object' ? req.body : {}), id: routeKnowledgeId, delete: true };
+    const descriptor = buildCanonicalActionDescriptor('knowledge_update', body, routeKnowledgeId || undefined);
+    let verification: VerifiedChatApprovalResult | null = null;
+    try {
+      ownerId = (await resolveOwnerId(
+        typeof body.ownerId === 'string' ? body.ownerId : (req as any).museResolvedOwnerId || undefined,
+      )) || '';
+      if (!ownerId) return res.status(404).json({ success: false, error: '対象オーナーが見つかりません。' });
+      if (!routeKnowledgeId) return res.status(400).json({ success: false, error: '削除対象のナレッジIDを指定してください。' });
+
+      const { data: existingItem, error: findErr } = await db
+        .from('mst_ai_knowledge_items')
+        .select('id, title')
+        .eq('user_id', ownerId)
+        .eq('id', routeKnowledgeId)
+        .maybeSingle();
+      if (findErr) throw findErr;
+      if (!existingItem) return res.status(404).json({ success: false, error: '削除対象の社内ナレッジが見つかりません。' });
+
+      verification = await verifyAndConsumeChatApprovalOrIdempotency({
+        db,
+        ownerId,
+        req,
+        actionType: 'knowledge_update',
+        body,
+        targetKey: descriptor.targetKey,
+        canonicalPayload: descriptor.canonicalPayload,
+        highImpactReason: '社内ナレッジの削除は取り消しにくいため、実行前にチャットでユーザーの確認（confirmedInChat: true または承認トークン）を取得してください。',
+      });
+
+      const { error: delErr } = await db
+        .from('mst_ai_knowledge_items')
+        .delete()
+        .eq('user_id', ownerId)
+        .eq('id', routeKnowledgeId);
+      if (delErr) throw delErr;
+
+      const title = String(existingItem.title || routeKnowledgeId);
+      const approvalId = await recordChatApprovedHistory({
+        db,
+        ownerId,
+        existingApprovalId: verification?.approvalId,
+        actionType: 'knowledge_update',
+        actionTitle: `社内ナレッジ削除（チャット承認済み）: ${title}`,
+        taskTitle: `Museナレッジ削除: ${title}`,
+        reason: String(body.reason || 'チャット承認により社内ナレッジを削除しました。'),
+        requestedBy: String(body.requestedBy || 'Muse AI'),
+        targetLabel: title,
+        extraPayload: {
+          knowledgeId: routeKnowledgeId,
+          deleted: true,
+          contentHash: descriptor.contentHash,
+          ...(verification?.idempotencyKey ? { idempotencyKey: verification.idempotencyKey } : {}),
+        },
+      });
+      await appendActivityLog(db, ownerId, {
+        actionType: 'task_updated',
+        actor: 'チャット承認 (Muse)',
+        summary: `チャット承認によりナレッジ「${title}」を削除しました`,
+      });
+      return res.json({ success: true, knowledgeId: routeKnowledgeId, status: 'deleted', approvalStatus: 'approved', approvedVia: 'chat', approvalId });
+    } catch (err: any) {
+      if (err?.isGuardError) {
+        return res.status(err.statusCode || 409).json({
+          success: false,
+          code: err.code,
+          requiresReapproval: err.code === 'REAPPROVAL_REQUIRED' || err.code === 'APPROVAL_EXPIRED',
+          requiresConfirmation: err.code === 'CONFIRMATION_REQUIRED',
+          error: err.message,
+        });
+      }
+      if (ownerId) {
+        await recordChatExecutionFailure({
+          db,
+          ownerId,
+          existingApprovalId: verification?.approvalId,
+          actionType: 'knowledge_update',
+          actionTitle: `社内ナレッジ削除（実行失敗）: ${routeKnowledgeId}`,
+          targetLabel: routeKnowledgeId,
+          requestedBy: String(body.requestedBy || 'Muse AI'),
+          errorMessage: err?.message || 'ナレッジ削除に失敗しました。',
+          contentHash: descriptor.contentHash,
+          idempotencyKey: verification?.idempotencyKey,
+        });
+      }
+      return res.status(500).json({ success: false, error: err?.message || 'ナレッジ削除に失敗しました。' });
+    }
+  };
   router.post('/api/muse/knowledge', requireMuseAuth('write'), handleKnowledgeSubmission);
   router.post('/api/muse/knowledge/drafts', requireMuseAuth('write'), handleKnowledgeSubmission);
   router.put('/api/muse/knowledge/:id', requireMuseAuth('write'), handleKnowledgeSubmission);
   router.patch('/api/muse/knowledge/:id', requireMuseAuth('write'), handleKnowledgeSubmission);
+  router.delete('/api/muse/knowledge/:id', requireMuseAuth('write'), handleKnowledgeDelete);
   // Compatibility aliases for clients configured against the earlier /api/knowledge base path.
   router.post('/api/knowledge', requireMuseAuth('write'), handleKnowledgeSubmission);
   router.post('/api/knowledge/drafts', requireMuseAuth('write'), handleKnowledgeSubmission);
   router.put('/api/knowledge/:id', requireMuseAuth('write'), handleKnowledgeSubmission);
   router.patch('/api/knowledge/:id', requireMuseAuth('write'), handleKnowledgeSubmission);
+  router.delete('/api/knowledge/:id', requireMuseAuth('write'), handleKnowledgeDelete);
 
   // 5. External Muse API: List Articles (Drafts & Published)
   router.get('/api/muse/articles', requireMuseAuth('read'), async (req, res) => {
@@ -1611,7 +1711,8 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       );
       if (upsertArticleErr) throw upsertArticleErr;
 
-      // Immediate publish when chat-approved / publish requested (works for write-scoped keys too unless draftOnly/requireApproval)
+      // Immediate publish on /api/muse/articles (or when chat-approved on /api/muse/drafts/article)
+      const isDraftArticlePath = req.path.includes('/drafts/');
       const forcePending =
         body.requireApproval === true ||
         body.requireOsApproval === true ||
@@ -1621,7 +1722,8 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         body.chatApproved === false;
       const wantsImmediatePublish =
         !forcePending &&
-        (body.chatApproved === true ||
+        (!isDraftArticlePath ||
+          body.chatApproved === true ||
           body.approvedInChat === true ||
           body.approvedByChat === true ||
           body.approvalSource === 'chat' ||
@@ -1953,8 +2055,10 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
             id: `article-draft:${art.id}`,
             status: 'pending',
             approvedVia: null,
+            approvalStage: undefined,
             targetLabel: '公式HP記事',
             executionIssue: '',
+            errorMessage: undefined,
             actionType: 'article_publish',
             actionTitle: `公式HP記事の公開承認: ${art.title}`,
             taskTitle: `公式HP記事ドラフト: ${art.title}`,
@@ -3018,6 +3122,7 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       if (!ownerId) return res.status(404).json({ success: false, error: '対象オーナーが見つかりません。' });
 
       const articleId = String(req.params.id || body.id || `ashista-muse-${Date.now()}-${randomUUID().slice(0, 6)}`).trim();
+      const isDraftAshistaPath = req.path.includes('/drafts/');
       const forcePending =
         body.requireApproval === true ||
         body.requireOsApproval === true ||
@@ -3027,7 +3132,8 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         body.chatApproved === false;
       const wantsImmediatePublish =
         !forcePending &&
-        (body.chatApproved === true ||
+        (!isDraftAshistaPath ||
+          body.chatApproved === true ||
           body.approvedInChat === true ||
           body.approvedByChat === true ||
           body.approvalSource === 'chat' ||
@@ -3524,6 +3630,13 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         fromEmail: String(body.fromEmail || '').trim().toLowerCase(),
         replyTo: String(body.replyTo || '').trim().toLowerCase(),
         senderName: String(body.senderName || '').trim(),
+        recipientName: String(body.recipientName || '').trim(),
+        contactId: String(body.contactId || '').trim(),
+        companyId: String(body.companyId || '').trim(),
+        sourceEmailId: String(body.sourceEmailId || '').trim(),
+        markStatus: String(body.markStatus || '').trim(),
+        category: String(body.category || '').trim(),
+        amount: body.amount !== undefined && body.amount !== null && body.amount !== '' ? Number(body.amount) : null,
         isTransactional: body.isTransactional === true || body.transactional === true,
       };
     } else if (normalizedType === 'article_publish' || normalizedType === 'ashista_article_publish') {
@@ -3541,6 +3654,7 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         outline: String(body.outline || '').trim(),
         mediaId: String(body.mediaId || '').trim(),
         keyword: String(body.keyword || '').trim(),
+        keywords: splitKeywordList(body.keywords),
         metaDescription: String(body.metaDescription || body.excerpt || body.description || '').trim(),
         productId: String(body.productId || '').trim(),
         thumbnailUrl: String(body.thumbnailUrl || body.heroImage || body.eyecatchImage || body.image || '').trim(),
@@ -3557,6 +3671,7 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         category: normalizeKnowledgeCategory(body.category),
         content: String(body.content || '').trim(),
         tags: splitKeywordList(body.tags),
+        delete: isDestructiveOperation(body),
       };
     } else if (normalizedType === 'task_upsert' || normalizedType === 'reminder_upsert') {
       const id = String(routeId || body.id || '').trim();
@@ -3572,6 +3687,13 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         priority: body.priority !== undefined ? normalizeTaskPriorityInput(body.priority) : '',
         dueDate,
         targetLabel: String(body.targetLabel || '').trim(),
+        projectId: String(body.projectId || '').trim(),
+        contactId: String(body.contactId || '').trim(),
+        companyId: String(body.companyId || '').trim(),
+        dealId: String(body.dealId || '').trim(),
+        taskKind: String(body.taskKind || '').trim(),
+        assignee: body.assignee ?? null,
+        amount: body.amount !== undefined && body.amount !== null && body.amount !== '' ? Number(body.amount) : null,
         delete: isDestructiveOperation(body),
       };
     } else if (normalizedType === 'inbox_confirm') {
@@ -3602,14 +3724,17 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       canonicalPayload = {
         items: rawItems.map((item) => ({
           id: String(routeId || item.id || '').trim(),
+          companyId: String(item.companyId || item.company_id || '').trim(),
           companyName: String(item.companyName || item.company_name || item.name || '').trim(),
           email: String(item.email || item.contactEmail || '').trim().toLowerCase(),
+          phone: String(item.phone || '').trim(),
+          contactPerson: String(item.contactPerson || item.contactName || '').trim(),
           status: String(item.status || '').trim(),
           website: String(item.website || item.url || '').trim(),
           industry: String(item.industry || '').trim(),
           area: String(item.area || item.address || '').trim(),
           aiScore: item.aiScore !== undefined ? Number(item.aiScore) : null,
-          amount: item.amount !== undefined ? Number(item.amount) : null,
+          amount: item.amount !== undefined && item.amount !== null && item.amount !== '' ? Number(item.amount) : null,
           memo: String(item.memo || item.notes || '').trim(),
         })),
         delete: isDestructiveOperation(body),
@@ -3623,6 +3748,8 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         id: String(routeId || body.id || body.scenarioId || '').trim(),
         name: String(body.name || '').trim(),
         trigger: String(body.trigger || '').trim(),
+        targetTag: String(body.targetTag || '').trim(),
+        targetMaterial: String(body.targetMaterial || '').trim(),
         channel: String(body.channel || '').trim(),
         audience: String(body.audience || '').trim(),
         audienceSegmentId: String(body.audienceSegmentId || '').trim(),
@@ -3631,6 +3758,14 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         emailBody: String(body.emailBody || '').trim(),
         messageBody: String(body.messageBody || '').trim(),
         lineMessageType: String(body.lineMessageType || '').trim(),
+        flexTitle: String(body.flexTitle || '').trim(),
+        flexBody: String(body.flexBody || '').trim(),
+        flexButtonLabel: String(body.flexButtonLabel || '').trim(),
+        flexButtonUrl: String(body.flexButtonUrl || '').trim(),
+        sendTimeWindow: String(body.sendTimeWindow || '').trim(),
+        preferredSendTime: String(body.preferredSendTime || '').trim(),
+        contactId: String(body.contactId || '').trim(),
+        amount: body.amount !== undefined && body.amount !== null && body.amount !== '' ? Number(body.amount) : null,
         automationEnabled:
           typeof body.automationEnabled === 'boolean'
             ? body.automationEnabled
@@ -3701,8 +3836,13 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
     ).trim();
     const currentHash = computeChatActionHash(actionType, targetKey, canonicalPayload);
     const destructive = isDestructiveOperation(body);
+    const highImpactRichMenu =
+      String(body.targetScope || '').trim() === 'ashista_line_rich_menu' ||
+      String(body.actionType || '').trim() === 'ashista_line_rich_menu' ||
+      body.richMenu !== undefined ||
+      body.richMenuConfig !== undefined;
 
-    if ((isHighImpact || destructive) && !rawToken && !rawApprovalId && body.confirmedInChat !== true && body.confirmHighImpact !== true) {
+    if ((isHighImpact || highImpactRichMenu || destructive) && !rawToken && !rawApprovalId && body.confirmedInChat !== true && body.confirmHighImpact !== true) {
       throw buildGuardError(
         428,
         'CONFIRMATION_REQUIRED',
@@ -3760,7 +3900,8 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
           .select('id, status, action_title, created_at, payload')
           .eq('user_id', ownerId)
           .eq('source_automation_id', 'muse_api')
-          .limit(200);
+          .order('created_at', { ascending: false })
+          .limit(500);
         approvalRow = (data || []).find((r: any) => r?.payload?.chatApprovalToken === rawToken) || null;
       }
 
@@ -3769,10 +3910,15 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       }
 
       const payload = approvalRow.payload && typeof approvalRow.payload === 'object' ? approvalRow.payload : {};
-      if (rawToken && payload.chatApprovalToken && payload.chatApprovalToken !== rawToken) {
+      if (rawToken && payload.chatApprovalToken !== rawToken) {
         throw buildGuardError(403, 'APPROVAL_TOKEN_MISMATCH', 'チャット承認トークンが一致しません。');
       }
-      if (payload.consumedAt || approvalRow.status !== 'pending') {
+      if (
+        payload.consumedAt ||
+        approvalRow.status !== 'pending' ||
+        payload.approvalStage === 'executing' ||
+        payload.approvalStage === 'failed'
+      ) {
         throw buildGuardError(409, 'DUPLICATE_EXECUTION_BLOCKED', 'このチャット承認はすでに実行済みです。同じ承認で二重実行することはできません。');
       }
 
@@ -3867,7 +4013,24 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
     const approvalId =
       params.existingApprovalId ||
       `muse-appr-${params.actionType.replace(/[^a-z0-9]/gi, '-')}-${nowMs}-${randomUUID().slice(0, 6)}`;
+    let existingPayload: Record<string, any> = {};
+    let existingCreatedAtIso = nowIso;
+    if (params.existingApprovalId) {
+      const { data: existingRow } = await params.db
+        .from('mst_ai_approvals')
+        .select('created_at, payload')
+        .eq('user_id', params.ownerId)
+        .eq('id', params.existingApprovalId)
+        .maybeSingle();
+      if (existingRow?.payload && typeof existingRow.payload === 'object') {
+        existingPayload = existingRow.payload as Record<string, any>;
+      }
+      if (existingRow?.created_at) {
+        existingCreatedAtIso = String(existingRow.created_at);
+      }
+    }
     const payload = {
+      ...existingPayload,
       id: approvalId,
       source: 'muse',
       brand: params.brand || 'mst',
@@ -3878,12 +4041,12 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       status: 'approved',
       executionStatus: 'succeeded',
       approvalStage: 'executed',
-      consumedAt: nowIso,
+      consumedAt: existingPayload.consumedAt || nowIso,
       approvedVia: params.approvedVia || 'chat',
-      requestedBy: params.requestedBy || 'Muse AI',
+      requestedBy: params.requestedBy || existingPayload.requestedBy || 'Muse AI',
       sourceAutomationId: 'muse_api',
-      targetLabel: params.targetLabel || '',
-      createdAt: nowMs,
+      targetLabel: params.targetLabel || existingPayload.targetLabel || '',
+      createdAt: existingPayload.createdAt || nowMs,
       resolvedAt: nowMs,
       resolutionNote: params.resolutionNote || 'チャット承認で実行',
       ...(params.reviewArtifact ? { reviewArtifact: { ...params.reviewArtifact, createdAt: params.reviewArtifact.createdAt ?? nowMs } } : {}),
@@ -3898,7 +4061,7 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         action_title: params.actionTitle,
         requested_by: payload.requestedBy,
         source_automation_id: 'muse_api',
-        created_at: nowIso,
+        created_at: existingCreatedAtIso,
         resolved_at: nowIso,
         payload,
       },
@@ -3925,7 +4088,26 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
     const approvalId =
       params.existingApprovalId ||
       `muse-appr-fail-${nowMs}-${randomUUID().slice(0, 6)}`;
+    let existingPayload: Record<string, any> = {};
+    let existingCreatedAtIso = nowIso;
+    if (params.existingApprovalId) {
+      const { data: existingRow } = await Promise.resolve(
+        params.db
+          .from('mst_ai_approvals')
+          .select('created_at, payload')
+          .eq('user_id', params.ownerId)
+          .eq('id', params.existingApprovalId)
+          .maybeSingle(),
+      ).catch(() => ({ data: null }));
+      if (existingRow?.payload && typeof existingRow.payload === 'object') {
+        existingPayload = existingRow.payload as Record<string, any>;
+      }
+      if (existingRow?.created_at) {
+        existingCreatedAtIso = String(existingRow.created_at);
+      }
+    }
     const payload = {
+      ...existingPayload,
       id: approvalId,
       source: 'muse',
       brand: params.brand || 'mst',
@@ -3936,13 +4118,13 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       status: 'failed',
       executionStatus: 'failed',
       approvalStage: 'failed',
-      consumedAt: nowIso,
+      consumedAt: existingPayload.consumedAt || nowIso,
       errorMessage: params.errorMessage,
       approvedVia: 'chat',
-      requestedBy: params.requestedBy || 'Muse AI',
+      requestedBy: params.requestedBy || existingPayload.requestedBy || 'Muse AI',
       sourceAutomationId: 'muse_api',
-      targetLabel: params.targetLabel || '',
-      createdAt: nowMs,
+      targetLabel: params.targetLabel || existingPayload.targetLabel || '',
+      createdAt: existingPayload.createdAt || nowMs,
       resolvedAt: nowMs,
       resolutionNote: `実行失敗: ${params.errorMessage}`,
       ...(params.contentHash ? { contentHash: params.contentHash } : {}),
@@ -3959,7 +4141,7 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
           action_title: params.actionTitle,
           requested_by: payload.requestedBy,
           source_automation_id: 'muse_api',
-          created_at: nowIso,
+          created_at: existingCreatedAtIso,
           resolved_at: nowIso,
           payload,
         },
@@ -3981,7 +4163,9 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
     if (!db) return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
     try {
       const body = req.body && typeof req.body === 'object' ? req.body : {};
-      const actionType = String(body.actionType || '').trim() as MuseActionType;
+      const rawActionType = String(body.actionType || '').trim();
+      const isRichMenuShortcut = rawActionType === 'ashista_line_rich_menu';
+      const actionType = (isRichMenuShortcut ? 'automation_rule_change' : rawActionType) as MuseActionType;
       const validTypes = new Set<string>([
         'email_send',
         'ashista_email_send',
@@ -4004,6 +4188,14 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       if (!ownerId) return res.status(404).json({ success: false, error: '対象オーナーが見つかりません。' });
 
       const draftBody = body.draft && typeof body.draft === 'object' ? { ...body.draft } : { ...body };
+      if (isRichMenuShortcut && !draftBody.targetScope) {
+        draftBody.targetScope = 'ashista_line_rich_menu';
+      }
+      const isHighImpact =
+        isRichMenuShortcut ||
+        body.isHighImpact === true ||
+        String(draftBody.targetScope || '').trim() === 'ashista_line_rich_menu' ||
+        isDestructiveOperation(draftBody);
       const descriptor = buildCanonicalActionDescriptor(actionType, draftBody, draftBody.id ? String(draftBody.id) : undefined);
       const ttlMinutes = Math.min(1440, Math.max(1, Number(body.ttlMinutes || 30)));
       const nowMs = Date.now();
@@ -4022,6 +4214,7 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         contentHash: descriptor.contentHash,
         targetKey: descriptor.targetKey,
         targetLabel: descriptor.targetLabel,
+        requiresConfirmation: isHighImpact,
         expiresAt,
         consumedAt: null,
         status: 'pending',
@@ -4052,6 +4245,7 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         approvalToken,
         actionType,
         targetLabel: descriptor.targetLabel,
+        requiresConfirmation: isHighImpact,
         contentHash: descriptor.contentHash,
         expiresAt,
       });
@@ -5347,9 +5541,15 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
     }
   };
 
+  const markDeleteReq = (handler: express.RequestHandler): express.RequestHandler => (req, res, next) => {
+    req.body = { ...(req.body && typeof req.body === 'object' ? req.body : {}), delete: true };
+    return handler(req, res, next);
+  };
+
   router.post('/api/muse/tasks', requireMuseAuth('write'), handleTaskOrReminderWrite(false));
   router.put('/api/muse/tasks/:id', requireMuseAuth('write'), handleTaskOrReminderWrite(false));
   router.patch('/api/muse/tasks/:id', requireMuseAuth('write'), handleTaskOrReminderWrite(false));
+  router.delete('/api/muse/tasks/:id', requireMuseAuth('write'), markDeleteReq(handleTaskOrReminderWrite(false)));
 
   // C3. Reminders CRUD (Stored as Calendar-visible mst_ai_tasks with muse_reminder tag)
   router.get('/api/muse/reminders', requireMuseAuth('read'), async (req, res) => {
@@ -5390,6 +5590,7 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
   router.post('/api/muse/reminders', requireMuseAuth('write'), handleTaskOrReminderWrite(true));
   router.put('/api/muse/reminders/:id', requireMuseAuth('write'), handleTaskOrReminderWrite(true));
   router.patch('/api/muse/reminders/:id', requireMuseAuth('write'), handleTaskOrReminderWrite(true));
+  router.delete('/api/muse/reminders/:id', requireMuseAuth('write'), markDeleteReq(handleTaskOrReminderWrite(true)));
 
   // C4. Unified Inbox Read & Chat-Approved Confirm
   router.get('/api/muse/inbox', requireMuseAuth('read'), async (req, res) => {
@@ -5820,6 +6021,7 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
   router.post('/api/muse/prospects', requireMuseAuth('write'), handleProspectWrite);
   router.put('/api/muse/prospects/:id', requireMuseAuth('write'), handleProspectWrite);
   router.patch('/api/muse/prospects/:id', requireMuseAuth('write'), handleProspectWrite);
+  router.delete('/api/muse/prospects/:id', requireMuseAuth('write'), markDeleteReq(handleProspectWrite));
 
   // C6. LINE & Email Marketing Automations (Modify & Activate via Chat Approval + OS Audit History)
   const handleListAutomations: express.RequestHandler = async (req, res) => {
@@ -5904,6 +6106,10 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         });
       }
 
+      const isHighImpactAutomation =
+        String(body.targetScope || '').trim() === 'ashista_line_rich_menu' ||
+        body.richMenu !== undefined ||
+        body.richMenuConfig !== undefined;
       verification = await verifyAndConsumeChatApprovalOrIdempotency({
         db,
         ownerId,
@@ -5912,6 +6118,10 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         body,
         targetKey: descriptor.targetKey,
         canonicalPayload: descriptor.canonicalPayload,
+        isHighImpact: isHighImpactAutomation,
+        highImpactReason: isHighImpactAutomation
+          ? 'LINEリッチメニューのように全友だちに見える変更は、実行前にチャットで確認をとってください（confirmedInChat: true または承認トークン）。'
+          : undefined,
       });
 
       const saved = await executeMuseAutomationUpsert({
@@ -6000,9 +6210,11 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
   router.post('/api/muse/automations', requireMuseAuth('write'), handleWriteAutomation);
   router.put('/api/muse/automations/:id', requireMuseAuth('write'), handleWriteAutomation);
   router.patch('/api/muse/automations/:id', requireMuseAuth('write'), handleWriteAutomation);
+  router.delete('/api/muse/automations/:id', requireMuseAuth('write'), markDeleteReq(handleWriteAutomation));
   router.post('/api/muse/marketing/scenarios', requireMuseAuth('write'), handleWriteAutomation);
   router.put('/api/muse/marketing/scenarios/:id', requireMuseAuth('write'), handleWriteAutomation);
   router.patch('/api/muse/marketing/scenarios/:id', requireMuseAuth('write'), handleWriteAutomation);
+  router.delete('/api/muse/marketing/scenarios/:id', requireMuseAuth('write'), markDeleteReq(handleWriteAutomation));
   router.put('/api/muse/line/auto-reply', requireMuseAuth('write'), (req, res, next) => {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     req.body = { ...body, lineAutoReply: body.lineAutoReply || body };

@@ -47,6 +47,7 @@ export interface MarketingScenario {
   targetMaterial?: 'all' | 'management' | 'care';
   channel: MarketingChannel;
   audience: string;
+  audienceSegmentId?: string;
   waitMinutes: number;
   emailSubject: string;
   messageBody: string;

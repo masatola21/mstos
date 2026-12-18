@@ -1185,4 +1185,279 @@ describe('Muse Integration API Router', () => {
       globalThis.fetch = originalFetch;
     }
   });
+
+  it('enforces single-step chat approval binding, REAPPROVAL_REQUIRED on edits, expiry, double-execution block, and CONFIRMATION_REQUIRED on rich menu / DELETE', async () => {
+    const db = createInMemorySupabase({
+      mst_ai_tasks: [],
+      mst_ai_approvals: [],
+      mst_ai_activity_logs: [],
+      mst_ai_user_preferences: [
+        {
+          user_id: OWNER_ID,
+          user_profile: { companyProfile: { companyName: 'MST法人', websiteUrl: 'https://corp.mstcorp.info' } },
+        },
+      ],
+      mst_ai_acquisition_records: [
+        {
+          user_id: OWNER_ID,
+          id: 'mst_official_corporate_hp',
+          record_type: 'media',
+          title: 'MST公式HP',
+          payload: {
+            url: 'https://corp.mstcorp.info',
+            mediaUrl: 'https://corp.mstcorp.info/media',
+            cms: 'Astro',
+          },
+        },
+      ],
+      mst_ai_knowledge_items: [
+        {
+          user_id: OWNER_ID,
+          id: 'know-del-1',
+          title: '削除テスト用ナレッジ',
+          category: 'business',
+          content: '削除対象の本文',
+          tags: [],
+          created_at: '2026-12-18T00:00:00Z',
+          updated_at: '2026-12-18T00:00:00Z',
+          payload: {},
+        },
+      ],
+      companies: [],
+      prospects: [],
+      contacts: [
+        {
+          id: 'con-bound-1',
+          owner_id: OWNER_ID,
+          full_name: '佐藤 健',
+          email: 'sato@example.com',
+          email_consent_status: 'opted_in',
+        },
+      ],
+      communication_outbox: [],
+      marketing_automation_scenarios: [],
+      line_auto_reply_templates: [],
+      automation_controls: [],
+    });
+
+    let resendCallCount = 0;
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === 'https://api.resend.com/emails') {
+        resendCallCount += 1;
+        return new Response(JSON.stringify({ id: `resend-bound-${resendCallCount}` }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.startsWith('https://corp.mstcorp.info/media/')) {
+        return new Response('<html>ok</html>', { status: 200 });
+      }
+      return originalFetch(input, init);
+    }) as typeof fetch;
+
+    const router = createMuseApiRouter({
+      supabase: db,
+      env: {
+        MUSE_API_TOKEN: SECRET_TOKEN,
+        RESEND_API_KEY: 're_test_key',
+        RESEND_FROM_EMAIL: 'MST <contact@mstcorp.info>',
+      },
+      resolveSystemOwnerId: async () => OWNER_ID,
+      requireAuth: (req, _res, next) => {
+        (req as any).user = { id: OWNER_ID };
+        next();
+      },
+    });
+
+    try {
+      await withTestServer(router, async (baseUrl) => {
+        const headers = {
+          'X-Muse-Api-Key': SECRET_TOKEN,
+          'Content-Type': 'application/json',
+        };
+
+        // 1. Issue bound chat-approval token for email send
+        const draftRes = await fetch(`${baseUrl}/api/muse/chat-approvals/draft`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            actionType: 'email_send',
+            draft: {
+              to: 'sato@example.com',
+              subject: '提案書のご送付',
+              body: '提案金額は30万円です。',
+              amount: 300000,
+            },
+          }),
+        });
+        assert.equal(draftRes.status, 201);
+        const draftJson: any = await draftRes.json();
+        assert.ok(draftJson.approvalToken);
+
+        // Changing amount or body invalidates approval -> REAPPROVAL_REQUIRED
+        const editedRes = await fetch(`${baseUrl}/api/muse/email/send`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            to: 'sato@example.com',
+            subject: '提案書のご送付',
+            body: '提案金額は50万円です。',
+            amount: 500000,
+            approvalToken: draftJson.approvalToken,
+          }),
+        });
+        assert.equal(editedRes.status, 409);
+        const editedJson: any = await editedRes.json();
+        assert.equal(editedJson.code, 'REAPPROVAL_REQUIRED');
+        assert.equal(editedJson.requiresReapproval, true);
+        assert.equal(resendCallCount, 0);
+
+        // Executing exact approved payload succeeds immediately
+        const execRes = await fetch(`${baseUrl}/api/muse/email/send`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            to: 'sato@example.com',
+            subject: '提案書のご送付',
+            body: '提案金額は30万円です。',
+            amount: 300000,
+            approvalToken: draftJson.approvalToken,
+          }),
+        });
+        assert.equal(execRes.status, 200);
+        const execJson: any = await execRes.json();
+        assert.equal(execJson.status, 'sent');
+        assert.equal(resendCallCount, 1);
+
+        // Reusing the same approval token is blocked -> DUPLICATE_EXECUTION_BLOCKED
+        const reuseRes = await fetch(`${baseUrl}/api/muse/email/send`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            to: 'sato@example.com',
+            subject: '提案書のご送付',
+            body: '提案金額は30万円です。',
+            amount: 300000,
+            approvalToken: draftJson.approvalToken,
+          }),
+        });
+        assert.equal(reuseRes.status, 409);
+        assert.equal((await reuseRes.json()).code, 'DUPLICATE_EXECUTION_BLOCKED');
+        assert.equal(resendCallCount, 1);
+
+        // 2. Expired token rejected -> APPROVAL_EXPIRED
+        const expiredDraftRes = await fetch(`${baseUrl}/api/muse/chat-approvals/draft`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            actionType: 'email_send',
+            draft: {
+              to: 'sato@example.com',
+              subject: '期限切れテスト',
+              body: '本文',
+            },
+          }),
+        });
+        const expiredDraft: any = await expiredDraftRes.json();
+        const storedExpired = db.tables.mst_ai_approvals.find((a: any) => a.id === expiredDraft.approvalId);
+        storedExpired.payload.expiresAt = new Date(Date.now() - 60_000).toISOString();
+
+        const expiredExecRes = await fetch(`${baseUrl}/api/muse/email/send`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            to: 'sato@example.com',
+            subject: '期限切れテスト',
+            body: '本文',
+            approvalToken: expiredDraft.approvalToken,
+          }),
+        });
+        assert.equal(expiredExecRes.status, 409);
+        assert.equal((await expiredExecRes.json()).code, 'APPROVAL_EXPIRED');
+
+        // 3. Bound automation edit detects segment change -> REAPPROVAL_REQUIRED
+        const autoDraftRes = await fetch(`${baseUrl}/api/muse/chat-approvals/draft`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            actionType: 'automation_rule_change',
+            draft: {
+              id: 'scn-seg-1',
+              name: 'リストAフォロー',
+              audienceSegmentId: 'seg-a',
+              automationEnabled: true,
+            },
+          }),
+        });
+        const autoDraft: any = await autoDraftRes.json();
+        const autoChangedSegRes = await fetch(`${baseUrl}/api/muse/automations`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            id: 'scn-seg-1',
+            name: 'リストAフォロー',
+            audienceSegmentId: 'seg-b',
+            automationEnabled: true,
+            approvalToken: autoDraft.approvalToken,
+          }),
+        });
+        assert.equal(autoChangedSegRes.status, 409);
+        assert.equal((await autoChangedSegRes.json()).code, 'REAPPROVAL_REQUIRED');
+
+        // 4. High-impact (LINE rich menu) & DELETE require explicit confirmation -> 428 CONFIRMATION_REQUIRED
+        const richMenuNoConfirm = await fetch(`${baseUrl}/api/muse/automations`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            targetScope: 'ashista_line_rich_menu',
+            name: '全友だちリッチメニュー更新',
+          }),
+        });
+        assert.equal(richMenuNoConfirm.status, 428);
+        assert.equal((await richMenuNoConfirm.json()).code, 'CONFIRMATION_REQUIRED');
+
+        const deleteNoConfirm = await fetch(`${baseUrl}/api/muse/knowledge/know-del-1`, {
+          method: 'DELETE',
+          headers,
+          body: JSON.stringify({}),
+        });
+        assert.equal(deleteNoConfirm.status, 428);
+        assert.equal((await deleteNoConfirm.json()).code, 'CONFIRMATION_REQUIRED');
+
+        const deleteWithConfirm = await fetch(`${baseUrl}/api/muse/knowledge/know-del-1`, {
+          method: 'DELETE',
+          headers,
+          body: JSON.stringify({ confirmedInChat: true }),
+        });
+        assert.equal(deleteWithConfirm.status, 200);
+        assert.equal(db.tables.mst_ai_knowledge_items.length, 0);
+
+        // 5. Direct article/knowledge endpoints execute immediately with 0 pending approvals left on OS screen
+        const directArticleRes = await fetch(`${baseUrl}/api/muse/articles`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            title: 'チャット承認即公開ブログ',
+            body: '本文です。',
+            slug: 'chat-direct-blog',
+          }),
+        });
+        assert.equal(directArticleRes.status, 201);
+        const directArticleJson: any = await directArticleRes.json();
+        assert.equal(directArticleJson.status, '公開');
+        assert.equal(directArticleJson.approvalStatus, 'approved');
+
+        const actionsJson: any = await (await fetch(`${baseUrl}/api/muse/actions`)).json();
+        const nonDraftPending = (actionsJson.actions || []).filter(
+          (a: any) => a.status === 'pending' && a.approvalStage !== 'chat_draft',
+        );
+        assert.equal(nonDraftPending.length, 0);
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });
+

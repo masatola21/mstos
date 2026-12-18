@@ -267,11 +267,11 @@ const lineMessageLabels: Record<MarketingLineMessageType, string> = { text: 'テ
 const workflowStages = [
   {
     title: '配信対象と開始条件を設定',
-    trigger: '配信セグメント、または登録した開始条件を選ぶ',
+    trigger: '対象リスト（旧：配信セグメント）、または登録した開始条件を選ぶ',
     automation: '対応するCRM状態変化で、準備済みシナリオを起動して配信待ちに登録します。',
     ai: '対象者の条件を整理し、必要なら外部AIで施策案を作成できます。顧客データを外部AIへ貼り付けないでください。',
     approval: '配信対象と開始条件を人が確認します。',
-    data: '配信セグメント・シナリオ設定',
+    data: '対象リスト（旧：配信セグメント）・シナリオ設定',
     status: '条件保存・対応イベントの自動起動',
   },
   {
@@ -356,9 +356,12 @@ export const MarketingAutomationPrototypeView: React.FC<Props> = ({ scenarios, o
   }, []);
   const chooseEmailTemplate=(id:string)=>{setSelectedEmailTemplateId(id);const item=emailTemplates.find(x=>x.id===id);if(item){update('emailSubject',item.subject||'');update('emailBody',item.body_text||'')}};
   const chooseLineTemplate=(id:string)=>{setSelectedLineTemplateId(id);const item=lineTemplates.find(x=>x.id===id);if(!item)return;const payload={...(item.payload||{})};delete payload.storagePaths;update('lineMessageType',item.reply_type);update('lineMessagePayload',item.reply_type==='text'?undefined:{type:item.reply_type,...payload});update('messageBody',item.reply_type==='text'?String(payload.text||''):'');update('lineImageUrl',item.reply_type==='image'?String(payload.originalContentUrl||''):'');update('linePreviewImageUrl',item.reply_type==='image'?String(payload.previewImageUrl||''):'');update('lineVideoUrl',item.reply_type==='video'?String(payload.originalContentUrl||''):'');update('lineVideoPreviewUrl',item.reply_type==='video'?String(payload.previewImageUrl||''):'');update('flexAltText',item.reply_type==='flex'?String(payload.altText||''):'');update('flexTitle','');update('flexBody','');update('flexButtonLabel','');update('flexButtonUrl','')};
-  const audienceLabel = (value: string) => {
-    const id = value.startsWith('segment:') ? value.slice('segment:'.length) : '';
-    return segments.find((segment) => segment.id === id)?.name || value || '配信対象未設定';
+  const audienceLabel = (value: string, segmentIdOverride?: string) => {
+    const id = (segmentIdOverride || (value.startsWith('segment:') ? value.slice('segment:'.length) : '')).trim();
+    if (id) {
+      return segments.find((segment) => segment.id === id)?.name || value || '対象リスト未選択';
+    }
+    return value || '配信対象未設定';
   };
   const [activeTab, setActiveTab] = useState<'flows' | 'jobs' | 'line_settings'>(() =>
     readUrlSubTab<'flows' | 'jobs' | 'line_settings'>('autoTab', ['flows', 'jobs', 'line_settings'] as const, 'flows'),

@@ -304,13 +304,13 @@ export const CommunicationSendCenter: React.FC<Props> = ({
   const defaultMode =
     initialMode ??
     (variant === 'page'
-      ? readUrlSubTab<'send' | 'broadcast' | 'templates' | 'history' | 'segments'>(
+      ? readUrlSubTab<'send' | 'broadcast' | 'segments' | 'templates' | 'history'>(
           'sendTab',
-          ['history', 'send', 'broadcast', 'templates', 'segments'] as const,
+          ['send', 'broadcast', 'segments', 'templates', 'history'] as const,
           'history',
         )
       : 'send');
-  const [screen, setScreen] = useState<'send' | 'broadcast' | 'templates' | 'history' | 'segments'>(defaultMode);
+  const [screen, setScreen] = useState<'send' | 'broadcast' | 'segments' | 'templates' | 'history'>(defaultMode);
   useEffect(() => {
     if (initialMode) {
       setScreen(initialMode);
@@ -1159,26 +1159,8 @@ export const CommunicationSendCenter: React.FC<Props> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-2">
           <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">送信管理・履歴</h1>
 
-          {/* 画面切り替えタブ */}
+          {/* 画面切り替えタブ（使う順：個別送信 / 一斉配信 / 対象リスト / 文例・素材 / 送信履歴） */}
           <div className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 border border-slate-200 p-1">
-            <button
-              type="button"
-              onClick={() => {
-                setScreen('history');
-                setPreview(false);
-                setError('');
-                setNotice('');
-              }}
-              aria-pressed={screen === 'history'}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                screen === 'history'
-                  ? 'bg-white text-purple-700 shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Inbox className="h-3.5 w-3.5" />
-              <span>送信履歴</span>
-            </button>
             <button
               type="button"
               onClick={() => {
@@ -1188,7 +1170,7 @@ export const CommunicationSendCenter: React.FC<Props> = ({
                 setNotice('');
               }}
               aria-pressed={screen === 'send'}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
                 screen === 'send'
                   ? 'bg-white text-purple-700 shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -1206,7 +1188,7 @@ export const CommunicationSendCenter: React.FC<Props> = ({
                 setNotice('');
               }}
               aria-pressed={screen === 'broadcast'}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
                 screen === 'broadcast'
                   ? 'bg-white text-purple-700 shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -1224,7 +1206,7 @@ export const CommunicationSendCenter: React.FC<Props> = ({
                 setNotice('');
               }}
               aria-pressed={screen === 'segments'}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
                 screen === 'segments'
                   ? 'bg-white text-purple-700 shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -1242,7 +1224,7 @@ export const CommunicationSendCenter: React.FC<Props> = ({
                 setNotice('');
               }}
               aria-pressed={screen === 'templates'}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
                 screen === 'templates'
                   ? 'bg-white text-purple-700 shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -1250,6 +1232,24 @@ export const CommunicationSendCenter: React.FC<Props> = ({
             >
               <Library className="h-3.5 w-3.5" />
               <span>文例・素材</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setScreen('history');
+                setPreview(false);
+                setError('');
+                setNotice('');
+              }}
+              aria-pressed={screen === 'history'}
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                screen === 'history'
+                  ? 'bg-white text-purple-700 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Inbox className="h-3.5 w-3.5" />
+              <span>送信履歴</span>
             </button>
           </div>
         </div>

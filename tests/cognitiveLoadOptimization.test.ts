@@ -119,4 +119,40 @@ console.log('=== Running Cognitive Load Optimization Tests ===');
   console.log('  -> PASSED: knowledgeAutoApprove setting normalization verified');
 }
 
+// 5. Legacy ?tab=custom_lists redirects cleanly to communication_send segments tab
+{
+  const prevWindow = (globalThis as any).window;
+  const prevStorage = (globalThis as any).localStorage;
+  try {
+    (globalThis as any).localStorage = {
+      getItem: () => null,
+      setItem: () => undefined,
+      removeItem: () => undefined,
+    };
+    (globalThis as any).window = {
+      location: { href: 'https://app.example.com/?tab=custom_lists' },
+    };
+
+    const legacyRoute = resolveInitialWorkspaceRoute();
+    assert.equal(legacyRoute.tab, 'communication_send');
+    assert.equal(legacyRoute.customerWorkspaceContext?.sendMode, 'segments');
+
+    const commSendUrl = new URL(buildWorkspaceUrl('https://app.example.com/?tab=communication_send&sendTab=segments', {
+      tab: 'communication_send',
+    }));
+    assert.equal(commSendUrl.searchParams.get('sendTab'), 'segments');
+
+    const leftCommSendUrl = new URL(buildWorkspaceUrl('https://app.example.com/?tab=communication_send&sendTab=segments', {
+      tab: 'companies',
+    }));
+    assert.equal(leftCommSendUrl.searchParams.get('sendTab'), null);
+    console.log('  -> PASSED: legacy custom_lists URL redirects to 対象リスト tab in 送信管理・履歴');
+  } finally {
+    if (prevWindow === undefined) delete (globalThis as any).window;
+    else (globalThis as any).window = prevWindow;
+    if (prevStorage === undefined) delete (globalThis as any).localStorage;
+    else (globalThis as any).localStorage = prevStorage;
+  }
+}
+
 console.log('=== All Cognitive Load Optimization Tests PASSED ===');

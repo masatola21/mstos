@@ -49,7 +49,7 @@ import {
 } from '../utils/monthlyRevenue';
 
 type WorkspaceTab = 'segments' | 'documents' | 'operations';
-type Segment = { id: string; name: string; entity_type: string; conditions: { field?: string; value?: string } | null; created_at: string };
+type Segment = { id: string; name: string; entity_type: string; conditions: { field?: string; operator?: string; value?: string } | null; created_at?: string };
 type RecordRow = Record<string, any>;
 
 const entityOptions = [
@@ -188,6 +188,7 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, hidePageTitle =
     const timer = window.setTimeout(() => setNotice(''), 5000);
     return () => window.clearTimeout(timer);
   }, [notice]);
+  const [editingSegmentId, setEditingSegmentId] = useState<string | null>(null);
   const [segmentName, setSegmentName] = useState('');
   const [entityType, setEntityType] = useState<string>('contacts');
   const [filterField, setFilterField] = useState('source');
@@ -422,7 +423,8 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, hidePageTitle =
 
   useEffect(() => {
     const cached = getViewCache<SalesOpsCacheSnapshot>(buildScopeKey(activeOpsTab));
-    if (cached) {
+    const hasSegmentsCache = tab !== 'segments' || cached?.segments !== undefined;
+    if (cached && hasSegmentsCache) {
       if (cached.segments) setSegments(cached.segments);
       if (cached.documents) setDocuments(cached.documents);
       if (cached.companies) setCompanies(cached.companies);
@@ -449,12 +451,63 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, hidePageTitle =
     };
   }, [tab, activeOpsTab, companyId, leadId, dealId]);
 
-  const createSegment = async (event: React.FormEvent) => {
+  const startEditSegment = (segment: Segment) => {
+    setEditingSegmentId(segment.id);
+    setSegmentName(segment.name || '');
+    const nextEntity = segmentConditionFields[segment.entity_type] ? segment.entity_type : 'contacts';
+    setEntityType(nextEntity);
+    const condField = typeof segment.conditions?.field === 'string' && segment.conditions.field.trim()
+      ? segment.conditions.field.trim()
+      : (segmentConditionFields[nextEntity]?.[0] || 'source');
+    setFilterField(condField);
+    setFilterValue(String(segment.conditions?.value || ''));
+    setError('');
+    setNotice('');
+  };
+
+  const cancelEditSegment = () => {
+    setEditingSegmentId(null);
+    setSegmentName('');
+    setEntityType('contacts');
+    setFilterField('source');
+    setFilterValue('');
+  };
+
+  const saveSegment = async (event: React.FormEvent) => {
     event.preventDefault();
     const supabase = getSupabase();
     if (!filterField.trim() || !filterValue.trim()) { setError('項目と含む値を入力してください。'); return; }
     if (!supabase || !segmentName.trim()) return;
     setError(''); setNotice('');
+    if (editingSegmentId) {
+      const targetId = editingSegmentId;
+      const { error: updateError } = await supabase
+        .from('crm_segments')
+        .update({
+          name: segmentName.trim(),
+          entity_type: entityType,
+          conditions: { field: filterField, operator: 'contains', value: filterValue.trim() },
+        })
+        .eq('id', targetId);
+      if (updateError) { setError(updateError.message); return; }
+      const existingSeg = segments.find((s) => s.id === targetId);
+      const updatedPreviewSegment: Segment = {
+        id: targetId,
+        name: segmentName.trim(),
+        entity_type: entityType,
+        conditions: { field: filterField, operator: 'contains', value: filterValue.trim() },
+        created_at: existingSeg?.created_at,
+      };
+      setEditingSegmentId(null);
+      setSegmentName('');
+      setFilterValue('');
+      setNotice('対象リストを更新しました。既存の自動配信シナリオの参照も維持されます。');
+      await load();
+      if (previewSegmentId === targetId) {
+        void previewSegment(updatedPreviewSegment);
+      }
+      return;
+    }
     const { error: insertError } = await supabase.from('crm_segments').insert({
       name: segmentName.trim(), entity_type: entityType,
       conditions: { field: filterField, operator: 'contains', value: filterValue.trim() },
@@ -1089,22 +1142,50 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, hidePageTitle =
       </div>
     )}
 
-    {tab === 'segments' && <div className="grid gap-5 lg:grid-cols-[minmax(280px,0.85fr)_minmax(0,1.15fr)]">
-      <form onSubmit={createSegment} className="space-y-3.5 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-        <h2 className="font-bold text-slate-900 text-sm">対象リストを作成</h2>
+    {tab === 'segments' && <div className="space-y-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <h2 className="text-base font-bold text-slate-900">
+            対象リスト<span className="ml-1.5 text-xs font-normal text-slate-500">（旧：配信セグメント）</span>
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">一斉配信・自動配信で共通利用できる配信対象の抽出条件です。</p>
+        </div>
+      </div>
+      <div className="grid gap-5 lg:grid-cols-[minmax(280px,0.85fr)_minmax(0,1.15fr)]">
+      <form onSubmit={saveSegment} className="space-y-3.5 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-bold text-slate-900 text-sm">{editingSegmentId ? '対象リストを編集' : '対象リストを作成'}</h3>
+          {editingSegmentId && (
+            <button type="button" onClick={cancelEditSegment} className="text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer">キャンセル</button>
+          )}
+        </div>
         <label className="block text-xs font-semibold text-slate-600">表示名<input value={segmentName} onChange={(e) => setSegmentName(e.target.value)} required className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-purple-500 shadow-2xs" placeholder="例：診断済みのリード" /></label>
         <label className="block text-xs font-semibold text-slate-600">対象<select value={entityType} onChange={(e) => { setEntityType(e.target.value); setFilterField(segmentConditionFields[e.target.value]?.[0] || ''); }} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-purple-500 shadow-2xs cursor-pointer">{entityOptions.map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></label>
         <label className="block text-xs font-semibold text-slate-600">条件に使う項目<select value={filterField} onChange={(e) => setFilterField(e.target.value)} required className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-purple-500 shadow-2xs cursor-pointer">{(segmentConditionFields[entityType] || []).map((field) => <option key={field} value={field}>{segmentConditionFieldLabels[field] || field}</option>)}</select><span className="mt-1 block text-[11px] leading-relaxed text-slate-400">{segmentConditionFieldHelp[filterField] || '選んだ項目に、次の値が含まれるレコードを対象にします。'}</span></label>
         <label className="block text-xs font-semibold text-slate-600">含む値<input value={filterValue} onChange={(e) => setFilterValue(e.target.value)} required className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-purple-500 shadow-2xs" placeholder="例: Webフォーム、成約、集客支援..." /></label>
-        <button disabled={loading} className="flex items-center justify-center gap-2 rounded-lg bg-purple-600 hover:bg-purple-700 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition cursor-pointer disabled:opacity-50 w-full"><Plus className="h-4 w-4" />条件を保存</button>
+        <button disabled={loading} className="flex items-center justify-center gap-2 rounded-lg bg-purple-600 hover:bg-purple-700 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition cursor-pointer disabled:opacity-50 w-full"><Plus className="h-4 w-4" />{editingSegmentId ? '変更を保存' : '条件を保存'}</button>
       </form>
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
-        <h2 className="font-bold text-slate-900 text-sm">保存した対象リスト</h2>
-        {loading ? <ListSkeleton rows={3} /> : segments.length === 0 ? <p className="text-xs text-slate-400">まだ対象リストはありません。</p> :
-          <ul className="divide-y divide-slate-100">{segments.map((segment) => <li key={segment.id} className="flex flex-wrap items-center justify-between gap-2 py-3"><div><div className="font-bold text-xs text-slate-900">{segment.name}</div><div className="text-[11px] text-slate-500 mt-0.5">{entityOptions.find(([key]) => key === segment.entity_type)?.[1] || segment.entity_type} · {segment.conditions?.field?.trim() ? <>{segmentConditionFieldLabels[segment.conditions?.field || ''] || segment.conditions?.field} に「<span className="font-semibold text-purple-700">{segment.conditions?.value}</span>」を含む</> : <span className="text-amber-600">条件が未設定のため配信対象に使えません</span>}</div></div><div className="flex gap-2"><button onClick={()=>void previewSegment(segment)} className="rounded-lg border border-purple-200 bg-purple-50 px-2.5 py-1 text-xs font-semibold text-purple-700 hover:bg-purple-100 transition cursor-pointer shadow-2xs">対象を確認</button><InlineDeleteButton warning={`「${segment.name}」を削除しますか？`} onConfirm={async () => { const db=getSupabase(); if(!db){setError('データベースに接続できません。');return;} const {data:deleted,error:deleteError}=await db.from('crm_segments').delete().eq('id',segment.id).select('id').maybeSingle(); if(deleteError){setError(deleteError.message);return;} if(!deleted){setError('削除対象が見つからないか、削除権限がありません。');return;} if(previewSegmentId===segment.id){setPreviewSegmentId('');setPreviewRows([]);} setNotice('対象リストを削除しました。'); await load(); }}>削除</InlineDeleteButton></div></li>)}</ul>}
-        {previewSegmentId&&<div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2"><div className="font-bold text-xs text-slate-800">抽出対象レコード: <span className="font-mono text-purple-700">{previewRows.length}</span> 件</div><ul className="max-h-48 space-y-1 overflow-auto text-xs text-slate-600 divide-y divide-slate-100">{previewRows.slice(0,50).map((row,index)=><li key={String(row.id||index)} className="py-1">{row.full_name||row.company_name||row.proposal_plan_name||row.id||'レコード'}</li>)}</ul></div>}
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-bold text-slate-900 text-sm">保存した対象リスト<span className="ml-1.5 text-[11px] font-normal text-slate-500">（旧：配信セグメント）</span></h3>
+          <span className="text-xs text-slate-500 tabular-nums">{loading ? '読み込み中…' : `${segments.length}件`}</span>
+        </div>
+        {loading ? (
+          <div className="space-y-2">
+            <p className="text-xs font-medium text-slate-500">読み込み中…</p>
+            <ListSkeleton rows={3} />
+          </div>
+        ) : segments.length === 0 ? (
+          <p className="text-xs text-slate-600 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+            対象リストはまだありません。左のフォームに「表示名・対象・条件」を入力して「条件を保存」を押すと作成できます。
+          </p>
+        ) : (
+          <ul className="divide-y divide-slate-100">{segments.map((segment) => <li key={segment.id} className="flex flex-wrap items-center justify-between gap-2 py-3"><div><div className="font-bold text-xs text-slate-900">{segment.name}</div><div className="text-[11px] text-slate-500 mt-0.5">{entityOptions.find(([key]) => key === segment.entity_type)?.[1] || segment.entity_type} · {segment.conditions?.field?.trim() ? <>{segmentConditionFieldLabels[segment.conditions?.field || ''] || segment.conditions?.field} に「<span className="font-semibold text-purple-700">{segment.conditions?.value}</span>」を含む</> : <span className="text-amber-600">条件が未設定のため配信対象に使えません</span>}</div></div><div className="flex items-center gap-2"><button type="button" onClick={()=>void previewSegment(segment)} className="rounded-lg border border-purple-200 bg-purple-50 px-2.5 py-1 text-xs font-semibold text-purple-700 hover:bg-purple-100 transition cursor-pointer shadow-2xs whitespace-nowrap">対象を確認</button><button type="button" onClick={()=>startEditSegment(segment)} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer shadow-2xs whitespace-nowrap">編集</button><InlineDeleteButton warning={`「${segment.name}」を削除しますか？`} onConfirm={async () => { const db=getSupabase(); if(!db){setError('データベースに接続できません。');return;} const {data:deleted,error:deleteError}=await db.from('crm_segments').delete().eq('id',segment.id).select('id').maybeSingle(); if(deleteError){setError(deleteError.message);return;} if(!deleted){setError('削除対象が見つからないか、削除権限がありません。');return;} if(previewSegmentId===segment.id){setPreviewSegmentId('');setPreviewRows([]);} if(editingSegmentId===segment.id){cancelEditSegment();} setNotice('対象リストを削除しました。'); await load(); }}>削除</InlineDeleteButton></div></li>)}</ul>
+        )}
+        {previewSegmentId&&<div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2"><div className="font-bold text-xs text-slate-800">抽出対象レコード: <span className="font-mono text-purple-700 tabular-nums">{previewRows.length}</span> 件</div><ul className="max-h-48 space-y-1 overflow-auto text-xs text-slate-600 divide-y divide-slate-100">{previewRows.slice(0,50).map((row,index)=><li key={String(row.id||index)} className="py-1">{row.full_name||row.company_name||row.proposal_plan_name||row.id||'レコード'}</li>)}</ul></div>}
         <p className="text-[11px] text-slate-400">配信直前に条件から対象を自動抽出します。一斉配信・自動配信の実行時に、送信時点の宛先スナップショットと配信同意状態を送信履歴へ自動記録します。</p>
       </section>
+      </div>
     </div>}
 
     {tab === 'documents' && (() => {

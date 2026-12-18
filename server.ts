@@ -3612,6 +3612,69 @@ async function processLinePostback(event: any, contact: any, eventId: string, bo
   }
 }
 
+async function doesContactMatchAutomationSegment(
+  dbClient: any,
+  contact: { id: string; email?: string | null; company_id?: string | null },
+  segmentId: string,
+): Promise<boolean> {
+  if (!dbClient || !contact?.id || !segmentId) return true;
+  try {
+    const { data: seg, error: segErr } = await dbClient
+      .from('crm_segments')
+      .select('id, entity_type, conditions')
+      .eq('id', segmentId)
+      .maybeSingle();
+    if (segErr || !seg) return false;
+    const field = typeof seg.conditions?.field === 'string' ? seg.conditions.field.trim() : '';
+    const value = String(seg.conditions?.value || '').trim().toLowerCase();
+    if (!field) return false;
+    const matches = (row: Record<string, any> | null | undefined) =>
+      Boolean(row) && String(row![field] ?? '').toLowerCase().includes(value);
+
+    const entityType = String(seg.entity_type || '').trim();
+    if (entityType === 'contacts') {
+      const { data: contactRow } = await dbClient.from('contacts').select('*').eq('id', contact.id).maybeSingle();
+      return matches(contactRow);
+    }
+    if (entityType === 'companies') {
+      if (!contact.company_id) return false;
+      const { data: companyRow } = await dbClient.from('companies').select('*').eq('id', contact.company_id).maybeSingle();
+      return matches(companyRow);
+    }
+    if (entityType === 'customers') {
+      if (!contact.company_id) return false;
+      const { data: customerRows } = await dbClient.from('customers').select('*').eq('company_id', contact.company_id);
+      return Array.isArray(customerRows) && customerRows.some(matches);
+    }
+    if (entityType === 'prospects') {
+      if (contact.company_id) {
+        const { data: byCompany } = await dbClient.from('prospects').select('*').eq('company_id', contact.company_id);
+        if (Array.isArray(byCompany) && byCompany.some(matches)) return true;
+      }
+      if (contact.email) {
+        const { data: byEmail } = await dbClient.from('prospects').select('*').eq('email', contact.email);
+        if (Array.isArray(byEmail) && byEmail.some(matches)) return true;
+      }
+      return false;
+    }
+    if (entityType === 'leads') {
+      const { data: leadRows } = await dbClient.from('leads').select('*').eq('contact_id', contact.id);
+      return Array.isArray(leadRows) && leadRows.some(matches);
+    }
+    if (entityType === 'deals') {
+      const { data: leadRows } = await dbClient.from('leads').select('id').eq('contact_id', contact.id);
+      const leadIds = Array.isArray(leadRows) ? leadRows.map((l: any) => l.id).filter(Boolean) : [];
+      if (leadIds.length === 0) return false;
+      const { data: dealRows } = await dbClient.from('deals').select('*').in('lead_id', leadIds);
+      return Array.isArray(dealRows) && dealRows.some(matches);
+    }
+    return false;
+  } catch (err) {
+    console.warn('[Automation] Segment match check error:', err);
+    return false;
+  }
+}
+
 async function enqueueScenariosForContact(
   contactId: string,
   triggerName: string,
@@ -3884,12 +3947,31 @@ async function enqueueScenariosForContact(
       : { progressed: false, reason: '' };
     const activeBranchTags = await getContactBranchTags(lineSupabase, contact);
     const resolvedChannelsCache = new Map<string, ('line' | 'email')[]>();
+    const segmentMatchCache = new Map<string, boolean>();
 
     let enqueued = 0;
     let skippedReasonSummary = '';
     const nowMs = Date.now();
     for (const { row: s, isDelayedEducation, isUnifiedPostMeeting } of matchedScenarios) {
       const cfg = s.config || {};
+      const targetSegmentId = String(
+        cfg.audienceSegmentId ||
+        (typeof cfg.audience === 'string' && cfg.audience.startsWith('segment:')
+          ? cfg.audience.slice('segment:'.length)
+          : '') ||
+        ''
+      ).trim();
+      if (targetSegmentId) {
+        let segMatched = segmentMatchCache.get(targetSegmentId);
+        if (segMatched === undefined) {
+          segMatched = await doesContactMatchAutomationSegment(lineSupabase, contact, targetSegmentId);
+          segmentMatchCache.set(targetSegmentId, segMatched);
+        }
+        if (!segMatched) {
+          skippedReasonSummary = `segment_mismatch:${targetSegmentId}`;
+          continue;
+        }
+      }
       const phase = classifyScenarioFunnelPhase(cfg);
 
       // 既に面談予約済み・商談進行済み・成約済みの相手には汎用教育/未回答リマインドを開始しない

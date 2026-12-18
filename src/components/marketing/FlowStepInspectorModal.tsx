@@ -118,6 +118,15 @@ export const FlowStepInspectorModal: React.FC<FlowStepInspectorModalProps> = ({
   const [consentBasis, setConsentBasis] = useState(
     scenario.consentBasis || 'LINE友だち追加またはフォーム登録時の配信同意に基づく'
   );
+  const initialSegmentId = (
+    scenario.audienceSegmentId ||
+    (scenario.audience?.startsWith('segment:') ? scenario.audience.slice('segment:'.length) : '')
+  ).trim();
+  const [audienceSegmentId, setAudienceSegmentId] = useState<string>(initialSegmentId);
+  const [targetSegments, setTargetSegments] = useState<
+    Array<{ id: string; name: string; entity_type: string; conditions: Record<string, unknown> | null }>
+  >([]);
+  const [loadingSegments, setLoadingSegments] = useState(false);
 
   // Content state
   const [emailSubject, setEmailSubject] = useState(scenario.emailSubject || '');
@@ -205,6 +214,35 @@ export const FlowStepInspectorModal: React.FC<FlowStepInspectorModalProps> = ({
     }
   };
 
+  // Fetch shared crm_segments (対象リスト) on open
+  useEffect(() => {
+    if (!isOpen) return;
+    let isMounted = true;
+    const supabase = getSupabase();
+    if (!supabase) return;
+    setLoadingSegments(true);
+    void Promise.resolve(
+      supabase
+        .from('crm_segments')
+        .select('id, name, entity_type, conditions')
+        .order('name', { ascending: true })
+    )
+      .then(({ data, error }) => {
+        if (!isMounted || error) return;
+        setTargetSegments(
+          (data || []).filter(
+            (seg: any) => typeof seg?.conditions?.field === 'string' && Boolean(String(seg.conditions.field).trim())
+          )
+        );
+      })
+      .finally(() => {
+        if (isMounted) setLoadingSegments(false);
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [isOpen]);
+
   // Sync state on scenario change
   useEffect(() => {
     setName(scenario.name);
@@ -222,6 +260,12 @@ export const FlowStepInspectorModal: React.FC<FlowStepInspectorModalProps> = ({
     setStopOnDeal(scenario.stopOnDeal ?? true);
     setConsentBasis(
       scenario.consentBasis || 'LINE友だち追加またはフォーム登録時の配信同意に基づく'
+    );
+    setAudienceSegmentId(
+      (
+        scenario.audienceSegmentId ||
+        (scenario.audience?.startsWith('segment:') ? scenario.audience.slice('segment:'.length) : '')
+      ).trim()
     );
     setEmailSubject(scenario.emailSubject || '');
     setEmailBody(scenario.emailBody || '');
@@ -309,11 +353,19 @@ export const FlowStepInspectorModal: React.FC<FlowStepInspectorModalProps> = ({
 
   const handleSave = () => {
     const resolvedWaitMinutes = composeWaitMinutes(waitUnit, waitValue);
+    const normalizedSegmentId = audienceSegmentId.trim();
+    const resolvedAudience = normalizedSegmentId
+      ? `segment:${normalizedSegmentId}`
+      : scenario.audience?.startsWith('segment:')
+        ? 'すべての見込み客'
+        : scenario.audience;
     const updated: MarketingScenario = {
       ...scenario,
       name: name.trim() || scenario.name,
       channel,
       trigger,
+      audience: resolvedAudience,
+      audienceSegmentId: normalizedSegmentId || undefined,
       targetTag: trigger === 'tag_added' ? targetTag.trim() || undefined : undefined,
       targetMaterial: trigger === 'material_requested' ? targetMaterial : undefined,
       waitMinutes: resolvedWaitMinutes,
@@ -826,6 +878,45 @@ export const FlowStepInspectorModal: React.FC<FlowStepInspectorModalProps> = ({
                     {showAdvanced ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                   </button>
                 </div>
+              </div>
+
+              {/* Shared Target List (対象リスト) selector */}
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
+                <label htmlFor="flow-step-target-list" className="text-slate-600 font-semibold whitespace-nowrap shrink-0">
+                  対象リスト
+                  <span className="ml-1 text-[10px] font-normal text-slate-400">（旧：配信セグメント）</span>
+                </label>
+                {loadingSegments ? (
+                  <span className="text-xs text-slate-500">読み込み中…</span>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+                    <select
+                      id="flow-step-target-list"
+                      value={audienceSegmentId}
+                      onChange={(e) => setAudienceSegmentId(e.target.value)}
+                      className="w-full sm:max-w-sm bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 font-medium cursor-pointer focus:outline-none focus:border-purple-500"
+                    >
+                      <option value="">
+                        すべての対象（{scenario.audience && !scenario.audience.startsWith('segment:') ? scenario.audience : '開始条件に一致する全連絡先'}）
+                      </option>
+                      {audienceSegmentId && !targetSegments.some((s) => s.id === audienceSegmentId) && (
+                        <option value={audienceSegmentId}>
+                          保存済み対象リスト（ID: {audienceSegmentId.slice(0, 8)}）
+                        </option>
+                      )}
+                      {targetSegments.map((seg) => (
+                        <option key={seg.id} value={seg.id}>
+                          {seg.name}
+                        </option>
+                      ))}
+                    </select>
+                    {targetSegments.length === 0 && (
+                      <span className="text-[11px] text-slate-500">
+                        対象リストがありません。「送信管理・履歴」＞「対象リスト」から作成できます。
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Collapsible Advanced Trigger & Stop Conditions */}
@@ -1423,6 +1514,12 @@ export const FlowStepInspectorModal: React.FC<FlowStepInspectorModalProps> = ({
             name,
             channel,
             trigger,
+            audience: audienceSegmentId.trim()
+              ? `segment:${audienceSegmentId.trim()}`
+              : scenario.audience?.startsWith('segment:')
+                ? 'すべての見込み客'
+                : scenario.audience,
+            audienceSegmentId: audienceSegmentId.trim() || undefined,
             targetTag: trigger === 'tag_added' ? targetTag.trim() || undefined : undefined,
             targetMaterial: trigger === 'material_requested' ? targetMaterial : undefined,
             waitMinutes: composeWaitMinutes(waitUnit, waitValue),

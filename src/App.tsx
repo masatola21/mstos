@@ -3316,7 +3316,7 @@ function AppContent() {
       }}
       workspaceMode={workspaceMode}
       onSwitchWorkspaceMode={handleSwitchWorkspaceMode}
-      pendingApprovalsCount={approvals.filter((a) => a.status === 'pending' && a.sourceAutomationId !== 'muse_api' && !a.id.startsWith('muse-appr-art-')).length}
+      pendingApprovalsCount={approvals.filter((a) => a.status === 'pending' && a.sourceAutomationId !== 'muse_api' && !a.id.startsWith('muse-appr-art-') && (a as any).approvalStage !== 'chat_draft').length}
       inboxAlertSummary={inboxAlertSummary}
       ashistaAttentionCount={ashistaAttentionCount}
       onOpenInboxChannel={(channel) => handleNavigateWorkspaceTab('inbox_hub', { inboxChannel: channel })}
@@ -3350,7 +3350,7 @@ function AppContent() {
             onUpdateTask={handleUpdateTask}
             contracts={contracts}
             invoices={invoices}
-            pendingApprovalsCount={approvals.filter((a) => a.status === 'pending').length}
+            pendingApprovalsCount={approvals.filter((a) => a.status === 'pending' && a.sourceAutomationId !== 'muse_api' && !a.id.startsWith('muse-appr-art-') && (a as any).approvalStage !== 'chat_draft').length}
             inboxAttentionCount={inboxAlertSummary.totalAttentionCount}
             onOpenSendCenter={(params) => openSendDrawer(params)}
           />
@@ -4041,7 +4041,7 @@ function AppContent() {
           <div className="space-y-6">
             <ApprovalsView
               tasks={tasks}
-              approvals={approvals.filter((a) => a.sourceAutomationId !== 'muse_api' && !a.id.startsWith('muse-appr-art-'))}
+              approvals={approvals.filter((a) => a.sourceAutomationId !== 'muse_api' && !a.id.startsWith('muse-appr-art-') && (a as any).approvalStage !== 'chat_draft')}
               activityLogs={activityLogs}
               onResolveApproval={handleResolveApproval}
               onDeleteApproval={handleDeleteApproval}

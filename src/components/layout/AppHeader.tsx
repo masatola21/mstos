@@ -110,7 +110,7 @@ export const AppHeader: React.FC<AppHeaderProps> = React.memo(({
       case 'automations':
         return { category: '管理', page: '自動化ルール' };
       case 'muse_integration':
-        return { category: '管理', page: 'Muse連携承認' };
+        return { category: '管理', page: 'Muse連携・実行履歴' };
       case 'ashista_inbox':
       case 'ashista_inquiries':
         return { category: 'アシスタ大垣', page: 'アシスタ受信箱' };

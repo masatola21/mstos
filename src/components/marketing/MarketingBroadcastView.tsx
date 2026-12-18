@@ -20,6 +20,7 @@ type Contact = { id:string; full_name:string|null; email:string|null; line_user_
 type CrmRecord = Record<string, unknown> & { id?: string; company_id?: string | null; contact_id?: string | null; lead_id?: string | null };
 type Segment = { id:string; name:string; entity_type:string; conditions:Record<string,unknown> };
 const segmentEntityLabels:Record<string,string>={contacts:'連絡先',companies:'会社',prospects:'見込み企業',leads:'リード',deals:'商談',customers:'顧客'};
+const segmentFieldLabels:Record<string,string>={email:'メールアドレス',full_name:'氏名',company_name:'会社名',industry:'業種',status:'ステータス',proposal_status:'商談状況',contract_status:'契約状況',source:'流入元'};
 type Friend = { line_user_id:string; status:string; consent_status:string };
 type Run = { id:string; name:string; channel:string; status:string; total_count:number; sent_count:number; failed_count:number; created_at:string };
 type OutboxHistoryRow = { source_id:string|null; channel:string; status:string; subject:string|null; body_text:string; created_at:string };
@@ -200,40 +201,48 @@ export const MarketingBroadcastView: React.FC<{initialChannel?:Channel}> = ({ini
     return new Set(outreachProspects.filter(row=>selectedProspectIds.includes(String(row.id||''))).map(row=>String(row.company_id||'')));
   }, [outreachProspects, selectedProspectIds]);
 
+  const crmSegmentMatched = useMemo(()=>{
+    if(audienceMode!=='crm')return contacts;
+    const segment=selectedSegment;
+    if(!segment)return contacts;
+    const field=typeof segment.conditions?.field==='string'?segment.conditions.field.trim():'';
+    const value=String(segment.conditions?.value||'').trim().toLowerCase();
+    const matches=(row:Record<string,unknown>)=>String(row[field]??'').toLowerCase().includes(value);
+    if(!field)return [];
+    if(segment.entity_type==='contacts'){
+      return contacts.filter(row=>matches(row as unknown as Record<string,unknown>));
+    }
+    if(segment.entity_type==='companies'){
+      const companyIds=new Set(Object.values(companies).filter(matches).map(x=>String(x.id||'')));
+      return contacts.filter(row=>Boolean(row.company_id&&companyIds.has(row.company_id)));
+    }
+    if(segment.entity_type==='prospects'){
+      const companyIds=new Set(prospects.filter(row=>matches(row)).map(row=>String(row.company_id||'')));
+      return contacts.filter(row=>Boolean(row.company_id&&companyIds.has(row.company_id)));
+    }
+    if(segment.entity_type==='customers'){
+      const companyIds=new Set(customers.filter(row=>matches(row)).map(row=>String(row.company_id||'')));
+      return contacts.filter(row=>Boolean(row.company_id&&companyIds.has(row.company_id)));
+    }
+    if(segment.entity_type==='leads'){
+      const contactIds=new Set(leads.filter(row=>matches(row)).map(row=>String(row.contact_id||'')).filter(Boolean));
+      return contacts.filter(row=>contactIds.has(row.id));
+    }
+    if(segment.entity_type==='deals'){
+      const leadIds=new Set(deals.filter(row=>matches(row)).map(row=>String(row.lead_id||'')).filter(Boolean));
+      const contactIds=new Set(leads.filter(row=>leadIds.has(String(row.id||''))).map(row=>String(row.contact_id||'')).filter(Boolean));
+      return contacts.filter(row=>contactIds.has(row.id));
+    }
+    return [];
+  },[contacts,selectedSegment,companies,prospects,leads,deals,customers,audienceMode]);
+
   const eligible = useMemo(()=>{
     let rows=contacts;
     if(audienceMode==='prospect_outreach'){
       if(channel!=='email')return [];
       rows=contacts.filter(row=>Boolean(row.company_id&&selectedOutreachCompanies.has(row.company_id)));
-    }
-    const segment=audienceMode==='crm'?selectedSegment:undefined;
-    if(segment){
-      const field=typeof segment.conditions?.field==='string'?segment.conditions.field.trim():'';
-      const value=String(segment.conditions?.value||'').trim().toLowerCase();
-      const matches=(row:Record<string,unknown>)=>String(row[field]??'').toLowerCase().includes(value);
-      if(!field){
-        rows=[];
-      }else if(segment.entity_type==='contacts'){
-        rows=contacts.filter(row=>matches(row as unknown as Record<string,unknown>));
-      }else if(segment.entity_type==='companies'){
-        const companyIds=new Set(Object.values(companies).filter(matches).map(x=>String(x.id||'')));
-        rows=contacts.filter(row=>Boolean(row.company_id&&companyIds.has(row.company_id)));
-      }else if(segment.entity_type==='prospects'){
-        const companyIds=new Set(prospects.filter(row=>matches(row)).map(row=>String(row.company_id||'')));
-        rows=contacts.filter(row=>Boolean(row.company_id&&companyIds.has(row.company_id)));
-      }else if(segment.entity_type==='customers'){
-        const companyIds=new Set(customers.filter(row=>matches(row)).map(row=>String(row.company_id||'')));
-        rows=contacts.filter(row=>Boolean(row.company_id&&companyIds.has(row.company_id)));
-      }else if(segment.entity_type==='leads'){
-        const contactIds=new Set(leads.filter(row=>matches(row)).map(row=>String(row.contact_id||'')).filter(Boolean));
-        rows=contacts.filter(row=>contactIds.has(row.id));
-      }else if(segment.entity_type==='deals'){
-        const leadIds=new Set(deals.filter(row=>matches(row)).map(row=>String(row.lead_id||'')).filter(Boolean));
-        const contactIds=new Set(leads.filter(row=>leadIds.has(String(row.id||''))).map(row=>String(row.contact_id||'')).filter(Boolean));
-        rows=contacts.filter(row=>contactIds.has(row.id));
-      }else{
-        rows=[];
-      }
+    }else if(selectedSegment){
+      rows=crmSegmentMatched;
     }
     const q = recipientSearch.trim().toLowerCase();
     return rows.filter(row=>{
@@ -253,7 +262,65 @@ export const MarketingBroadcastView: React.FC<{initialChannel?:Channel}> = ({ini
       }
       return true;
     });
-  },[contacts,selectedSegment,companies,prospects,leads,deals,customers,channel,friends,audienceMode,selectedOutreachCompanies,recipientEntityFilter,recipientSearch]);
+  },[contacts,crmSegmentMatched,selectedSegment,companies,channel,friends,audienceMode,selectedOutreachCompanies,recipientEntityFilter,recipientSearch]);
+
+  const audienceBreakdown = useMemo(()=>{
+    if(audienceMode!=='crm')return null;
+    const baseRows=selectedSegment?crmSegmentMatched:contacts;
+    let missingEmail=0;
+    let missingLineId=0;
+    let inactiveLineFriend=0;
+    let notOptedInLine=0;
+    let channelReadyCount=0;
+    for(const row of baseRows){
+      if(channel==='email'){
+        if(row.email){
+          channelReadyCount+=1;
+        }else{
+          missingEmail+=1;
+        }
+      }else{
+        if(!row.line_user_id){
+          missingLineId+=1;
+        }else{
+          const friend=friends[row.line_user_id];
+          if(!friend||friend.status!=='active'){
+            inactiveLineFriend+=1;
+          }else if(friend.consent_status!=='opted_in'){
+            notOptedInLine+=1;
+          }else{
+            channelReadyCount+=1;
+          }
+        }
+      }
+    }
+    const uiFilterExcluded=Math.max(0,channelReadyCount-eligible.length);
+    const exclusionReasons:string[]=[];
+    if(channel==='email'){
+      exclusionReasons.push('メールアドレス未登録を自動除外');
+    }else{
+      exclusionReasons.push('LINE未連携・ブロック/無効・配信未同意を自動除外');
+    }
+    if(recipientEntityFilter!=='all'||recipientSearch.trim()!==''){
+      exclusionReasons.push('画面上の検索・会社/担当者絞り込みを適用中');
+    }
+    return {
+      listName:selectedSegment?selectedSegment.name:'全連絡先',
+      entityLabel:selectedSegment?(segmentEntityLabels[selectedSegment.entity_type]||selectedSegment.entity_type):'連絡先',
+      conditionFieldLabel:selectedSegment?((segmentFieldLabels[String(selectedSegment.conditions?.field||'')]||String(selectedSegment.conditions?.field||''))):'',
+      conditionValue:selectedSegment?String(selectedSegment.conditions?.value||''):'',
+      matchedTotal:baseRows.length,
+      channelReadyCount,
+      sendableCount:eligible.length,
+      excludedTotal:Math.max(0,baseRows.length-eligible.length),
+      missingEmail,
+      missingLineId,
+      inactiveLineFriend,
+      notOptedInLine,
+      uiFilterExcluded,
+      exclusionReasons,
+    };
+  },[audienceMode,selectedSegment,crmSegmentMatched,contacts,channel,friends,eligible.length,recipientEntityFilter,recipientSearch]);
 
   const refreshRuns=async()=>{
     if(!db)return;
@@ -387,12 +454,66 @@ export const MarketingBroadcastView: React.FC<{initialChannel?:Channel}> = ({ini
         </label>
 
         {audienceMode==='crm'&&(
-          <label className="text-xs font-bold text-slate-700">CRMセグメント絞り込み
-            <select value={segmentId} onChange={e=>{setSegmentId(e.target.value);setSelected([]);setPreview(false)}} className="mt-1.5 block w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs text-slate-800 focus:border-purple-500 shadow-2xs">
-              <option value="all">全連絡先から抽出（メールまたは有効なLINE連携済み友だち）</option>
-              {segments.map(x=><option key={x.id} value={x.id}>{x.name}（{segmentEntityLabels[x.entity_type]||x.entity_type}）</option>)}
-            </select>
-          </label>
+          <div className="md:col-span-2 space-y-2.5">
+            <label className="block text-xs font-bold text-slate-700">
+              対象リスト
+              <span className="ml-1.5 text-[11px] font-normal text-slate-500">（旧：配信セグメント）</span>
+              {loading ? (
+                <div className="mt-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-normal text-slate-500">
+                  読み込み中…
+                </div>
+              ) : (
+                <select
+                  value={segmentId}
+                  onChange={e=>{setSegmentId(e.target.value);setSelected([]);setPreview(false)}}
+                  className="mt-1.5 block w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs font-normal text-slate-800 focus:border-purple-500 shadow-2xs"
+                >
+                  <option value="all">全連絡先から抽出（メールまたは有効なLINE連携済み友だち）</option>
+                  {segments.map(x=><option key={x.id} value={x.id}>{x.name}（{segmentEntityLabels[x.entity_type]||x.entity_type}）</option>)}
+                </select>
+              )}
+            </label>
+            {!loading && segments.length === 0 && (
+              <p className="text-[11px] text-slate-500">
+                対象リストはまだありません。「対象リスト」タブから対象種別と条件を入力して「対象リストを保存」するとここで選べます。
+              </p>
+            )}
+            {!loading && audienceBreakdown && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-3 text-xs space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-bold text-slate-800">
+                    対象リスト：{audienceBreakdown.listName}
+                    {selectedSegment && (
+                      <span className="ml-2 font-normal text-slate-500">
+                        （{audienceBreakdown.entityLabel} · {audienceBreakdown.conditionFieldLabel} に「{audienceBreakdown.conditionValue}」を含む）
+                      </span>
+                    )}
+                  </div>
+                  <div className="font-bold text-purple-700 tabular-nums">
+                    送信可能 {audienceBreakdown.sendableCount}名 / 該当 {audienceBreakdown.matchedTotal}名
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600 tabular-nums">
+                  <span>内訳：配信可能 {audienceBreakdown.sendableCount}件</span>
+                  <span>除外合計 {audienceBreakdown.excludedTotal}件</span>
+                  {channel === 'email' && audienceBreakdown.missingEmail > 0 && (
+                    <span>（メール未登録 {audienceBreakdown.missingEmail}件）</span>
+                  )}
+                  {channel === 'line' && (
+                    <span>
+                      （LINE未連携 {audienceBreakdown.missingLineId}件 / ブロック・無効 {audienceBreakdown.inactiveLineFriend}件 / 未同意 {audienceBreakdown.notOptedInLine}件）
+                    </span>
+                  )}
+                  {audienceBreakdown.uiFilterExcluded > 0 && (
+                    <span>（検索・絞り込みで非表示 {audienceBreakdown.uiFilterExcluded}件）</span>
+                  )}
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  除外条件：{audienceBreakdown.exclusionReasons.join(' ／ ')}
+                </div>
+              </div>
+            )}
+          </div>
         )}
       </div>
 
@@ -615,10 +736,38 @@ export const MarketingBroadcastView: React.FC<{initialChannel?:Channel}> = ({ini
       ) : (
         <div className="space-y-3 rounded-2xl border-2 border-slate-300 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-            <h3 className="font-bold text-slate-900 text-sm">一斉配信プレビュー</h3>
-            <span className="text-xs text-slate-500">{channel==='email'?'メール':'LINE'} · 選択中 {selectedContacts.length}件</span>
+            <h3 className="font-bold text-slate-900 text-sm">送信前の最終確認（対象リスト・人数・文面）</h3>
+            <span className="text-xs text-slate-500 tabular-nums">{channel==='email'?'メール':'LINE'} · 選択中 {selectedContacts.length}名</span>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+            <div>
+              <div className="text-[11px] font-semibold text-slate-500">対象リスト名</div>
+              <div className="mt-0.5 font-bold text-slate-900">
+                {audienceMode === 'prospect_outreach'
+                  ? '見込み企業への営業メール（AI調査対象）'
+                  : selectedSegment
+                    ? selectedSegment.name
+                    : '全連絡先'}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-semibold text-slate-500">送信人数</div>
+              <div className="mt-0.5 font-bold text-purple-700 tabular-nums">
+                {selectedContacts.length}名
+                <span className="ml-1.5 text-[11px] font-normal text-slate-500">
+                  （抽出 {eligible.length}名中）
+                </span>
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-semibold text-slate-500">チャネル・除外条件</div>
+              <div className="mt-0.5 font-medium text-slate-800">
+                {channel === 'email' ? 'メール（未登録は除外済み）' : 'LINE（未連携・未同意は除外済み）'}
+              </div>
+            </div>
           </div>
           <p className="text-xs text-slate-500">{selectedContacts.length?`送信先例：${selectedContacts.slice(0,5).map(x=>x.full_name||x.email||x.line_user_id).join('、')}${selectedContacts.length>5?' ほか':''}`:'宛先未選択のため、差し込み例（ご担当者・貴社）で表示しています。'}</p>
+          <div className="text-[11px] font-bold text-slate-600">送信文面</div>
           {channel==='email' && (
             <div className="rounded-xl border border-slate-300 bg-white shadow-2xs overflow-hidden">
               <div className="bg-slate-50 p-3 border-b border-slate-200 space-y-2">
