@@ -58,6 +58,7 @@ import {
 } from '../../utils/articleSnsLink';
 import {
   SNS_ACCOUNTS_UPDATED_EVENT,
+  SNS_PLATFORM_LABELS,
   buildSnsPostDraftContextFromAccount,
   canonicalizeSnsUrl,
   dedupeSnsAccounts,
