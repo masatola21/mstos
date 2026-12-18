@@ -95,6 +95,7 @@ interface MuseActionItem {
   resolutionNote?: string;
   articleId?: string | null;
   articleStatus?: string | null;
+  executionIssue?: string;
   publishedUrl?: string;
   draftSummary?: {
     articleId?: string;
@@ -998,7 +999,11 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                     </div>
                   )}
 
-                  {item.status === 'pending' ? (
+                  {item.executionIssue && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">{item.executionIssue}</div>
+                  )}
+
+                  {item.status === 'pending' || (item.status === 'failed' && item.actionType === 'article_publish' && item.articleStatus === '下書き') ? (
                     <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                       <input
                         type="text"
@@ -1018,20 +1023,24 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                           <span>
                             {isBusy
                               ? '処理中...'
-                              : item.actionType === 'article_publish'
-                                ? '承認して公式HPに公開'
-                                : '承認して反映'}
+                              : item.status === 'failed'
+                                ? '公開を再試行'
+                                : item.actionType === 'article_publish'
+                                  ? '承認して公式HPに公開'
+                                  : '承認して反映'}
                           </span>
                         </button>
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => void handleReject(item)}
-                          className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 px-3.5 py-1.5 text-xs font-semibold text-rose-700 transition cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                          <span>却下</span>
-                        </button>
+                        {item.status === 'pending' && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleReject(item)}
+                            className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 px-3.5 py-1.5 text-xs font-semibold text-rose-700 transition cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                            <span>却下</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   ) : (
