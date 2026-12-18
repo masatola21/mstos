@@ -275,15 +275,25 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
       const fetchSystemTasks = async () => {
         if (!supabase) return { data: null };
-        const res = await supabase
-          .from('tasks')
-          .select('id,title,description,status,priority,due_date,created_at')
-          .order('created_at', { ascending: false })
-          .limit(500);
-        if (res.error) {
-          return await supabase.from('tasks').select('*').order('created_at', { ascending: false }).limit(500);
+        const pageSize = 500;
+        const allTasks: any[] = [];
+        for (let offset = 0; ; offset += pageSize) {
+          const primary = await supabase
+            .from('tasks')
+            .select('id,title,description,status,priority,due_date,created_at')
+            .order('created_at', { ascending: false })
+            .range(offset, offset + pageSize - 1);
+          const page = !primary.error
+            ? primary
+            : await supabase.from('tasks').select('*')
+                .order('created_at', { ascending: false })
+                .range(offset, offset + pageSize - 1);
+          if (page.error) return { data: null, error: page.error };
+          const rows = page.data || [];
+          allTasks.push(...rows);
+          if (rows.length < pageSize) break;
         }
-        return res;
+        return { data: allTasks, error: null };
       };
 
       const [
