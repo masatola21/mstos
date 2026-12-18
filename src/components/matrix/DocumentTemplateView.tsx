@@ -2643,7 +2643,7 @@ export const DocumentTemplateView: React.FC<DocumentTemplateViewProps> = ({
                   <div className="rounded-xl border border-blue-200 bg-gradient-to-r from-blue-50 to-indigo-50/60 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
                     <div className="flex items-center gap-1.5 text-xs font-bold text-blue-900">
                       <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-                      <span>診断（D0〜D5）＋ 提案（{PROPOSAL_KIND_LABELS[kindFromPaymentMode(paymentMode)]}）</span>
+                      <span>診断結果＋ 提案（{PROPOSAL_KIND_LABELS[kindFromPaymentMode(paymentMode)]}）</span>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
