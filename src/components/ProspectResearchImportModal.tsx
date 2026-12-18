@@ -230,7 +230,7 @@ export const ProspectResearchImportModal: React.FC<Props> = ({ onClose, onImport
 
   // 1. JSON貼り付けの解析
   const handleParseJson = async () => {
-    if (!jsonInput.trim()) { setError('JSONデータを貼り付けてください。'); return; }
+    if (!jsonInput.trim()) { setError('AIが出力した会社リストを貼り付けてください。'); return; }
     setError(''); setNotice(''); setIsProcessing(true);
     try {
       const cleanText = jsonInput.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
@@ -238,7 +238,7 @@ export const ProspectResearchImportModal: React.FC<Props> = ({ onClose, onImport
       const rawList = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.candidates) ? parsed.candidates : (Array.isArray(parsed.companies) ? parsed.companies : [parsed]));
       await processAndDeduplicateItems(rawList);
     } catch (err: any) {
-      setError(err?.message || 'JSONの解析に失敗しました。書式をご確認ください。');
+      setError('会社リストを読み取れませんでした。入力例を参考に貼り付けるか、「AI自由形式テキスト」タブをお試しください。');
     } finally {
       setIsProcessing(false);
     }
@@ -558,7 +558,7 @@ ${rawResearch.slice(0, 30000)}`;
                 }`}
               >
                 <FileText className="w-3.5 h-3.5" />
-                <span>① AI出力 JSON貼り付け</span>
+                <span>① AIの会社リストを貼り付け</span>
               </button>
 
               <button
@@ -606,7 +606,7 @@ ${rawResearch.slice(0, 30000)}`;
               <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <p className="text-xs font-semibold text-slate-800">
-                    ChatGPT / Claude / Gemini が出力した JSON 配列を貼り付けてください
+                    ChatGPT・Claude・Geminiが出力した会社リストを貼り付けてください。形式が違う場合は「AI自由形式テキスト」タブをご利用ください。
                   </p>
                   <button
                     type="button"
@@ -626,14 +626,14 @@ ${rawResearch.slice(0, 30000)}`;
                     }}
                     className="text-[11px] text-indigo-600 hover:text-indigo-700 font-bold cursor-pointer"
                   >
-                    サンプルJSONを挿入
+                    入力例を表示
                   </button>
                 </div>
                 <textarea
                   value={jsonInput}
                   onChange={(e) => setJsonInput(e.target.value)}
                   rows={6}
-                  placeholder='[{"company_name": "...", "email": "info@...", "industry": "...", "website": "https://...", "contact_person": "...", "source_url": "..."}]'
+                  placeholder='AIが出力した会社リストを貼り付けてください'
                   className="w-full rounded-xl border border-slate-200 bg-white p-3 font-mono text-xs leading-5 text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none"
                 />
                 <button
@@ -643,7 +643,7 @@ ${rawResearch.slice(0, 30000)}`;
                   className="flex items-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-xs font-bold text-slate-900 disabled:opacity-50 transition cursor-pointer"
                 >
                   {isProcessing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-                  <span>JSONを解析して重複チェック実行</span>
+                  <span>{isProcessing ? '会社リストを確認中…' : '内容を確認して重複を調べる'}</span>
                 </button>
               </div>
             )}
