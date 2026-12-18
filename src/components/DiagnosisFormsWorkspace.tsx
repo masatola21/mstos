@@ -240,7 +240,7 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
       materialUrl: 'https://corp.mstcorp.info/materials',
     };
   });
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [copiedId, setCopiedId] = useState('');
@@ -313,7 +313,7 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
 
     if (autoSave) {
       const supabase = getSupabase();
-      if (!supabase) { setError('データベースに接続できません。'); return; }
+      if (!supabase) { setError('データベースに接続できません。'); setLoading(false); return; }
       setLoading(true); setError(''); setNotice('');
       try {
         const payload = {
@@ -855,7 +855,7 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <h3 className="font-semibold text-slate-900">フォーム一覧</h3>
-                <span className="text-xs text-slate-500">{forms.length}件</span>
+                <span className="text-xs text-slate-500">{loading ? '読み込み中…' : `${forms.length}件`}</span>
               </div>
               <button
                 type="button"
