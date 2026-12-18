@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { Suspense, useEffect, useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
   getSalesEmailTemplate,
@@ -34,6 +34,10 @@ import {
 } from '../utils/directEmailRecipient';
 import { readUrlSubTab, writeUrlSubTab } from '../utils/workspaceRoutePersistence';
 
+const LazySalesOperationsWorkspace = React.lazy(() =>
+  import('./SalesOperationsWorkspace').then((m) => ({ default: m.SalesOperationsWorkspace })),
+);
+
 type Kind = 'document' | 'form' | 'diagnosis' | 'deal' | 'customer_meeting' | 'announcement' | 'sales_outreach' | 'freeform';
 type Channel = 'email' | 'line' | 'both';
 type DeliveryChannel = 'email' | 'line';
@@ -49,7 +53,7 @@ type Props = {
   initialDealId?: string;
   initialContactId?: string;
   initialRecipientEmail?: string;
-  initialMode?: 'send' | 'broadcast' | 'templates' | 'history';
+  initialMode?: 'send' | 'broadcast' | 'templates' | 'history' | 'segments';
   initialBroadcastChannel?: 'email' | 'line';
   initialChannel?: Channel;
   initialSubject?: string;
@@ -300,9 +304,13 @@ export const CommunicationSendCenter: React.FC<Props> = ({
   const defaultMode =
     initialMode ??
     (variant === 'page'
-      ? readUrlSubTab<'send' | 'broadcast' | 'templates' | 'history'>('sendTab', ['history', 'send', 'broadcast', 'templates'] as const, 'history')
+      ? readUrlSubTab<'send' | 'broadcast' | 'templates' | 'history' | 'segments'>(
+          'sendTab',
+          ['history', 'send', 'broadcast', 'templates', 'segments'] as const,
+          'history',
+        )
       : 'send');
-  const [screen, setScreen] = useState<'send' | 'broadcast' | 'templates' | 'history'>(defaultMode);
+  const [screen, setScreen] = useState<'send' | 'broadcast' | 'templates' | 'history' | 'segments'>(defaultMode);
   useEffect(() => {
     if (initialMode) {
       setScreen(initialMode);
@@ -1210,13 +1218,31 @@ export const CommunicationSendCenter: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => {
+                setScreen('segments');
+                setPreview(false);
+                setError('');
+                setNotice('');
+              }}
+              aria-pressed={screen === 'segments'}
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                screen === 'segments'
+                  ? 'bg-white text-purple-700 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Filter className="h-3.5 w-3.5" />
+              <span>対象リスト</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
                 setScreen('templates');
                 setPreview(false);
                 setError('');
                 setNotice('');
               }}
               aria-pressed={screen === 'templates'}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                 screen === 'templates'
                   ? 'bg-white text-purple-700 shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -2962,6 +2988,19 @@ export const CommunicationSendCenter: React.FC<Props> = ({
 
       {/* 画面4: 全社送信履歴 */}
       {screen === 'history' && <CommunicationOutboxHistoryView />}
+
+      {/* 画面5: 対象リスト（配信セグメント） */}
+      {screen === 'segments' && (
+        <Suspense
+          fallback={
+            <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
+              対象リストを読み込み中…
+            </div>
+          }
+        >
+          <LazySalesOperationsWorkspace tab="segments" hidePageTitle />
+        </Suspense>
+      )}
 
       {/* 添付書類プレビューモーダル */}
       {previewDocModal && (

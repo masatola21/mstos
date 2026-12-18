@@ -44,7 +44,14 @@ const ROUTE_SHORTCUTS: Array<{
   { id: 'document_templates', label: '見積・契約・書類', category: '顧客・契約', keywords: '書類 見積 契約 請求 提案' },
   { id: 'customer_operations', label: '契約・請求・支援', category: '顧客・契約', keywords: '契約 請求 顧問 顧客' },
   { id: 'products', label: '商品・会社台帳', category: '管理', keywords: '商品 会社 マスタ 料金' },
-  { id: 'custom_lists', label: '配信セグメント', category: '管理', keywords: 'セグメント リスト 条件' },
+  {
+    key: 'communication_send_segments',
+    id: 'communication_send',
+    label: '対象リスト（送信管理・履歴）',
+    category: '管理',
+    keywords: '対象リスト セグメント リスト 条件 配信',
+    options: { context: { sendMode: 'segments' } },
+  },
   { id: 'ai_knowledge', label: '社内ナレッジ', category: '管理', keywords: 'ナレッジ knowledge' },
   { id: 'ai_chat', label: 'AIに相談', category: 'AI相談', keywords: 'chat ai 相談' },
 ];

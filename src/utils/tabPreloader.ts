@@ -37,7 +37,7 @@ const TAB_TO_LOADER: Record<string, () => Promise<unknown>> = {
   customers: tabLoaders.SalesPipelineHub,
   product_hub: tabLoaders.ProductProjectHub,
   materials_hub: tabLoaders.MaterialsUnifiedHub,
-  custom_lists: tabLoaders.SalesOperationsWorkspace,
+  custom_lists: tabLoaders.CommunicationSendCenter,
   customer_operations: tabLoaders.SalesOperationsWorkspace,
   document_templates: tabLoaders.DocumentTemplateView,
   deal_invitations: tabLoaders.CommunicationSendCenter,

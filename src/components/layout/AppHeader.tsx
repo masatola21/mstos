@@ -92,6 +92,7 @@ export const AppHeader: React.FC<AppHeaderProps> = React.memo(({
       case 'customer_operations':
         return { category: '顧客・契約', page: '契約・請求・支援' };
       case 'communication_send':
+      case 'custom_lists':
       case 'deal_invitations':
       case 'customer_meeting_invitations':
         return { category: '管理', page: '送信管理・履歴' };
@@ -110,8 +111,6 @@ export const AppHeader: React.FC<AppHeaderProps> = React.memo(({
         return { category: '管理', page: '自動化ルール' };
       case 'muse_integration':
         return { category: '管理', page: 'Muse連携承認' };
-      case 'custom_lists':
-        return { category: '管理', page: '配信セグメント' };
       case 'ashista_inbox':
       case 'ashista_inquiries':
         return { category: 'アシスタ大垣', page: 'アシスタ受信箱' };

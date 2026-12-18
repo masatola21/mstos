@@ -5,6 +5,7 @@ import { buildReadableArticleSlug } from '../src/utils/articleSlug.js';
 import { syncArticleKeywordsPayload, splitKeywordList } from '../src/utils/articleSeoPolicy.js';
 import { resolveArticleRelatedServicePayload } from '../src/utils/articleRelatedService.js';
 import { parseVideoEmbed } from '../src/utils/mediaVideoEmbed.js';
+import { prepareEmailPayloadContent } from './emailFooter.js';
 import {
   ASHISTA_ARTICLE_CATEGORIES,
   ASHISTA_ARTICLE_RECORD_TYPE,
@@ -12,9 +13,16 @@ import {
   ASHISTA_SITE_URL,
   getAshistaLineSettings,
   listAshistaArticles,
+  listAshistaEmails,
   listAshistaInquiries,
+  markAshistaEmailsReadState,
+  replyToAshistaInquiry,
   saveAndDeployAshistaRichMenu,
   saveAshistaLineAutoReplySettings,
+  saveAshistaOutboxDraft,
+  sendAshistaOutboxItem,
+  updateAshistaEmail,
+  updateAshistaInquiry,
   upsertAshistaArticle,
 } from './ashistaService.js';
 
@@ -23,13 +31,19 @@ export type MuseActionType =
   | 'ashista_article_publish'
   | 'knowledge_create'
   | 'knowledge_update'
+  | 'email_send'
+  | 'ashista_email_send'
   | 'task_upsert'
+  | 'reminder_upsert'
+  | 'inbox_confirm'
+  | 'prospect_upsert'
   | 'automation_rule_change';
 
 export interface MuseApiRouterOptions {
   supabase?: SupabaseClient | null;
   requireAuth?: express.RequestHandler;
   resolveSystemOwnerId?: (fallbackOwnerId?: string | null) => Promise<string | null>;
+  resolveWorkspaceOwnerIds?: (userId: string) => Promise<string[]>;
   isSafePublicHttpsUrl?: (urlStr: string) => { safe: boolean; reason?: string };
   env?: Record<string, string | undefined>;
   createEmailUnsubscribeUrl?: (contactId: string) => string;
@@ -44,6 +58,11 @@ export interface MuseApiRouterOptions {
     ownerId?: string | null;
     contactId: string;
   }) => Promise<void> | void;
+  onTriggerAutomationScenario?: (params: {
+    ownerId: string;
+    scenarioId: string;
+    contactId?: string;
+  }) => Promise<{ queued?: number } | void>;
 }
 
 const DEFAULT_MEDIA_ID = 'mst_official_corporate_hp';
@@ -874,27 +893,46 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       endpoints: [
         { method: 'GET', path: '/api/muse/status', description: '連携ステータス確認（認証不要・機密値非公開）' },
         { method: 'POST', path: '/api/muse/test', description: 'Muse連携の接続テスト（OS認証または X-Muse-Api-Key）' },
-        { method: 'GET', path: '/api/muse/summary', description: '事業KPI・商品・記事・タスク・承認待ちサマリー取得（読み取り用キー）' },
+        { method: 'GET', path: '/api/muse/summary', description: '事業KPI・商品・記事・タスク・承認履歴サマリー取得（読み取り用キー）' },
+        { method: 'POST', path: '/api/muse/email/send', description: 'チャット承認済みメール送信（書き込み用キー・OS履歴記録）' },
+        { method: 'GET', path: '/api/muse/tasks', description: 'タスク一覧取得（読み取り用キー）' },
+        { method: 'POST', path: '/api/muse/tasks', description: 'チャット承認済みタスク登録（書き込み用キー・即時反映）' },
+        { method: 'PATCH', path: '/api/muse/tasks/:id', description: 'チャット承認済みタスク更新・完了（書き込み用キー・即時反映）' },
+        { method: 'GET', path: '/api/muse/reminders', description: 'リマインド一覧取得（読み取り用キー）' },
+        { method: 'POST', path: '/api/muse/reminders', description: 'チャット承認済みリマインド登録（書き込み用キー・即時反映）' },
+        { method: 'PATCH', path: '/api/muse/reminders/:id', description: 'チャット承認済みリマインド更新・完了（書き込み用キー・即時反映）' },
+        { method: 'GET', path: '/api/muse/inbox', description: '受信箱（メール・LINE・フォーム・アシスタ）未読／一覧確認（読み取り用キー）' },
+        { method: 'POST', path: '/api/muse/inbox/confirm', description: 'チャット承認済み受信確認（既読・ステータス更新・OS履歴記録）' },
+        { method: 'GET', path: '/api/muse/prospects', description: '見込み企業一覧取得（読み取り用キー）' },
+        { method: 'POST', path: '/api/muse/prospects', description: 'チャット承認済み見込み企業登録・更新（書き込み用キー・即時反映）' },
+        { method: 'GET', path: '/api/muse/automations', description: 'LINE・メール自動配信シナリオ・自動返信設定一覧取得（読み取り用キー）' },
+        { method: 'PATCH', path: '/api/muse/automations/:id', description: 'LINE・メール自動配信シナリオの修正・稼働切替（書き込み用キー・即時反映）' },
         { method: 'GET', path: '/api/muse/knowledge', description: '社内ナレッジ一覧取得（読み取り用キー）' },
         { method: 'GET', path: '/api/knowledge', description: '社内ナレッジ一覧取得（互換URL）' },
         { method: 'GET', path: '/api/muse/knowledge/:id', description: '社内ナレッジ詳細取得（読み取り用キー）' },
         { method: 'GET', path: '/api/knowledge/:id', description: '社内ナレッジ詳細取得（互換URL）' },
-        { method: 'POST', path: '/api/muse/knowledge', description: '社内ナレッジ下書き作成（書き込み用キー・承認待ち）' },
-        { method: 'POST', path: '/api/muse/knowledge/drafts', description: '社内ナレッジ下書き作成（書き込み用キー・承認待ち）' },
-        { method: 'POST', path: '/api/knowledge', description: '社内ナレッジ下書き作成（互換URL・承認待ち）' },
-        { method: 'POST', path: '/api/knowledge/drafts', description: '社内ナレッジ下書き作成（互換URL・承認待ち）' },
-        { method: 'PUT', path: '/api/muse/knowledge/:id', description: '社内ナレッジ更新案を作成（承認待ち）' },
-        { method: 'PATCH', path: '/api/muse/knowledge/:id', description: '社内ナレッジ更新案を作成（承認待ち）' },
-        { method: 'PUT', path: '/api/knowledge/:id', description: '社内ナレッジ更新案を作成（互換URL・承認待ち）' },
-        { method: 'PATCH', path: '/api/knowledge/:id', description: '社内ナレッジ更新案を作成（互換URL・承認待ち）' },
-        { method: 'POST', path: '/api/muse/drafts/article', description: '公式HP記事の下書き作成＆公開承認リクエスト起票（書き込み用キー）' },
+        { method: 'POST', path: '/api/muse/knowledge', description: '社内ナレッジ登録（チャット承認／自動承認で即時反映・下書き承認待ちも可）' },
+        { method: 'POST', path: '/api/muse/knowledge/drafts', description: '社内ナレッジ作成（チャット承認で即時反映・下書き承認待ちも可）' },
+        { method: 'POST', path: '/api/knowledge', description: '社内ナレッジ登録（互換URL）' },
+        { method: 'POST', path: '/api/knowledge/drafts', description: '社内ナレッジ作成（互換URL）' },
+        { method: 'PUT', path: '/api/muse/knowledge/:id', description: '社内ナレッジ更新（チャット承認で即時反映）' },
+        { method: 'PATCH', path: '/api/muse/knowledge/:id', description: '社内ナレッジ更新（チャット承認で即時反映）' },
+        { method: 'PUT', path: '/api/knowledge/:id', description: '社内ナレッジ更新（互換URL）' },
+        { method: 'PATCH', path: '/api/knowledge/:id', description: '社内ナレッジ更新（互換URL）' },
+        { method: 'POST', path: '/api/muse/drafts/article', description: '公式HP記事作成（チャット承認フラグで即時公開・未指定時は下書き承認待ち）' },
+        { method: 'POST', path: '/api/muse/articles', description: '公式HP記事作成／公開（チャット承認フラグで即時公開）' },
+        { method: 'PATCH', path: '/api/muse/articles/:id', description: '公式HP記事更新・公開（書き込み用キー）' },
         { method: 'GET', path: '/api/muse/articles', description: '登録済み記事一覧（下書き・公開）の取得（読み取り用キー）' },
         { method: 'GET', path: '/api/muse/ashista/summary', description: 'アシスタ大垣の事業ルール・ブログ・LINE・問い合わせサマリー取得（読み取り用キー）' },
         { method: 'GET', path: '/api/muse/ashista/articles', description: 'アシスタブログ記事一覧の取得（読み取り用キー）' },
-        { method: 'POST', path: '/api/muse/ashista/drafts/article', description: 'アシスタブログ下書き作成＆公開承認リクエスト起票（書き込み用キー）' },
+        { method: 'POST', path: '/api/muse/ashista/drafts/article', description: 'アシスタブログ記事作成（チャット承認フラグで即時公開・未指定時は下書き承認待ち）' },
+        { method: 'POST', path: '/api/muse/ashista/articles', description: 'アシスタブログ記事作成／公開（チャット承認フラグで即時公開）' },
+        { method: 'PATCH', path: '/api/muse/ashista/articles/:id', description: 'アシスタブログ記事更新・公開（書き込み用キー）' },
         { method: 'GET', path: '/api/muse/ashista/line', description: 'アシスタ公式LINE（@436zbvpf）のリッチメニュー・自動返信ルール取得（読み取り用キー）' },
+        { method: 'POST', path: '/api/muse/chat-approvals/draft', description: 'チャット提示用の一時承認トークン発行（対象・内容ハッシュ紐付け・有効期限付き・二重実行防止）' },
+        { method: 'GET', path: '/api/muse/segments', description: '対象リスト（旧：配信セグメント）一覧取得（読み取り用キー）' },
         { method: 'PUT', path: '/api/muse/ashista/line/auto-reply', description: 'アシスタ公式LINEの挨拶・時間外・キーワード自動返信ルール更新（書き込み用キー）' },
-        { method: 'POST', path: '/api/muse/ashista/line/rich-menu', description: 'アシスタ公式LINEの4枠リッチメニュー更新・反映（書き込み用キー）' },
+        { method: 'POST', path: '/api/muse/ashista/line/rich-menu', description: 'アシスタ公式LINEの4枠リッチメニュー更新・反映（公開変更のため事前確認必須・書き込み用キー）' },
         { method: 'GET', path: '/api/muse/ashista/inquiries', description: 'アシスタ問い合わせ・応募一覧の取得（読み取り用キー）' },
       ],
     });
@@ -1156,58 +1194,156 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       const category = normalizeKnowledgeCategory(body.category ?? existingItem?.category);
       const tags = body.tags === undefined && existingItem ? splitKeywordList(existingItem.tags) : splitKeywordList(body.tags);
       const knowledgeId = requestedKnowledgeId || `muse-know-${Date.now()}-${randomUUID().slice(0, 6)}`;
-      const keyScope = ((req as any).museKeyScope || 'legacy') as MuseKeyScope;
       const { data: prefRow } = await db
         .from('mst_ai_user_preferences')
         .select('ai_model_settings')
         .eq('user_id', ownerId)
         .maybeSingle();
       const knowledgeAutoApprove = Boolean((prefRow?.ai_model_settings as Record<string, unknown> | null)?.knowledgeAutoApprove);
+      const explicitChatApproved =
+        body.chatApproved === true ||
+        body.approvedInChat === true ||
+        body.approvedByChat === true ||
+        body.approvalSource === 'chat' ||
+        body.autoApprove === true ||
+        body.autoApply === true ||
+        body.execute === true ||
+        body.executeNow === true ||
+        String(body.status || '').trim().toLowerCase() === 'applied' ||
+        String(body.status || '').trim().toLowerCase() === 'approved';
+      const forcePending =
+        body.requireApproval === true ||
+        body.requireOsApproval === true ||
+        body.draftOnly === true ||
+        body.approvalMode === 'pending' ||
+        body.approvalMode === 'os_pending' ||
+        body.chatApproved === false;
       const autoApply =
-        body.requireApproval !== true &&
-        (knowledgeAutoApprove || (keyScope !== 'write' && body.autoApply === true));
+        !forcePending &&
+        (knowledgeAutoApprove || explicitChatApproved || Boolean(routeKnowledgeId) || Boolean(body.approvalToken || body.chatApprovalToken || body.chatApprovalId || req.header('x-muse-approval-token')));
       const nowMs = Date.now();
       const nowIso = new Date(nowMs).toISOString();
 
       if (autoApply) {
-        const knowledgePayload = {
-          id: knowledgeId,
-          title,
-          category,
-          content,
-          tags,
-          source: 'muse',
-          createdAt: nowMs,
-          updatedAt: nowMs,
-        };
-        const { error } = await db.from('mst_ai_knowledge_items').upsert(
-          {
-            user_id: ownerId,
+        const descriptor = buildCanonicalActionDescriptor(
+          requestedKnowledgeId ? 'knowledge_update' : 'knowledge_create',
+          { ...body, id: routeKnowledgeId || body.id || '' },
+          routeKnowledgeId || undefined,
+        );
+        let verification: VerifiedChatApprovalResult | null = null;
+        try {
+          verification = await verifyAndConsumeChatApprovalOrIdempotency({
+            db,
+            ownerId,
+            req,
+            actionType: requestedKnowledgeId ? 'knowledge_update' : 'knowledge_create',
+            body,
+            targetKey: descriptor.targetKey,
+            canonicalPayload: descriptor.canonicalPayload,
+          });
+          const knowledgePayload = {
             id: knowledgeId,
             title,
             category,
             content,
             tags,
-            created_at: nowIso,
-            updated_at: nowIso,
-            payload: knowledgePayload,
-          },
-          { onConflict: 'user_id,id' },
-        );
-        if (error) throw error;
-        await appendActivityLog(db, ownerId, {
-          actionType: 'task_updated',
-          actor: 'Muse API',
-          summary: knowledgeAutoApprove
-            ? `Muse連携（自動承認設定）によりナレッジ「${title}」を登録しました`
-            : `Muse連携によりナレッジ「${title}」を登録しました`,
-        });
-        return res.status(201).json({
-          success: true,
-          knowledgeId,
-          status: 'applied',
-          autoApproved: knowledgeAutoApprove,
-        });
+            source: 'muse',
+            createdAt: nowMs,
+            updatedAt: nowMs,
+          };
+          const { error } = await db.from('mst_ai_knowledge_items').upsert(
+            {
+              user_id: ownerId,
+              id: knowledgeId,
+              title,
+              category,
+              content,
+              tags,
+              created_at: nowIso,
+              updated_at: nowIso,
+              payload: knowledgePayload,
+            },
+            { onConflict: 'user_id,id' },
+          );
+          if (error) throw error;
+
+          const approvedVia = verification?.approvalId
+            ? 'chat'
+            : explicitChatApproved
+              ? 'chat'
+              : knowledgeAutoApprove
+                ? 'auto_setting'
+                : 'chat';
+          const actionType: MuseActionType = requestedKnowledgeId ? 'knowledge_update' : 'knowledge_create';
+          const actionTitle = requestedKnowledgeId
+            ? `社内ナレッジ更新（チャット承認済み）: ${title}`
+            : `社内ナレッジ登録（チャット承認済み）: ${title}`;
+          const approvalId = await recordChatApprovedHistory({
+            db,
+            ownerId,
+            existingApprovalId: verification?.approvalId,
+            actionType,
+            actionTitle,
+            taskTitle: `Museナレッジ反映: ${title}`,
+            reason: String(body.reason || (approvedVia === 'auto_setting' ? '自動承認設定によりナレッジへ即時反映しました' : 'チャット承認によりナレッジへ即時反映しました')),
+            requestedBy: String(body.requestedBy || 'Muse AI'),
+            targetLabel: title,
+            resolutionNote: approvedVia === 'auto_setting' ? '自動承認設定により反映' : 'チャット承認で実行',
+            approvedVia,
+            reviewArtifact: {
+              title,
+              category,
+              content,
+              tags,
+              createdAt: nowMs,
+            },
+            extraPayload: {
+              knowledgeId,
+              contentHash: descriptor.contentHash,
+              ...(verification?.idempotencyKey ? { idempotencyKey: verification.idempotencyKey } : {}),
+            },
+          });
+
+          await appendActivityLog(db, ownerId, {
+            actionType: 'task_updated',
+            actor: approvedVia === 'auto_setting' ? 'Muse API' : 'チャット承認 (Muse)',
+            summary: knowledgeAutoApprove && !explicitChatApproved && !verification?.approvalId
+              ? `Muse連携（自動承認設定）によりナレッジ「${title}」を登録しました`
+              : `チャット承認によりナレッジ「${title}」を登録・反映しました`,
+          });
+          return res.status(201).json({
+            success: true,
+            knowledgeId,
+            approvalId,
+            status: 'applied',
+            approvalStatus: 'approved',
+            approvedVia,
+            autoApproved: knowledgeAutoApprove,
+          });
+        } catch (execErr: any) {
+          if (execErr?.isGuardError) {
+            return res.status(execErr.statusCode || 409).json({
+              success: false,
+              code: execErr.code,
+              requiresReapproval: execErr.code === 'REAPPROVAL_REQUIRED' || execErr.code === 'APPROVAL_EXPIRED',
+              requiresConfirmation: execErr.code === 'CONFIRMATION_REQUIRED',
+              error: execErr.message,
+            });
+          }
+          await recordChatExecutionFailure({
+            db,
+            ownerId,
+            existingApprovalId: verification?.approvalId,
+            actionType: requestedKnowledgeId ? 'knowledge_update' : 'knowledge_create',
+            actionTitle: `社内ナレッジ登録（実行失敗）: ${title}`,
+            targetLabel: title,
+            requestedBy: String(body.requestedBy || 'Muse AI'),
+            errorMessage: execErr?.message || 'ナレッジ登録に失敗しました。',
+            contentHash: descriptor.contentHash,
+            idempotencyKey: verification?.idempotencyKey,
+          });
+          throw execErr;
+        }
       }
 
       const approvalId = `muse-appr-know-${Date.now()}-${randomUUID().slice(0, 6)}`;
@@ -1475,32 +1611,134 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       );
       if (upsertArticleErr) throw upsertArticleErr;
 
-      // Immediate publish only when explicitly requested AND not using a write-scoped key (write key requires draft -> approve -> execute)
-      const keyScope = ((req as any).museKeyScope || 'legacy') as MuseKeyScope;
-      if (keyScope !== 'write' && (body.autoPublish === true || body.publishNow === true)) {
-        const published = await publishArticleRecord({
-          db,
-          ownerId,
-          articleId,
-          triggerDeploy: true,
-        });
-        await appendActivityLog(db, ownerId, {
-          actionType: 'task_updated',
-          actor: 'Muse API',
-          summary: `Muse連携により記事「${title}」を即時公開しました`,
-          details: published.publishedUrl,
-        });
-        return res.status(201).json({
-          success: true,
-          id: articleId,
-          articleId,
-          status: '公開',
-          publishStatus: '公開',
-          approvalStatus: 'approved',
-          slug: published.slug,
-          publishedUrl: published.publishedUrl,
-          deployTriggered: published.deployTriggered,
-        });
+      // Immediate publish when chat-approved / publish requested (works for write-scoped keys too unless draftOnly/requireApproval)
+      const forcePending =
+        body.requireApproval === true ||
+        body.requireOsApproval === true ||
+        body.draftOnly === true ||
+        body.approvalMode === 'pending' ||
+        body.approvalMode === 'os_pending' ||
+        body.chatApproved === false;
+      const wantsImmediatePublish =
+        !forcePending &&
+        (body.chatApproved === true ||
+          body.approvedInChat === true ||
+          body.approvedByChat === true ||
+          body.approvalSource === 'chat' ||
+          body.autoApprove === true ||
+          body.autoPublish === true ||
+          body.publishNow === true ||
+          body.execute === true ||
+          body.executeNow === true ||
+          String(body.status || '').trim() === '公開' ||
+          String(body.status || '').trim().toLowerCase() === 'published' ||
+          Boolean(req.params.id) ||
+          Boolean(body.approvalToken || body.chatApprovalToken || body.chatApprovalId || req.header('x-muse-approval-token')));
+
+      if (wantsImmediatePublish) {
+        const descriptor = buildCanonicalActionDescriptor('article_publish', body, req.params.id ? String(req.params.id) : undefined);
+        let verification: VerifiedChatApprovalResult | null = null;
+        try {
+          verification = await verifyAndConsumeChatApprovalOrIdempotency({
+            db,
+            ownerId,
+            req,
+            actionType: 'article_publish',
+            body,
+            targetKey: descriptor.targetKey,
+            canonicalPayload: descriptor.canonicalPayload,
+          });
+          const mediaHasHook = Boolean(mediaConfig.vercelDeployHook);
+          const shouldTriggerDeploy =
+            body.triggerDeploy === true
+              ? true
+              : body.triggerDeploy === false
+                ? false
+                : mediaHasHook;
+          const published = await publishArticleRecord({
+            db,
+            ownerId,
+            articleId,
+            triggerDeploy: shouldTriggerDeploy,
+          });
+          const approvalId = await recordChatApprovedHistory({
+            db,
+            ownerId,
+            existingApprovalId: verification?.approvalId,
+            actionType: 'article_publish',
+            actionTitle: `公式HP記事の公開（チャット承認済み）: ${title}`,
+            taskTitle: `公式HP記事公開: ${title}`,
+            reason: String(body.reason || 'チャット承認により公式HP記事を公開しました。'),
+            requestedBy: String(body.requestedBy || 'Muse AI'),
+            targetLabel: published.publishedUrl || title,
+            reviewArtifact: {
+              title,
+              category: 'deliverable',
+              content: rawBody || outline,
+              tags: keywordSync.keywords,
+              createdAt: nowMs,
+            },
+            extraPayload: {
+              articleId,
+              publishedUrl: published.publishedUrl,
+              contentHash: descriptor.contentHash,
+              ...(verification?.idempotencyKey ? { idempotencyKey: verification.idempotencyKey } : {}),
+              draftSummary: {
+                articleId,
+                slug: published.slug,
+                category,
+                keyword: keywordSync.keyword,
+                metaDescription,
+                relatedServiceName: related.relatedServiceName,
+                relatedServiceHref: related.relatedServiceHref,
+                thumbnailUrl,
+                previewUrl: published.publishedUrl || previewUrl,
+              },
+            },
+          });
+          await appendActivityLog(db, ownerId, {
+            actionType: 'approval_resolved',
+            actor: 'チャット承認 (Muse)',
+            summary: `チャット承認により公式HP記事「${title}」を即時公開しました`,
+            details: published.publishedUrl,
+          });
+          return res.status(201).json({
+            success: true,
+            id: articleId,
+            articleId,
+            approvalId,
+            status: '公開',
+            publishStatus: '公開',
+            approvalStatus: 'approved',
+            approvedVia: 'chat',
+            slug: published.slug,
+            publishedUrl: published.publishedUrl,
+            deployTriggered: published.deployTriggered,
+          });
+        } catch (execErr: any) {
+          if (execErr?.isGuardError) {
+            return res.status(execErr.statusCode || 409).json({
+              success: false,
+              code: execErr.code,
+              requiresReapproval: execErr.code === 'REAPPROVAL_REQUIRED' || execErr.code === 'APPROVAL_EXPIRED',
+              requiresConfirmation: execErr.code === 'CONFIRMATION_REQUIRED',
+              error: execErr.message,
+            });
+          }
+          await recordChatExecutionFailure({
+            db,
+            ownerId,
+            existingApprovalId: verification?.approvalId,
+            actionType: 'article_publish',
+            actionTitle: `公式HP記事の公開（実行失敗）: ${title}`,
+            targetLabel: title,
+            requestedBy: String(body.requestedBy || 'Muse AI'),
+            errorMessage: execErr?.message || '記事公開に失敗しました。',
+            contentHash: descriptor.contentHash,
+            idempotencyKey: verification?.idempotencyKey,
+          });
+          throw execErr;
+        }
       }
 
       // Queue approval item in mst_ai_approvals so OS screen shows draft -> approve -> publish
@@ -1597,6 +1835,18 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
 
   router.post('/api/muse/drafts/article', requireMuseAuth('write'), handleCreateArticleDraft);
   router.post('/api/muse/articles', requireMuseAuth('write'), handleCreateArticleDraft);
+  router.put('/api/muse/articles/:id', requireMuseAuth('write'), (req, res, next) => {
+    if (req.body && typeof req.body === 'object' && !req.body.id) {
+      req.body.id = req.params.id;
+    }
+    return handleCreateArticleDraft(req, res).catch(next);
+  });
+  router.patch('/api/muse/articles/:id', requireMuseAuth('write'), (req, res, next) => {
+    if (req.body && typeof req.body === 'object' && !req.body.id) {
+      req.body.id = req.params.id;
+    }
+    return handleCreateArticleDraft(req, res).catch(next);
+  });
 
   // 7. OS UI Endpoints (Authenticated OS User): List Pending/Recent Muse Actions & Drafts
   router.get('/api/muse/actions', requireUserSession, async (req, res) => {
@@ -1655,12 +1905,23 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
           const articleIsPublished = Boolean(
             linkedArticle && isPublishedStatus(linkedArticle.status, linkedArticle.payload?.publishStatus),
           );
-          const approvalStatus = String(row.status || payload.status || 'pending');
+          const isDraftStage = payload.approvalStage === 'chat_draft' && String(row.status) === 'pending';
+          const rawApprovalStatus = String(payload.status || row.status || 'pending');
+          const hasExecutionFailure = payload.executionStatus === 'failed' || rawApprovalStatus === 'failed';
+          const approvalStatus = row.status === 'rejected' ? 'rejected' : hasExecutionFailure ? 'failed' : String(row.status || rawApprovalStatus);
           const needsPublishRetry = actionType === 'article_publish' && approvalStatus === 'approved' && linkedArticle && !articleIsPublished;
+          const executionIssue = String(
+            payload.errorMessage ||
+              (needsPublishRetry ? '承認記録はありますが、記事の公開が完了していません。公開を再試行してください。' : ''),
+          );
           return {
             id: String(row.id),
             status: needsPublishRetry ? 'failed' : approvalStatus,
-            executionIssue: needsPublishRetry ? '承認記録はありますが、記事の公開が完了していません。公開を再試行してください。' : '',
+            approvedVia: payload.approvedVia || (approvalStatus === 'approved' ? 'os' : null),
+            approvalStage: isDraftStage ? 'chat_draft' : undefined,
+            targetLabel: String(payload.targetLabel || ''),
+            executionIssue,
+            errorMessage: executionIssue || undefined,
             actionType,
             actionTitle: String(row.action_title || payload.actionTitle || ''),
             taskTitle: String(payload.taskTitle || ''),
@@ -1679,7 +1940,8 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
             draftSummary: payload.draftSummary || null,
             reviewArtifact: payload.reviewArtifact || null,
           };
-        });
+        })
+        .filter((item) => item.approvalStage !== 'chat_draft');
 
       // Synthesize virtual entries for any Muse draft articles that don't have an approval item yet
       const coveredArticleIds = new Set(
@@ -1690,6 +1952,8 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
           museApprovals.unshift({
             id: `article-draft:${art.id}`,
             status: 'pending',
+            approvedVia: null,
+            targetLabel: '公式HP記事',
             executionIssue: '',
             actionType: 'article_publish',
             actionTitle: `公式HP記事の公開承認: ${art.title}`,
@@ -1917,12 +2181,61 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         );
         if (tErr) throw tErr;
         resultExtra = { taskId: tid };
+      } else if (actionType === 'reminder_upsert' && payload.reminderDraft) {
+        const resRem = await executeMuseTaskOrReminder({
+          db,
+          ownerId: userId,
+          routeTaskId: String(payload.reminderDraft.id || payload.taskId || ''),
+          body: payload.reminderDraft,
+          isReminder: true,
+        });
+        resultExtra = { reminderId: resRem.id, taskId: resRem.id };
+      } else if ((actionType === 'email_send' || actionType === 'ashista_email_send') && payload.emailDraft) {
+        const sent = await executeMuseEmailSend({
+          db,
+          ownerId: userId,
+          body: payload.emailDraft,
+        });
+        resultExtra = {
+          outboxId: sent.outboxId,
+          providerMessageId: sent.providerMessageId,
+          recipientEmail: sent.recipientEmail,
+        };
+      } else if (actionType === 'inbox_confirm' && payload.inboxDraft) {
+        const confirmed = await executeMuseInboxConfirm({
+          db,
+          ownerId: userId,
+          body: payload.inboxDraft,
+        });
+        resultExtra = { updatedCount: confirmed.updatedCount, channel: confirmed.channel };
+      } else if (actionType === 'prospect_upsert' && payload.prospectDraft) {
+        const prosp = await executeMuseProspectUpsert({
+          db,
+          ownerId: userId,
+          body: payload.prospectDraft,
+        });
+        resultExtra = {
+          count: prosp.items.length,
+          prospectIds: prosp.items.map((p: any) => p.id),
+        };
+      } else if (actionType === 'automation_rule_change' && payload.automationDraft) {
+        const autoRes = await executeMuseAutomationUpsert({
+          db,
+          ownerId: userId,
+          routeScenarioId: String(payload.automationDraft.id || payload.scenarioId || ''),
+          body: payload.automationDraft,
+        });
+        resultExtra = {
+          scenarioId: autoRes.scenario?.id || null,
+          automationEnabled: autoRes.scenario?.automationEnabled ?? null,
+        };
       }
 
       const nextApprovalPayload = {
         ...payload,
         ...resultExtra,
         status: 'approved',
+        approvedVia: 'os',
         resolvedAt: nowMs,
         resolutionNote: note,
       };
@@ -2544,7 +2857,7 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
                   configured: true,
                   ok: true,
                   status: 'ok',
-                  message: '成功（保存済みキー認証OK・承認フロー利用可能）',
+                  message: '成功（保存済みキー認証OK・チャット承認実行／履歴記録利用可能）',
                 }
               : {
                   configured: true,
@@ -2704,31 +3017,154 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       const ownerId = await resolveOwnerId(requestedOwnerId);
       if (!ownerId) return res.status(404).json({ success: false, error: '対象オーナーが見つかりません。' });
 
-      const articleId = String(body.id || `ashista-muse-${Date.now()}-${randomUUID().slice(0, 6)}`).trim();
-      const result = await upsertAshistaArticle({
-        db,
-        ownerId,
-        input: {
-          id: articleId,
-          title,
-          slug: body.slug,
-          category: body.category || ASHISTA_ARTICLE_CATEGORIES[0],
-          keyword: body.keyword,
-          keywords: body.keywords,
-          description: body.description || body.metaDescription || body.excerpt || '',
-          bodyHtml: rawBody,
-          eyecatchImage: body.eyecatchImage || body.thumbnailUrl || '',
-          videoUrl: body.videoUrl || '',
-          status: '下書き',
-        },
-        isSafeHttpsChecker: safeHttpsChecker,
-        env,
-        triggerDeployOnPublish: false,
-      });
+      const articleId = String(req.params.id || body.id || `ashista-muse-${Date.now()}-${randomUUID().slice(0, 6)}`).trim();
+      const forcePending =
+        body.requireApproval === true ||
+        body.requireOsApproval === true ||
+        body.draftOnly === true ||
+        body.approvalMode === 'pending' ||
+        body.approvalMode === 'os_pending' ||
+        body.chatApproved === false;
+      const wantsImmediatePublish =
+        !forcePending &&
+        (body.chatApproved === true ||
+          body.approvedInChat === true ||
+          body.approvedByChat === true ||
+          body.approvalSource === 'chat' ||
+          body.autoApprove === true ||
+          body.autoPublish === true ||
+          body.publishNow === true ||
+          body.execute === true ||
+          body.executeNow === true ||
+          String(body.status || '').trim() === '公開' ||
+          String(body.status || '').trim().toLowerCase() === 'published' ||
+          Boolean(req.params.id) ||
+          Boolean(body.approvalToken || body.chatApprovalToken || body.chatApprovalId || req.header('x-muse-approval-token')));
 
-      const approvalId = `muse-appr-ashista-${Date.now()}-${randomUUID().slice(0, 6)}`;
+      const ashistaDescriptor = buildCanonicalActionDescriptor('ashista_article_publish', body, req.params.id ? String(req.params.id) : undefined);
+      let verification: VerifiedChatApprovalResult | null = null;
+      if (wantsImmediatePublish) {
+        try {
+          verification = await verifyAndConsumeChatApprovalOrIdempotency({
+            db,
+            ownerId,
+            req,
+            actionType: 'ashista_article_publish',
+            body,
+            targetKey: ashistaDescriptor.targetKey,
+            canonicalPayload: ashistaDescriptor.canonicalPayload,
+          });
+        } catch (guardErr: any) {
+          if (guardErr?.isGuardError) {
+            return res.status(guardErr.statusCode || 409).json({
+              success: false,
+              code: guardErr.code,
+              requiresReapproval: guardErr.code === 'REAPPROVAL_REQUIRED' || guardErr.code === 'APPROVAL_EXPIRED',
+              requiresConfirmation: guardErr.code === 'CONFIRMATION_REQUIRED',
+              error: guardErr.message,
+            });
+          }
+          throw guardErr;
+        }
+      }
+
+      let result;
+      try {
+        result = await upsertAshistaArticle({
+          db,
+          ownerId,
+          input: {
+            id: articleId,
+            title,
+            slug: body.slug,
+            category: body.category || ASHISTA_ARTICLE_CATEGORIES[0],
+            keyword: body.keyword,
+            keywords: body.keywords,
+            description: body.description || body.metaDescription || body.excerpt || '',
+            bodyHtml: rawBody,
+            eyecatchImage: body.eyecatchImage || body.thumbnailUrl || '',
+            videoUrl: body.videoUrl || '',
+            status: wantsImmediatePublish ? '公開' : '下書き',
+          },
+          isSafeHttpsChecker: safeHttpsChecker,
+          env,
+          triggerDeployOnPublish: wantsImmediatePublish && body.triggerDeploy !== false,
+        });
+      } catch (execErr: any) {
+        if (wantsImmediatePublish) {
+          await recordChatExecutionFailure({
+            db,
+            ownerId,
+            existingApprovalId: verification?.approvalId,
+            actionType: 'ashista_article_publish',
+            actionTitle: `アシスタブログ公開（実行失敗）: ${title}`,
+            targetLabel: title,
+            requestedBy: String(body.requestedBy || 'Muse AI'),
+            brand: 'ashista',
+            errorMessage: execErr?.message || 'アシスタ記事の公開に失敗しました。',
+            contentHash: ashistaDescriptor.contentHash,
+            idempotencyKey: verification?.idempotencyKey,
+          });
+        }
+        throw execErr;
+      }
+
       const nowMs = Date.now();
       const nowIso = new Date(nowMs).toISOString();
+      if (wantsImmediatePublish) {
+        const approvalId = await recordChatApprovedHistory({
+          db,
+          ownerId,
+          existingApprovalId: verification?.approvalId,
+          actionType: 'ashista_article_publish',
+          actionTitle: `アシスタブログ公開（チャット承認済み）: ${result.article.title}`,
+          taskTitle: `アシスタブログ公開: ${result.article.title}`,
+          reason: String(body.reason || 'チャット承認によりアシスタ大垣ブログ記事を公開しました。'),
+          requestedBy: String(body.requestedBy || 'Muse AI'),
+          brand: 'ashista',
+          targetLabel: result.article.publishedUrl || result.article.title,
+          reviewArtifact: {
+            title: result.article.title,
+            category: 'deliverable',
+            content: result.article.bodyHtml,
+            tags: result.article.keywords,
+            createdAt: nowMs,
+          },
+          extraPayload: {
+            articleId: result.article.id,
+            publishedUrl: result.article.publishedUrl,
+            contentHash: ashistaDescriptor.contentHash,
+            ...(verification?.idempotencyKey ? { idempotencyKey: verification.idempotencyKey } : {}),
+            draftSummary: {
+              articleId: result.article.id,
+              slug: result.article.slug,
+              category: result.article.category,
+              keyword: result.article.keyword,
+              metaDescription: result.article.description,
+              previewUrl: result.article.publishedUrl,
+            },
+          },
+        });
+        await appendActivityLog(db, ownerId, {
+          actionType: 'approval_resolved',
+          actor: 'チャット承認 (Muse)',
+          summary: `チャット承認によりアシスタ記事「${result.article.title}」を即時公開しました`,
+          details: result.article.publishedUrl,
+        });
+        return res.status(201).json({
+          success: true,
+          article: result.article,
+          approvalId,
+          approvalStatus: 'approved',
+          status: '公開',
+          approvedVia: 'chat',
+          publishedUrl: result.article.publishedUrl,
+          deployTriggered: Boolean(result.deploy?.triggered),
+        });
+      }
+
+      const approvalId = `muse-appr-ashista-${nowMs}-${randomUUID().slice(0, 6)}`;
+      const approvalStatus = 'pending';
       const approvalPayload = {
         id: approvalId,
         source: 'muse',
@@ -2737,8 +3173,12 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         articleId: result.article.id,
         taskTitle: `アシスタブログ下書き: ${result.article.title}`,
         actionTitle: `アシスタブログ公開承認: ${result.article.title}`,
-        reason: String(body.reason || 'Museからアシスタ大垣ブログ記事の下書きが作成されました。承認すると公開＆Cloudflareビルドが実行されます。'),
-        status: 'pending',
+        reason: String(
+          body.reason ||
+            'Museからアシスタ大垣ブログ記事の下書きが作成されました。承認すると公開＆Cloudflareビルドが実行されます。',
+        ),
+        status: approvalStatus,
+        targetLabel: result.article.publishedUrl || result.article.title,
         requestedBy: String(body.requestedBy || 'Muse AI'),
         sourceAutomationId: 'muse_api',
         createdAt: nowMs,
@@ -2764,7 +3204,7 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
           user_id: ownerId,
           id: approvalId,
           task_id: null,
-          status: 'pending',
+          status: approvalStatus,
           action_title: approvalPayload.actionTitle,
           requested_by: approvalPayload.requestedBy,
           source_automation_id: 'muse_api',
@@ -2785,7 +3225,7 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         success: true,
         article: result.article,
         approvalId,
-        approvalStatus: 'pending',
+        approvalStatus,
       });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err?.message || 'アシスタ記事下書きの作成に失敗しました。' });
@@ -2794,6 +3234,8 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
 
   router.post('/api/muse/ashista/drafts/article', requireMuseAuth('write'), handleCreateAshistaArticleDraft);
   router.post('/api/muse/ashista/articles', requireMuseAuth('write'), handleCreateAshistaArticleDraft);
+  router.put('/api/muse/ashista/articles/:id', requireMuseAuth('write'), handleCreateAshistaArticleDraft);
+  router.patch('/api/muse/ashista/articles/:id', requireMuseAuth('write'), handleCreateAshistaArticleDraft);
 
   router.get('/api/muse/ashista/line', requireMuseAuth('read'), async (req, res) => {
     const db = getDb();
@@ -2820,14 +3262,27 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
   router.put('/api/muse/ashista/line/auto-reply', requireMuseAuth('write'), async (req, res) => {
     const db = getDb();
     if (!db) return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
+    let ownerId = '';
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const descriptor = buildCanonicalActionDescriptor('automation_rule_change', { ...body, targetScope: 'ashista_line_auto_reply' });
+    let verification: VerifiedChatApprovalResult | null = null;
     try {
-      const body = req.body && typeof req.body === 'object' ? req.body : {};
       const requestedOwnerId =
         typeof body.ownerId === 'string'
           ? body.ownerId
           : (req as any).museResolvedOwnerId || undefined;
-      const ownerId = await resolveOwnerId(requestedOwnerId);
+      ownerId = (await resolveOwnerId(requestedOwnerId)) || '';
       if (!ownerId) return res.status(404).json({ success: false, error: '対象オーナーが見つかりません。' });
+
+      verification = await verifyAndConsumeChatApprovalOrIdempotency({
+        db,
+        ownerId,
+        req,
+        actionType: 'automation_rule_change',
+        body,
+        targetKey: descriptor.targetKey,
+        canonicalPayload: descriptor.canonicalPayload,
+      });
 
       const settings = await saveAshistaLineAutoReplySettings(db, ownerId, {
         greetingEnabled: body.greetingEnabled,
@@ -2836,13 +3291,52 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         afterHoursMessage: body.afterHoursMessage,
         keywordRules: body.keywordRules,
       });
+      const approvalId = await recordChatApprovedHistory({
+        db,
+        ownerId,
+        existingApprovalId: verification?.approvalId,
+        actionType: 'automation_rule_change',
+        actionTitle: 'アシスタLINE自動返信ルール更新（チャット承認済み）',
+        reason: String(body.reason || 'チャット承認によりアシスタ公式LINE自動返信ルールを更新しました。'),
+        requestedBy: String(body.requestedBy || 'Muse AI'),
+        brand: 'ashista',
+        targetLabel: 'アシスタ公式LINE (@436zbvpf)',
+        extraPayload: {
+          contentHash: descriptor.contentHash,
+          ...(verification?.idempotencyKey ? { idempotencyKey: verification.idempotencyKey } : {}),
+        },
+      });
       await appendActivityLog(db, ownerId, {
         actionType: 'task_updated',
-        actor: 'Muse API',
-        summary: 'Muse連携によりアシスタ公式LINE自動返信ルールを更新しました',
+        actor: 'チャット承認 (Muse)',
+        summary: 'チャット承認によりアシスタ公式LINE自動返信ルールを更新しました',
       });
-      return res.json({ success: true, settings });
+      return res.json({ success: true, settings, approvalId, approvalStatus: 'approved', approvedVia: 'chat' });
     } catch (err: any) {
+      if (err?.isGuardError) {
+        return res.status(err.statusCode || 409).json({
+          success: false,
+          code: err.code,
+          requiresReapproval: err.code === 'REAPPROVAL_REQUIRED' || err.code === 'APPROVAL_EXPIRED',
+          requiresConfirmation: err.code === 'CONFIRMATION_REQUIRED',
+          error: err.message,
+        });
+      }
+      if (ownerId) {
+        await recordChatExecutionFailure({
+          db,
+          ownerId,
+          existingApprovalId: verification?.approvalId,
+          actionType: 'automation_rule_change',
+          actionTitle: 'アシスタLINE自動返信ルール更新（実行失敗）',
+          targetLabel: 'アシスタ公式LINE (@436zbvpf)',
+          requestedBy: String(body.requestedBy || 'Muse AI'),
+          brand: 'ashista',
+          errorMessage: err?.message || 'アシスタLINE自動返信の更新に失敗しました。',
+          contentHash: descriptor.contentHash,
+          idempotencyKey: verification?.idempotencyKey,
+        });
+      }
       return res.status(400).json({ success: false, error: err?.message || 'アシスタLINE自動返信の更新に失敗しました。' });
     }
   });
@@ -2850,14 +3344,29 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
   router.post('/api/muse/ashista/line/rich-menu', requireMuseAuth('write'), async (req, res) => {
     const db = getDb();
     if (!db) return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
+    let ownerId = '';
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const descriptor = buildCanonicalActionDescriptor('automation_rule_change', { ...body, targetScope: 'ashista_line_rich_menu' });
+    let verification: VerifiedChatApprovalResult | null = null;
     try {
-      const body = req.body && typeof req.body === 'object' ? req.body : {};
       const requestedOwnerId =
         typeof body.ownerId === 'string'
           ? body.ownerId
           : (req as any).museResolvedOwnerId || undefined;
-      const ownerId = await resolveOwnerId(requestedOwnerId);
+      ownerId = (await resolveOwnerId(requestedOwnerId)) || '';
       if (!ownerId) return res.status(404).json({ success: false, error: '対象オーナーが見つかりません。' });
+
+      verification = await verifyAndConsumeChatApprovalOrIdempotency({
+        db,
+        ownerId,
+        req,
+        actionType: 'automation_rule_change',
+        body,
+        targetKey: descriptor.targetKey,
+        canonicalPayload: descriptor.canonicalPayload,
+        isHighImpact: true,
+        highImpactReason: 'LINEリッチメニューは全友だちの画面に表示される公開変更です。チャットでユーザーに内容を確認し、confirmedInChat: true または承認トークンを付けて再実行してください。',
+      });
 
       const accessToken = String(env.ASHISTA_LINE_CHANNEL_ACCESS_TOKEN || '').trim();
       const result = await saveAndDeployAshistaRichMenu({
@@ -2876,8 +3385,47 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
               : '',
         deployToLineApi: body.deployToLineApi !== false,
       });
-      return res.json({ success: true, ...result });
+      const approvalId = await recordChatApprovedHistory({
+        db,
+        ownerId,
+        existingApprovalId: verification?.approvalId,
+        actionType: 'automation_rule_change',
+        actionTitle: 'アシスタLINEリッチメニュー更新（チャット承認済み）',
+        reason: String(body.reason || 'チャット承認によりアシスタ公式LINEリッチメニューを更新・反映しました。'),
+        requestedBy: String(body.requestedBy || 'Muse AI'),
+        brand: 'ashista',
+        targetLabel: 'アシスタ公式LINE リッチメニュー',
+        extraPayload: {
+          contentHash: descriptor.contentHash,
+          ...(verification?.idempotencyKey ? { idempotencyKey: verification.idempotencyKey } : {}),
+        },
+      });
+      return res.json({ success: true, ...result, approvalId, approvalStatus: 'approved', approvedVia: 'chat' });
     } catch (err: any) {
+      if (err?.isGuardError) {
+        return res.status(err.statusCode || 428).json({
+          success: false,
+          code: err.code,
+          requiresReapproval: err.code === 'REAPPROVAL_REQUIRED' || err.code === 'APPROVAL_EXPIRED',
+          requiresConfirmation: err.code === 'CONFIRMATION_REQUIRED',
+          error: err.message,
+        });
+      }
+      if (ownerId) {
+        await recordChatExecutionFailure({
+          db,
+          ownerId,
+          existingApprovalId: verification?.approvalId,
+          actionType: 'automation_rule_change',
+          actionTitle: 'アシスタLINEリッチメニュー更新（実行失敗）',
+          targetLabel: 'アシスタ公式LINE リッチメニュー',
+          requestedBy: String(body.requestedBy || 'Muse AI'),
+          brand: 'ashista',
+          errorMessage: err?.message || 'アシスタリッチメニュー更新に失敗しました。',
+          contentHash: descriptor.contentHash,
+          idempotencyKey: verification?.idempotencyKey,
+        });
+      }
       return res.status(400).json({ success: false, error: err?.message || 'アシスタリッチメニュー更新に失敗しました。' });
     }
   });
@@ -2899,6 +3447,2566 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err?.message || 'アシスタ問い合わせ一覧の取得に失敗しました。' });
     }
+  });
+
+  // =========================================================================
+  // 13c. Chat-Approved Operational Endpoints (Email, Tasks, Reminders, Inbox, Prospects, Automations)
+  // =========================================================================
+
+  const inFlightApprovalTokens = new Set<string>();
+  const inFlightIdempotencyKeys = new Set<string>();
+
+  function canonicalizeForHash(value: unknown): unknown {
+    if (value === null || value === undefined) return null;
+    if (Array.isArray(value)) return value.map((item) => canonicalizeForHash(item));
+    if (typeof value === 'object') {
+      const entries = Object.entries(value as Record<string, unknown>)
+        .filter(([, v]) => v !== undefined)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([k, v]) => [k, canonicalizeForHash(v)]);
+      return Object.fromEntries(entries);
+    }
+    if (typeof value === 'string') return value.trim();
+    return value;
+  }
+
+  function computeChatActionHash(
+    actionType: string,
+    targetKey: string,
+    canonicalPayload: Record<string, unknown>,
+  ): string {
+    return sha256Hex(
+      JSON.stringify({
+        actionType: String(actionType || '').trim(),
+        targetKey: String(targetKey || '').trim().toLowerCase(),
+        payload: canonicalizeForHash(canonicalPayload),
+      }),
+    );
+  }
+
+  function isDestructiveOperation(body: Record<string, any>): boolean {
+    const action = String(body.action || '').trim().toLowerCase();
+    return (
+      body.delete === true ||
+      body.cancel === true ||
+      action === 'delete' ||
+      action === 'cancel' ||
+      action === 'remove'
+    );
+  }
+
+  function buildCanonicalActionDescriptor(
+    actionType: MuseActionType | string,
+    body: Record<string, any>,
+    routeId?: string,
+  ): { targetKey: string; targetLabel: string; canonicalPayload: Record<string, unknown>; contentHash: string } {
+    const normalizedType = String(actionType || '').trim();
+    let targetKey = '';
+    let targetLabel = '';
+    let canonicalPayload: Record<string, unknown> = {};
+
+    if (normalizedType === 'email_send' || normalizedType === 'ashista_email_send') {
+      const brand = String(body.brand || '').trim().toLowerCase() === 'ashista' || normalizedType === 'ashista_email_send'
+        ? 'ashista'
+        : 'mst';
+      const to = String(body.to || body.recipientEmail || body.email || '').trim().toLowerCase();
+      const inquiryId = String(body.inquiryId || '').trim();
+      const subject = String(body.subject || '').trim();
+      const emailBody = String(body.body || body.bodyText || body.text || body.content || '').trim();
+      targetKey = `${brand}:${to || inquiryId}`;
+      targetLabel = to || inquiryId || subject;
+      canonicalPayload = {
+        brand,
+        to,
+        inquiryId,
+        subject,
+        body: emailBody,
+        fromEmail: String(body.fromEmail || '').trim().toLowerCase(),
+        replyTo: String(body.replyTo || '').trim().toLowerCase(),
+        senderName: String(body.senderName || '').trim(),
+        isTransactional: body.isTransactional === true || body.transactional === true,
+      };
+    } else if (normalizedType === 'article_publish' || normalizedType === 'ashista_article_publish') {
+      const idOrSlug = String(routeId || body.id || body.articleId || body.slug || body.title || '').trim();
+      const title = String(body.title || body.articleTitle || '').trim();
+      const rawBody = String(body.bodyHtml || body.body || body.content || body.markdown || body.html || '').trim();
+      targetKey = `${normalizedType}:${idOrSlug}`;
+      targetLabel = title || idOrSlug;
+      canonicalPayload = {
+        id: String(routeId || body.id || body.articleId || '').trim(),
+        title,
+        slug: String(body.slug || '').trim(),
+        category: String(body.category || '').trim(),
+        body: rawBody,
+        outline: String(body.outline || '').trim(),
+        mediaId: String(body.mediaId || '').trim(),
+        keyword: String(body.keyword || '').trim(),
+        metaDescription: String(body.metaDescription || body.excerpt || body.description || '').trim(),
+        productId: String(body.productId || '').trim(),
+        thumbnailUrl: String(body.thumbnailUrl || body.heroImage || body.eyecatchImage || body.image || '').trim(),
+        videoUrl: String(body.videoUrl || '').trim(),
+      };
+    } else if (normalizedType === 'knowledge_create' || normalizedType === 'knowledge_update') {
+      const id = String(routeId || body.id || '').trim();
+      const title = String(body.title || '').trim();
+      targetKey = `knowledge:${id || title}`;
+      targetLabel = title || id;
+      canonicalPayload = {
+        id,
+        title,
+        category: normalizeKnowledgeCategory(body.category),
+        content: String(body.content || '').trim(),
+        tags: splitKeywordList(body.tags),
+      };
+    } else if (normalizedType === 'task_upsert' || normalizedType === 'reminder_upsert') {
+      const id = String(routeId || body.id || '').trim();
+      const title = String(body.title || '').trim();
+      const dueDate = String(body.remindAt ?? body.dueDate ?? body.due_date ?? '').trim();
+      targetKey = `${normalizedType}:${id || title}`;
+      targetLabel = String(body.targetLabel || dueDate || title || id);
+      canonicalPayload = {
+        id,
+        title,
+        description: String(body.description ?? body.note ?? '').trim(),
+        status: body.status !== undefined ? normalizeTaskStatusInput(body.status) : '',
+        priority: body.priority !== undefined ? normalizeTaskPriorityInput(body.priority) : '',
+        dueDate,
+        targetLabel: String(body.targetLabel || '').trim(),
+        delete: isDestructiveOperation(body),
+      };
+    } else if (normalizedType === 'inbox_confirm') {
+      const channel = String(body.channel || 'email').trim().toLowerCase();
+      const ids = Array.isArray(body.ids)
+        ? body.ids.map((v: unknown) => String(v || '').trim()).filter(Boolean)
+        : routeId || body.id
+          ? [String(routeId || body.id).trim()]
+          : [];
+      const lineUserId = String(body.lineUserId || '').trim();
+      targetKey = `inbox:${channel}:${lineUserId || ids.join(',') || (body.markAll ? 'all' : '')}`;
+      targetLabel = `${channel}:${lineUserId || ids.join(',') || 'all'}`;
+      canonicalPayload = {
+        channel,
+        ids,
+        lineUserId,
+        markAll: body.markAll === true,
+        isRead: body.isRead !== false,
+        status: String(body.status || '').trim(),
+        memo: String(body.memo ?? body.note ?? '').trim(),
+      };
+    } else if (normalizedType === 'prospect_upsert') {
+      const rawItems: Record<string, any>[] = Array.isArray(body.prospects) ? body.prospects : [body];
+      targetKey = `prospect:${String(routeId || body.id || (Array.isArray(body.prospects) ? `batch:${rawItems.length}` : (body.companyName || body.company_name || body.name || ''))).trim()}`;
+      targetLabel = Array.isArray(body.prospects)
+        ? `${rawItems.length}件の見込み企業`
+        : String(body.companyName || body.company_name || body.name || routeId || '見込み企業');
+      canonicalPayload = {
+        items: rawItems.map((item) => ({
+          id: String(routeId || item.id || '').trim(),
+          companyName: String(item.companyName || item.company_name || item.name || '').trim(),
+          email: String(item.email || item.contactEmail || '').trim().toLowerCase(),
+          status: String(item.status || '').trim(),
+          website: String(item.website || item.url || '').trim(),
+          industry: String(item.industry || '').trim(),
+          area: String(item.area || item.address || '').trim(),
+          aiScore: item.aiScore !== undefined ? Number(item.aiScore) : null,
+          amount: item.amount !== undefined ? Number(item.amount) : null,
+          memo: String(item.memo || item.notes || '').trim(),
+        })),
+        delete: isDestructiveOperation(body),
+      };
+    } else {
+      const scopeId = String(routeId || body.id || body.scenarioId || body.targetScope || body.name || 'default').trim();
+      targetKey = `automation:${scopeId}`;
+      targetLabel = String(body.name || body.title || scopeId);
+      canonicalPayload = {
+        targetScope: String(body.targetScope || '').trim(),
+        id: String(routeId || body.id || body.scenarioId || '').trim(),
+        name: String(body.name || '').trim(),
+        trigger: String(body.trigger || '').trim(),
+        channel: String(body.channel || '').trim(),
+        audience: String(body.audience || '').trim(),
+        audienceSegmentId: String(body.audienceSegmentId || '').trim(),
+        waitMinutes: body.waitMinutes !== undefined ? Number(body.waitMinutes) : null,
+        emailSubject: String(body.emailSubject || '').trim(),
+        emailBody: String(body.emailBody || '').trim(),
+        messageBody: String(body.messageBody || '').trim(),
+        lineMessageType: String(body.lineMessageType || '').trim(),
+        automationEnabled:
+          typeof body.automationEnabled === 'boolean'
+            ? body.automationEnabled
+            : typeof body.active === 'boolean'
+              ? body.active
+              : null,
+        status: String(body.status || '').trim(),
+        lineAutoReply: body.lineAutoReply || null,
+        greetingEnabled: body.greetingEnabled ?? null,
+        greetingMessage: body.greetingMessage ?? null,
+        afterHoursEnabled: body.afterHoursEnabled ?? null,
+        afterHoursMessage: body.afterHoursMessage ?? null,
+        keywordRules: body.keywordRules ?? null,
+        title: String(body.title || '').trim(),
+        chatBarText: String(body.chatBarText || '').trim(),
+        actions: Array.isArray(body.actions) ? body.actions : null,
+        delete: isDestructiveOperation(body),
+      };
+    }
+
+    return {
+      targetKey,
+      targetLabel,
+      canonicalPayload,
+      contentHash: computeChatActionHash(normalizedType, targetKey, canonicalPayload),
+    };
+  }
+
+  interface VerifiedChatApprovalResult {
+    approvalId?: string;
+    approvalToken?: string;
+    idempotencyKey?: string;
+  }
+
+  function buildGuardError(statusCode: number, code: string, message: string): Error & {
+    statusCode: number;
+    code: string;
+    isGuardError: boolean;
+  } {
+    const err = new Error(message) as Error & { statusCode: number; code: string; isGuardError: boolean };
+    err.statusCode = statusCode;
+    err.code = code;
+    err.isGuardError = true;
+    return err;
+  }
+
+  async function verifyAndConsumeChatApprovalOrIdempotency(params: {
+    db: SupabaseClient;
+    ownerId: string;
+    req: express.Request;
+    actionType: MuseActionType | string;
+    body: Record<string, any>;
+    targetKey: string;
+    canonicalPayload: Record<string, unknown>;
+    isHighImpact?: boolean;
+    highImpactReason?: string;
+  }): Promise<VerifiedChatApprovalResult> {
+    const { db, ownerId, req, actionType, body, targetKey, canonicalPayload, isHighImpact, highImpactReason } = params;
+    const rawToken = String(
+      body.approvalToken ||
+        body.chatApprovalToken ||
+        req.header('x-muse-approval-token') ||
+        '',
+    ).trim();
+    const rawApprovalId = String(body.chatApprovalId || '').trim();
+    const rawIdempotencyKey = String(
+      body.idempotencyKey || body.requestId || req.header('idempotency-key') || '',
+    ).trim();
+    const currentHash = computeChatActionHash(actionType, targetKey, canonicalPayload);
+    const destructive = isDestructiveOperation(body);
+
+    if ((isHighImpact || destructive) && !rawToken && !rawApprovalId && body.confirmedInChat !== true && body.confirmHighImpact !== true) {
+      throw buildGuardError(
+        428,
+        'CONFIRMATION_REQUIRED',
+        highImpactReason ||
+          '削除・取り消しや全友だちに反映される変更を実行する前に、チャットで対象と内容を提示しユーザーの明確な確認（confirmedInChat: true または承認トークン）を取得してください。',
+      );
+    }
+
+    if (rawIdempotencyKey) {
+      if (inFlightIdempotencyKeys.has(`${ownerId}:${rawIdempotencyKey}`)) {
+        throw buildGuardError(409, 'DUPLICATE_EXECUTION_BLOCKED', '同じリクエストが現在実行中です。二重実行を防ぐため処理を中止しました。');
+      }
+      const { data: recentRows } = await db
+        .from('mst_ai_approvals')
+        .select('id, status, payload')
+        .eq('user_id', ownerId)
+        .eq('source_automation_id', 'muse_api')
+        .limit(200);
+      const duplicate = (recentRows || []).find(
+        (r: any) =>
+          r?.payload?.idempotencyKey === rawIdempotencyKey &&
+          r?.payload?.approvalStage !== 'chat_draft' &&
+          (Boolean(r?.payload?.consumedAt) || r?.payload?.executionStatus === 'succeeded'),
+      );
+      if (duplicate) {
+        throw buildGuardError(409, 'DUPLICATE_EXECUTION_BLOCKED', '同じ承認・リクエストキーはすでに実行済みです。二重送信・二重実行を防ぐため中止しました。');
+      }
+      inFlightIdempotencyKeys.add(`${ownerId}:${rawIdempotencyKey}`);
+      setTimeout(() => inFlightIdempotencyKeys.delete(`${ownerId}:${rawIdempotencyKey}`), 30_000);
+    }
+
+    if (!rawToken && !rawApprovalId) {
+      return { ...(rawIdempotencyKey ? { idempotencyKey: rawIdempotencyKey } : {}) };
+    }
+
+    const tokenLockKey = `${ownerId}:${rawToken || rawApprovalId}`;
+    if (inFlightApprovalTokens.has(tokenLockKey)) {
+      throw buildGuardError(409, 'DUPLICATE_EXECUTION_BLOCKED', 'この承認は現在処理中です。二重実行を防止しました。');
+    }
+    inFlightApprovalTokens.add(tokenLockKey);
+
+    try {
+      let approvalRow: any = null;
+      if (rawApprovalId) {
+        const { data } = await db
+          .from('mst_ai_approvals')
+          .select('id, status, action_title, created_at, payload')
+          .eq('user_id', ownerId)
+          .eq('id', rawApprovalId)
+          .maybeSingle();
+        approvalRow = data;
+      } else {
+        const { data } = await db
+          .from('mst_ai_approvals')
+          .select('id, status, action_title, created_at, payload')
+          .eq('user_id', ownerId)
+          .eq('source_automation_id', 'muse_api')
+          .limit(200);
+        approvalRow = (data || []).find((r: any) => r?.payload?.chatApprovalToken === rawToken) || null;
+      }
+
+      if (!approvalRow) {
+        throw buildGuardError(404, 'APPROVAL_NOT_FOUND', '指定されたチャット承認トークンが見つかりません。チャットで再承認してください。');
+      }
+
+      const payload = approvalRow.payload && typeof approvalRow.payload === 'object' ? approvalRow.payload : {};
+      if (rawToken && payload.chatApprovalToken && payload.chatApprovalToken !== rawToken) {
+        throw buildGuardError(403, 'APPROVAL_TOKEN_MISMATCH', 'チャット承認トークンが一致しません。');
+      }
+      if (payload.consumedAt || approvalRow.status !== 'pending') {
+        throw buildGuardError(409, 'DUPLICATE_EXECUTION_BLOCKED', 'このチャット承認はすでに実行済みです。同じ承認で二重実行することはできません。');
+      }
+
+      const expiresAtIso = String(payload.expiresAt || '');
+      const expiresAtMs = expiresAtIso ? Date.parse(expiresAtIso) : Number.NaN;
+      if (Number.isFinite(expiresAtMs) && Date.now() > expiresAtMs) {
+        throw buildGuardError(409, 'APPROVAL_EXPIRED', 'チャット承認の有効期限が切れています。チャットで最新内容を確認して再承認してください。');
+      }
+
+      const savedActionType = String(payload.actionType || '').trim();
+      const savedHash = String(payload.contentHash || '').trim();
+      const hashesMatch =
+        savedActionType === String(actionType).trim() &&
+        /^[a-f0-9]{64}$/i.test(savedHash) &&
+        timingSafeEqual(Buffer.from(savedHash.toLowerCase(), 'hex'), Buffer.from(currentHash.toLowerCase(), 'hex'));
+
+      if (!hashesMatch) {
+        throw buildGuardError(
+          409,
+          'REAPPROVAL_REQUIRED',
+          '承認後に本文・宛先・対象リスト・金額などの内容が変更されたため、チャットでの再承認が必要です。',
+        );
+      }
+
+      const nowIso = new Date().toISOString();
+      await db
+        .from('mst_ai_approvals')
+        .update({
+          payload: {
+            ...payload,
+            approvalStage: 'executing',
+            consumedAt: nowIso,
+            ...(rawIdempotencyKey ? { idempotencyKey: rawIdempotencyKey } : {}),
+          },
+        })
+        .eq('user_id', ownerId)
+        .eq('id', approvalRow.id);
+
+      return {
+        approvalId: String(approvalRow.id),
+        approvalToken: rawToken || undefined,
+        ...(rawIdempotencyKey ? { idempotencyKey: rawIdempotencyKey } : {}),
+      };
+    } finally {
+      inFlightApprovalTokens.delete(tokenLockKey);
+    }
+  }
+
+  function wantsPendingOsApproval(body: Record<string, any>): boolean {
+    return (
+      body.requireApproval === true ||
+      body.requireOsApproval === true ||
+      body.draftOnly === true ||
+      body.approvalMode === 'pending' ||
+      body.approvalMode === 'os_pending' ||
+      body.chatApproved === false ||
+      body.approvedInChat === false
+    );
+  }
+
+  async function resolveAllOwnerIds(ownerId: string): Promise<string[]> {
+    if (options.resolveWorkspaceOwnerIds) {
+      try {
+        const ids = await options.resolveWorkspaceOwnerIds(ownerId);
+        if (Array.isArray(ids) && ids.length > 0) return ids;
+      } catch {
+        // Fallback to single ownerId
+      }
+    }
+    return [ownerId];
+  }
+
+  async function recordChatApprovedHistory(params: {
+    db: SupabaseClient;
+    ownerId: string;
+    existingApprovalId?: string;
+    actionType: MuseActionType;
+    actionTitle: string;
+    taskTitle?: string;
+    reason?: string;
+    requestedBy?: string;
+    brand?: 'mst' | 'ashista';
+    targetLabel?: string;
+    resolutionNote?: string;
+    approvedVia?: 'chat' | 'auto_setting';
+    taskId?: string | null;
+    reviewArtifact?: { title: string; category: string; content: string; tags?: string[]; createdAt?: number } | null;
+    extraPayload?: Record<string, any>;
+  }): Promise<string> {
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const approvalId =
+      params.existingApprovalId ||
+      `muse-appr-${params.actionType.replace(/[^a-z0-9]/gi, '-')}-${nowMs}-${randomUUID().slice(0, 6)}`;
+    const payload = {
+      id: approvalId,
+      source: 'muse',
+      brand: params.brand || 'mst',
+      actionType: params.actionType,
+      taskTitle: params.taskTitle || params.actionTitle,
+      actionTitle: params.actionTitle,
+      reason: params.reason || 'チャット承認により即時実行されました。',
+      status: 'approved',
+      executionStatus: 'succeeded',
+      approvalStage: 'executed',
+      consumedAt: nowIso,
+      approvedVia: params.approvedVia || 'chat',
+      requestedBy: params.requestedBy || 'Muse AI',
+      sourceAutomationId: 'muse_api',
+      targetLabel: params.targetLabel || '',
+      createdAt: nowMs,
+      resolvedAt: nowMs,
+      resolutionNote: params.resolutionNote || 'チャット承認で実行',
+      ...(params.reviewArtifact ? { reviewArtifact: { ...params.reviewArtifact, createdAt: params.reviewArtifact.createdAt ?? nowMs } } : {}),
+      ...(params.extraPayload || {}),
+    };
+    await params.db.from('mst_ai_approvals').upsert(
+      {
+        user_id: params.ownerId,
+        id: approvalId,
+        task_id: params.taskId || null,
+        status: 'approved',
+        action_title: params.actionTitle,
+        requested_by: payload.requestedBy,
+        source_automation_id: 'muse_api',
+        created_at: nowIso,
+        resolved_at: nowIso,
+        payload,
+      },
+      { onConflict: 'user_id,id' },
+    );
+    return approvalId;
+  }
+
+  async function recordChatExecutionFailure(params: {
+    db: SupabaseClient;
+    ownerId: string;
+    existingApprovalId?: string;
+    actionType: MuseActionType;
+    actionTitle: string;
+    targetLabel?: string;
+    requestedBy?: string;
+    brand?: 'mst' | 'ashista';
+    errorMessage: string;
+    contentHash?: string;
+    idempotencyKey?: string;
+  }): Promise<string> {
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const approvalId =
+      params.existingApprovalId ||
+      `muse-appr-fail-${nowMs}-${randomUUID().slice(0, 6)}`;
+    const payload = {
+      id: approvalId,
+      source: 'muse',
+      brand: params.brand || 'mst',
+      actionType: params.actionType,
+      taskTitle: params.actionTitle,
+      actionTitle: params.actionTitle,
+      reason: `チャット承認後の実行でエラーが発生しました: ${params.errorMessage}`,
+      status: 'failed',
+      executionStatus: 'failed',
+      approvalStage: 'failed',
+      consumedAt: nowIso,
+      errorMessage: params.errorMessage,
+      approvedVia: 'chat',
+      requestedBy: params.requestedBy || 'Muse AI',
+      sourceAutomationId: 'muse_api',
+      targetLabel: params.targetLabel || '',
+      createdAt: nowMs,
+      resolvedAt: nowMs,
+      resolutionNote: `実行失敗: ${params.errorMessage}`,
+      ...(params.contentHash ? { contentHash: params.contentHash } : {}),
+      ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
+    };
+    await params.db
+      .from('mst_ai_approvals')
+      .upsert(
+        {
+          user_id: params.ownerId,
+          id: approvalId,
+          task_id: null,
+          status: 'approved',
+          action_title: params.actionTitle,
+          requested_by: payload.requestedBy,
+          source_automation_id: 'muse_api',
+          created_at: nowIso,
+          resolved_at: nowIso,
+          payload,
+        },
+        { onConflict: 'user_id,id' },
+      )
+      .then(() => undefined, () => undefined);
+    await appendActivityLog(params.db, params.ownerId, {
+      actionType: 'execution_failed',
+      actor: 'チャット承認 (Muse)',
+      summary: `実行失敗: ${params.actionTitle}`,
+      details: params.errorMessage,
+    });
+    return approvalId;
+  }
+
+  // Issue bound chat-approval draft token (Step 1 of draft -> chat confirm -> execute)
+  router.post('/api/muse/chat-approvals/draft', requireMuseAuth('write'), async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
+    try {
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const actionType = String(body.actionType || '').trim() as MuseActionType;
+      const validTypes = new Set<string>([
+        'email_send',
+        'ashista_email_send',
+        'article_publish',
+        'ashista_article_publish',
+        'knowledge_create',
+        'knowledge_update',
+        'task_upsert',
+        'reminder_upsert',
+        'inbox_confirm',
+        'prospect_upsert',
+        'automation_rule_change',
+      ]);
+      if (!validTypes.has(actionType)) {
+        return res.status(400).json({ success: false, error: '有効な actionType を指定してください。' });
+      }
+      const ownerId = await resolveOwnerId(
+        typeof body.ownerId === 'string' ? body.ownerId : (req as any).museResolvedOwnerId || undefined,
+      );
+      if (!ownerId) return res.status(404).json({ success: false, error: '対象オーナーが見つかりません。' });
+
+      const draftBody = body.draft && typeof body.draft === 'object' ? { ...body.draft } : { ...body };
+      const descriptor = buildCanonicalActionDescriptor(actionType, draftBody, draftBody.id ? String(draftBody.id) : undefined);
+      const ttlMinutes = Math.min(1440, Math.max(1, Number(body.ttlMinutes || 30)));
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const expiresAt = new Date(nowMs + ttlMinutes * 60_000).toISOString();
+      const approvalToken = `mst_appr_${randomBytes(18).toString('hex')}`;
+      const approvalId = `muse-draft-${nowMs}-${randomUUID().slice(0, 6)}`;
+      const actionTitle = String(body.actionTitle || `チャット提示ドラフト: ${descriptor.targetLabel || actionType}`).trim();
+
+      const payload = {
+        id: approvalId,
+        source: 'muse',
+        actionType,
+        approvalStage: 'chat_draft',
+        chatApprovalToken: approvalToken,
+        contentHash: descriptor.contentHash,
+        targetKey: descriptor.targetKey,
+        targetLabel: descriptor.targetLabel,
+        expiresAt,
+        consumedAt: null,
+        status: 'pending',
+        actionTitle,
+        requestedBy: String(body.requestedBy || 'Muse AI'),
+        sourceAutomationId: 'muse_api',
+        createdAt: nowMs,
+      };
+      const { error } = await db.from('mst_ai_approvals').upsert(
+        {
+          user_id: ownerId,
+          id: approvalId,
+          task_id: null,
+          status: 'pending',
+          action_title: actionTitle,
+          requested_by: payload.requestedBy,
+          source_automation_id: 'muse_api',
+          created_at: nowIso,
+          payload,
+        },
+        { onConflict: 'user_id,id' },
+      );
+      if (error) throw error;
+
+      return res.status(201).json({
+        success: true,
+        approvalId,
+        approvalToken,
+        actionType,
+        targetLabel: descriptor.targetLabel,
+        contentHash: descriptor.contentHash,
+        expiresAt,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'チャット承認下書きの作成に失敗しました。' });
+    }
+  });
+
+  // Read-only target lists (crm_segments) for external AI
+  router.get('/api/muse/segments', requireMuseAuth('read'), async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
+    try {
+      const ownerId = await resolveOwnerId(
+        typeof req.query.ownerId === 'string' ? req.query.ownerId : (req as any).museResolvedOwnerId || undefined,
+      );
+      if (!ownerId) return res.status(404).json({ success: false, error: '対象オーナーが見つかりません。' });
+      const { data, error } = await db
+        .from('crm_segments')
+        .select('id, name, entity_type, conditions, created_at')
+        .order('name');
+      if (error) throw error;
+      const items = (data || []).map((row: any) => ({
+        id: String(row.id),
+        name: String(row.name || ''),
+        entityType: String(row.entity_type || ''),
+        conditions: row.conditions || {},
+        createdAt: row.created_at || null,
+      }));
+      return res.json({ success: true, count: items.length, items });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || '対象リストの取得に失敗しました。' });
+    }
+  });
+
+  async function enqueuePendingMuseApproval(params: {
+    db: SupabaseClient;
+    ownerId: string;
+    actionType: MuseActionType;
+    actionTitle: string;
+    taskTitle?: string;
+    reason?: string;
+    requestedBy?: string;
+    brand?: 'mst' | 'ashista';
+    targetLabel?: string;
+    reviewArtifact?: { title: string; category: string; content: string; tags?: string[] } | null;
+    extraPayload?: Record<string, any>;
+  }): Promise<string> {
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const approvalId = `muse-appr-${params.actionType.replace(/[^a-z0-9]/gi, '-')}-${nowMs}-${randomUUID().slice(0, 6)}`;
+    const payload = {
+      id: approvalId,
+      source: 'muse',
+      brand: params.brand || 'mst',
+      actionType: params.actionType,
+      taskTitle: params.taskTitle || params.actionTitle,
+      actionTitle: params.actionTitle,
+      reason: params.reason || 'Museから承認リクエストが作成されました。',
+      status: 'pending',
+      requestedBy: params.requestedBy || 'Muse AI',
+      sourceAutomationId: 'muse_api',
+      targetLabel: params.targetLabel || '',
+      createdAt: nowMs,
+      ...(params.reviewArtifact ? { reviewArtifact: { ...params.reviewArtifact, createdAt: nowMs } } : {}),
+      ...(params.extraPayload || {}),
+    };
+    const { error } = await params.db.from('mst_ai_approvals').upsert(
+      {
+        user_id: params.ownerId,
+        id: approvalId,
+        task_id: null,
+        status: 'pending',
+        action_title: params.actionTitle,
+        requested_by: payload.requestedBy,
+        source_automation_id: 'muse_api',
+        created_at: nowIso,
+        payload,
+      },
+      { onConflict: 'user_id,id' },
+    );
+    if (error) throw error;
+    return approvalId;
+  }
+
+  async function assertSendKillSwitchNotPaused(db: SupabaseClient, ownerId: string) {
+    try {
+      const { data: controls, error } = await db
+        .from('automation_controls')
+        .select('target, paused')
+        .eq('owner_id', ownerId)
+        .eq('paused', true);
+      if (error) return; // Table may not exist in minimal setups
+      const isPaused = (controls || []).some((c: any) => c.target === 'all' || c.target === 'send');
+      if (isPaused) {
+        const err = new Error('緊急停止（Kill Switch）中のため送信処理を停止しています。') as Error & { statusCode?: number };
+        err.statusCode = 423;
+        throw err;
+      }
+    } catch (err: any) {
+      if (err?.statusCode === 423) throw err;
+    }
+  }
+
+  async function executeMuseEmailSend(params: {
+    db: SupabaseClient;
+    ownerId: string;
+    body: Record<string, any>;
+  }): Promise<{
+    brand: 'mst' | 'ashista';
+    outboxId: string;
+    providerMessageId: string;
+    recipientEmail: string;
+    subject: string;
+    contactId: string | null;
+  }> {
+    const { db, ownerId, body } = params;
+    await assertSendKillSwitchNotPaused(db, ownerId);
+
+    const brand = String(body.brand || '').trim().toLowerCase() === 'ashista' ? 'ashista' : 'mst';
+    const recipientEmail = String(body.to || body.recipientEmail || body.email || '').trim().toLowerCase();
+    const subject = String(body.subject || '').trim();
+    const emailBody = String(body.body || body.bodyText || body.text || body.content || '').trim();
+    const emailRe = /^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/;
+
+    if (!subject || !emailBody) {
+      const err = new Error('件名（subject）と本文（body）は必須です。') as Error & { statusCode?: number };
+      err.statusCode = 400;
+      throw err;
+    }
+    if (/[\r\n\0]/.test(subject)) {
+      const err = new Error('件名に改行文字は使用できません。') as Error & { statusCode?: number };
+      err.statusCode = 400;
+      throw err;
+    }
+
+    if (brand === 'ashista') {
+      const ownerIds = await resolveAllOwnerIds(ownerId);
+      const inquiryId = String(body.inquiryId || '').trim();
+      if (inquiryId) {
+        const markStatusRaw = String(body.markStatus || 'done').trim();
+        const markStatus = (['new', 'in_progress', 'done'].includes(markStatusRaw) ? markStatusRaw : 'done') as 'new' | 'in_progress' | 'done';
+        const replyRes = await replyToAshistaInquiry({
+          db,
+          ownerId,
+          ownerIds,
+          inquiryId,
+          subject,
+          body: emailBody,
+          markStatus,
+          env,
+        });
+        return {
+          brand: 'ashista',
+          outboxId: replyRes.inquiry.id,
+          providerMessageId: String(replyRes.resendMessageId || ''),
+          recipientEmail: replyRes.inquiry.email || recipientEmail,
+          subject,
+          contactId: null,
+        };
+      }
+      if (!recipientEmail || !emailRe.test(recipientEmail) || /[\r\n\0]/.test(recipientEmail)) {
+        const err = new Error('有効な宛先メールアドレス（to / recipientEmail）を指定してください。') as Error & { statusCode?: number };
+        err.statusCode = 400;
+        throw err;
+      }
+      const draft = await saveAshistaOutboxDraft({
+        db,
+        primaryOwnerId: ownerId,
+        ownerIds,
+        input: {
+          targetType: body.sourceEmailId ? 'email' : 'direct',
+          sourceEmailId: body.sourceEmailId ? String(body.sourceEmailId) : null,
+          recipientName: body.recipientName ? String(body.recipientName) : '',
+          toEmail: recipientEmail,
+          subject,
+          bodyText: emailBody,
+          category: body.category ? String(body.category) : 'contact',
+          status: 'awaiting_approval',
+          approvalNote: 'チャット承認で実行',
+        },
+      });
+      const sent = await sendAshistaOutboxItem({
+        db,
+        ownerIds,
+        outboxId: draft.id,
+        approveAndSend: true,
+        actorEmail: 'chat-approved',
+        env,
+      });
+      return {
+        brand: 'ashista',
+        outboxId: sent.outboxItem.id,
+        providerMessageId: String(sent.resendMessageId || ''),
+        recipientEmail,
+        subject,
+        contactId: null,
+      };
+    }
+
+    if (!recipientEmail || !emailRe.test(recipientEmail) || /[\r\n\0]/.test(recipientEmail)) {
+      const err = new Error('有効な宛先メールアドレス（to / recipientEmail）を指定してください。') as Error & { statusCode?: number };
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const emailKey = String(env.RESEND_API_KEY || '').trim();
+    const configuredFrom = String(env.RESEND_FROM_EMAIL || '').trim();
+    if (!emailKey || !configuredFrom) {
+      const err = new Error('メール送信サービスが未設定です。RESEND_API_KEY と RESEND_FROM_EMAIL を設定してください。') as Error & { statusCode?: number };
+      err.statusCode = 503;
+      throw err;
+    }
+
+    // Lookup contact & opt-out guard
+    let contactRow: any = null;
+    const requestedContactId = String(body.contactId || '').trim();
+    try {
+      if (requestedContactId) {
+        const { data } = await db
+          .from('contacts')
+          .select('id, owner_id, full_name, email, company_id, email_consent_status')
+          .eq('id', requestedContactId)
+          .maybeSingle();
+        if (data && (!data.owner_id || data.owner_id === ownerId)) {
+          contactRow = data;
+        }
+      } else {
+        const { data } = await db
+          .from('contacts')
+          .select('id, owner_id, full_name, email, company_id, email_consent_status')
+          .eq('email', recipientEmail)
+          .limit(5);
+        contactRow = Array.isArray(data)
+          ? data.find((c: any) => !c.owner_id || c.owner_id === ownerId) || null
+          : null;
+      }
+    } catch {
+      // Optional contact lookup
+    }
+
+    const isTransactional = body.isTransactional === true || body.transactional === true;
+    if (contactRow?.email_consent_status === 'opted_out' && !isTransactional) {
+      const err = new Error('配信停止済み（opted_out）の宛先にはメールを送信できません。') as Error & { statusCode?: number };
+      err.statusCode = 409;
+      throw err;
+    }
+
+    let sendSettings: any = null;
+    try {
+      const { data } = await db
+        .from('email_send_settings')
+        .select('sender_name, sender_email, reply_to_email')
+        .eq('owner_id', ownerId)
+        .maybeSingle();
+      sendSettings = data;
+    } catch {
+      // Optional settings lookup
+    }
+
+    const configuredAddress = configuredFrom.match(/<([^<>]+)>/)?.[1] || configuredFrom.trim();
+    const configuredDomain = configuredAddress.split('@').pop()?.toLowerCase() || '';
+    const fromEmail = String(body.fromEmail || sendSettings?.sender_email || configuredAddress || 'contact@mstcorp.info').trim();
+    const replyTo = String(body.replyTo || sendSettings?.reply_to_email || fromEmail).trim();
+    const fromName = String(body.senderName || sendSettings?.sender_name || '有限会社MST｜経営・業務改善支援').trim();
+
+    if (!fromName || fromName.length > 100 || /[\r\n<>]/.test(fromName)) {
+      const err = new Error('差出人名の設定が不正です。') as Error & { statusCode?: number };
+      err.statusCode = 400;
+      throw err;
+    }
+    if (!emailRe.test(fromEmail) || !configuredDomain || fromEmail.split('@').pop()?.toLowerCase() !== configuredDomain) {
+      const err = new Error('差出人アドレスにはRESEND_FROM_EMAILと同じ認証済みドメインを指定してください。') as Error & { statusCode?: number };
+      err.statusCode = 400;
+      throw err;
+    }
+    if (replyTo && (!emailRe.test(replyTo) || /[\r\n\0]/.test(replyTo))) {
+      const err = new Error('返信先メールアドレスの設定が不正です。') as Error & { statusCode?: number };
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const emailFrom = `${fromName.replace(/"/g, '')} <${fromEmail}>`;
+    const unsubscribeUrl = !isTransactional && contactRow?.id && options.createEmailUnsubscribeUrl
+      ? options.createEmailUnsubscribeUrl(String(contactRow.id))
+      : '';
+    const prepared = prepareEmailPayloadContent(emailBody, {
+      senderEmail: fromEmail,
+      unsubscribeUrl,
+    });
+
+    const resendRes = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${emailKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: emailFrom,
+        to: [recipientEmail],
+        subject,
+        text: prepared.text,
+        html: prepared.html,
+        reply_to: replyTo || undefined,
+      }),
+    });
+    const resendJson = (await resendRes.json().catch(() => ({}))) as { id?: string; message?: string };
+    if (!resendRes.ok || !resendJson.id) {
+      const err = new Error(resendJson.message || `メール送信に失敗しました（HTTP ${resendRes.status}）。`) as Error & { statusCode?: number };
+      err.statusCode = resendRes.status >= 400 && resendRes.status < 500 ? resendRes.status : 502;
+      throw err;
+    }
+
+    const nowIso = new Date().toISOString();
+    const outboxId = randomUUID();
+    try {
+      await db.from('communication_outbox').insert({
+        id: outboxId,
+        owner_id: ownerId,
+        company_id: (body.companyId ? String(body.companyId) : contactRow?.company_id) || null,
+        recipient_contact_id: contactRow?.id || null,
+        recipient_address: recipientEmail,
+        channel: 'email',
+        source_type: isTransactional ? 'muse_transactional' : 'muse_chat_approved',
+        status: 'sent',
+        subject,
+        body_text: prepared.text,
+        sender_name: fromName,
+        sender_email: fromEmail,
+        reply_to_email: replyTo,
+        provider_message_id: resendJson.id,
+        consent_confirmed_at: nowIso,
+        consent_basis: 'chat_approved',
+        sent_at: nowIso,
+        created_at: nowIso,
+        updated_at: nowIso,
+      });
+    } catch {
+      // Non-fatal if outbox table has strict optional constraints in test harness
+    }
+
+    if (contactRow?.id && options.onManualEmailSent) {
+      try {
+        await options.onManualEmailSent({
+          ownerId,
+          contactId: String(contactRow.id),
+          recipientAddress: recipientEmail,
+          sourceType: isTransactional ? 'muse_transactional' : 'muse_chat_approved',
+          sentAtIso: nowIso,
+        });
+      } catch (cbErr) {
+        console.warn('[Muse API] onManualEmailSent hook warning:', cbErr);
+      }
+    }
+
+    return {
+      brand: 'mst',
+      outboxId,
+      providerMessageId: String(resendJson.id),
+      recipientEmail,
+      subject,
+      contactId: contactRow?.id ? String(contactRow.id) : null,
+    };
+  }
+
+  function normalizeTaskStatusInput(raw: unknown): 'waiting' | 'in_progress' | 'pending_approval' | 'completed' | 'blocked' {
+    const val = String(raw || '').trim().toLowerCase();
+    if (val === 'completed' || val === 'done' || val === '完了') return 'completed';
+    if (val === 'in_progress' || val === 'doing' || val === 'active' || val === '進行中') return 'in_progress';
+    if (val === 'pending_approval' || val === 'pending' || val === '承認待ち') return 'pending_approval';
+    if (val === 'blocked' || val === '停止') return 'blocked';
+    return 'waiting';
+  }
+
+  function normalizeTaskPriorityInput(raw: unknown): 'high' | 'medium' | 'low' {
+    const val = String(raw || '').trim().toLowerCase();
+    if (val === 'high' || val === '高') return 'high';
+    if (val === 'low' || val === '低') return 'low';
+    return 'medium';
+  }
+
+  async function executeMuseTaskOrReminder(params: {
+    db: SupabaseClient;
+    ownerId: string;
+    routeTaskId?: string;
+    body: Record<string, any>;
+    isReminder: boolean;
+  }) {
+    const { db, ownerId, routeTaskId, body, isReminder } = params;
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const requestedId = String(routeTaskId || body.id || '').trim();
+    let existingRow: any = null;
+    if (requestedId) {
+      const { data, error } = await db
+        .from('mst_ai_tasks')
+        .select('*')
+        .eq('user_id', ownerId)
+        .eq('id', requestedId)
+        .maybeSingle();
+      if (error) throw error;
+      existingRow = data;
+      if (routeTaskId && !existingRow) {
+        const err = new Error(isReminder ? '指定されたリマインドが見つかりません。' : '指定されたタスクが見つかりません。') as Error & { statusCode?: number };
+        err.statusCode = 404;
+        throw err;
+      }
+    }
+
+    const existingPayload =
+      existingRow?.payload && typeof existingRow.payload === 'object' ? existingRow.payload : {};
+
+    if (isDestructiveOperation(body)) {
+      if (!requestedId) {
+        const err = new Error(isReminder ? '削除対象のリマインドIDを指定してください。' : '削除対象のタスクIDを指定してください。') as Error & { statusCode?: number };
+        err.statusCode = 400;
+        throw err;
+      }
+      if (body.delete === true || String(body.action || '').toLowerCase() === 'delete' || String(body.action || '').toLowerCase() === 'remove') {
+        await db.from('mst_ai_tasks').delete().eq('user_id', ownerId).eq('id', requestedId);
+        return {
+          id: requestedId,
+          title: String(existingRow?.title || existingPayload.title || requestedId),
+          status: 'deleted',
+          priority: normalizeTaskPriorityInput(existingRow?.priority || existingPayload.priority),
+          dueDate: existingRow?.due_date || null,
+          remindAt: existingPayload.remindAt || null,
+          isReminder: isReminder || Boolean(existingPayload.isReminder),
+          isUpdate: true,
+          isDelete: true,
+          payload: existingPayload,
+        };
+      }
+    }
+
+    const title = String(body.title ?? existingRow?.title ?? existingPayload.title ?? '').trim();
+    if (!title) {
+      const err = new Error(isReminder ? 'リマインド内容（title）は必須です。' : 'タスク名（title）は必須です。') as Error & { statusCode?: number };
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const taskId =
+      requestedId ||
+      (isReminder ? `muse-rem-${nowMs}-${randomUUID().slice(0, 6)}` : `muse-task-${nowMs}-${randomUUID().slice(0, 6)}`);
+    const status =
+      body.status !== undefined
+        ? normalizeTaskStatusInput(body.status)
+        : (normalizeTaskStatusInput(existingRow?.status || existingPayload.status) || 'waiting');
+    const priority =
+      body.priority !== undefined
+        ? normalizeTaskPriorityInput(body.priority)
+        : normalizeTaskPriorityInput(existingRow?.priority || existingPayload.priority);
+    const dueDateRaw = body.remindAt ?? body.dueDate ?? body.due_date ?? existingRow?.due_date ?? existingPayload.dueDate;
+    const dueDate = dueDateRaw ? String(dueDateRaw).trim() : null;
+    const remindAt = isReminder ? (body.remindAt ? String(body.remindAt).trim() : dueDate) : undefined;
+
+    const payload: Record<string, any> = {
+      ...existingPayload,
+      id: taskId,
+      title,
+      description: String(body.description ?? body.note ?? existingPayload.description ?? ''),
+      projectId: String(body.projectId ?? existingRow?.project_id ?? existingPayload.projectId ?? ''),
+      priority,
+      status,
+      completionCriteria: String(body.completionCriteria ?? existingPayload.completionCriteria ?? ''),
+      assignee: body.assignee || existingPayload.assignee || { type: 'human', name: '人間 (あなた)' },
+      workArea: String(body.workArea ?? existingPayload.workArea ?? (isReminder ? 'all' : 'all')),
+      taskKind: isReminder ? 'recurring' : String(body.taskKind ?? existingPayload.taskKind ?? 'general'),
+      dueDate: dueDate || undefined,
+      due_date: dueDate || undefined,
+      isReminder: isReminder || Boolean(existingPayload.isReminder),
+      ...(remindAt ? { remindAt } : {}),
+      ...(body.targetLabel !== undefined ? { targetLabel: String(body.targetLabel || '') } : {}),
+      ...(body.contactId !== undefined ? { contactId: body.contactId } : {}),
+      ...(body.companyId !== undefined ? { companyId: body.companyId } : {}),
+      ...(body.dealId !== undefined ? { dealId: body.dealId } : {}),
+      source: 'muse',
+      createdAt: existingPayload.createdAt || nowMs,
+      updatedAt: nowMs,
+      ...(status === 'completed' ? { completedAt: existingPayload.completedAt || nowMs } : {}),
+    };
+
+    const { error: upsertErr } = await db.from('mst_ai_tasks').upsert(
+      {
+        user_id: ownerId,
+        id: taskId,
+        title,
+        status,
+        priority,
+        due_date: dueDate,
+        source_automation_id: isReminder ? 'muse_reminder' : (existingRow?.source_automation_id || 'muse_api'),
+        created_at: existingRow?.created_at || nowIso,
+        updated_at: nowIso,
+        payload,
+      },
+      { onConflict: 'user_id,id' },
+    );
+    if (upsertErr) throw upsertErr;
+
+    return {
+      id: taskId,
+      title,
+      status,
+      priority,
+      dueDate,
+      remindAt: payload.remindAt || null,
+      isReminder: Boolean(payload.isReminder),
+      isUpdate: Boolean(existingRow),
+      payload,
+    };
+  }
+
+  async function executeMuseInboxConfirm(params: {
+    db: SupabaseClient;
+    ownerId: string;
+    body: Record<string, any>;
+  }): Promise<{ channel: string; updatedCount: number; targetSummary: string }> {
+    const { db, ownerId, body } = params;
+    const channel = String(body.channel || 'email').trim().toLowerCase();
+    const rawId = String(body.id || '').trim();
+    const rawIds = Array.isArray(body.ids)
+      ? body.ids.map((v: unknown) => String(v || '').trim()).filter(Boolean)
+      : rawId
+        ? [rawId]
+        : [];
+    const ownerIds = await resolveAllOwnerIds(ownerId);
+    const ownerFilter = `owner_id.in.(${ownerIds.join(',')}),owner_id.is.null`;
+    const nowIso = new Date().toISOString();
+
+    if (channel === 'email') {
+      const markAll = body.markAll === true;
+      if (!markAll && rawIds.length === 0) {
+        const err = new Error('確認対象のメールID（id または ids）または markAll を指定してください。') as Error & { statusCode?: number };
+        err.statusCode = 400;
+        throw err;
+      }
+      const patch = { is_read: body.isRead !== false, read_at: body.isRead !== false ? nowIso : null };
+      let q = db.from('email_inbox_messages').update(patch).or(ownerFilter);
+      if (!markAll) q = q.in('id', rawIds);
+      const { error } = await q;
+      if (error) throw error;
+      return {
+        channel: 'email',
+        updatedCount: markAll ? 1 : rawIds.length,
+        targetSummary: markAll ? '未読メール全件' : `メール ${rawIds.length}件`,
+      };
+    }
+
+    if (channel === 'line') {
+      const lineUserId = String(body.lineUserId || '').trim();
+      const markAll = body.markAll === true;
+      if (!markAll && !lineUserId && rawIds.length === 0) {
+        const err = new Error('確認対象の lineUserId、id/ids、または markAll を指定してください。') as Error & { statusCode?: number };
+        err.statusCode = 400;
+        throw err;
+      }
+      let q = db
+        .from('line_inbox_messages')
+        .update({ status: String(body.status || 'read') })
+        .or(ownerFilter);
+      if (lineUserId) q = q.eq('line_user_id', lineUserId);
+      else if (rawIds.length > 0) q = q.in('id', rawIds);
+      const { error } = await q;
+      if (error) throw error;
+      return {
+        channel: 'line',
+        updatedCount: Math.max(1, rawIds.length),
+        targetSummary: lineUserId ? `LINE (${lineUserId})` : `LINE ${Math.max(1, rawIds.length)}件`,
+      };
+    }
+
+    if (channel === 'forms' || channel === 'diagnosis') {
+      if (rawIds.length === 0) {
+        const err = new Error('確認対象のフォーム送信ID（id または ids）を指定してください。') as Error & { statusCode?: number };
+        err.statusCode = 400;
+        throw err;
+      }
+      const nextStatus = String(body.status || 'reviewed').trim();
+      const { error } = await db
+        .from('diagnosis_submissions')
+        .update({ status: nextStatus })
+        .in('id', rawIds);
+      if (error) throw error;
+      return {
+        channel: 'forms',
+        updatedCount: rawIds.length,
+        targetSummary: `フォーム回答 ${rawIds.length}件 (${nextStatus})`,
+      };
+    }
+
+    if (channel === 'ashista_inquiry' || channel === 'inquiry') {
+      const inquiryId = rawIds[0];
+      if (!inquiryId) {
+        const err = new Error('確認対象のアシスタ問い合わせID（id）を指定してください。') as Error & { statusCode?: number };
+        err.statusCode = 400;
+        throw err;
+      }
+      const nextStatusRaw = String(body.status || 'done').trim();
+      const nextStatus = (['new', 'in_progress', 'done'].includes(nextStatusRaw) ? nextStatusRaw : 'done') as 'new' | 'in_progress' | 'done';
+      const updated = await updateAshistaInquiry(db, ownerIds, inquiryId, {
+        status: nextStatus,
+        ...(typeof body.memo === 'string' || typeof body.note === 'string'
+          ? { memo: String(body.memo ?? body.note ?? '') }
+          : {}),
+      });
+      return {
+        channel: 'ashista_inquiry',
+        updatedCount: 1,
+        targetSummary: `アシスタ問い合わせ: ${updated.name || inquiryId} (${nextStatus})`,
+      };
+    }
+
+    if (channel === 'ashista_email') {
+      if (rawIds.length === 0) {
+        const err = new Error('確認対象のアシスタメールID（id または ids）を指定してください。') as Error & { statusCode?: number };
+        err.statusCode = 400;
+        throw err;
+      }
+      await markAshistaEmailsReadState(db, ownerIds, rawIds, body.isRead !== false);
+      if (body.status && ['new', 'in_progress', 'done', 'ignored'].includes(String(body.status))) {
+        for (const eid of rawIds) {
+          await updateAshistaEmail(db, ownerIds, eid, { status: body.status }).catch(() => undefined);
+        }
+      }
+      return {
+        channel: 'ashista_email',
+        updatedCount: rawIds.length,
+        targetSummary: `アシスタメール ${rawIds.length}件`,
+      };
+    }
+
+    const err = new Error('channel は email / line / forms / ashista_inquiry / ashista_email のいずれかを指定してください。') as Error & { statusCode?: number };
+    err.statusCode = 400;
+    throw err;
+  }
+
+  async function executeMuseProspectUpsert(params: {
+    db: SupabaseClient;
+    ownerId: string;
+    routeProspectId?: string;
+    body: Record<string, any>;
+  }) {
+    const { db, ownerId, routeProspectId, body } = params;
+    if (isDestructiveOperation(body)) {
+      const targetId = String(routeProspectId || body.id || '').trim();
+      if (!targetId) {
+        const err = new Error('削除・取消対象の見込み企業IDを指定してください。') as Error & { statusCode?: number };
+        err.statusCode = 400;
+        throw err;
+      }
+      await db.from('prospects').delete().eq('owner_id', ownerId).eq('id', targetId);
+      return {
+        items: [{ id: targetId, companyId: '', companyName: String(body.companyName || targetId), contactId: null, status: 'deleted' }],
+      };
+    }
+
+    const rawItems: Record<string, any>[] = Array.isArray(body.prospects)
+      ? body.prospects
+      : [body];
+    if (rawItems.length === 0) {
+      const err = new Error('登録する見込み企業データが空です。') as Error & { statusCode?: number };
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const { data: existingCompanies } = await db
+      .from('companies')
+      .select('id, owner_id, company_name')
+      .limit(500);
+    const companyList = (existingCompanies || []).filter((c: any) => !c.owner_id || c.owner_id === ownerId);
+
+    const results: Array<{ id: string; companyId: string; companyName: string; contactId?: string | null; status: string }> = [];
+    const nowIso = new Date().toISOString();
+
+    for (const item of rawItems) {
+      const targetProspectId = String(routeProspectId || item.id || '').trim();
+      let existingProspect: any = null;
+      if (targetProspectId) {
+        const { data } = await db
+          .from('prospects')
+          .select('*')
+          .eq('owner_id', ownerId)
+          .eq('id', targetProspectId)
+          .maybeSingle();
+        existingProspect = data;
+      }
+
+      const companyName = String(item.companyName || item.company_name || item.name || '').trim();
+      if (!companyName && !existingProspect) {
+        const err = new Error('見込み企業の会社名（companyName）は必須です。') as Error & { statusCode?: number };
+        err.statusCode = 400;
+        throw err;
+      }
+
+      let companyId = String(item.companyId || item.company_id || existingProspect?.company_id || '').trim();
+      if (!companyId && companyName) {
+        const matchedCompany = companyList.find(
+          (c: any) => String(c.company_name || '').trim().toLowerCase() === companyName.toLowerCase(),
+        );
+        if (matchedCompany) {
+          companyId = String(matchedCompany.id);
+        } else {
+          companyId = `CID-${randomUUID().slice(0, 8)}`;
+          const rawWebsite = String(item.website || item.url || '').trim();
+          const safeWebsite = rawWebsite && safeHttpsChecker(rawWebsite).safe ? rawWebsite : null;
+          const companyInsert: Record<string, any> = {
+            id: companyId,
+            owner_id: ownerId,
+            company_name: companyName,
+            industry: String(item.industry || '未設定').trim() || '未設定',
+            company_scale: String(item.companyScale || item.company_scale || 'SMB').trim() || 'SMB',
+            website: safeWebsite,
+            address: item.address ? String(item.address).trim() : null,
+            phone: item.phone ? String(item.phone).trim() : null,
+            notes: String(item.notes || item.memo || 'Museチャット承認により登録').trim(),
+          };
+          const { error: compErr } = await db.from('companies').insert(companyInsert);
+          if (compErr) throw compErr;
+          companyList.push({ id: companyId, owner_id: ownerId, company_name: companyName });
+        }
+      }
+
+      const cleanWebsite = String(item.website || item.url || existingProspect?.website_url || '').trim();
+      const safeWebsite = cleanWebsite && safeHttpsChecker(cleanWebsite).safe ? cleanWebsite : existingProspect?.website_url || null;
+      const contactEmailRaw = String(item.email || item.contactEmail || existingProspect?.contact_email || '').trim().toLowerCase();
+      const contactEmail = /^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(contactEmailRaw) ? contactEmailRaw : null;
+      const prospectStatus = String(item.status || existingProspect?.status || 'new').trim();
+      const prospectId = targetProspectId || `PROS-${randomUUID().slice(0, 8)}`;
+
+      let contactId: string | null = existingProspect?.contact_id || null;
+      if (contactEmail) {
+        const { data: existingContacts } = await db
+          .from('contacts')
+          .select('id, owner_id, email')
+          .eq('email', contactEmail)
+          .limit(5);
+        const foundContact = (existingContacts || []).find((c: any) => !c.owner_id || c.owner_id === ownerId);
+        if (foundContact) {
+          contactId = String(foundContact.id);
+        } else {
+          const newContactId = `CON-${randomUUID().slice(0, 8)}`;
+          const { error: contactErr } = await db.from('contacts').insert({
+            id: newContactId,
+            owner_id: ownerId,
+            company_id: companyId,
+            full_name: String(item.contactPerson || item.contactName || `${companyName || 'ご担当者'} ご担当者様`).trim(),
+            email: contactEmail,
+            phone: item.phone ? String(item.phone).trim() : null,
+            role_title: String(item.roleTitle || '担当者').trim(),
+            source_channel: String(item.source || 'muse_chat').trim(),
+            email_consent_status: 'unknown',
+          });
+          if (!contactErr) contactId = newContactId;
+        }
+      }
+
+      const prospectPayload: Record<string, any> = {
+        id: prospectId,
+        owner_id: ownerId,
+        company_id: companyId,
+        status: prospectStatus,
+        source: String(item.source || existingProspect?.source || 'muse_chat').trim(),
+        ai_score: item.aiScore !== undefined ? Number(item.aiScore) : (existingProspect?.ai_score ?? 80),
+        ai_reason: String(item.aiReason || item.reason || existingProspect?.ai_reason || 'Museチャット承認による見込み企業登録').trim(),
+        memo: String(item.memo || item.notes || existingProspect?.memo || '').trim(),
+        website_url: safeWebsite,
+        contact_email: contactEmail,
+        contact_person: item.contactPerson || item.contactName || existingProspect?.contact_person || null,
+        industry: item.industry ? String(item.industry).trim() : existingProspect?.industry || null,
+        area: item.area || item.address ? String(item.area || item.address).trim() : existingProspect?.area || null,
+        updated_at: nowIso,
+      };
+      if (!existingProspect) prospectPayload.created_at = nowIso;
+
+      const { error: prosErr } = await db.from('prospects').upsert(prospectPayload, { onConflict: 'id' });
+      if (prosErr) {
+        // Fallback for older prospects schema without extended columns
+        const { error: fallbackErr } = await db.from('prospects').upsert(
+          {
+            id: prospectId,
+            owner_id: ownerId,
+            company_id: companyId,
+            status: prospectStatus,
+            source: prospectPayload.source,
+            ai_score: prospectPayload.ai_score,
+            ai_reason: prospectPayload.ai_reason,
+            memo: prospectPayload.memo,
+          },
+          { onConflict: 'id' },
+        );
+        if (fallbackErr) throw fallbackErr;
+      }
+
+      results.push({
+        id: prospectId,
+        companyId,
+        companyName: companyName || companyId,
+        contactId,
+        status: prospectStatus,
+      });
+    }
+
+    return { items: results };
+  }
+
+  async function executeMuseAutomationUpsert(params: {
+    db: SupabaseClient;
+    ownerId: string;
+    routeScenarioId?: string;
+    body: Record<string, any>;
+  }) {
+    const { db, ownerId, routeScenarioId, body } = params;
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const scenarioId = String(routeScenarioId || body.id || body.scenarioId || '').trim();
+
+    if (isDestructiveOperation(body)) {
+      if (!scenarioId) {
+        const err = new Error('削除・停止対象の自動配信シナリオIDを指定してください。') as Error & { statusCode?: number };
+        err.statusCode = 400;
+        throw err;
+      }
+      await db.from('marketing_automation_scenarios').delete().eq('owner_id', ownerId).eq('scenario_id', scenarioId);
+      return {
+        scenario: { id: scenarioId, name: String(body.name || scenarioId), automationEnabled: false, status: 'deleted' },
+        lineTemplate: null,
+        triggerQueued: 0,
+      };
+    }
+
+    let updatedScenario: any = null;
+    let triggerQueued = 0;
+
+    if (scenarioId || body.name || body.trigger || body.emailBody !== undefined || body.messageBody !== undefined || body.automationEnabled !== undefined || body.active !== undefined || body.audienceSegmentId !== undefined) {
+      let existingRow: any = null;
+      if (scenarioId) {
+        const { data, error } = await db
+          .from('marketing_automation_scenarios')
+          .select('owner_id, scenario_id, config, updated_at')
+          .eq('owner_id', ownerId)
+          .eq('scenario_id', scenarioId)
+          .maybeSingle();
+        if (error) throw error;
+        existingRow = data;
+      }
+
+      const prevConfig = existingRow?.config && typeof existingRow.config === 'object' ? existingRow.config : {};
+      const finalId = scenarioId || `muse-scn-${nowMs}-${randomUUID().slice(0, 6)}`;
+      const nextEnabled =
+        typeof body.automationEnabled === 'boolean'
+          ? body.automationEnabled
+          : typeof body.active === 'boolean'
+            ? body.active
+            : prevConfig.automationEnabled ?? false;
+      const nextStatus =
+        body.status === 'prepared' || body.status === 'draft'
+          ? body.status
+          : nextEnabled
+            ? 'prepared'
+            : (prevConfig.status || 'draft');
+
+      const flexUrlRaw = body.flexButtonUrl !== undefined ? String(body.flexButtonUrl || '').trim() : prevConfig.flexButtonUrl;
+      const safeFlexUrl = flexUrlRaw && safeHttpsChecker(String(flexUrlRaw)).safe ? String(flexUrlRaw) : (prevConfig.flexButtonUrl || '');
+      const rawSegmentId =
+        body.audienceSegmentId !== undefined
+          ? String(body.audienceSegmentId || '').trim()
+          : String(prevConfig.audienceSegmentId || '').trim();
+      let resolvedAudience = String(body.audience ?? prevConfig.audience ?? '見込み客').trim();
+      if (rawSegmentId && !body.audience) {
+        resolvedAudience = `segment:${rawSegmentId}`;
+      }
+      const derivedSegmentId = rawSegmentId || (resolvedAudience.startsWith('segment:') ? resolvedAudience.slice('segment:'.length).trim() : '');
+
+      const mergedConfig: Record<string, any> = {
+        ...prevConfig,
+        id: finalId,
+        name: String(body.name ?? prevConfig.name ?? 'Muse自動配信シナリオ').trim(),
+        trigger: String(body.trigger ?? prevConfig.trigger ?? 'lead_created').trim(),
+        channel: ['line', 'email', 'both'].includes(String(body.channel || prevConfig.channel))
+          ? String(body.channel || prevConfig.channel)
+          : 'both',
+        audience: resolvedAudience,
+        ...(derivedSegmentId ? { audienceSegmentId: derivedSegmentId } : {}),
+        waitMinutes: body.waitMinutes !== undefined ? Math.max(0, Number(body.waitMinutes) || 0) : (prevConfig.waitMinutes ?? 0),
+        emailSubject: String(body.emailSubject ?? prevConfig.emailSubject ?? ''),
+        emailBody: String(body.emailBody ?? prevConfig.emailBody ?? ''),
+        messageBody: String(body.messageBody ?? prevConfig.messageBody ?? ''),
+        lineMessageType: ['text', 'image', 'video', 'flex'].includes(String(body.lineMessageType || prevConfig.lineMessageType))
+          ? String(body.lineMessageType || prevConfig.lineMessageType)
+          : 'text',
+        flexTitle: String(body.flexTitle ?? prevConfig.flexTitle ?? ''),
+        flexBody: String(body.flexBody ?? prevConfig.flexBody ?? ''),
+        flexButtonLabel: String(body.flexButtonLabel ?? prevConfig.flexButtonLabel ?? ''),
+        flexButtonUrl: safeFlexUrl,
+        sendTimeWindow: body.sendTimeWindow ?? prevConfig.sendTimeWindow,
+        preferredSendTime: body.preferredSendTime ?? prevConfig.preferredSendTime,
+        stopOnBooking: body.stopOnBooking !== undefined ? Boolean(body.stopOnBooking) : (prevConfig.stopOnBooking ?? true),
+        stopOnDeal: body.stopOnDeal !== undefined ? Boolean(body.stopOnDeal) : (prevConfig.stopOnDeal ?? true),
+        status: nextStatus,
+        automationEnabled: Boolean(nextEnabled),
+        updatedAt: nowMs,
+      };
+
+      const { error: upsertErr } = await db.from('marketing_automation_scenarios').upsert(
+        {
+          owner_id: ownerId,
+          scenario_id: finalId,
+          config: mergedConfig,
+          updated_at: nowIso,
+        },
+        { onConflict: 'owner_id,scenario_id' },
+      );
+      if (upsertErr) throw upsertErr;
+      updatedScenario = mergedConfig;
+
+      if (body.runNow === true && options.onTriggerAutomationScenario && nextEnabled) {
+        const triggerRes = await options.onTriggerAutomationScenario({
+          ownerId,
+          scenarioId: finalId,
+          contactId: body.contactId ? String(body.contactId) : undefined,
+        });
+        if (triggerRes && typeof triggerRes.queued === 'number') {
+          triggerQueued = triggerRes.queued;
+        }
+      }
+    }
+
+    let updatedLineTemplate: any = null;
+    if (body.lineAutoReply && typeof body.lineAutoReply === 'object') {
+      const tpl = body.lineAutoReply as Record<string, any>;
+      const tplId = String(tpl.id || `line-tpl-${nowMs}-${randomUUID().slice(0, 6)}`).trim();
+      const tplPayload = tpl.payload && typeof tpl.payload === 'object'
+        ? tpl.payload
+        : { text: String(tpl.content || tpl.text || '').trim() };
+      const { error: tplErr } = await db.from('line_auto_reply_templates').upsert(
+        {
+          id: tplId,
+          owner_id: ownerId,
+          name: String(tpl.name || 'Muse自動応答テンプレート').trim(),
+          reply_type: String(tpl.replyType || tpl.reply_type || 'text').trim(),
+          content: String(tpl.content || tpl.text || '').trim(),
+          payload: tplPayload,
+          updated_at: nowIso,
+        },
+        { onConflict: 'id' },
+      );
+      if (tplErr) throw tplErr;
+      updatedLineTemplate = { id: tplId, name: tpl.name || 'Muse自動応答テンプレート' };
+    }
+
+    if (!updatedScenario && !updatedLineTemplate) {
+      const err = new Error('更新する自動配信シナリオまたはLINE設定の項目を指定してください。') as Error & { statusCode?: number };
+      err.statusCode = 400;
+      throw err;
+    }
+
+    return {
+      scenario: updatedScenario,
+      lineTemplate: updatedLineTemplate,
+      triggerQueued,
+    };
+  }
+
+  // C1. Email Send (Chat-Approved Direct Execution + OS Audit History)
+  router.get('/api/muse/email/outbox', requireMuseAuth('read'), async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
+    try {
+      const ownerId = await resolveOwnerId(
+        typeof req.query.ownerId === 'string' ? req.query.ownerId : (req as any).museResolvedOwnerId || undefined,
+      );
+      if (!ownerId) return res.status(404).json({ success: false, error: '対象オーナーが見つかりません。' });
+      const limit = Math.min(100, Math.max(1, Number(req.query.limit || 30)));
+      const { data, error } = await db
+        .from('communication_outbox')
+        .select('id, recipient_address, channel, source_type, status, subject, sent_at, created_at')
+        .eq('owner_id', ownerId)
+        .order('created_at', { ascending: false })
+        .limit(limit);
+      if (error) throw error;
+      return res.json({ success: true, count: (data || []).length, items: data || [] });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || '送信履歴の取得に失敗しました。' });
+    }
+  });
+
+  router.post('/api/muse/email/send', requireMuseAuth('write'), async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
+    let ownerId = '';
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const isAshista = String(body.brand || '').toLowerCase() === 'ashista';
+    const actionType: MuseActionType = isAshista ? 'ashista_email_send' : 'email_send';
+    const descriptor = buildCanonicalActionDescriptor(actionType, body);
+    let verification: VerifiedChatApprovalResult | null = null;
+    try {
+      ownerId = (await resolveOwnerId(
+        typeof body.ownerId === 'string' ? body.ownerId : (req as any).museResolvedOwnerId || undefined,
+      )) || '';
+      if (!ownerId) return res.status(404).json({ success: false, error: '対象オーナーが見つかりません。' });
+
+      const recipientEmail = String(body.to || body.recipientEmail || body.email || '').trim();
+      const subject = String(body.subject || '').trim();
+      const emailBody = String(body.body || body.bodyText || body.text || body.content || '').trim();
+
+      if (wantsPendingOsApproval(body)) {
+        if (!subject || !emailBody || (!recipientEmail && !body.inquiryId)) {
+          return res.status(400).json({ success: false, error: '宛先・件名・本文は必須です。' });
+        }
+        const approvalId = await enqueuePendingMuseApproval({
+          db,
+          ownerId,
+          actionType,
+          actionTitle: `メール送信の承認: ${subject}（宛先: ${recipientEmail || body.inquiryId}）`,
+          taskTitle: `Museメール送信案: ${subject}`,
+          reason: String(body.reason || 'Museからメール送信下書きが作成されました。'),
+          requestedBy: String(body.requestedBy || 'Muse AI'),
+          brand: isAshista ? 'ashista' : 'mst',
+          targetLabel: recipientEmail || String(body.inquiryId || ''),
+          reviewArtifact: { title: subject, category: 'deliverable', content: emailBody },
+          extraPayload: { emailDraft: body },
+        });
+        await appendActivityLog(db, ownerId, {
+          actionType: 'approval_requested',
+          actor: 'Muse API',
+          summary: `メール送信案「${subject}」を承認待ちに登録しました`,
+          details: recipientEmail || String(body.inquiryId || ''),
+        });
+        return res.status(201).json({
+          success: true,
+          approvalId,
+          approvalStatus: 'pending',
+          status: 'pending_approval',
+        });
+      }
+
+      verification = await verifyAndConsumeChatApprovalOrIdempotency({
+        db,
+        ownerId,
+        req,
+        actionType,
+        body,
+        targetKey: descriptor.targetKey,
+        canonicalPayload: descriptor.canonicalPayload,
+      });
+
+      const sent = await executeMuseEmailSend({ db, ownerId, body });
+      const resolvedType: MuseActionType = sent.brand === 'ashista' ? 'ashista_email_send' : 'email_send';
+      const approvalId = await recordChatApprovedHistory({
+        db,
+        ownerId,
+        existingApprovalId: verification?.approvalId,
+        actionType: resolvedType,
+        actionTitle: `${sent.brand === 'ashista' ? 'アシスタメール送信' : 'メール送信'}（チャット承認済み）: ${sent.subject}`,
+        reason: String(body.reason || 'チャット承認によりメールを送信しました。'),
+        requestedBy: String(body.requestedBy || 'Muse AI'),
+        brand: sent.brand,
+        targetLabel: sent.recipientEmail,
+        reviewArtifact: { title: sent.subject, category: 'deliverable', content: emailBody },
+        extraPayload: {
+          outboxId: sent.outboxId,
+          providerMessageId: sent.providerMessageId,
+          recipientEmail: sent.recipientEmail,
+          contentHash: descriptor.contentHash,
+          ...(verification?.idempotencyKey ? { idempotencyKey: verification.idempotencyKey } : {}),
+        },
+      });
+      await appendActivityLog(db, ownerId, {
+        actionType: 'task_updated',
+        actor: 'チャット承認 (Muse)',
+        summary: `チャット承認により「${sent.recipientEmail}」へメール「${sent.subject}」を送信しました`,
+        details: sent.providerMessageId,
+      });
+
+      return res.status(200).json({
+        success: true,
+        status: 'sent',
+        approvalStatus: 'approved',
+        approvedVia: 'chat',
+        approvalId,
+        brand: sent.brand,
+        outboxId: sent.outboxId,
+        providerMessageId: sent.providerMessageId,
+        recipientEmail: sent.recipientEmail,
+        subject: sent.subject,
+      });
+    } catch (err: any) {
+      if (err?.isGuardError) {
+        return res.status(err.statusCode || 409).json({
+          success: false,
+          code: err.code,
+          requiresReapproval: err.code === 'REAPPROVAL_REQUIRED' || err.code === 'APPROVAL_EXPIRED',
+          requiresConfirmation: err.code === 'CONFIRMATION_REQUIRED',
+          error: err.message,
+        });
+      }
+      if (ownerId) {
+        await recordChatExecutionFailure({
+          db,
+          ownerId,
+          existingApprovalId: verification?.approvalId,
+          actionType,
+          actionTitle: `メール送信（実行失敗）: ${String(body.subject || descriptor.targetLabel || '宛先不明')}`,
+          targetLabel: descriptor.targetLabel,
+          requestedBy: String(body.requestedBy || 'Muse AI'),
+          brand: isAshista ? 'ashista' : 'mst',
+          errorMessage: err?.message || 'メール送信に失敗しました。',
+          contentHash: descriptor.contentHash,
+          idempotencyKey: verification?.idempotencyKey,
+        });
+      }
+      const code = Number(err?.statusCode) || 500;
+      return res.status(code).json({ success: false, error: err?.message || 'メール送信に失敗しました。' });
+    }
+  });
+
+  // C2. Tasks CRUD (Chat-Approved Direct Execution + OS Audit History)
+  router.get('/api/muse/tasks', requireMuseAuth('read'), async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
+    try {
+      const ownerId = await resolveOwnerId(
+        typeof req.query.ownerId === 'string' ? req.query.ownerId : (req as any).museResolvedOwnerId || undefined,
+      );
+      if (!ownerId) return res.status(404).json({ success: false, error: '対象オーナーが見つかりません。' });
+      const statusFilter = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+      const kindFilter = typeof req.query.kind === 'string' ? req.query.kind.trim() : '';
+      const limit = Math.min(200, Math.max(1, Number(req.query.limit || 100)));
+
+      const { data, error } = await db
+        .from('mst_ai_tasks')
+        .select('id, title, status, priority, due_date, source_automation_id, created_at, updated_at, payload')
+        .eq('user_id', ownerId)
+        .order('updated_at', { ascending: false })
+        .limit(limit);
+      if (error) throw error;
+
+      const items = (data || [])
+        .filter((row: any) => {
+          if (statusFilter && row.status !== statusFilter) return false;
+          const isRem = row.source_automation_id === 'muse_reminder' || Boolean(row.payload?.isReminder);
+          if (kindFilter === 'reminder' && !isRem) return false;
+          if (kindFilter === 'task' && isRem) return false;
+          return true;
+        })
+        .map((row: any) => ({
+          id: String(row.id),
+          title: String(row.title || row.payload?.title || ''),
+          description: String(row.payload?.description || ''),
+          status: String(row.status || 'waiting'),
+          priority: String(row.priority || 'medium'),
+          dueDate: row.due_date || row.payload?.dueDate || null,
+          remindAt: row.payload?.remindAt || null,
+          isReminder: row.source_automation_id === 'muse_reminder' || Boolean(row.payload?.isReminder),
+          targetLabel: String(row.payload?.targetLabel || ''),
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        }));
+
+      return res.json({ success: true, count: items.length, items });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'タスク一覧の取得に失敗しました。' });
+    }
+  });
+
+  const handleTaskOrReminderWrite = (isReminder: boolean): express.RequestHandler => async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
+    let ownerId = '';
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const routeTaskId = String(req.params.id || '').trim();
+    const actionType: MuseActionType = isReminder ? 'reminder_upsert' : 'task_upsert';
+    const label = isReminder ? 'リマインド' : 'タスク';
+    const descriptor = buildCanonicalActionDescriptor(actionType, body, routeTaskId || undefined);
+    let verification: VerifiedChatApprovalResult | null = null;
+    try {
+      ownerId = (await resolveOwnerId(
+        typeof body.ownerId === 'string' ? body.ownerId : (req as any).museResolvedOwnerId || undefined,
+      )) || '';
+      if (!ownerId) return res.status(404).json({ success: false, error: '対象オーナーが見つかりません。' });
+
+      if (wantsPendingOsApproval(body)) {
+        const title = String(body.title || '').trim();
+        if (!title) {
+          return res.status(400).json({ success: false, error: 'title は必須です。' });
+        }
+        const approvalId = await enqueuePendingMuseApproval({
+          db,
+          ownerId,
+          actionType,
+          actionTitle: isReminder ? `リマインド登録の承認: ${title}` : `タスク登録の承認: ${title}`,
+          taskTitle: title,
+          reason: String(body.reason || `Museから${label}の登録案が送信されました。`),
+          requestedBy: String(body.requestedBy || 'Muse AI'),
+          targetLabel: String(body.targetLabel || body.remindAt || body.dueDate || title),
+          reviewArtifact: { title, category: 'deliverable', content: String(body.description || body.note || title) },
+          extraPayload: isReminder ? { reminderDraft: body } : { taskDraft: body },
+        });
+        return res.status(201).json({
+          success: true,
+          approvalId,
+          approvalStatus: 'pending',
+          status: 'pending_approval',
+        });
+      }
+
+      verification = await verifyAndConsumeChatApprovalOrIdempotency({
+        db,
+        ownerId,
+        req,
+        actionType,
+        body,
+        targetKey: descriptor.targetKey,
+        canonicalPayload: descriptor.canonicalPayload,
+      });
+
+      const saved = await executeMuseTaskOrReminder({
+        db,
+        ownerId,
+        routeTaskId: routeTaskId || undefined,
+        body,
+        isReminder,
+      });
+      const verb = (saved as any).isDelete ? '削除' : saved.status === 'completed' ? '完了' : saved.isUpdate ? '更新' : '登録';
+      const approvalId = await recordChatApprovedHistory({
+        db,
+        ownerId,
+        existingApprovalId: verification?.approvalId,
+        actionType,
+        taskId: (saved as any).isDelete ? null : saved.id,
+        actionTitle: `${label}${verb}（チャット承認済み）: ${saved.title}`,
+        taskTitle: saved.title,
+        reason: String(body.reason || `チャット承認により${label}を${verb}しました。`),
+        requestedBy: String(body.requestedBy || 'Muse AI'),
+        targetLabel: saved.remindAt || saved.dueDate || saved.title,
+        reviewArtifact: {
+          title: saved.title,
+          category: 'deliverable',
+          content: String(body.description || body.note || `${label}ステータス: ${saved.status}`),
+        },
+        extraPayload: {
+          ...(isReminder ? { reminderId: saved.id } : { taskId: saved.id }),
+          contentHash: descriptor.contentHash,
+          ...(verification?.idempotencyKey ? { idempotencyKey: verification.idempotencyKey } : {}),
+        },
+      });
+      await appendActivityLog(db, ownerId, {
+        actionType: saved.status === 'completed' ? 'task_completed' : 'task_updated',
+        actor: 'チャット承認 (Muse)',
+        summary: `チャット承認により${label}「${saved.title}」を${verb}しました`,
+        details: saved.remindAt || saved.dueDate || '',
+      });
+
+      return res.status(saved.isUpdate ? 200 : 201).json({
+        success: true,
+        id: saved.id,
+        ...(isReminder ? { reminderId: saved.id, remindAt: saved.remindAt } : { taskId: saved.id }),
+        title: saved.title,
+        status: saved.status,
+        priority: saved.priority,
+        dueDate: saved.dueDate,
+        approvalStatus: 'approved',
+        approvedVia: 'chat',
+        approvalId,
+      });
+    } catch (err: any) {
+      if (err?.isGuardError) {
+        return res.status(err.statusCode || 409).json({
+          success: false,
+          code: err.code,
+          requiresReapproval: err.code === 'REAPPROVAL_REQUIRED' || err.code === 'APPROVAL_EXPIRED',
+          requiresConfirmation: err.code === 'CONFIRMATION_REQUIRED',
+          error: err.message,
+        });
+      }
+      if (ownerId) {
+        await recordChatExecutionFailure({
+          db,
+          ownerId,
+          existingApprovalId: verification?.approvalId,
+          actionType,
+          actionTitle: `${label}処理（実行失敗）: ${String(body.title || descriptor.targetLabel || routeTaskId || label)}`,
+          targetLabel: descriptor.targetLabel,
+          requestedBy: String(body.requestedBy || 'Muse AI'),
+          errorMessage: err?.message || 'タスク／リマインドの処理に失敗しました。',
+          contentHash: descriptor.contentHash,
+          idempotencyKey: verification?.idempotencyKey,
+        });
+      }
+      const code = Number(err?.statusCode) || 500;
+      return res.status(code).json({ success: false, error: err?.message || 'タスク／リマインドの処理に失敗しました。' });
+    }
+  };
+
+  router.post('/api/muse/tasks', requireMuseAuth('write'), handleTaskOrReminderWrite(false));
+  router.put('/api/muse/tasks/:id', requireMuseAuth('write'), handleTaskOrReminderWrite(false));
+  router.patch('/api/muse/tasks/:id', requireMuseAuth('write'), handleTaskOrReminderWrite(false));
+
+  // C3. Reminders CRUD (Stored as Calendar-visible mst_ai_tasks with muse_reminder tag)
+  router.get('/api/muse/reminders', requireMuseAuth('read'), async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
+    try {
+      const ownerId = await resolveOwnerId(
+        typeof req.query.ownerId === 'string' ? req.query.ownerId : (req as any).museResolvedOwnerId || undefined,
+      );
+      if (!ownerId) return res.status(404).json({ success: false, error: '対象オーナーが見つかりません。' });
+      const { data, error } = await db
+        .from('mst_ai_tasks')
+        .select('id, title, status, priority, due_date, source_automation_id, created_at, updated_at, payload')
+        .eq('user_id', ownerId)
+        .order('due_date', { ascending: true })
+        .limit(100);
+      if (error) throw error;
+      const items = (data || [])
+        .filter((row: any) => row.source_automation_id === 'muse_reminder' || Boolean(row.payload?.isReminder))
+        .map((row: any) => ({
+          id: String(row.id),
+          title: String(row.title || row.payload?.title || ''),
+          note: String(row.payload?.description || ''),
+          status: String(row.status || 'waiting'),
+          priority: String(row.priority || 'medium'),
+          dueDate: row.due_date || row.payload?.dueDate || null,
+          remindAt: row.payload?.remindAt || row.due_date || null,
+          targetLabel: String(row.payload?.targetLabel || ''),
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        }));
+      return res.json({ success: true, count: items.length, items });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'リマインド一覧の取得に失敗しました。' });
+    }
+  });
+
+  router.post('/api/muse/reminders', requireMuseAuth('write'), handleTaskOrReminderWrite(true));
+  router.put('/api/muse/reminders/:id', requireMuseAuth('write'), handleTaskOrReminderWrite(true));
+  router.patch('/api/muse/reminders/:id', requireMuseAuth('write'), handleTaskOrReminderWrite(true));
+
+  // C4. Unified Inbox Read & Chat-Approved Confirm
+  router.get('/api/muse/inbox', requireMuseAuth('read'), async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
+    try {
+      const ownerId = await resolveOwnerId(
+        typeof req.query.ownerId === 'string' ? req.query.ownerId : (req as any).museResolvedOwnerId || undefined,
+      );
+      if (!ownerId) return res.status(404).json({ success: false, error: '対象オーナーが見つかりません。' });
+
+      const channelFilter = String(req.query.channel || 'all').trim().toLowerCase();
+      const unreadOnly = req.query.unreadOnly === 'true' || req.query.unreadOnly === '1';
+      const limit = Math.min(100, Math.max(1, Number(req.query.limit || 30)));
+      const ownerIds = await resolveAllOwnerIds(ownerId);
+      const ownerFilter = `owner_id.in.(${ownerIds.join(',')}),owner_id.is.null`;
+      const ashistaInboundAddr = String(env.ASHISTA_INBOUND_EMAIL || 'ashista@mstcorp.info').trim().toLowerCase();
+
+      const includeEmail = channelFilter === 'all' || channelFilter === 'email';
+      const includeLine = channelFilter === 'all' || channelFilter === 'line';
+      const includeForms = channelFilter === 'all' || channelFilter === 'forms' || channelFilter === 'diagnosis';
+      const includeAshista = channelFilter === 'all' || channelFilter === 'ashista' || req.query.includeAshista === 'true';
+
+      const [emailRes, lineRes, formsRes, ashistaInquiries, ashistaEmails] = await Promise.all([
+        includeEmail
+          ? db
+              .from('email_inbox_messages')
+              .select('id, from_email, to_emails, subject, text_body, received_at, is_read')
+              .or(ownerFilter)
+              .order('received_at', { ascending: false })
+              .limit(limit)
+          : Promise.resolve({ data: [], error: null }),
+        includeLine
+          ? db
+              .from('line_inbox_messages')
+              .select('id, line_user_id, direction, body, received_at, status')
+              .or(ownerFilter)
+              .eq('direction', 'inbound')
+              .order('received_at', { ascending: false })
+              .limit(limit)
+          : Promise.resolve({ data: [], error: null }),
+        includeForms
+          ? db
+              .from('diagnosis_submissions')
+              .select('id, form_id, company_name, respondent_name, respondent_email, status, submitted_at, created_at')
+              .order('created_at', { ascending: false })
+              .limit(limit)
+          : Promise.resolve({ data: [], error: null }),
+        includeAshista
+          ? listAshistaInquiries(db, ownerIds).catch(() => [])
+          : Promise.resolve([]),
+        includeAshista
+          ? listAshistaEmails(db, ownerIds).then((rows) => rows.slice(0, limit)).catch(() => [])
+          : Promise.resolve([]),
+      ]);
+
+      const emails = (Array.isArray(emailRes.data) ? emailRes.data : [])
+        .filter((row: any) => {
+          const toList = Array.isArray(row.to_emails) ? row.to_emails.map((v: any) => String(v || '').toLowerCase()) : [];
+          return !toList.includes(ashistaInboundAddr);
+        })
+        .filter((row: any) => !unreadOnly || row.is_read !== true)
+        .map((row: any) => ({
+          id: String(row.id),
+          channel: 'email',
+          from: String(row.from_email || ''),
+          subject: String(row.subject || ''),
+          preview: String(row.text_body || '').slice(0, 200),
+          receivedAt: row.received_at,
+          isRead: row.is_read === true,
+        }));
+
+      const lineMessages = (Array.isArray(lineRes.data) ? lineRes.data : [])
+        .filter((row: any) => !unreadOnly || row.status !== 'read')
+        .map((row: any) => ({
+          id: String(row.id),
+          channel: 'line',
+          lineUserId: String(row.line_user_id || ''),
+          from: String(row.line_user_id || ''),
+          preview: String(row.body || row.message_text || '').slice(0, 200),
+          receivedAt: row.received_at,
+          isRead: row.status === 'read',
+          status: String(row.status || 'unread'),
+        }));
+
+      const forms = (Array.isArray(formsRes.data) ? formsRes.data : [])
+        .filter((row: any) => !unreadOnly || !['reviewed', 'completed', 'done'].includes(String(row.status || '')))
+        .map((row: any) => ({
+          id: String(row.id),
+          channel: 'forms',
+          from: String(row.respondent_name || row.company_name || row.respondent_email || ''),
+          email: String(row.respondent_email || ''),
+          status: String(row.status || 'new'),
+          receivedAt: row.submitted_at || row.created_at,
+        }));
+
+      const ashistaInquiryItems = (Array.isArray(ashistaInquiries) ? ashistaInquiries : [])
+        .filter((row: any) => !unreadOnly || row.status === 'new')
+        .map((row: any) => ({
+          id: String(row.id),
+          channel: 'ashista_inquiry',
+          from: String(row.name || row.email || ''),
+          status: String(row.status || 'new'),
+          preview: String(row.message || '').slice(0, 200),
+          receivedAt: row.createdAt,
+        }));
+
+      const ashistaEmailItems = (Array.isArray(ashistaEmails) ? ashistaEmails : [])
+        .filter((row: any) => !unreadOnly || !row.isRead)
+        .map((row: any) => ({
+          id: String(row.id),
+          channel: 'ashista_email',
+          from: String(row.fromEmail || ''),
+          subject: String(row.subject || ''),
+          isRead: Boolean(row.isRead),
+          status: String(row.status || 'new'),
+          receivedAt: row.receivedAt,
+        }));
+
+      return res.json({
+        success: true,
+        summary: {
+          emailUnreadCount: emails.filter((e) => !e.isRead).length,
+          lineUnreadCount: lineMessages.filter((l) => !l.isRead).length,
+          formsUnhandledCount: forms.filter((f) => !['reviewed', 'completed', 'done'].includes(f.status)).length,
+          ashistaNewInquiriesCount: ashistaInquiryItems.filter((i) => i.status === 'new').length,
+          ashistaUnreadEmailsCount: ashistaEmailItems.filter((e) => !e.isRead).length,
+        },
+        emails,
+        lineMessages,
+        forms,
+        ashistaInquiries: ashistaInquiryItems,
+        ashistaEmails: ashistaEmailItems,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || '受信箱の取得に失敗しました。' });
+    }
+  });
+
+  const handleInboxConfirmRequest: express.RequestHandler = async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
+    let ownerId = '';
+    const body = req.body && typeof req.body === 'object' ? { ...req.body } : {};
+    if (req.params.channel) body.channel = req.params.channel;
+    if (req.params.id) body.id = req.params.id;
+    const descriptor = buildCanonicalActionDescriptor('inbox_confirm', body);
+    let verification: VerifiedChatApprovalResult | null = null;
+    try {
+      ownerId = (await resolveOwnerId(
+        typeof body.ownerId === 'string' ? body.ownerId : (req as any).museResolvedOwnerId || undefined,
+      )) || '';
+      if (!ownerId) return res.status(404).json({ success: false, error: '対象オーナーが見つかりません。' });
+
+      if (wantsPendingOsApproval(body)) {
+        const approvalId = await enqueuePendingMuseApproval({
+          db,
+          ownerId,
+          actionType: 'inbox_confirm',
+          actionTitle: `受信確認の承認: ${String(body.channel || 'email')}`,
+          reason: String(body.reason || 'Museから受信確認リクエストが作成されました。'),
+          requestedBy: String(body.requestedBy || 'Muse AI'),
+          targetLabel: String(body.id || body.lineUserId || body.channel || ''),
+          extraPayload: { inboxDraft: body },
+        });
+        return res.status(201).json({
+          success: true,
+          approvalId,
+          approvalStatus: 'pending',
+          status: 'pending_approval',
+        });
+      }
+
+      verification = await verifyAndConsumeChatApprovalOrIdempotency({
+        db,
+        ownerId,
+        req,
+        actionType: 'inbox_confirm',
+        body,
+        targetKey: descriptor.targetKey,
+        canonicalPayload: descriptor.canonicalPayload,
+      });
+
+      const result = await executeMuseInboxConfirm({ db, ownerId, body });
+      const approvalId = await recordChatApprovedHistory({
+        db,
+        ownerId,
+        existingApprovalId: verification?.approvalId,
+        actionType: 'inbox_confirm',
+        actionTitle: `受信確認（チャット承認済み）: ${result.targetSummary}`,
+        reason: String(body.reason || 'チャット承認により受信状態を確認・更新しました。'),
+        requestedBy: String(body.requestedBy || 'Muse AI'),
+        brand: result.channel.startsWith('ashista') ? 'ashista' : 'mst',
+        targetLabel: result.targetSummary,
+        extraPayload: {
+          channel: result.channel,
+          updatedCount: result.updatedCount,
+          contentHash: descriptor.contentHash,
+          ...(verification?.idempotencyKey ? { idempotencyKey: verification.idempotencyKey } : {}),
+        },
+      });
+      await appendActivityLog(db, ownerId, {
+        actionType: 'task_updated',
+        actor: 'チャット承認 (Muse)',
+        summary: `チャット承認により受信確認を実行しました: ${result.targetSummary}`,
+      });
+
+      return res.json({
+        success: true,
+        status: 'confirmed',
+        approvalStatus: 'approved',
+        approvedVia: 'chat',
+        approvalId,
+        ...result,
+      });
+    } catch (err: any) {
+      if (err?.isGuardError) {
+        return res.status(err.statusCode || 409).json({
+          success: false,
+          code: err.code,
+          requiresReapproval: err.code === 'REAPPROVAL_REQUIRED' || err.code === 'APPROVAL_EXPIRED',
+          requiresConfirmation: err.code === 'CONFIRMATION_REQUIRED',
+          error: err.message,
+        });
+      }
+      if (ownerId) {
+        await recordChatExecutionFailure({
+          db,
+          ownerId,
+          existingApprovalId: verification?.approvalId,
+          actionType: 'inbox_confirm',
+          actionTitle: `受信確認（実行失敗）: ${descriptor.targetLabel}`,
+          targetLabel: descriptor.targetLabel,
+          requestedBy: String(body.requestedBy || 'Muse AI'),
+          brand: String(body.channel || '').startsWith('ashista') ? 'ashista' : 'mst',
+          errorMessage: err?.message || '受信確認の更新に失敗しました。',
+          contentHash: descriptor.contentHash,
+          idempotencyKey: verification?.idempotencyKey,
+        });
+      }
+      const code = Number(err?.statusCode) || 500;
+      return res.status(code).json({ success: false, error: err?.message || '受信確認の更新に失敗しました。' });
+    }
+  };
+
+  router.post('/api/muse/inbox/confirm', requireMuseAuth('write'), handleInboxConfirmRequest);
+  router.post('/api/muse/inbox/:channel/:id/confirm', requireMuseAuth('write'), handleInboxConfirmRequest);
+
+  // C5. Prospect Registration (Chat-Approved Direct Execution + OS Audit History)
+  router.get('/api/muse/prospects', requireMuseAuth('read'), async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
+    try {
+      const ownerId = await resolveOwnerId(
+        typeof req.query.ownerId === 'string' ? req.query.ownerId : (req as any).museResolvedOwnerId || undefined,
+      );
+      if (!ownerId) return res.status(404).json({ success: false, error: '対象オーナーが見つかりません。' });
+      const statusFilter = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+      const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+      const limit = Math.min(200, Math.max(1, Number(req.query.limit || 100)));
+
+      const [{ data: prospects, error: pErr }, { data: companies }] = await Promise.all([
+        db.from('prospects').select('*').eq('owner_id', ownerId).limit(limit),
+        db.from('companies').select('id, company_name, industry, website, address, phone').limit(500),
+      ]);
+      if (pErr) throw pErr;
+      const companyMap = new Map<string, any>();
+      for (const c of companies || []) companyMap.set(String(c.id), c);
+
+      const items = (prospects || [])
+        .map((p: any) => {
+          const comp = companyMap.get(String(p.company_id || '')) || {};
+          return {
+            id: String(p.id),
+            companyId: String(p.company_id || ''),
+            companyName: String(comp.company_name || p.company_name || ''),
+            industry: String(p.industry || comp.industry || ''),
+            website: p.website_url || comp.website || null,
+            address: p.area || comp.address || null,
+            phone: comp.phone || null,
+            contactEmail: p.contact_email || null,
+            contactPerson: p.contact_person || null,
+            status: String(p.status || 'new'),
+            source: String(p.source || ''),
+            aiScore: p.ai_score ?? null,
+            aiReason: p.ai_reason || '',
+            memo: p.memo || '',
+            createdAt: p.created_at || null,
+            updatedAt: p.updated_at || null,
+          };
+        })
+        .filter((item) => {
+          if (statusFilter && item.status !== statusFilter) return false;
+          if (q) {
+            const hay = `${item.companyName} ${item.industry} ${item.memo} ${item.contactEmail || ''}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+
+      return res.json({ success: true, count: items.length, items });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || '見込み企業一覧の取得に失敗しました。' });
+    }
+  });
+
+  const handleProspectWrite: express.RequestHandler = async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
+    let ownerId = '';
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const routeProspectId = String(req.params.id || '').trim();
+    const descriptor = buildCanonicalActionDescriptor('prospect_upsert', body, routeProspectId || undefined);
+    let verification: VerifiedChatApprovalResult | null = null;
+    try {
+      ownerId = (await resolveOwnerId(
+        typeof body.ownerId === 'string' ? body.ownerId : (req as any).museResolvedOwnerId || undefined,
+      )) || '';
+      if (!ownerId) return res.status(404).json({ success: false, error: '対象オーナーが見つかりません。' });
+
+      if (wantsPendingOsApproval(body)) {
+        const label = Array.isArray(body.prospects)
+          ? `${body.prospects.length}件の見込み企業`
+          : String(body.companyName || body.company_name || body.name || routeProspectId || '見込み企業');
+        const approvalId = await enqueuePendingMuseApproval({
+          db,
+          ownerId,
+          actionType: 'prospect_upsert',
+          actionTitle: `見込み企業登録の承認: ${label}`,
+          reason: String(body.reason || 'Museから見込み企業の登録案が送信されました。'),
+          requestedBy: String(body.requestedBy || 'Muse AI'),
+          targetLabel: label,
+          extraPayload: { prospectDraft: body },
+        });
+        return res.status(201).json({
+          success: true,
+          approvalId,
+          approvalStatus: 'pending',
+          status: 'pending_approval',
+        });
+      }
+
+      verification = await verifyAndConsumeChatApprovalOrIdempotency({
+        db,
+        ownerId,
+        req,
+        actionType: 'prospect_upsert',
+        body,
+        targetKey: descriptor.targetKey,
+        canonicalPayload: descriptor.canonicalPayload,
+      });
+
+      const saved = await executeMuseProspectUpsert({
+        db,
+        ownerId,
+        routeProspectId: routeProspectId || undefined,
+        body,
+      });
+      const isDeleted = saved.items.some((i) => i.status === 'deleted');
+      const label = saved.items.length === 1
+        ? saved.items[0].companyName
+        : `${saved.items[0]?.companyName || ''} ほか${saved.items.length - 1}社`;
+      const approvalId = await recordChatApprovedHistory({
+        db,
+        ownerId,
+        existingApprovalId: verification?.approvalId,
+        actionType: 'prospect_upsert',
+        actionTitle: `見込み企業${isDeleted ? '削除' : '登録'}（チャット承認済み）: ${label}`,
+        reason: String(body.reason || `チャット承認により見込み企業を${isDeleted ? '削除' : '登録・更新'}しました。`),
+        requestedBy: String(body.requestedBy || 'Muse AI'),
+        targetLabel: label,
+        reviewArtifact: {
+          title: `見込み企業${isDeleted ? '削除' : '登録'}: ${label}`,
+          category: 'deliverable',
+          content: saved.items.map((i) => `- ${i.companyName} (${i.status})`).join('\n'),
+        },
+        extraPayload: {
+          prospectIds: saved.items.map((i) => i.id),
+          contentHash: descriptor.contentHash,
+          ...(verification?.idempotencyKey ? { idempotencyKey: verification.idempotencyKey } : {}),
+        },
+      });
+      await appendActivityLog(db, ownerId, {
+        actionType: 'task_updated',
+        actor: 'チャット承認 (Muse)',
+        summary: `チャット承認により見込み企業「${label}」を${isDeleted ? '削除' : '登録'}しました（${saved.items.length}件）`,
+      });
+
+      return res.status(routeProspectId || isDeleted ? 200 : 201).json({
+        success: true,
+        count: saved.items.length,
+        prospect: saved.items[0] || null,
+        items: saved.items,
+        status: isDeleted ? 'deleted' : 'applied',
+        approvalStatus: 'approved',
+        approvedVia: 'chat',
+        approvalId,
+      });
+    } catch (err: any) {
+      if (err?.isGuardError) {
+        return res.status(err.statusCode || 409).json({
+          success: false,
+          code: err.code,
+          requiresReapproval: err.code === 'REAPPROVAL_REQUIRED' || err.code === 'APPROVAL_EXPIRED',
+          requiresConfirmation: err.code === 'CONFIRMATION_REQUIRED',
+          error: err.message,
+        });
+      }
+      if (ownerId) {
+        await recordChatExecutionFailure({
+          db,
+          ownerId,
+          existingApprovalId: verification?.approvalId,
+          actionType: 'prospect_upsert',
+          actionTitle: `見込み企業登録（実行失敗）: ${descriptor.targetLabel}`,
+          targetLabel: descriptor.targetLabel,
+          requestedBy: String(body.requestedBy || 'Muse AI'),
+          errorMessage: err?.message || '見込み企業登録に失敗しました。',
+          contentHash: descriptor.contentHash,
+          idempotencyKey: verification?.idempotencyKey,
+        });
+      }
+      const code = Number(err?.statusCode) || 500;
+      return res.status(code).json({ success: false, error: err?.message || '見込み企業登録に失敗しました。' });
+    }
+  };
+
+  router.post('/api/muse/prospects', requireMuseAuth('write'), handleProspectWrite);
+  router.put('/api/muse/prospects/:id', requireMuseAuth('write'), handleProspectWrite);
+  router.patch('/api/muse/prospects/:id', requireMuseAuth('write'), handleProspectWrite);
+
+  // C6. LINE & Email Marketing Automations (Modify & Activate via Chat Approval + OS Audit History)
+  const handleListAutomations: express.RequestHandler = async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
+    try {
+      const ownerId = await resolveOwnerId(
+        typeof req.query.ownerId === 'string' ? req.query.ownerId : (req as any).museResolvedOwnerId || undefined,
+      );
+      if (!ownerId) return res.status(404).json({ success: false, error: '対象オーナーが見つかりません。' });
+
+      const [scnRes, lineTplRes, ashistaLine] = await Promise.all([
+        db
+          .from('marketing_automation_scenarios')
+          .select('scenario_id, config, updated_at')
+          .eq('owner_id', ownerId)
+          .order('updated_at', { ascending: false })
+          .limit(200),
+        db
+          .from('line_auto_reply_templates')
+          .select('id, name, reply_type, content, payload, updated_at')
+          .eq('owner_id', ownerId)
+          .limit(100),
+        getAshistaLineSettings(db, ownerId).catch(() => null),
+      ]);
+      if (scnRes.error) throw scnRes.error;
+
+      const scenarios = (scnRes.data || []).map((row: any) => ({
+        id: String(row.scenario_id),
+        ...(row.config && typeof row.config === 'object' ? row.config : {}),
+        updatedAt: row.updated_at || row.config?.updatedAt || null,
+      }));
+      const lineAutoReplyTemplates = lineTplRes.error ? [] : (lineTplRes.data || []);
+
+      return res.json({
+        success: true,
+        count: scenarios.length,
+        activeCount: scenarios.filter((s: any) => Boolean(s.automationEnabled)).length,
+        scenarios,
+        lineAutoReplyTemplates,
+        ashistaLine,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || '自動配信設定の取得に失敗しました。' });
+    }
+  };
+
+  router.get('/api/muse/automations', requireMuseAuth('read'), handleListAutomations);
+  router.get('/api/muse/marketing/scenarios', requireMuseAuth('read'), handleListAutomations);
+
+  const handleWriteAutomation: express.RequestHandler = async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
+    let ownerId = '';
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const routeScenarioId = String(req.params.id || '').trim();
+    const descriptor = buildCanonicalActionDescriptor('automation_rule_change', body, routeScenarioId || undefined);
+    let verification: VerifiedChatApprovalResult | null = null;
+    try {
+      ownerId = (await resolveOwnerId(
+        typeof body.ownerId === 'string' ? body.ownerId : (req as any).museResolvedOwnerId || undefined,
+      )) || '';
+      if (!ownerId) return res.status(404).json({ success: false, error: '対象オーナーが見つかりません。' });
+
+      if (wantsPendingOsApproval(body)) {
+        const label = String(body.name || routeScenarioId || body.scenarioId || 'LINE・メール自動配信');
+        const approvalId = await enqueuePendingMuseApproval({
+          db,
+          ownerId,
+          actionType: 'automation_rule_change',
+          actionTitle: `自動配信設定変更の承認: ${label}`,
+          reason: String(body.reason || 'Museから自動配信の修正／稼働リクエストが送信されました。'),
+          requestedBy: String(body.requestedBy || 'Muse AI'),
+          targetLabel: label,
+          extraPayload: { automationDraft: { ...body, id: routeScenarioId || body.id || body.scenarioId } },
+        });
+        return res.status(201).json({
+          success: true,
+          approvalId,
+          approvalStatus: 'pending',
+          status: 'pending_approval',
+        });
+      }
+
+      verification = await verifyAndConsumeChatApprovalOrIdempotency({
+        db,
+        ownerId,
+        req,
+        actionType: 'automation_rule_change',
+        body,
+        targetKey: descriptor.targetKey,
+        canonicalPayload: descriptor.canonicalPayload,
+      });
+
+      const saved = await executeMuseAutomationUpsert({
+        db,
+        ownerId,
+        routeScenarioId: routeScenarioId || undefined,
+        body,
+      });
+      const label = saved.scenario?.name || saved.lineTemplate?.name || routeScenarioId || '自動配信設定';
+      const stateWord = saved.scenario?.status === 'deleted'
+        ? '削除'
+        : saved.scenario
+          ? saved.scenario.automationEnabled
+            ? '修正・稼働ON'
+            : '更新・停止'
+          : '更新';
+      const approvalId = await recordChatApprovedHistory({
+        db,
+        ownerId,
+        existingApprovalId: verification?.approvalId,
+        actionType: 'automation_rule_change',
+        actionTitle: `LINE・メール自動配信${stateWord}（チャット承認済み）: ${label}`,
+        reason: String(body.reason || 'チャット承認によりLINE・メール自動配信設定を更新・反映しました。'),
+        requestedBy: String(body.requestedBy || 'Muse AI'),
+        targetLabel: label,
+        reviewArtifact: {
+          title: label,
+          category: 'deliverable',
+          content: saved.scenario
+            ? `チャネル: ${saved.scenario.channel || '-'}\n稼働状態: ${saved.scenario.automationEnabled ? '稼働中 (ON)' : '停止中 (OFF)'}\n件名: ${saved.scenario.emailSubject || '-'}\n本文: ${saved.scenario.messageBody || saved.scenario.emailBody || '-'}`
+            : String(saved.lineTemplate?.name || ''),
+        },
+        extraPayload: {
+          scenarioId: saved.scenario?.id || null,
+          automationEnabled: saved.scenario?.automationEnabled ?? null,
+          contentHash: descriptor.contentHash,
+          ...(verification?.idempotencyKey ? { idempotencyKey: verification.idempotencyKey } : {}),
+        },
+      });
+      await appendActivityLog(db, ownerId, {
+        actionType: 'task_updated',
+        actor: 'チャット承認 (Muse)',
+        summary: `チャット承認により自動配信「${label}」を${stateWord}しました`,
+        details: saved.scenario ? `automationEnabled=${String(saved.scenario.automationEnabled)}` : '',
+      });
+
+      return res.json({
+        success: true,
+        scenario: saved.scenario,
+        lineTemplate: saved.lineTemplate,
+        triggerQueued: saved.triggerQueued,
+        status: saved.scenario?.status === 'deleted' ? 'deleted' : 'applied',
+        approvalStatus: 'approved',
+        approvedVia: 'chat',
+        approvalId,
+      });
+    } catch (err: any) {
+      if (err?.isGuardError) {
+        return res.status(err.statusCode || 409).json({
+          success: false,
+          code: err.code,
+          requiresReapproval: err.code === 'REAPPROVAL_REQUIRED' || err.code === 'APPROVAL_EXPIRED',
+          requiresConfirmation: err.code === 'CONFIRMATION_REQUIRED',
+          error: err.message,
+        });
+      }
+      if (ownerId) {
+        await recordChatExecutionFailure({
+          db,
+          ownerId,
+          existingApprovalId: verification?.approvalId,
+          actionType: 'automation_rule_change',
+          actionTitle: `LINE・メール自動配信変更（実行失敗）: ${descriptor.targetLabel}`,
+          targetLabel: descriptor.targetLabel,
+          requestedBy: String(body.requestedBy || 'Muse AI'),
+          errorMessage: err?.message || '自動配信の更新に失敗しました。',
+          contentHash: descriptor.contentHash,
+          idempotencyKey: verification?.idempotencyKey,
+        });
+      }
+      const code = Number(err?.statusCode) || 500;
+      return res.status(code).json({ success: false, error: err?.message || '自動配信の更新に失敗しました。' });
+    }
+  };
+
+  router.post('/api/muse/automations', requireMuseAuth('write'), handleWriteAutomation);
+  router.put('/api/muse/automations/:id', requireMuseAuth('write'), handleWriteAutomation);
+  router.patch('/api/muse/automations/:id', requireMuseAuth('write'), handleWriteAutomation);
+  router.post('/api/muse/marketing/scenarios', requireMuseAuth('write'), handleWriteAutomation);
+  router.put('/api/muse/marketing/scenarios/:id', requireMuseAuth('write'), handleWriteAutomation);
+  router.patch('/api/muse/marketing/scenarios/:id', requireMuseAuth('write'), handleWriteAutomation);
+  router.put('/api/muse/line/auto-reply', requireMuseAuth('write'), (req, res, next) => {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    req.body = { ...body, lineAutoReply: body.lineAutoReply || body };
+    return handleWriteAutomation(req, res, next);
   });
 
   // 14. Explicit JSON 404 for unknown /api/muse/* routes so they never fall through to SPA HTML

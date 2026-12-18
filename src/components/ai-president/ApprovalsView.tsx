@@ -13,6 +13,7 @@ import {
   ChevronDown,
   ChevronUp,
   Search,
+  ShieldAlert,
 } from 'lucide-react';
 import { ApprovalItem, ActivityLog, TaskItem } from '../types';
 import { formatHumanError } from '../../utils/humanErrorMessage';
@@ -29,11 +30,12 @@ interface ApprovalsViewProps {
   onDeleteActivityLog?: (id: string) => void;
   onBatchDeleteActivityLogs?: (ids: string[]) => void;
   onClearActivityLogs?: () => void;
+  onOpenKillSwitch?: () => void;
   initialTab?: 'approvals' | 'logs';
   embedded?: boolean;
 }
 
-type ApprovalStatusTab = 'pending' | 'approved' | 'failed' | 'rejected';
+type ApprovalStatusTab = 'history' | 'failed' | 'pending' | 'rejected';
 
 export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   tasks,
@@ -46,12 +48,13 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   onDeleteActivityLog,
   onBatchDeleteActivityLogs,
   onClearActivityLogs,
+  onOpenKillSwitch,
   initialTab = 'approvals',
   embedded = false,
 }) => {
   const [activeTab, setActiveTab] = useState<'approvals' | 'logs'>(initialTab);
   useEffect(() => setActiveTab(initialTab), [initialTab]);
-  const [approvalFilter, setApprovalFilter] = useState<ApprovalStatusTab>('pending');
+  const [approvalFilter, setApprovalFilter] = useState<ApprovalStatusTab>('history');
   const [resolutionNote, setResolutionNote] = useState<Record<string, string>>({});
   const [expandedDetailIds, setExpandedDetailIds] = useState<Set<string>>(() => new Set());
 
@@ -83,7 +86,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
     return map;
   }, [tasks]);
 
-  const { pendingCount, approvedCount, failedCount, rejectedCount, filteredApprovals } = useMemo(() => {
+  const { pendingCount, approvedCount, failedCount, rejectedCount, historyCount, filteredApprovals } = useMemo(() => {
     let pending = 0;
     let approved = 0;
     let failed = 0;
@@ -94,13 +97,19 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
       else if (item.status === 'approved') approved += 1;
       else if (item.status === 'failed') failed += 1;
       else if (item.status === 'rejected') rejected += 1;
-      if (item.status === approvalFilter) filtered.push(item);
+      if (approvalFilter === 'history') {
+        if (item.status === 'approved' || item.status === 'failed') filtered.push(item);
+      } else if (item.status === approvalFilter) {
+        filtered.push(item);
+      }
     }
+    filtered.sort((a, b) => (b.resolvedAt || b.createdAt || 0) - (a.resolvedAt || a.createdAt || 0));
     return {
       pendingCount: pending,
       approvedCount: approved,
       failedCount: failed,
       rejectedCount: rejected,
+      historyCount: approved + failed,
       filteredApprovals: filtered,
     };
   }, [approvals, approvalFilter]);
@@ -235,46 +244,62 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-5">
       {!embedded && (
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-2">
-          <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">承認</h1>
+          <div>
+            <h1 className="text-[19px] font-bold text-slate-800 tracking-tight">承認・実行履歴（緊急停止）</h1>
+            <p className="text-xs text-slate-500 mt-0.5">
+              外部AI連携はチャット承認で即時実行されます。ここでは実行結果（成功／失敗）の履歴確認と緊急停止を行えます。
+            </p>
+          </div>
 
-          <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
-            <button
-              type="button"
-              onClick={() => setActiveTab('approvals')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap tabular-nums ${
-                activeTab === 'approvals'
-                  ? 'bg-purple-600 text-white shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              承認待ち ({pendingCount}件)
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('logs')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap tabular-nums ${
-                activeTab === 'logs'
-                  ? 'bg-purple-600 text-white shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              活動履歴 ({activityLogs.length})
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenKillSwitch && (
+              <button
+                type="button"
+                onClick={onOpenKillSwitch}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-2xs transition cursor-pointer whitespace-nowrap"
+              >
+                <ShieldAlert className="w-3.5 h-3.5" />
+                <span>緊急停止</span>
+              </button>
+            )}
+            <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
+              <button
+                type="button"
+                onClick={() => setActiveTab('approvals')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap tabular-nums ${
+                  activeTab === 'approvals'
+                    ? 'bg-purple-600 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                実行履歴 ({historyCount}件)
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('logs')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap tabular-nums ${
+                  activeTab === 'logs'
+                    ? 'bg-purple-600 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                活動履歴 ({activityLogs.length})
+              </button>
+            </div>
           </div>
         </div>
       )}
 
-      {/* Tab: Approvals */}
+      {/* Tab: Approvals / Execution History */}
       {activeTab === 'approvals' && (
         <div className="space-y-4">
-          {/* Status Tabs: 承認待ち (default) / 実行済み / 失敗 / 却下 */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
-            <div className="flex items-center gap-1.5 flex-wrap" role="tablist" aria-label="承認ステータス">
+            <div className="flex items-center gap-1.5 flex-wrap" role="tablist" aria-label="承認・実行ステータス">
               {(
                 [
-                  { id: 'pending', label: `承認待ち (${pendingCount})` },
-                  { id: 'approved', label: `実行済み (${approvedCount})` },
+                  { id: 'history', label: `実行履歴 (${historyCount})` },
                   { id: 'failed', label: `失敗 (${failedCount})` },
+                  { id: 'pending', label: `確認待ち (${pendingCount})` },
                   { id: 'rejected', label: `却下 (${rejectedCount})` },
                 ] as const
               ).map((tab) => (
@@ -295,7 +320,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
               ))}
             </div>
 
-            {onClearApprovals && filteredApprovals.length > 0 && approvalFilter !== 'failed' && (
+            {onClearApprovals && filteredApprovals.length > 0 && (approvalFilter === 'pending' || approvalFilter === 'rejected') && (
               <div className="flex items-center gap-2 self-end sm:self-auto">
                 <OverflowMenu
                   label="一括操作"
@@ -350,9 +375,9 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
             <div className="rounded-xl bg-white border border-slate-200 px-4 py-3 text-xs text-slate-600 flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-slate-400 shrink-0" />
               <span>
-                {approvalFilter === 'pending' && '承認待ちの項目はまだありません。'}
-                {approvalFilter === 'approved' && '実行済みの項目はまだありません。'}
+                {approvalFilter === 'history' && '実行済みの履歴はまだありません。'}
                 {approvalFilter === 'failed' && '失敗した項目はありません。'}
+                {approvalFilter === 'pending' && '確認待ちの項目はありません。'}
                 {approvalFilter === 'rejected' && '却下した項目はまだありません。'}
               </span>
             </div>
@@ -405,7 +430,8 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                         )}
                         {item.status === 'approved' && (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            <CheckCircle2 className="w-3 h-3" /> 実行済み
+                            <CheckCircle2 className="w-3 h-3" />{' '}
+                            {item.approvedVia === 'chat' ? '実行済み（チャット承認）' : '実行済み'}
                           </span>
                         )}
                         {item.status === 'failed' && (
@@ -438,18 +464,28 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Top Summary: 何を・誰に・いつ実行するか */}
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-xs">
+                    {/* Top Summary: いつ・誰が・何を・対象・結果 */}
+                    <div className="grid grid-cols-1 md:grid-cols-4 gap-2.5 rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-xs">
                       <div className="min-w-0">
                         <span className="text-[11px] font-semibold text-slate-500 block">何を</span>
                         <span className="font-bold text-slate-900 break-words">{item.actionTitle}</span>
                       </div>
                       <div className="min-w-0">
-                        <span className="text-[11px] font-semibold text-slate-500 block">誰に・対象</span>
+                        <span className="text-[11px] font-semibold text-slate-500 block">対象</span>
                         <span className="font-semibold text-slate-800 break-words">{whoLabel}</span>
                       </div>
                       <div className="min-w-0">
-                        <span className="text-[11px] font-semibold text-slate-500 block">いつ実行するか</span>
+                        <span className="text-[11px] font-semibold text-slate-500 block">承認者・経路</span>
+                        <span className="font-semibold text-slate-800 break-words">
+                          {item.approvedVia === 'chat'
+                            ? `チャット承認 (${item.requestedBy})`
+                            : item.status === 'pending'
+                              ? `${item.requestedBy}（確認待ち）`
+                              : `OS承認 (${item.requestedBy})`}
+                        </span>
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-[11px] font-semibold text-slate-500 block">実行日時</span>
                         <span className="font-semibold text-slate-800 tabular-nums">{whenLabel}</span>
                       </div>
                     </div>

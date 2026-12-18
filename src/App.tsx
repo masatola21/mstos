@@ -343,12 +343,12 @@ function AppContent() {
       case 'deal_invitations':
       case 'customer_meeting_invitations':
         return '送信管理・履歴';
-      case 'custom_lists': return '配信セグメント';
+      case 'custom_lists': return '送信管理・履歴（対象リスト）';
       default: return '画面';
     }
   };
 
-  const [customerWorkspaceContext, setCustomerWorkspaceContext] = useState<{ companyId?: string; leadId?: string; dealId?: string; section?: 'forms' | 'diagnoses' | 'answers' | 'materials'; materialsSection?: 'assets' | 'public_pdf' | 'knowledge' | 'templates' | 'snippets'; opsTab?: 'contracts' | 'invoices' | 'services'; supportSection?: 'overview' | 'meetings' | 'tasks' | 'delivery'; documentType?: 'invoice' | 'proposal' | 'estimate' | 'contract' | 'monthly_report'; documentId?: string; docView?: 'list' | 'editor'; sendKind?: 'document'|'form'|'diagnosis'|'deal'|'customer_meeting'|'announcement'; sendMode?: 'send' | 'broadcast' | 'templates' | 'history'; formId?: string; contactId?: string } | undefined>(initialRoute.customerWorkspaceContext as any);
+  const [customerWorkspaceContext, setCustomerWorkspaceContext] = useState<{ companyId?: string; leadId?: string; dealId?: string; section?: 'forms' | 'diagnoses' | 'answers' | 'materials'; materialsSection?: 'assets' | 'public_pdf' | 'knowledge' | 'templates' | 'snippets'; opsTab?: 'contracts' | 'invoices' | 'services'; supportSection?: 'overview' | 'meetings' | 'tasks' | 'delivery'; documentType?: 'invoice' | 'proposal' | 'estimate' | 'contract' | 'monthly_report'; documentId?: string; docView?: 'list' | 'editor'; sendKind?: 'document'|'form'|'diagnosis'|'deal'|'customer_meeting'|'announcement'; sendMode?: 'send' | 'broadcast' | 'templates' | 'history' | 'segments'; formId?: string; contactId?: string } | undefined>(initialRoute.customerWorkspaceContext as any);
   const [lineInboxContact, setLineInboxContact] = useState<{ contactId: string; lineUserId: string } | undefined>();
   const [inboxTargetChannel, setInboxTargetChannel] = useState<'line' | 'email' | 'forms' | undefined>(initialRoute.inboxTargetChannel);
   const [acquisitionTargetTab, setAcquisitionTargetTab] = useState<string | undefined>(initialRoute.acquisitionTargetTab);
@@ -383,7 +383,9 @@ function AppContent() {
       clearContext?: boolean;
     }
   ) => {
-    const targetTab = normalizeWorkspaceTab(String(tab)) || (tab as UnifiedNavTab);
+    const rawNormalizedTab = normalizeWorkspaceTab(String(tab)) || (tab as UnifiedNavTab);
+    const isLegacySegmentsRoute = rawNormalizedTab === 'custom_lists' || String(tab) === 'custom_lists';
+    const targetTab: UnifiedNavTab = isLegacySegmentsRoute ? 'communication_send' : rawNormalizedTab;
     const isSwitchingTopTab = targetTab !== currentTab;
     preloadTabChunk(targetTab);
     if (targetTab === 'communication_send' && currentTab !== 'communication_send') {
@@ -439,14 +441,17 @@ function AppContent() {
       }
     } catch {}
 
-    const hasContextOverride = Boolean(options?.clearContext || (options && 'context' in options));
-    const nextContext = options?.clearContext
+    const hasContextOverride = Boolean(options?.clearContext || (options && 'context' in options) || isLegacySegmentsRoute);
+    const baseNextContext = options?.clearContext
       ? undefined
       : options && 'context' in options
         ? options.context
         : isSwitchingTopTab
           ? undefined
           : customerWorkspaceContext;
+    const nextContext = isLegacySegmentsRoute
+      ? { ...(baseNextContext || {}), sendMode: 'segments' as const }
+      : baseNextContext;
     if (hasContextOverride || isSwitchingTopTab) {
       setCustomerWorkspaceContext(nextContext);
     }
@@ -3444,7 +3449,7 @@ function AppContent() {
         {currentTab === 'communication_send' && (
           <CommunicationSendCenter
             variant="page"
-            initialMode={customerWorkspaceContext?.sendMode || 'history'}
+            initialMode={customerWorkspaceContext?.sendMode}
             initialKind={customerWorkspaceContext?.documentId ? "document" : customerWorkspaceContext?.sendKind || "form"}
             initialCompanyId={customerWorkspaceContext?.companyId}
             initialDocumentId={customerWorkspaceContext?.documentId}
@@ -3678,7 +3683,13 @@ function AppContent() {
           />
         )}
 
-        {currentTab === 'custom_lists' && <SalesOperationsWorkspace tab="segments" />}
+        {currentTab === 'custom_lists' && (
+          <CommunicationSendCenter
+            variant="page"
+            initialMode="segments"
+            onNavigateTab={(tab) => handleNavigateWorkspaceTab(tab)}
+          />
+        )}
 
         {currentTab === 'customer_operations' && (
           <SalesOperationsWorkspace
@@ -4039,6 +4050,7 @@ function AppContent() {
               onDeleteActivityLog={handleDeleteActivityLog}
               onBatchDeleteActivityLogs={handleBatchDeleteActivityLogs}
               onClearActivityLogs={handleClearActivityLogs}
+              onOpenKillSwitch={() => setIsKillSwitchModalOpen(true)}
               initialTab="approvals"
             />
             <div className="max-w-6xl mx-auto px-4 sm:px-6 pb-6">

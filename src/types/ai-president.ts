@@ -169,6 +169,7 @@ export interface ApprovalItem {
   errorMessage?: string; // 実行失敗時のエラー内容
   resolvedAt?: number;
   resolutionNote?: string;
+  approvedVia?: string | null;
   sourceAutomationId?: string;
   createdAt: number;
 }

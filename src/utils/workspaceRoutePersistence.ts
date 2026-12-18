@@ -232,7 +232,9 @@ export function resolveInitialWorkspaceRoute(hrefOverride?: string): PersistedWo
       savedMode = localStorage.getItem(WORKSPACE_MODE_STORAGE_KEY) === 'ashista' ? 'ashista' : 'mst';
     }
     const savedTab = normalizeWorkspaceTab(saved.tab);
-    const resolved = paramTab || savedTab || (savedMode === 'ashista' ? 'ashista_blog' : 'mst_dashboard');
+    const rawResolved = paramTab || savedTab || (savedMode === 'ashista' ? 'ashista_blog' : 'mst_dashboard');
+    const isLegacySegmentsRoute = rawResolved === 'custom_lists';
+    const resolved: UnifiedNavTab = isLegacySegmentsRoute ? 'communication_send' : rawResolved;
     const allowSavedSubState = !paramTab || paramTab === savedTab;
 
     const savedAcqTab = allowSavedSubState
@@ -249,6 +251,11 @@ export function resolveInitialWorkspaceRoute(hrefOverride?: string): PersistedWo
         ? paramSeoView || (allowSavedSubState ? normalizeSeoSubMode(saved.seoSubMode) : undefined) || 'seo'
         : 'seo';
 
+    const baseContext = allowSavedSubState ? saved.customerWorkspaceContext ?? saved.context : undefined;
+    const resolvedContext = isLegacySegmentsRoute
+      ? { ...(baseContext || {}), sendMode: 'segments' }
+      : baseContext;
+
     return {
       tab: resolved,
       inboxTargetChannel:
@@ -258,7 +265,7 @@ export function resolveInitialWorkspaceRoute(hrefOverride?: string): PersistedWo
       acquisitionTargetTab: resolvedAcqTab,
       ownMediaSubTab: resolvedMediaTab,
       seoSubMode: resolvedSeoView,
-      customerWorkspaceContext: allowSavedSubState ? saved.customerWorkspaceContext ?? saved.context : undefined,
+      customerWorkspaceContext: resolvedContext,
     };
   } catch {
     return { tab: 'mst_dashboard' };

@@ -245,7 +245,7 @@ export const UnifiedNavbar: React.FC<UnifiedNavbarProps> = ({
               { id: 'pipeline', label: '反響・商談', items: (['leads', 'deals', 'mst_diagnoses'] as UnifiedNavTab[]) },
               { id: 'contracts', label: '書類・契約', items: (['document_templates', 'materials_hub'] as UnifiedNavTab[]) },
               { id: 'customers', label: '顧客・支援', items: (['customers', 'customer_operations', 'products'] as UnifiedNavTab[]) },
-              { id: 'management', label: '管理・配信設定', items: (['ai_knowledge', 'communication_send', 'custom_lists'] as UnifiedNavTab[]) },
+              { id: 'management', label: '管理・配信設定', items: (['ai_knowledge', 'communication_send'] as UnifiedNavTab[]) },
             ];
             const activeGroup = groups.find((group) => group.items.includes(currentTab)) || groups[0];
             const labelFor = (tab: UnifiedNavTab) => {
@@ -268,7 +268,7 @@ export const UnifiedNavbar: React.FC<UnifiedNavbarProps> = ({
               if (tab === 'customer_operations') return '契約・請求・支援';
               if (tab === 'products') return '商品・会社台帳';
               if (tab === 'companies') return '商品・会社台帳';
-              if (tab === 'custom_lists') return '配信セグメント';
+              if (tab === 'custom_lists') return '対象リスト';
               return TABLE_CONFIGS[tab as TableKey]?.label || String(tab);
             };
             const isSendCenterActive =

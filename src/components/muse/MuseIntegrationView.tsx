@@ -96,9 +96,12 @@ interface MuseActionItem {
   createdAt: string;
   resolvedAt?: string | null;
   resolutionNote?: string;
+  approvedVia?: string | null;
+  targetLabel?: string;
   articleId?: string | null;
   articleStatus?: string | null;
   executionIssue?: string;
+  errorMessage?: string;
   publishedUrl?: string;
   draftSummary?: {
     articleId?: string;
@@ -158,7 +161,7 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
       writeUrlSubTab('museTab', activeSubTab);
     }
   }, [activeSubTab, mode]);
-  const [statusFilter, setStatusFilter] = useState<'pending' | 'approved' | 'failed' | 'rejected'>('pending');
+  const [statusFilter, setStatusFilter] = useState<'history' | 'failed' | 'pending' | 'rejected'>('history');
   const [expandedActionIds, setExpandedActionIds] = useState<Set<string>>(() => new Set());
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string; technicalDetail?: string; url?: string } | null>(null);
@@ -286,7 +289,7 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  const { pendingCount, approvedCount, failedCount, rejectedCount, filteredActions } = useMemo(() => {
+  const { pendingCount, approvedCount, failedCount, rejectedCount, historyCount, filteredActions } = useMemo(() => {
     let pending = 0;
     let approved = 0;
     let failed = 0;
@@ -297,13 +300,23 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
       else if (a.status === 'approved') approved += 1;
       else if (a.status === 'failed') failed += 1;
       else if (a.status === 'rejected') rejected += 1;
-      if (a.status === statusFilter) filtered.push(a);
+      if (statusFilter === 'history') {
+        if (a.status === 'approved' || a.status === 'failed') filtered.push(a);
+      } else if (a.status === statusFilter) {
+        filtered.push(a);
+      }
     }
+    filtered.sort((a, b) => {
+      const ta = Date.parse(String(a.resolvedAt || a.createdAt || '')) || 0;
+      const tb = Date.parse(String(b.resolvedAt || b.createdAt || '')) || 0;
+      return tb - ta;
+    });
     return {
       pendingCount: pending,
       approvedCount: approved,
       failedCount: failed,
       rejectedCount: rejected,
+      historyCount: approved + failed,
       filteredActions: filtered,
     };
   }, [actions, statusFilter]);
@@ -565,7 +578,7 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
             <div>
               <h1 className="text-lg font-bold text-slate-900">Muse連携設定</h1>
               <p className="text-xs text-slate-500">
-                Museとの連携APIキーや接続状況を確認・管理します。承認は「承認」画面、記事は「記事管理」画面で行います。
+                Museとの連携APIキーや接続状況を確認・管理します。チャットで承認された操作は自動実行され、履歴は「承認」画面に残ります。
               </p>
             </div>
           </div>
@@ -672,7 +685,7 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                 {loading && actions.length === 0 ? '—' : `${pendingCount} 件`}
               </p>
               <p className="mt-1 text-[11px] text-slate-500">
-                外部提案の確認・承認は「承認」画面に一本化されています
+                下書き・確認待ちのリクエストが「承認」画面に表示されます（チャット承認済みは履歴に自動記録）
               </p>
             </div>
             {onOpenApprovals && (
@@ -785,15 +798,15 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
       {showApprovalsPanel && (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-bold text-slate-900">外部連携からの承認リクエスト（Muse）</h2>
-            <p className="text-xs text-slate-500">Museから送信されたHP記事・ナレッジ登録の確認と承認を行います。</p>
+            <h2 className="text-sm font-bold text-slate-900">外部AI（Muse）チャット承認の実行履歴</h2>
+            <p className="text-xs text-slate-500">チャットで承認し実行したメール・ブログ・ナレッジ・タスク・見込み企業・自動配信の結果（成功／失敗と理由）を確認できます。</p>
           </div>
-          <div className="flex items-center gap-1.5 flex-wrap" role="tablist" aria-label="Muse承認ステータス">
+          <div className="flex items-center gap-1.5 flex-wrap" role="tablist" aria-label="Muse実行履歴ステータス">
             {(
               [
-                ['pending', `承認待ち (${loading && actions.length === 0 ? '—' : pendingCount})`],
-                ['approved', `実行済み (${loading && actions.length === 0 ? '—' : approvedCount})`],
+                ['history', `実行履歴 (${loading && actions.length === 0 ? '—' : historyCount})`],
                 ['failed', `失敗 (${loading && actions.length === 0 ? '—' : failedCount})`],
+                ['pending', `確認待ち (${loading && actions.length === 0 ? '—' : pendingCount})`],
                 ['rejected', `却下 (${loading && actions.length === 0 ? '—' : rejectedCount})`],
               ] as const
             ).map(([key, label]) => (
@@ -816,7 +829,7 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
         </div>
       )}
 
-      {/* Approval Queue (canonical ai_approvals unified view) */}
+      {/* Execution History & Legacy Pending Queue */}
       {showApprovalsPanel && (
         <div className="space-y-3">
           {loading && actions.length === 0 ? (
@@ -825,10 +838,10 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
             <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600 flex items-center gap-2">
               <ShieldCheck className="h-4 w-4 text-slate-400 shrink-0" />
               <span>
-                {statusFilter === 'pending' && '承認待ちのリクエストはまだありません。'}
-                {statusFilter === 'approved' && '実行済みのリクエストはまだありません。'}
-                {statusFilter === 'failed' && '失敗したリクエストはありません。'}
-                {statusFilter === 'rejected' && '却下したリクエストはまだありません。'}
+                {statusFilter === 'history' && '外部AI連携の実行履歴はまだありません。'}
+                {statusFilter === 'failed' && '失敗した実行はありません。'}
+                {statusFilter === 'pending' && '確認待ちの項目はありません。'}
+                {statusFilter === 'rejected' && '却下した項目はまだありません。'}
               </span>
             </div>
           ) : (
@@ -836,6 +849,7 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
               const isBusy = processingId === item.id;
               const isExpanded = expandedActionIds.has(item.id);
               const whoTarget =
+                item.targetLabel ||
                 item.draftSummary?.relatedServiceName ||
                 (item.actionType === 'article_publish' ? '公式HP記事' : item.requestedBy);
               const whenTiming =
@@ -854,17 +868,18 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                     <div className="flex items-center gap-2 flex-wrap">
                       {item.status === 'pending' && (
                         <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-bold text-amber-800">
-                          <Clock className="h-3 w-3" /> 承認待ち
+                          <Clock className="h-3 w-3" /> 確認待ち
                         </span>
                       )}
                       {item.status === 'approved' && (
                         <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
-                          <CheckCircle2 className="h-3 w-3" /> 実行済み
+                          <CheckCircle2 className="h-3 w-3" />{' '}
+                          {item.approvedVia === 'chat' ? '成功（チャット承認）' : item.approvedVia === 'auto_setting' ? '成功（自動反映）' : '成功（OS承認）'}
                         </span>
                       )}
                       {item.status === 'failed' && (
                         <span className="inline-flex items-center gap-1 rounded-md bg-rose-50 border border-rose-200 px-2 py-0.5 text-[11px] font-bold text-rose-700">
-                          <AlertTriangle className="h-3 w-3" /> 失敗
+                          <AlertTriangle className="h-3 w-3" /> 実行失敗
                         </span>
                       )}
                       {item.status === 'rejected' && (
@@ -875,22 +890,34 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                       <span className="text-[11px] text-slate-500">申請元: {item.requestedBy}</span>
                     </div>
                     <div className="text-[11px] text-slate-400 tabular-nums">
-                      申請: {new Date(item.createdAt).toLocaleString('ja-JP')}
+                      実行・登録: {new Date(item.resolvedAt || item.createdAt).toLocaleString('ja-JP')}
                     </div>
                   </div>
 
-                  {/* Top Summary: 何を・誰に・いつ実行するか */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-xs">
+                  {/* Top Summary: 何を・対象・承認経路・実行日時 */}
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-xs">
                     <div className="min-w-0">
                       <span className="text-[11px] font-semibold text-slate-500 block">何を</span>
                       <span className="font-bold text-slate-900 break-words">{item.actionTitle}</span>
                     </div>
                     <div className="min-w-0">
-                      <span className="text-[11px] font-semibold text-slate-500 block">誰に・対象</span>
+                      <span className="text-[11px] font-semibold text-slate-500 block">対象</span>
                       <span className="font-semibold text-slate-800 break-words">{whoTarget}</span>
                     </div>
                     <div className="min-w-0">
-                      <span className="text-[11px] font-semibold text-slate-500 block">いつ実行するか</span>
+                      <span className="text-[11px] font-semibold text-slate-500 block">誰が承認</span>
+                      <span className="font-semibold text-slate-800 break-words">
+                        {item.approvedVia === 'chat'
+                          ? `チャット承認（${item.requestedBy}）`
+                          : item.approvedVia === 'auto_setting'
+                            ? '自動承認設定'
+                            : item.status === 'pending'
+                              ? '未承認（確認待ち）'
+                              : 'OSユーザー承認'}
+                      </span>
+                    </div>
+                    <div className="min-w-0">
+                      <span className="text-[11px] font-semibold text-slate-500 block">いつ実行したか</span>
                       <span className="font-semibold text-slate-800 tabular-nums">{whenTiming}</span>
                     </div>
                   </div>
@@ -969,8 +996,10 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                     </div>
                   )}
 
-                  {item.executionIssue && (
-                    <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">{item.executionIssue}</div>
+                  {(item.executionIssue || item.errorMessage) && (
+                    <div className={`rounded-lg border px-3 py-2 text-xs font-medium ${item.status === 'failed' ? 'border-rose-200 bg-rose-50 text-rose-900' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
+                      {item.status === 'failed' ? `失敗理由: ${item.executionIssue || item.errorMessage}` : item.executionIssue}
+                    </div>
                   )}
 
                   {item.status === 'pending' || (item.status === 'failed' && item.actionType === 'article_publish' && item.articleStatus === '下書き') ? (
@@ -1127,7 +1156,7 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-600 leading-relaxed">
-                下書きとナレッジ提案の送信を受け付け、このOS画面での承認後に公式HPへ公開・反映されます。
+                メール送信・タスク・リマインド・受信確認・記事公開・ナレッジ・見込み企業・自動配信設定の実行を許可します。チャット承認済みの操作はOSで再承認せず即時実行され、実行履歴が「承認」画面に記録されます。
               </p>
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5 text-[11px] text-slate-600">
                 <div>
@@ -1196,7 +1225,7 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
             <span>Muse外部連携の接続案内</span>
           </div>
           <p className="text-xs text-slate-600 leading-relaxed">
-            「連携キー管理」タブで読み取り用・書き込み用のキーを発行し、外部のMuse連携設定に登録して利用します（書き込み操作はすべてOS側の承認後に反映されます）。
+            「連携キー管理」タブで読み取り用・書き込み用のキーを発行し、外部のMuse連携設定に登録して利用します。チャット承認済みの書き込み操作はOS側での再承認なしに即時反映され、実行履歴（および下書きの承認待ち）が「承認」画面に残ります。
           </p>
           <details className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs">
             <summary className="cursor-pointer font-semibold text-slate-700 hover:text-slate-900">

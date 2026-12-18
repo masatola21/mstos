@@ -1130,7 +1130,7 @@ export const AIAcquisitionOperationsView: React.FC<{
                             <option key={segment.id} value={segment.id}>{segment.name}</option>
                           ))}
                         </select>
-                        {!segments.length && <span className="text-xs text-slate-400">利用できる配信セグメントがありません。管理メニューの「配信セグメント」で作成できます。</span>}
+                        {!segments.length && <span className="text-xs text-slate-400">利用できる対象リストがありません。「送信管理・履歴」の「対象リスト」タブで作成できます。</span>}
                       </>
                     ) : field.kind === 'select' ? (
                       <select

@@ -92,7 +92,6 @@ const NAV_GROUPS: NavGroupConfig[] = [
     items: [
       { id: 'admin_settings', label: 'AI・システム管理' },
       { id: 'communication_send', label: '送信管理・履歴' },
-      { id: 'custom_lists', label: '配信セグメント' },
       { id: 'products', label: '商品・会社台帳' },
       { id: 'ai_knowledge', label: '社内ナレッジ' },
       { id: 'automations', label: '自動化ルール' },

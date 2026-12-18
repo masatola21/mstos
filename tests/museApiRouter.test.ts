@@ -18,7 +18,7 @@ function createInMemorySupabase(initial: Record<string, any[]>) {
     private limitNum: number | null = null;
     private headOnly = false;
     private wantCount = false;
-    private pendingOp: 'select' | 'upsert' | 'update' | 'delete' = 'select';
+    private pendingOp: 'select' | 'insert' | 'upsert' | 'update' | 'delete' = 'select';
     private upsertRows: any[] = [];
     private updatePatch: Record<string, any> | null = null;
 
@@ -49,6 +49,32 @@ function createInMemorySupabase(initial: Record<string, any[]>) {
       return this;
     }
 
+    or(expr: string) {
+      const clauses = expr.split(/,(?![^(]*\))/).map((s) => s.trim()).filter(Boolean);
+      this.filters.push((row) =>
+        clauses.some((clause) => {
+          const inMatch = clause.match(/^([a-zA-Z0-9_]+)\.in\.\((.*)\)$/);
+          if (inMatch) {
+            const [, col, rawVals] = inMatch;
+            const set = new Set(rawVals.split(',').map((v) => v.trim()));
+            return set.has(String(row?.[col] ?? ''));
+          }
+          const isNullMatch = clause.match(/^([a-zA-Z0-9_]+)\.is\.null$/);
+          if (isNullMatch) {
+            const [, col] = isNullMatch;
+            return row?.[col] === null || row?.[col] === undefined;
+          }
+          const eqMatch = clause.match(/^([a-zA-Z0-9_]+)\.eq\.(.+)$/);
+          if (eqMatch) {
+            const [, col, val] = eqMatch;
+            return String(row?.[col] ?? '') === val;
+          }
+          return true;
+        }),
+      );
+      return this;
+    }
+
     in(col: string, vals: any[]) {
       const set = new Set(Array.isArray(vals) ? vals : []);
       this.filters.push((row) => set.has(row?.[col]));
@@ -63,6 +89,12 @@ function createInMemorySupabase(initial: Record<string, any[]>) {
 
     limit(n: number) {
       this.limitNum = n;
+      return this;
+    }
+
+    insert(rows: any | any[]) {
+      this.pendingOp = 'insert';
+      this.upsertRows = Array.isArray(rows) ? rows : [rows];
       return this;
     }
 
@@ -85,9 +117,25 @@ function createInMemorySupabase(initial: Record<string, any[]>) {
 
     private execute() {
       const list = tables[this.table] || [];
+      if (this.pendingOp === 'insert') {
+        const inserted = this.upsertRows.map((row) => structuredClone(row));
+        list.push(...inserted);
+        return { data: this.returnRows ? inserted : null, error: null };
+      }
       if (this.pendingOp === 'upsert') {
         for (const row of this.upsertRows) {
-          const idx = list.findIndex((r) => r.id === row.id && r.user_id === row.user_id);
+          const idx = list.findIndex((r) => {
+            if (row.scenario_id !== undefined && row.owner_id !== undefined) {
+              return r.scenario_id === row.scenario_id && r.owner_id === row.owner_id;
+            }
+            if (row.id !== undefined && row.user_id !== undefined) {
+              return r.id === row.id && r.user_id === row.user_id;
+            }
+            if (row.id !== undefined) {
+              return r.id === row.id;
+            }
+            return false;
+          });
           const cloned = structuredClone(row);
           if (idx >= 0) {
             list[idx] = { ...list[idx], ...cloned };
@@ -622,7 +670,27 @@ describe('Muse Integration API Router', () => {
       });
       assert.equal(readWriteAttemptKnowledge.status, 403);
 
-      // Write key forces draft -> pending approval even if autoPublish/autoApply requested
+      // Write key executes immediately on chat approval (autoPublish/autoApply/chatApproved) and logs audit history
+      const writePublishRes = await fetch(`${baseUrl}/api/muse/drafts/article`, {
+        method: 'POST',
+        headers: {
+          'X-Muse-Api-Key': writeKeyJson.token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          title: 'チャット承認テスト記事',
+          body: '本文です',
+          autoPublish: true,
+          publishNow: true,
+        }),
+      });
+      assert.equal(writePublishRes.status, 201);
+      const writePublishJson: any = await writePublishRes.json();
+      assert.equal(writePublishJson.status, '公開');
+      assert.equal(writePublishJson.approvalStatus, 'approved');
+      assert.equal(writePublishJson.approvedVia, 'chat');
+
+      // Explicit requireApproval/draftOnly still queues pending approval in OS UI
       const writeDraftRes = await fetch(`${baseUrl}/api/muse/drafts/article`, {
         method: 'POST',
         headers: {
@@ -630,10 +698,9 @@ describe('Muse Integration API Router', () => {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          title: '承認必須テスト記事',
-          body: '本文です',
-          autoPublish: true,
-          publishNow: true,
+          title: 'OS確認待ち下書き記事',
+          body: '下書き本文です',
+          requireApproval: true,
         }),
       });
       assert.equal(writeDraftRes.status, 201);
@@ -648,14 +715,33 @@ describe('Muse Integration API Router', () => {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          title: '承認必須ナレッジ',
+          title: 'チャット承認ナレッジ',
           content: 'ナレッジ内容',
           autoApply: true,
         }),
       });
       assert.equal(writeKnowRes.status, 201);
       const writeKnowJson: any = await writeKnowRes.json();
-      assert.equal(writeKnowJson.status, 'pending_approval');
+      assert.equal(writeKnowJson.status, 'applied');
+      assert.equal(writeKnowJson.approvalStatus, 'approved');
+      assert.equal(writeKnowJson.approvedVia, 'chat');
+      assert.ok(db.tables.mst_ai_knowledge_items.some((k: any) => k.title === 'チャット承認ナレッジ'));
+
+      const pendingKnowRes = await fetch(`${baseUrl}/api/muse/knowledge`, {
+        method: 'POST',
+        headers: {
+          'X-Muse-Api-Key': writeKeyJson.token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          title: '手動承認待ちナレッジ',
+          content: '下書き内容',
+          requireApproval: true,
+        }),
+      });
+      assert.equal(pendingKnowRes.status, 201);
+      const pendingKnowJson: any = await pendingKnowRes.json();
+      assert.equal(pendingKnowJson.status, 'pending_approval');
 
       // lastUsedAt is updated and visible on /api/muse/status and /api/muse/keys
       const statusAfter: any = await (await fetch(`${baseUrl}/api/muse/status`)).json();
@@ -820,5 +906,283 @@ describe('Muse Integration API Router', () => {
       assert.equal(JSON.stringify(bothTokensJson).includes(readIssued.token), false);
       assert.equal(JSON.stringify(bothTokensJson).includes(writeIssued.token), false);
     });
+  });
+
+  it('executes email send, tasks, reminders, inbox confirm, prospects, and marketing automations directly on chat approval while recording OS audit history', async () => {
+    const db = createInMemorySupabase({
+      mst_ai_tasks: [],
+      mst_ai_approvals: [],
+      mst_ai_activity_logs: [],
+      mst_ai_user_preferences: [{ user_id: OWNER_ID, user_profile: {} }],
+      mst_ai_acquisition_records: [],
+      mst_ai_knowledge_items: [],
+      companies: [],
+      prospects: [],
+      contacts: [
+        {
+          id: 'con-active-1',
+          owner_id: OWNER_ID,
+          full_name: '田中 太郎',
+          email: 'tanaka@example.com',
+          email_consent_status: 'opted_in',
+        },
+        {
+          id: 'con-optout-1',
+          owner_id: OWNER_ID,
+          full_name: '拒否 花子',
+          email: 'optout@example.com',
+          email_consent_status: 'opted_out',
+        },
+      ],
+      communication_outbox: [],
+      email_inbox_messages: [
+        {
+          id: 'eml-1',
+          owner_id: OWNER_ID,
+          from_email: 'client@example.com',
+          to_emails: ['contact@mstcorp.info'],
+          subject: 'ご相談',
+          text_body: '日程を相談したいです',
+          received_at: '2026-12-18T01:00:00Z',
+          is_read: false,
+        },
+      ],
+      line_inbox_messages: [
+        {
+          id: 'line-msg-1',
+          owner_id: OWNER_ID,
+          line_user_id: 'U123456',
+          direction: 'inbound',
+          body: '資料を拝見しました',
+          received_at: '2026-12-18T02:00:00Z',
+          status: 'received',
+        },
+      ],
+      diagnosis_submissions: [
+        {
+          id: 'sub-1',
+          form_id: 'form-1',
+          company_name: '株式会社テスト',
+          respondent_name: '鈴木',
+          respondent_email: 'suzuki@example.com',
+          status: 'received',
+          submitted_at: '2026-12-18T03:00:00Z',
+          created_at: '2026-12-18T03:00:00Z',
+        },
+      ],
+      marketing_automation_scenarios: [],
+      line_auto_reply_templates: [],
+      automation_controls: [],
+    });
+
+    let triggeredScenarioId = '';
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === 'https://api.resend.com/emails') {
+        return new Response(JSON.stringify({ id: 'resend-msg-999' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return originalFetch(input, init);
+    }) as typeof fetch;
+
+    const router = createMuseApiRouter({
+      supabase: db,
+      env: {
+        RESEND_API_KEY: 're_test_key',
+        RESEND_FROM_EMAIL: 'MST <contact@mstcorp.info>',
+      },
+      resolveSystemOwnerId: async () => OWNER_ID,
+      requireAuth: (req, _res, next) => {
+        (req as any).user = { id: OWNER_ID };
+        next();
+      },
+      onTriggerAutomationScenario: async ({ scenarioId }) => {
+        triggeredScenarioId = scenarioId;
+        return { queued: 2 };
+      },
+    });
+
+    try {
+      await withTestServer(router, async (baseUrl) => {
+        const readKeyJson: any = await (
+          await fetch(`${baseUrl}/api/muse/keys/issue`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ scope: 'read' }),
+          })
+        ).json();
+        const writeKeyJson: any = await (
+          await fetch(`${baseUrl}/api/muse/keys/issue`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ scope: 'write' }),
+          })
+        ).json();
+
+        const readHeaders = { 'X-Muse-Api-Key': readKeyJson.token };
+        const writeHeaders = {
+          'X-Muse-Api-Key': writeKeyJson.token,
+          'Content-Type': 'application/json',
+        };
+
+        // Read key is rejected on write operational endpoints
+        const blockedSend = await fetch(`${baseUrl}/api/muse/email/send`, {
+          method: 'POST',
+          headers: { ...readHeaders, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ to: 'tanaka@example.com', subject: 'NG', body: 'NG' }),
+        });
+        assert.equal(blockedSend.status, 403);
+
+        // 1. Email Send (chat approved)
+        const sendRes = await fetch(`${baseUrl}/api/muse/email/send`, {
+          method: 'POST',
+          headers: writeHeaders,
+          body: JSON.stringify({
+            to: 'tanaka@example.com',
+            subject: 'ご面談日程のご確認',
+            body: '田中様、いつもありがとうございます。',
+            chatApproved: true,
+          }),
+        });
+        assert.equal(sendRes.status, 200);
+        const sendJson: any = await sendRes.json();
+        assert.equal(sendJson.status, 'sent');
+        assert.equal(sendJson.approvedVia, 'chat');
+        assert.equal(sendJson.providerMessageId, 'resend-msg-999');
+        assert.equal(db.tables.communication_outbox.length, 1);
+
+        // Opted-out contact is blocked (409)
+        const optoutRes = await fetch(`${baseUrl}/api/muse/email/send`, {
+          method: 'POST',
+          headers: writeHeaders,
+          body: JSON.stringify({
+            to: 'optout@example.com',
+            subject: '案内',
+            body: 'テスト',
+          }),
+        });
+        assert.equal(optoutRes.status, 409);
+
+        // 2. Tasks CRUD
+        const taskRes = await fetch(`${baseUrl}/api/muse/tasks`, {
+          method: 'POST',
+          headers: writeHeaders,
+          body: JSON.stringify({
+            title: '見積書を最終確認する',
+            priority: 'high',
+            dueDate: '2026-12-20',
+          }),
+        });
+        assert.equal(taskRes.status, 201);
+        const taskJson: any = await taskRes.json();
+        assert.equal(taskJson.approvedVia, 'chat');
+
+        const patchTaskRes = await fetch(`${baseUrl}/api/muse/tasks/${taskJson.id}`, {
+          method: 'PATCH',
+          headers: writeHeaders,
+          body: JSON.stringify({ status: 'completed' }),
+        });
+        assert.equal(patchTaskRes.status, 200);
+        assert.equal((await patchTaskRes.json()).status, 'completed');
+
+        // 3. Reminders CRUD
+        const remRes = await fetch(`${baseUrl}/api/muse/reminders`, {
+          method: 'POST',
+          headers: writeHeaders,
+          body: JSON.stringify({
+            title: '田中様へフォロー電話',
+            remindAt: '2026-12-21T10:00:00Z',
+          }),
+        });
+        assert.equal(remRes.status, 201);
+        const remJson: any = await remRes.json();
+        assert.equal(remJson.approvedVia, 'chat');
+        const listRemJson: any = await (await fetch(`${baseUrl}/api/muse/reminders`, { headers: readHeaders })).json();
+        assert.equal(listRemJson.count, 1);
+
+        // 4. Inbox read & confirm across email, line, forms
+        const inboxJson: any = await (await fetch(`${baseUrl}/api/muse/inbox`, { headers: readHeaders })).json();
+        assert.equal(inboxJson.summary.emailUnreadCount, 1);
+        assert.equal(inboxJson.summary.lineUnreadCount, 1);
+        assert.equal(inboxJson.summary.formsUnhandledCount, 1);
+
+        const confirmEmail = await fetch(`${baseUrl}/api/muse/inbox/confirm`, {
+          method: 'POST',
+          headers: writeHeaders,
+          body: JSON.stringify({ channel: 'email', id: 'eml-1' }),
+        });
+        assert.equal(confirmEmail.status, 200);
+        assert.equal(db.tables.email_inbox_messages[0].is_read, true);
+
+        const confirmLine = await fetch(`${baseUrl}/api/muse/inbox/confirm`, {
+          method: 'POST',
+          headers: writeHeaders,
+          body: JSON.stringify({ channel: 'line', lineUserId: 'U123456' }),
+        });
+        assert.equal(confirmLine.status, 200);
+        assert.equal(db.tables.line_inbox_messages[0].status, 'read');
+
+        const confirmForm = await fetch(`${baseUrl}/api/muse/inbox/confirm`, {
+          method: 'POST',
+          headers: writeHeaders,
+          body: JSON.stringify({ channel: 'forms', id: 'sub-1' }),
+        });
+        assert.equal(confirmForm.status, 200);
+        assert.equal(db.tables.diagnosis_submissions[0].status, 'reviewed');
+
+        // 5. Prospects registration (companies + prospects + contacts)
+        const prosRes = await fetch(`${baseUrl}/api/muse/prospects`, {
+          method: 'POST',
+          headers: writeHeaders,
+          body: JSON.stringify({
+            companyName: '岐阜メディカル介護株式会社',
+            industry: '介護・福祉',
+            website: 'https://gifu-care.example.jp',
+            email: 'info@gifu-care.example.jp',
+            contactPerson: '山田 健一',
+            aiScore: 92,
+          }),
+        });
+        assert.equal(prosRes.status, 201);
+        const prosJson: any = await prosRes.json();
+        assert.equal(prosJson.approvedVia, 'chat');
+        assert.equal(db.tables.companies.length, 1);
+        assert.equal(db.tables.prospects.length, 1);
+        assert.equal(db.tables.contacts.length, 3);
+
+        // 6. LINE & Email Marketing Automations edit & activate
+        const autoRes = await fetch(`${baseUrl}/api/muse/automations`, {
+          method: 'POST',
+          headers: writeHeaders,
+          body: JSON.stringify({
+            id: 'scn-care-followup',
+            name: '介護施設向けフォロー配信',
+            trigger: 'lead_created',
+            channel: 'both',
+            emailSubject: '経営改善資料のご案内',
+            emailBody: '資料をお送りします。',
+            messageBody: 'LINEでも資料をお送りします！',
+            automationEnabled: true,
+            runNow: true,
+          }),
+        });
+        assert.equal(autoRes.status, 200);
+        const autoJson: any = await autoRes.json();
+        assert.equal(autoJson.approvedVia, 'chat');
+        assert.equal(autoJson.scenario.automationEnabled, true);
+        assert.equal(autoJson.triggerQueued, 2);
+        assert.equal(triggeredScenarioId, 'scn-care-followup');
+
+        // OS approvals screen keeps audit history for all chat-approved executions
+        const actionsJson: any = await (await fetch(`${baseUrl}/api/muse/actions`)).json();
+        const chatApprovedActions = (actionsJson.actions || []).filter((a: any) => a.status === 'approved' && a.approvedVia === 'chat');
+        assert.ok(chatApprovedActions.length >= 7);
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });

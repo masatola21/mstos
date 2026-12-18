@@ -5236,6 +5236,7 @@ app.use(
     supabase: lineSupabase,
     requireAuth,
     resolveSystemOwnerId,
+    resolveWorkspaceOwnerIds,
     isSafePublicHttpsUrl,
     createEmailUnsubscribeUrl,
     onManualEmailSent: async ({ ownerId, contactId, recipientAddress, sourceType, sentAtIso }) => {
@@ -5254,6 +5255,24 @@ app.use(
     onContractSigned: async ({ ownerId, contactId }) => {
       if (!lineSupabase || !contactId) return;
       await enqueueScenariosForContact(contactId, 'contract_signed', ownerId || undefined);
+    },
+    onTriggerAutomationScenario: async ({ ownerId, scenarioId, contactId }) => {
+      if (!lineSupabase) return { queued: 0 };
+      let queued = 0;
+      if (contactId) {
+        const { data: scnRow } = await lineSupabase
+          .from('marketing_automation_scenarios')
+          .select('config')
+          .eq('owner_id', ownerId)
+          .eq('scenario_id', scenarioId)
+          .maybeSingle();
+        const trigger = String(scnRow?.config?.trigger || '').trim();
+        if (trigger) {
+          queued = await enqueueScenariosForContact(contactId, trigger, ownerId);
+        }
+      }
+      await processMarketingAutomationJobs({ forceImmediate: true, source: 'manual' }).catch(() => 0);
+      return { queued };
     },
   }),
 );

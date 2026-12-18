@@ -740,6 +740,26 @@ describe('Ashista Ogaki OS Router, Webhook, Inquiries & Strict Isolation', () =>
         assert.equal(lineUpdateRes.status, 200);
         const lineUpdateJson: any = await lineUpdateRes.json();
         assert.equal(lineUpdateJson.settings.greetingMessage, '新しいあいさつメッセージです。');
+        assert.equal(lineUpdateJson.approvalStatus, 'approved');
+        assert.equal(lineUpdateJson.approvedVia, 'chat');
+
+        // Write key can publish Ashista article immediately when chatApproved=true while keeping audit history
+        const chatPublishRes = await fetch(`${baseUrl}/api/muse/ashista/articles`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Muse-Api-Key': WRITE_KEY },
+          body: JSON.stringify({
+            title: 'チャット承認で即時公開するアシスタ記事',
+            slug: 'chat-approved-ashista-post',
+            category: '利用事例・活用法',
+            bodyHtml: '<p>チャット承認済みの即時公開テストです。</p>',
+            chatApproved: true,
+          }),
+        });
+        assert.equal(chatPublishRes.status, 201);
+        const chatPublishJson: any = await chatPublishRes.json();
+        assert.equal(chatPublishJson.article.status, '公開');
+        assert.equal(chatPublishJson.approvalStatus, 'approved');
+        assert.equal(chatPublishJson.approvedVia, 'chat');
       },
     );
   });
