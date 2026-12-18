@@ -246,8 +246,8 @@ export const TasksView: React.FC<TasksViewProps> = ({
 
   const visibleSections = [
     { id: 'tasks' as const, label: 'タスク' },
-    ...(showApprovalsTab ? [{ id: 'approvals' as const, label: `承認待ち (${pendingApprovalsCount}件)` }] : []),
-    ...(showLogsTab ? [{ id: 'logs' as const, label: `活動履歴 (${activityLogs.length}件)` }] : []),
+    ...(showApprovalsTab ? [{ id: 'approvals' as const, label: '承認待ち' }] : []),
+    ...(showLogsTab ? [{ id: 'logs' as const, label: '活動履歴' }] : []),
   ];
 
   useEffect(() => {
