@@ -558,22 +558,22 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
     triggerDeploy?: boolean;
   }) {
     const { db, ownerId, articleId, overrideData, triggerDeploy = true } = params;
-    const { data: existingRow } = await db
+    const { data: existingRow, error: existingErr } = await db
       .from('mst_ai_acquisition_records')
-      .select('id, title, product_id, status, payload')
+      .select('id, user_id, record_type, title, product_id, status, payload, created_at, updated_at')
       .eq('user_id', ownerId)
+      .eq('record_type', 'article')
       .eq('id', articleId)
       .maybeSingle();
+    if (existingErr) throw existingErr;
+    if (!existingRow) throw new Error('公開対象の記事が見つかりません。');
 
     const basePayload: Record<string, any> = {
-      ...(existingRow?.payload && typeof existingRow.payload === 'object' ? existingRow.payload : {}),
+      ...(existingRow.payload && typeof existingRow.payload === 'object' ? existingRow.payload : {}),
       ...(overrideData?.payload && typeof overrideData.payload === 'object' ? overrideData.payload : {}),
     };
-
-    const title = String(overrideData?.title || existingRow?.title || basePayload.title || '').trim();
-    if (!title) {
-      throw new Error('公開対象の記事タイトルが見つかりません。');
-    }
+    const title = String(overrideData?.title || existingRow.title || basePayload.title || '').trim();
+    if (!title) throw new Error('公開対象の記事タイトルが見つかりません。');
 
     const [{ data: masterProducts }, { data: hpProducts }] = await Promise.all([
       db.from('products').select('*').limit(100),
@@ -593,10 +593,11 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         product_type: p.product_type || p.archetype || null,
       }));
 
-    const productId = (overrideData?.productId ?? existingRow?.product_id ?? basePayload.productId ?? null) as string | null;
+    const productId = (overrideData?.productId ?? existingRow.product_id ?? basePayload.productId ?? null) as string | null;
     const bodyText = String(basePayload.body || basePayload.content || overrideData?.body || '').trim();
     const metaDesc = String(basePayload.metaDescription || basePayload.excerpt || overrideData?.metaDescription || '').trim();
     const category = String(basePayload.category || overrideData?.category || '経営改善・利益改善').trim();
+    const contentFingerprint = sha256Hex([title.trim().toLowerCase(), category.trim().toLowerCase(), bodyText.trim()].join('\n'));
 
     const cleanSlug = buildReadableArticleSlug({
       title,
@@ -627,15 +628,47 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       sourceMemo: basePayload.sourceMemo,
     });
 
-    const publishedDate = String(basePayload.publishedDate || new Date().toISOString().slice(0, 10).replace(/-/g, '.'));
-    const cleanVideo = sanitizeMediaUrl(basePayload.videoUrl);
-    const videoMeta = parseVideoEmbed(cleanVideo);
-    const autoYoutubeThumb = videoMeta?.provider === 'youtube' ? sanitizeMediaUrl(videoMeta.thumbnailUrl) : '';
-    const cleanThumbnail =
-      sanitizeMediaUrl(
-        basePayload.thumbnailUrl || basePayload.heroImage || basePayload.eyecatchImage || basePayload.image,
-      ) || autoYoutubeThumb;
+    const alreadyPublished =
+      isPublishedStatus(existingRow.status, existingRow.payload?.publishStatus) &&
+      String(existingRow.payload?.publishedUrl || '') === hpUrl &&
+      String(existingRow.payload?.contentFingerprint || '') === contentFingerprint &&
+      Boolean(existingRow.payload?.deploymentVerifiedAt);
+    if (!overrideData && alreadyPublished) {
+      return {
+        articleId,
+        title: String(existingRow.title || title),
+        slug: cleanSlug,
+        publishedUrl: hpUrl,
+        publishedDate: String(existingRow.payload?.publishedDate || ''),
+        deployTriggered: false,
+        deploymentVerified: true,
+        payload: existingRow.payload,
+      };
+    }
 
+    const priorExecutionAt = Date.parse(String(basePayload.publishExecutionStartedAt || ''));
+    if (
+      basePayload.publishExecutionStatus === 'publishing' &&
+      Number.isFinite(priorExecutionAt) &&
+      Date.now() - priorExecutionAt < 120000
+    ) {
+      throw new Error('この記事はすでに公開処理中です。完了後に一覧を更新してください。');
+    }
+
+    let safeDeployHook = '';
+    if (triggerDeploy) {
+      if (!mediaConfig.vercelDeployHook) {
+        throw new Error('公式HPの公開反映設定がありません。自社メディアの連携設定を確認してください。');
+      }
+      const safety = safeHttpsChecker(mediaConfig.vercelDeployHook);
+      if (!safety.safe) {
+        throw new Error(`公式HPの公開反映先を確認できません。${safety.reason ? ` ${safety.reason}` : ''}`);
+      }
+      safeDeployHook = mediaConfig.vercelDeployHook;
+    }
+
+    const publishedDate = String(basePayload.publishedDate || new Date().toISOString().slice(0, 10).replace(/-/g, '.'));
+    const nowIso = new Date().toISOString();
     const updatedPayload = {
       ...basePayload,
       source: basePayload.source || 'muse',
@@ -649,54 +682,158 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       keyword: keywordSync.keyword,
       keywords: keywordSync.keywords,
       slug: cleanSlug,
-      thumbnailUrl: cleanThumbnail,
-      heroImage: cleanThumbnail,
-      videoUrl: cleanVideo,
+      thumbnailUrl: String(basePayload.thumbnailUrl || basePayload.heroImage || ''),
+      heroImage: String(basePayload.thumbnailUrl || basePayload.heroImage || ''),
+      videoUrl: String(basePayload.videoUrl || ''),
       relatedServiceName: related.relatedServiceName,
       relatedServiceHref: related.relatedServiceHref,
       publishedUrl: hpUrl,
       publishStatus: '公開',
       publishedDate,
+      contentFingerprint,
+      deploymentVerifiedAt: null,
+      deploymentError: null,
     };
 
-    const nowIso = new Date().toISOString();
-    const { error: upsertErr } = await db.from('mst_ai_acquisition_records').upsert(
-      {
-        user_id: ownerId,
-        id: articleId,
-        record_type: 'article',
-        title,
-        product_id: productId || null,
-        status: '公開',
-        payload: updatedPayload,
-        updated_at: nowIso,
-      },
-      { onConflict: 'user_id,id' },
-    );
-    if (upsertErr) throw upsertErr;
+    const savePublishedRow = async (payload: Record<string, any>) => {
+      const { error } = await db.from('mst_ai_acquisition_records').upsert(
+        {
+          user_id: ownerId,
+          id: articleId,
+          record_type: 'article',
+          title,
+          product_id: productId || null,
+          status: '公開',
+          payload,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id,id' },
+      );
+      if (error) throw error;
+    };
 
-    let deployTriggered = false;
-    if (triggerDeploy && mediaConfig.vercelDeployHook) {
-      const safety = safeHttpsChecker(mediaConfig.vercelDeployHook);
-      if (safety.safe) {
-        try {
-          await fetch(mediaConfig.vercelDeployHook, { method: 'POST' });
-          deployTriggered = true;
-        } catch (err) {
-          console.warn('[Muse API] Vercel Deploy Hook notification failed:', err);
-        }
+    const executionId = randomUUID();
+    const claimedPayload = {
+      ...basePayload,
+      publishExecutionStatus: 'publishing',
+      publishExecutionStartedAt: nowIso,
+      publishExecutionId: executionId,
+    };
+    const { data: claimRow, error: claimErr } = await db
+      .from('mst_ai_acquisition_records')
+      .update({ payload: claimedPayload, updated_at: nowIso })
+      .eq('user_id', ownerId)
+      .eq('id', articleId)
+      .eq('updated_at', existingRow.updated_at)
+      .select('id')
+      .maybeSingle();
+    if (claimErr) throw claimErr;
+    if (!claimRow) {
+      const { data: latestRow } = await db
+        .from('mst_ai_acquisition_records')
+        .select('status, payload')
+        .eq('user_id', ownerId)
+        .eq('id', articleId)
+        .maybeSingle();
+      if (
+        latestRow &&
+        isPublishedStatus(latestRow.status, latestRow.payload?.publishStatus) &&
+        String(latestRow.payload?.contentFingerprint || '') === contentFingerprint &&
+        Boolean(latestRow.payload?.deploymentVerifiedAt)
+      ) {
+        return {
+          articleId,
+          title,
+          slug: cleanSlug,
+          publishedUrl: hpUrl,
+          publishedDate: String(latestRow.payload?.publishedDate || ''),
+          deployTriggered: false,
+          deploymentVerified: true,
+          payload: latestRow.payload,
+        };
       }
+      throw new Error('この記事の公開処理が別の操作で開始されました。完了後に一覧を更新してください。');
     }
 
-    return {
-      articleId,
-      title,
-      slug: cleanSlug,
-      publishedUrl: hpUrl,
-      publishedDate,
-      deployTriggered,
-      payload: updatedPayload,
-    };
+    const payloadWithClaim = { ...updatedPayload, publishExecutionStatus: 'publishing', publishExecutionStartedAt: nowIso, publishExecutionId: executionId };
+    let articleSaved = false;
+    try {
+      await savePublishedRow(payloadWithClaim);
+      articleSaved = true;
+
+      let deployTriggered = false;
+      if (triggerDeploy) {
+        const deployRes = await fetch(safeDeployHook, {
+          method: 'POST',
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!deployRes.ok) {
+          throw new Error(`公式HPの更新反映を開始できませんでした（HTTP ${deployRes.status}）。`);
+        }
+        deployTriggered = true;
+
+        // The hook only queues a deployment. Wait until the article URL is actually served before
+        // reporting success, so an accepted hook response cannot leave a false "published" state.
+        const checkUrl = new URL(hpUrl);
+        checkUrl.searchParams.set('_mst_publish_check', String(Date.now()));
+        let pageReady = false;
+        for (let attempt = 0; attempt < 14; attempt += 1) {
+          try {
+            const pageRes = await fetch(checkUrl.toString(), {
+              method: 'GET',
+              cache: 'no-store',
+              headers: { 'cache-control': 'no-cache' },
+              signal: AbortSignal.timeout(2500),
+            });
+            if (pageRes.ok) {
+              pageReady = true;
+              break;
+            }
+          } catch {
+            // The deployment may still be building; retry within the serverless request window.
+          }
+          if (attempt < 13) await new Promise((resolve) => setTimeout(resolve, 2000));
+        }
+        if (!pageReady) {
+          throw new Error(`公開先に記事がまだ反映されていません。公開URL: ${hpUrl}。時間をおいて再試行してください。`);
+        }
+      }
+
+      const verifiedPayload = {
+        ...updatedPayload,
+        publishExecutionStatus: 'completed',
+        publishExecutionId: null,
+        deploymentVerifiedAt: triggerDeploy ? new Date().toISOString() : null,
+        deploymentError: null,
+      };
+      await savePublishedRow(verifiedPayload);
+
+      return {
+        articleId,
+        title,
+        slug: cleanSlug,
+        publishedUrl: hpUrl,
+        publishedDate,
+        deployTriggered,
+        deploymentVerified: Boolean(verifiedPayload.deploymentVerifiedAt),
+        payload: verifiedPayload,
+      };
+    } catch (err) {
+      if (articleSaved || claimRow) {
+        const { error: restoreErr } = await db
+          .from('mst_ai_acquisition_records')
+          .update({
+            status: existingRow.status,
+            payload: existingRow.payload,
+            updated_at: existingRow.updated_at,
+          })
+          .eq('user_id', ownerId)
+          .eq('id', articleId)
+          .eq('payload->>publishExecutionId', executionId);
+        if (restoreErr) console.error('[Muse API] Failed to restore article after publish error:', restoreErr);
+      }
+      throw err;
+    }
   }
 
   // 1. Public Status Endpoint (never exposes secret values or hints)
@@ -1459,10 +1596,17 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         .map((row: any) => {
           const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
           const linkedArticle = payload.articleId ? articleMap.get(String(payload.articleId)) : null;
+          const actionType = String(payload.actionType || 'article_publish');
+          const articleIsPublished = Boolean(
+            linkedArticle && isPublishedStatus(linkedArticle.status, linkedArticle.payload?.publishStatus),
+          );
+          const approvalStatus = String(row.status || payload.status || 'pending');
+          const needsPublishRetry = actionType === 'article_publish' && approvalStatus === 'approved' && linkedArticle && !articleIsPublished;
           return {
             id: String(row.id),
-            status: String(row.status || payload.status || 'pending'),
-            actionType: String(payload.actionType || 'article_publish'),
+            status: needsPublishRetry ? 'failed' : approvalStatus,
+            executionIssue: needsPublishRetry ? '承認記録はありますが、記事の公開が完了していません。公開を再試行してください。' : '',
+            actionType,
             actionTitle: String(row.action_title || payload.actionTitle || ''),
             taskTitle: String(payload.taskTitle || ''),
             reason: String(payload.reason || ''),
@@ -1472,7 +1616,7 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
             resolutionNote: String(payload.resolutionNote || ''),
             articleId: payload.articleId ? String(payload.articleId) : null,
             articleStatus: linkedArticle
-              ? isPublishedStatus(linkedArticle.status, linkedArticle.payload?.publishStatus)
+              ? articleIsPublished
                 ? '公開'
                 : '下書き'
               : null,
