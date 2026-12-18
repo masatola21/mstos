@@ -812,7 +812,8 @@ export const ContactsLineHub: React.FC<Props> = ({
 
       {/* メイン台帳セクション */}
       <section className="rounded-2xl border border-slate-200 bg-white shadow-xs">
-        {/* 検索・基本フィルター */}
+        {/* 検索・基本フィルター（0件時は非表示） */}
+        {(loading || people.length > 0 || search.trim() !== '' || filter !== 'all' || selectedTagFilter !== null) && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 p-4 rounded-t-2xl">
           {(people.length >= 5 || search.trim() !== '') && (
             <div className="relative min-w-48 flex-1 sm:max-w-xs">
@@ -860,6 +861,7 @@ export const ContactsLineHub: React.FC<Props> = ({
             ))}
           </div>
         </div>
+        )}
 
         {/* タグ絞り込みバー（5件以上またはタグ絞り込み選択時のみ表示） */}
         {(people.length >= 5 || selectedTagFilter !== null) && (
@@ -1132,12 +1134,6 @@ export const ContactsLineHub: React.FC<Props> = ({
                           {person.companyName && (
                             <span className="rounded-full bg-slate-100 border border-slate-200 px-2 py-0.2 text-[10px] font-medium text-slate-700 truncate max-w-[140px]" title={person.companyName}>
                               {person.companyName}
-                            </span>
-                          )}
-                          {!person.lineFriends.length && (
-                            <span className="inline-flex items-center gap-0.5 rounded-full bg-slate-100 border border-slate-200 px-1.5 py-0.2 text-[9px] text-slate-500">
-                              <WifiOff className="h-2.5 w-2.5" />
-                              LINE未連携
                             </span>
                           )}
                         </div>

@@ -1555,7 +1555,13 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
       const parsed = new URL(normalized);
       const detected = detectSnsPlatformFromUrl(normalized);
       hostLabel = detected
-        ? `${detected.toUpperCase()}（公式）`
+        ? (() => {
+            const seg = parsed.pathname.replace(/^\/+|\/+$/g, '').split('/')[0];
+            const platName = SNS_PLATFORM_LABELS[detected] || detected.toUpperCase();
+            return seg && !['channel', 'user', 'profile.php'].includes(seg)
+              ? `${platName} (${seg.startsWith('@') ? seg : `@${seg}`})`
+              : `${platName}公式アカウント`;
+          })()
         : `${parsed.hostname.replace(/^www\./, '')}${parsed.pathname !== '/' ? parsed.pathname.slice(0, 18) : ''}`;
     } catch {}
     const newItem: OfficialLinkItem = {
@@ -1794,7 +1800,7 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
       {/* ── モード1: SNS投稿・動画作成（AI × ナレッジ・HP × 手動編集） ── */}
       {studioMode === 'content_creation' && (
         <div className="space-y-4">
-          {/* 登録済みSNSアカウントからのクイック取り込み（重複統合済み6アカウント表示） */}
+          {/* 登録済みSNSアカウントからのネタ取り込み（単一セレクトで整理） */}
           {(() => {
             const activeSns = dedupeSnsAccounts(
               snsAccounts.filter(
@@ -1803,21 +1809,27 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
             );
             return (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-xs">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-semibold text-slate-600 mr-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-slate-600">
                     登録SNSからネタを取り込む{activeSns.length > 0 ? ` (${activeSns.length}件)` : ''}:
                   </span>
                   {activeSns.length > 0 ? (
-                    activeSns.map((acc) => (
-                      <button
-                        key={acc.id}
-                        type="button"
-                        onClick={() => handleUseAccountForSnsPost(acc)}
-                        className="rounded-lg border border-slate-200 bg-white hover:bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition cursor-pointer whitespace-nowrap"
-                      >
-                        {acc.label}
-                      </button>
-                    ))
+                    <select
+                      aria-label="登録SNSからネタを取り込む"
+                      value=""
+                      onChange={(e) => {
+                        const acc = activeSns.find((a) => a.id === e.target.value);
+                        if (acc) handleUseAccountForSnsPost(acc);
+                      }}
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 focus:border-purple-500 focus:outline-none cursor-pointer"
+                    >
+                      <option value="">SNSアカウントを選択してネタを取り込む…</option>
+                      {activeSns.map((acc) => (
+                        <option key={acc.id} value={acc.id}>
+                          {acc.label}
+                        </option>
+                      ))}
+                    </select>
                   ) : (
                     <span className="text-[11px] text-slate-400">未登録</span>
                   )}
@@ -2262,9 +2274,17 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
                           key={plat.id}
                           type="button"
                           onClick={() =>
-                            setSelectedPlatforms((prev) =>
-                              prev.includes(plat.id) ? prev.filter((p) => p !== plat.id) : [...prev, plat.id]
-                            )
+                            setSelectedPlatforms((prev) => {
+                              const next = prev.includes(plat.id)
+                                ? prev.filter((p) => p !== plat.id)
+                                : [...prev, plat.id];
+                              if (next.length > 0 && !next.includes(previewTab)) {
+                                setPreviewTab(plat.id === previewTab ? next[0] : plat.id);
+                              } else if (!prev.includes(plat.id)) {
+                                setPreviewTab(plat.id);
+                              }
+                              return next;
+                            })
                           }
                           className={`px-2.5 py-2 rounded-xl border text-left transition cursor-pointer text-xs font-semibold ${
                             isSelected
@@ -2394,6 +2414,9 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
                     {aiGenerating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
                     <span>{aiGenerating ? 'AIが投稿案を作成中…' : '✨ 選んだ情報から投稿案を一括作成'}</span>
                   </button>
+                  {selectedPlatforms.length === 0 && (
+                    <p className="text-[11px] text-amber-700">※ 出力するSNSを1つ以上選択すると作成できます。</p>
+                  )}
                 </div>
               ) : (
                 <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3 shadow-xs">
@@ -2532,6 +2555,9 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
                     {aiGenerating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Lightbulb className="h-4 w-4" />}
                     <span>{aiGenerating ? 'AIが動画構成・アイデアを作成中…' : '🎬 選んだ形式だけで個別に構成・アイデアを作成'}</span>
                   </button>
+                  {selectedVideoFormats.length === 0 && (
+                    <p className="text-[11px] text-amber-700">※ 動画の形式を1つ以上選択すると作成できます。</p>
+                  )}
                 </div>
               )}
             </div>
@@ -2541,25 +2567,33 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
               <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
                   <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1 border border-slate-200">
-                    {PLATFORMS.map((p) => {
-                      const isActive = previewTab === p.id;
-                      const hasText = Boolean(candidates[p.id]?.text?.trim());
-                      return (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() => setPreviewTab(p.id)}
-                          className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                            isActive
-                              ? 'bg-white text-slate-900 shadow-2xs'
-                              : 'text-slate-600 hover:text-slate-900'
-                          }`}
-                        >
-                          <span>{p.name}</span>
-                          {hasText && <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />}
-                        </button>
+                    {(() => {
+                      const visiblePreviewPlatforms = PLATFORMS.filter(
+                        (p) =>
+                          selectedPlatforms.includes(p.id) ||
+                          Boolean(candidates[p.id]?.text?.trim()) ||
+                          (selectedPlatforms.length === 0 && p.id === previewTab),
                       );
-                    })}
+                      return visiblePreviewPlatforms.map((p) => {
+                        const isActive = previewTab === p.id;
+                        const hasText = Boolean(candidates[p.id]?.text?.trim());
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => setPreviewTab(p.id)}
+                            className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                              isActive
+                                ? 'bg-white text-slate-900 shadow-2xs'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            <span>{p.name}</span>
+                            {hasText && <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />}
+                          </button>
+                        );
+                      });
+                    })()}
                   </div>
 
                   <span
@@ -2669,57 +2703,64 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
                 </div>
 
                 {/* 出力アクション */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={!activeDraft.text.trim()}
-                      onClick={handleCopyFullPost}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-800 transition cursor-pointer disabled:opacity-40"
-                    >
-                      {copiedKey === `full_${previewTab}` ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5 text-slate-500" />}
-                      <span>{copiedKey === `full_${previewTab}` ? 'コピー済み' : '全文（本文＋タグ＋URL）をコピー'}</span>
-                    </button>
+                <div className="space-y-2 pt-2 border-t border-slate-100">
+                  {!activeDraft.text.trim() && (
+                    <p className="text-[11px] text-slate-500">
+                      ※ 投稿本文を入力またはAI生成すると、コピー・保管庫への保存・HP記事展開・SNS画面起動が使えます。
+                    </p>
+                  )}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={!activeDraft.text.trim()}
+                        onClick={handleCopyFullPost}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-800 transition cursor-pointer disabled:opacity-40"
+                      >
+                        {copiedKey === `full_${previewTab}` ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5 text-slate-500" />}
+                        <span>{copiedKey === `full_${previewTab}` ? 'コピー済み' : '全文（本文＋タグ＋URL）をコピー'}</span>
+                      </button>
 
-                    <button
-                      type="button"
-                      disabled={!activeDraft.text.trim() || savingId === previewTab}
-                      onClick={() => void handleSaveToLibrary(previewTab)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700 transition cursor-pointer disabled:opacity-40"
-                    >
-                      <Bookmark className="h-3.5 w-3.5" />
-                      <span>{savingId === previewTab ? '保存中…' : '保管庫に保存'}</span>
-                    </button>
-                  </div>
+                      <button
+                        type="button"
+                        disabled={!activeDraft.text.trim() || savingId === previewTab}
+                        onClick={() => void handleSaveToLibrary(previewTab)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700 transition cursor-pointer disabled:opacity-40"
+                      >
+                        <Bookmark className="h-3.5 w-3.5" />
+                        <span>{savingId === previewTab ? '保存中…' : '保管庫に保存'}</span>
+                      </button>
+                    </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={!activeDraft.text.trim()}
-                      onClick={handleSendSnsToHpArticle}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700 transition cursor-pointer disabled:opacity-40 whitespace-nowrap"
-                      title="このSNS投稿の要点を核にして、自社メディアのボリューム記事を作成します"
-                    >
-                      <Globe className="h-3.5 w-3.5" />
-                      <span>HP長文記事へ展開</span>
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={!activeDraft.text.trim()}
+                        onClick={handleSendSnsToHpArticle}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700 transition cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                        title="このSNS投稿の要点を核にして、自社メディアのボリューム記事を作成します"
+                      >
+                        <Globe className="h-3.5 w-3.5" />
+                        <span>HP長文記事へ展開</span>
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </button>
 
-                    <button
-                      type="button"
-                      disabled={!activeDraft.text.trim()}
-                      onClick={handleOpenPlatformIntent}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-bold text-slate-800 shadow-2xs transition cursor-pointer disabled:opacity-40 whitespace-nowrap"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                      <span>
-                        {previewTab === 'instagram'
-                          ? 'コピーしてInstagramを開く'
-                          : previewTab === 'youtube'
-                          ? 'コピーしてYouTubeを開く'
-                          : `${activePlatformConfig?.name} の投稿画面を開く`}
-                      </span>
-                    </button>
+                      <button
+                        type="button"
+                        disabled={!activeDraft.text.trim()}
+                        onClick={handleOpenPlatformIntent}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-bold text-slate-800 shadow-2xs transition cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        <span>
+                          {previewTab === 'instagram'
+                            ? 'コピーしてInstagramを開く'
+                            : previewTab === 'youtube'
+                            ? 'コピーしてYouTubeを開く'
+                            : `${activePlatformConfig?.name} の投稿画面を開く`}
+                        </span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -3023,67 +3064,74 @@ ${strategyDirectionText ? `\n【集客戦略・施策方針】\n${strategyDirect
                 </div>
 
                 {/* 動画構成アクション */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={!activeVideoDraft.scriptBody.trim() && !activeVideoDraft.titleHook.trim()}
-                      onClick={handleCopyVideoDraft}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800 transition cursor-pointer disabled:opacity-40"
-                    >
-                      {copiedKey === `video_${videoPreviewTab}` ? (
-                        <Check className="h-3.5 w-3.5 text-emerald-600" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5 text-slate-500" />
-                      )}
-                      <span>{copiedKey === `video_${videoPreviewTab}` ? 'コピー済み' : '台本一括コピー'}</span>
-                    </button>
+                <div className="space-y-2 pt-2 border-t border-slate-100">
+                  {!activeVideoDraft.scriptBody.trim() && !activeVideoDraft.titleHook.trim() && (
+                    <p className="text-[11px] text-slate-500">
+                      ※ タイトル・台本を入力またはAI生成すると、台本コピー・保存・HP記事や連動SNS投稿への展開が使えます。
+                    </p>
+                  )}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={!activeVideoDraft.scriptBody.trim() && !activeVideoDraft.titleHook.trim()}
+                        onClick={handleCopyVideoDraft}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800 transition cursor-pointer disabled:opacity-40"
+                      >
+                        {copiedKey === `video_${videoPreviewTab}` ? (
+                          <Check className="h-3.5 w-3.5 text-emerald-600" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5 text-slate-500" />
+                        )}
+                        <span>{copiedKey === `video_${videoPreviewTab}` ? 'コピー済み' : '台本一括コピー'}</span>
+                      </button>
 
-                    <button
-                      type="button"
-                      disabled={
-                        (!activeVideoDraft.scriptBody.trim() && !activeVideoDraft.titleHook.trim()) ||
-                        savingVideoFormat === videoPreviewTab
-                      }
-                      onClick={() => void handleSaveVideoToLibrary()}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 transition cursor-pointer disabled:opacity-40"
-                    >
-                      <Bookmark className="h-3.5 w-3.5" />
-                      <span>{savingVideoFormat === videoPreviewTab ? '保存中…' : '保管庫に保存'}</span>
-                    </button>
-                  </div>
+                      <button
+                        type="button"
+                        disabled={
+                          (!activeVideoDraft.scriptBody.trim() && !activeVideoDraft.titleHook.trim()) ||
+                          savingVideoFormat === videoPreviewTab
+                        }
+                        onClick={() => void handleSaveVideoToLibrary()}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 transition cursor-pointer disabled:opacity-40"
+                      >
+                        <Bookmark className="h-3.5 w-3.5" />
+                        <span>{savingVideoFormat === videoPreviewTab ? '保存中…' : '保管庫に保存'}</span>
+                      </button>
+                    </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={
-                        aiGenerating ||
-                        (!activeVideoDraft.scriptBody.trim() &&
-                          !activeVideoDraft.titleHook.trim() &&
-                          !activeVideoDraft.videoUrl?.trim())
-                      }
-                      onClick={() => handleSendVideoToHpArticle()}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700 transition cursor-pointer disabled:opacity-40"
-                    >
-                      <Globe className="h-3.5 w-3.5" />
-                      <span>この動画でHP記事を作成 →</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={
+                          aiGenerating ||
+                          (!activeVideoDraft.scriptBody.trim() &&
+                            !activeVideoDraft.titleHook.trim() &&
+                            !activeVideoDraft.videoUrl?.trim())
+                        }
+                        onClick={() => handleSendVideoToHpArticle()}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700 transition cursor-pointer disabled:opacity-40"
+                      >
+                        <Globe className="h-3.5 w-3.5" />
+                        <span>この動画でHP記事を作成 →</span>
+                      </button>
 
-                    <button
-                      type="button"
-                      disabled={
-                        aiGenerating ||
-                        (!activeVideoDraft.scriptBody.trim() &&
-                          !activeVideoDraft.titleHook.trim() &&
-                          !activeVideoDraft.videoUrl?.trim())
-                      }
-                      onClick={handleCreateSnsFromActiveVideo}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-bold text-slate-800 shadow-2xs transition cursor-pointer disabled:opacity-40"
-                    >
-                      <Sparkles className="h-3.5 w-3.5" />
-                      <span>{Object.keys(candidates).length > 0 ? '連動SNS投稿を再作成' : '連動SNS投稿を作成'}</span>
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </button>
+                      <button
+                        type="button"
+                        disabled={
+                          aiGenerating ||
+                          (!activeVideoDraft.scriptBody.trim() &&
+                            !activeVideoDraft.titleHook.trim() &&
+                            !activeVideoDraft.videoUrl?.trim())
+                        }
+                        onClick={handleCreateSnsFromActiveVideo}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-bold text-slate-800 shadow-2xs transition cursor-pointer disabled:opacity-40"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" />
+                        <span>{Object.keys(candidates).length > 0 ? '連動SNS投稿を再作成' : '連動SNS投稿を作成'}</span>
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>

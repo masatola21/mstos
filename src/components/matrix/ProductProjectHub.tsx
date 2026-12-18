@@ -66,7 +66,7 @@ export const ProductProjectHub: React.FC<ProductProjectHubProps> = ({
               </span>
             </div>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              商品の正式マスタは「会社・商品台帳」に統一されています。進行管理は「タスク」で行います。
+              商品の正式マスタは「販売商品・料金台帳」に統一されています。進行管理は「タスク」で行います。
             </p>
           </div>
         </div>
@@ -79,7 +79,7 @@ export const ProductProjectHub: React.FC<ProductProjectHubProps> = ({
                 onClick={() => onNavigateTab('products')}
                 className="text-[11px] font-bold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 rounded-lg px-2.5 py-1.5 cursor-pointer flex items-center gap-1 transition-colors"
               >
-                <span>会社・商品台帳（正マスタ）</span>
+                <span>販売商品・料金台帳</span>
                 <ArrowRight className="h-3 w-3" />
               </button>
               <button

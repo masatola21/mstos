@@ -1338,7 +1338,7 @@ export const TableManager: React.FC<TableManagerProps> = ({
                     {/* Cards container */}
                     <div className="space-y-2.5 overflow-y-auto flex-1 pr-1">
                       {columnRecords.map((item) => {
-                        const title = item.proposal_plan_name || item.company_name || item.company?.company_name || `案件 #${String(item.id).slice(0, 6)}`;
+                        const title = item.proposal_plan_name || item.company_name || item.company?.company_name || '名称未設定の案件';
                         const subTitle = item.company?.company_name || undefined;
                         const amount = item.total_amount ? Number(item.total_amount) : item.monthly_fee ? Number(item.monthly_fee) : null;
                         const dateField = item.meeting_date || item.proposal_date || item.last_contacted_at || item.contract_start_date;
@@ -1760,7 +1760,7 @@ export const TableManager: React.FC<TableManagerProps> = ({
                                       ? 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
                                       : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                                   }`}
-                                  title="クリックして料金体系（融通設定）を直接切り替えられます"
+                                  title="クリックして料金タイプを直接切り替えられます"
                                 >
                                   <option value="fixed">固定価格</option>
                                   <option value="starting_at">最低価格〜（商談で本決め）</option>
@@ -2354,7 +2354,7 @@ export const TableManager: React.FC<TableManagerProps> = ({
                   <Mail className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-slate-900 text-base">見込み企業へ営業メール配信・自動トリガー</h3>
+                  <h3 className="font-bold text-slate-900 text-base">見込み企業への営業メール配信</h3>
                   <p className="text-xs text-slate-500">
                     対象:{' '}
                     {outreachModalProspects.length === 1
@@ -2524,7 +2524,7 @@ export const TableManager: React.FC<TableManagerProps> = ({
                 className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
               >
                 <Send className="w-3.5 h-3.5" />
-                <span>{isTriggeringOutreach ? '登録中...' : '配信トリガーを実行'}</span>
+                <span>{isTriggeringOutreach ? '登録中...' : '配信予約を実行'}</span>
               </button>
             </div>
           </div>
@@ -2734,13 +2734,13 @@ export const TableManager: React.FC<TableManagerProps> = ({
                 <div className="space-y-1.5 text-xs text-slate-700 bg-slate-50 p-3.5 rounded-xl border border-slate-200 max-h-[55vh] overflow-y-auto">
                   <p className="font-semibold text-slate-800 mb-1">テストデータ等を一括で空にするカテゴリを選択してください：</p>
                   {[
-                    { key: 'prospects', label: '見込み企業リスト (prospects)' },
-                    { key: 'leads', label: 'リード・反響一覧 (leads)' },
-                    { key: 'deals', label: '商談パイプライン (deals)' },
+                    { key: 'prospects', label: '見込み企業・友だち' },
+                    { key: 'leads', label: '反響リード一覧' },
+                    { key: 'deals', label: '商談一覧' },
                     { key: 'customer_documents', label: '重要書類（提案書・見積書・契約書・請求書ドラフト）' },
-                    { key: 'customers', label: '顧客・契約・請求書・顧問構築支援 (customers, contracts, invoices, support)' },
-                    { key: 'companies', label: '法人マスタ・連絡先（会社・担当者）' },
-                    { key: 'diagnoses', label: '診断結果・フォーム回答データ (diagnoses)' },
+                    { key: 'customers', label: '契約顧客・契約・請求・顧問構築支援' },
+                    { key: 'companies', label: '会社台帳・連絡先' },
+                    { key: 'diagnoses', label: '診断結果・フォーム回答データ' },
                     { key: 'communication_outbox', label: 'メール・LINE送信履歴（通常は証跡保全のため未選択推奨）' },
                   ].map((item) => (
                     <label key={item.key} className="flex items-center gap-2.5 p-1.5 hover:bg-white rounded cursor-pointer transition">
@@ -2760,7 +2760,7 @@ export const TableManager: React.FC<TableManagerProps> = ({
                     </label>
                   ))}
                   <div className="text-[11px] text-amber-700 bg-amber-50 p-2.5 rounded-lg border border-amber-200 mt-2">
-                    ※ 「販売商品マスタ」や「テンプレート」「LINE設定」は保護され削除されません。
+                    ※ 「販売商品・料金台帳」や「テンプレート」「LINE設定」は保護され削除されません。
                   </div>
                 </div>
 

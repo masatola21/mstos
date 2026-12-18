@@ -1604,7 +1604,7 @@ export const DocumentTemplateView: React.FC<DocumentTemplateViewProps> = ({
     // 提案書の場合: 必須項目チェック & 確定保存
     if (isProposalDoc && draftCtx && !draftTableMissing) {
       if (blockers.length > 0) {
-        setDraftMsg(`送信ドロワーを開くには未入力の項目を入力してください: ${blockers.join('、')}`);
+        setDraftMsg(`送信パネルを開くには未入力の項目を入力してください: ${blockers.join('、')}`);
         setSaveMessage(`未入力項目があるため送付できません: ${blockers[0]}`);
         return;
       }
@@ -1708,7 +1708,7 @@ export const DocumentTemplateView: React.FC<DocumentTemplateViewProps> = ({
       }
       if (result.error) throw result.error;
       setDraftRec(result.data);
-      setDraftMsg(target === 'drafting' ? '作成中として保存しました。' : '確定しました。送信ドロワーで送付できます。');
+      setDraftMsg(target === 'drafting' ? '作成中として保存しました。' : '確定しました。送信パネルで送付できます。');
       return docId || null;
     } catch (err: any) {
       if (['PGRST205', '42P01'].includes(String(err?.code))) setDraftTableMissing(true);
@@ -1965,7 +1965,7 @@ export const DocumentTemplateView: React.FC<DocumentTemplateViewProps> = ({
               className="px-3 py-1 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-semibold text-xs flex items-center gap-1 transition-all cursor-pointer shadow-2xs whitespace-nowrap"
             >
               <Send className="w-3.5 h-3.5" />
-              <span>送信ドロワーで送る</span>
+              <span>送信パネルで送る</span>
             </button>
 
             <button

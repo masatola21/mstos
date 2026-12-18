@@ -32,6 +32,7 @@ import {
   normalizeDirectEmail,
   resolveDirectContactPreview,
 } from '../utils/directEmailRecipient';
+import { readUrlSubTab, writeUrlSubTab } from '../utils/workspaceRoutePersistence';
 
 type Kind = 'document' | 'form' | 'diagnosis' | 'deal' | 'customer_meeting' | 'announcement' | 'sales_outreach' | 'freeform';
 type Channel = 'email' | 'line' | 'both';
@@ -296,13 +297,22 @@ export const CommunicationSendCenter: React.FC<Props> = ({
   onReturnToOrigin,
   onNavigateTab,
 }) => {
-  const defaultMode = initialMode ?? (variant === 'page' ? 'history' : 'send');
+  const defaultMode =
+    initialMode ??
+    (variant === 'page'
+      ? readUrlSubTab<'send' | 'broadcast' | 'templates' | 'history'>('sendTab', ['history', 'send', 'broadcast', 'templates'] as const, 'history')
+      : 'send');
   const [screen, setScreen] = useState<'send' | 'broadcast' | 'templates' | 'history'>(defaultMode);
   useEffect(() => {
     if (initialMode) {
       setScreen(initialMode);
     }
   }, [initialMode]);
+  useEffect(() => {
+    if (variant === 'page') {
+      writeUrlSubTab('sendTab', screen);
+    }
+  }, [screen, variant]);
   const [kind, setKind] = useState<Kind>(initialKind);
   const [channel, setChannel] = useState<Channel>(initialChannel || 'email');
   const [templateChannel, setTemplateChannel] = useState<DeliveryChannel>(initialChannel === 'line' ? 'line' : 'email');
@@ -1149,6 +1159,7 @@ export const CommunicationSendCenter: React.FC<Props> = ({
                 setScreen('history');
                 setPreview(false);
                 setError('');
+                setNotice('');
               }}
               aria-pressed={screen === 'history'}
               className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
@@ -1166,6 +1177,7 @@ export const CommunicationSendCenter: React.FC<Props> = ({
                 setScreen('send');
                 setPreview(false);
                 setError('');
+                setNotice('');
               }}
               aria-pressed={screen === 'send'}
               className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
@@ -1183,6 +1195,7 @@ export const CommunicationSendCenter: React.FC<Props> = ({
                 setScreen('broadcast');
                 setPreview(false);
                 setError('');
+                setNotice('');
               }}
               aria-pressed={screen === 'broadcast'}
               className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
@@ -1200,6 +1213,7 @@ export const CommunicationSendCenter: React.FC<Props> = ({
                 setScreen('templates');
                 setPreview(false);
                 setError('');
+                setNotice('');
               }}
               aria-pressed={screen === 'templates'}
               className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
@@ -1621,7 +1635,9 @@ export const CommunicationSendCenter: React.FC<Props> = ({
                         >
                           <option value="">公開フォームを選択してください</option>
                           {forms.map((f: any) => (
-                            <option key={f.id} value={f.id}>{f.name} · {f.form_type}</option>
+                            <option key={f.id} value={f.id}>
+                              {f.name} · {f.form_type === 'diagnosis' ? '診断フォーム' : f.form_type === 'consultation' ? '相談フォーム' : f.form_type === 'survey' ? 'アンケート' : 'フォーム'}
+                            </option>
                           ))}
                         </select>
                       </label>
@@ -1949,6 +1965,11 @@ export const CommunicationSendCenter: React.FC<Props> = ({
                   <Save className="h-3.5 w-3.5" />
                   <span>テンプレート保存</span>
                 </button>
+                {uploadingAttachments && (
+                  <span className="text-[11px] text-amber-700">
+                    ※ 添付ファイルのアップロードが完了すると押せます
+                  </span>
+                )}
               </div>
             </div>
           )}
@@ -2201,7 +2222,7 @@ export const CommunicationSendCenter: React.FC<Props> = ({
                     <option value="">公開フォームを選択してください</option>
                     {forms.map((f: any) => (
                       <option key={f.id} value={f.id}>
-                        {f.name} · {f.form_type}
+                        {f.name} · {f.form_type === 'diagnosis' ? '診断フォーム' : f.form_type === 'consultation' ? '相談フォーム' : f.form_type === 'survey' ? 'アンケート' : 'フォーム'}
                       </option>
                     ))}
                   </select>
@@ -2295,21 +2316,16 @@ export const CommunicationSendCenter: React.FC<Props> = ({
                         {channel !== 'line' && (
                           <div className="rounded-xl border border-purple-200 bg-white p-3 space-y-1.5">
                             <label className="block text-[11px] font-bold text-slate-800">
-                              メール送付形式（Googleドライブの電子署名表示を回避）
+                              メール送付形式
                               <select
                                 value={documentDeliveryFormat}
                                 onChange={(e) => setDocumentDeliveryFormat(e.target.value as DocumentDeliveryFormat)}
                                 className="mt-1 block w-full rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-2 text-xs font-medium text-slate-900 focus:border-purple-600 focus:bg-white focus:outline-none"
                               >
-                                <option value="web_link">メール本文に書類表示 ＋ Web確認・PDFダウンロードURL（Drive電子署名なし／推奨）</option>
-                                <option value="pdf_attachment">PDF（.pdf）をメール直接添付（※Gmail側でDrive電子署名が表示される場合あり）</option>
+                                <option value="web_link">メール本文に書類表示 ＋ Web確認・PDFダウンロードURL（推奨）</option>
+                                <option value="pdf_attachment">PDF（.pdf）をメール直接添付</option>
                               </select>
                             </label>
-                            <p className="text-[11px] text-slate-500 leading-relaxed">
-                              {documentDeliveryFormat === 'web_link'
-                                ? '※ 添付ファイルでのソースコード表示やGoogleドライブの電子署名表示を防ぎ、メール本文内に整形済みの書類プレビューとWeb確認ボタン・PDF直接ダウンロードボタンを表示します。'
-                                : '※ A4 PDFファイルを直接メール添付します。受信側のGmail仕様により、Gmail上でPDFを開いた際にGoogleドライブの「電子署名をリクエスト」が表示される場合があります。'}
-                            </p>
                           </div>
                         )}
                       </div>
@@ -2341,77 +2357,88 @@ export const CommunicationSendCenter: React.FC<Props> = ({
               </label>
 
               {(channel === 'email' || channel === 'both') && (
-                <>
-                  <label className="md:col-span-2 text-xs font-semibold text-slate-700">
-                    差出人名
-                    <input
-                      value={senderSettings.fromName}
-                      onChange={(e) => setSenderSettings((x) => ({ ...x, fromName: e.target.value }))}
-                      maxLength={100}
-                      className="mt-1 block w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs text-slate-900 focus:border-purple-600 focus:outline-none shadow-2xs"
-                      placeholder="有限会社MST"
-                    />
-                  </label>
-                  <label className="text-xs font-semibold text-slate-700">
-                    差出人メールアドレス
-                    <input
-                      type="email"
-                      value={senderSettings.fromEmail}
-                      onChange={(e) => setSenderSettings((x) => ({ ...x, fromEmail: e.target.value }))}
-                      className="mt-1 block w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs text-slate-900 focus:border-purple-600 focus:outline-none shadow-2xs"
-                      placeholder="info@example.co.jp"
-                    />
-                    <span className="mt-1 block text-[11px] text-slate-500">RESEND_FROM_EMAILで認証済みのドメインを指定してください。</span>
-                  </label>
-                  <label className="text-xs font-semibold text-slate-700">
-                    <div className="flex flex-wrap items-center justify-between gap-1">
-                      <span className="flex items-center gap-1.5">
-                        返信先メールアドレス（Reply-To）
-                        {senderSettings.replyTo.trim() === (senderSettings.fromEmail || 'contact@mstcorp.info').trim() ? (
-                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            企業ドメイン（推奨）
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-50 text-amber-700 border border-amber-200">
-                            個別・緊急用
-                          </span>
-                        )}
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        {senderSettings.fromEmail && senderSettings.replyTo !== senderSettings.fromEmail && (
-                          <button
-                            type="button"
-                            onClick={() => setSenderSettings((x) => ({ ...x, replyTo: x.fromEmail }))}
-                            className="text-[10px] bg-purple-50 text-purple-700 hover:bg-purple-100 px-2 py-0.5 rounded font-semibold cursor-pointer border border-purple-200 transition-colors"
-                            title="差出人メールアドレス（公式企業ドメイン）に戻します"
-                          >
-                            公式ドメイン（推奨）に戻す
-                          </button>
-                        )}
-                        {senderSettings.replyTo !== 'mst.shikumikaizen@gmail.com' && (
-                          <button
-                            type="button"
-                            onClick={() => setSenderSettings((x) => ({ ...x, replyTo: 'mst.shikumikaizen@gmail.com' }))}
-                            className="text-[10px] bg-slate-100 text-slate-700 hover:bg-slate-200 px-2 py-0.5 rounded font-medium cursor-pointer border border-slate-300 transition-colors"
-                            title="緊急時・直接個別対応用の個人Gmail宛てに切り替えます"
-                          >
-                            緊急用：個人Gmailに切替
-                          </button>
-                        )}
+                <details className="md:col-span-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                  <summary className="cursor-pointer text-xs font-bold text-slate-700 select-none">
+                    差出人・返信先・詳細設定（現在: {senderSettings.fromName || '有限会社MST'} / {senderSettings.fromEmail || 'contact@mstcorp.info'}）
+                  </summary>
+                  <div className="mt-3 grid gap-3 md:grid-cols-2">
+                    <label className="md:col-span-2 text-xs font-semibold text-slate-700">
+                      差出人名
+                      <input
+                        value={senderSettings.fromName}
+                        onChange={(e) => setSenderSettings((x) => ({ ...x, fromName: e.target.value }))}
+                        maxLength={100}
+                        className="mt-1 block w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs text-slate-900 focus:border-purple-600 focus:outline-none shadow-2xs"
+                        placeholder="有限会社MST"
+                      />
+                    </label>
+                    <label className="text-xs font-semibold text-slate-700">
+                      差出人メールアドレス
+                      <input
+                        type="email"
+                        value={senderSettings.fromEmail}
+                        onChange={(e) => setSenderSettings((x) => ({ ...x, fromEmail: e.target.value }))}
+                        className="mt-1 block w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs text-slate-900 focus:border-purple-600 focus:outline-none shadow-2xs"
+                        placeholder="info@example.co.jp"
+                      />
+                      <span className="mt-1 block text-[11px] text-slate-500">送信元として認証済みのドメインを指定してください。</span>
+                    </label>
+                    <label className="text-xs font-semibold text-slate-700">
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <span className="flex items-center gap-1.5">
+                          返信先メールアドレス
+                          {senderSettings.replyTo.trim() === (senderSettings.fromEmail || 'contact@mstcorp.info').trim() ? (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              企業ドメイン（推奨）
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-50 text-amber-700 border border-amber-200">
+                              個別・緊急用
+                            </span>
+                          )}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          {senderSettings.fromEmail && senderSettings.replyTo !== senderSettings.fromEmail && (
+                            <button
+                              type="button"
+                              onClick={() => setSenderSettings((x) => ({ ...x, replyTo: x.fromEmail }))}
+                              className="text-[10px] bg-purple-50 text-purple-700 hover:bg-purple-100 px-2 py-0.5 rounded font-semibold cursor-pointer border border-purple-200 transition-colors"
+                            >
+                              公式ドメインに戻す
+                            </button>
+                          )}
+                          {senderSettings.replyTo !== 'mst.shikumikaizen@gmail.com' && (
+                            <button
+                              type="button"
+                              onClick={() => setSenderSettings((x) => ({ ...x, replyTo: 'mst.shikumikaizen@gmail.com' }))}
+                              className="text-[10px] bg-slate-100 text-slate-700 hover:bg-slate-200 px-2 py-0.5 rounded font-medium cursor-pointer border border-slate-300 transition-colors"
+                            >
+                              緊急用：個人Gmailに切替
+                            </button>
+                          )}
+                        </div>
                       </div>
+                      <input
+                        type="email"
+                        value={senderSettings.replyTo}
+                        onChange={(e) => setSenderSettings((x) => ({ ...x, replyTo: e.target.value }))}
+                        className="mt-1 block w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs text-slate-900 focus:border-purple-600 focus:outline-none shadow-2xs"
+                        placeholder="返信先を変更する場合に入力（任意）"
+                      />
+                    </label>
+                    <div className="md:col-span-2">
+                      <button
+                        type="button"
+                        disabled={savingSenderSettings}
+                        onClick={() => void saveSenderSettings()}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer shadow-2xs"
+                      >
+                        <Save className="h-3.5 w-3.5" />
+                        {savingSenderSettings ? '保存中…' : '差出人既定値を保存'}
+                      </button>
                     </div>
-                    <input
-                      type="email"
-                      value={senderSettings.replyTo}
-                      onChange={(e) => setSenderSettings((x) => ({ ...x, replyTo: e.target.value }))}
-                      className="mt-1 block w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs text-slate-900 focus:border-purple-600 focus:outline-none shadow-2xs"
-                      placeholder="返信先を変更する場合に入力（任意）"
-                    />
-                    <span className="mt-1 block text-[11px] text-slate-500">
-                      ※ 顧客が返信した際の宛先です。デフォルトは同一企業ドメイン（{senderSettings.fromEmail || 'contact@mstcorp.info'}）で信頼性と到達率を担保します。緊急時や直接対応が必要な場合のみ「個人Gmailに切替」ボタンで切り替えが可能です。
-                    </span>
-                  </label>
-                </>
+                  </div>
+                </details>
               )}
 
               {templateChannel === 'email' && (
@@ -2597,25 +2624,11 @@ export const CommunicationSendCenter: React.FC<Props> = ({
                         className="mt-1 block w-full min-h-[260px] resize-y rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-sm text-slate-900 font-sans leading-relaxed focus:bg-white focus:border-purple-600 focus:outline-none shadow-2xs"
                         placeholder="本文を入力してください（白紙から入力する場合は「自由作成」または上の「白紙に戻す」をご利用ください）..."
                       />
-                      {templateChannel === 'email' && (
-                        <p className="mt-1.5 text-[11px] text-slate-500">
-                          ※ メール送信時はどの種別（自由作成を含む）でも末尾に統一署名（有限会社MST・住所・HP・Mail）が自動付与されます（営業・案内メールには配信停止リンクも自動付与）。
-                        </p>
-                      )}
                       <PlaceholderAssist text={body} onInsert={(token) => setBody((curr) => curr + token)} />
                     </div>
                   )}
                 </>
               )}
-
-              <label className="md:col-span-2 text-xs font-semibold text-slate-700">
-                送信根拠（法規・同意記録）
-                <input
-                  value={basis}
-                  onChange={(e) => setBasis(e.target.value)}
-                  className="mt-1 block w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs text-slate-900 focus:border-purple-600 focus:outline-none shadow-2xs"
-                />
-              </label>
 
               {(channel === 'email' || channel === 'both') && (
                 <div className="md:col-span-2">
@@ -2630,19 +2643,26 @@ export const CommunicationSendCenter: React.FC<Props> = ({
                 </div>
               )}
 
-              {(channel === 'email' || channel === 'both') && (
-                <div className="md:col-span-2">
-                  <button
-                    type="button"
-                    disabled={savingSenderSettings}
-                    onClick={() => void saveSenderSettings()}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer shadow-2xs"
-                  >
-                    <Save className="h-3.5 w-3.5" />
-                    {savingSenderSettings ? '保存中…' : '差出人既定値を保存'}
-                  </button>
+              <details className="md:col-span-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                <summary className="cursor-pointer text-xs font-semibold text-slate-600 select-none">
+                  送信根拠・署名についての補足
+                </summary>
+                <div className="mt-2.5 space-y-2">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    送信根拠（同意・業務連絡記録）
+                    <input
+                      value={basis}
+                      onChange={(e) => setBasis(e.target.value)}
+                      className="mt-1 block w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs text-slate-900 focus:border-purple-600 focus:outline-none shadow-2xs"
+                    />
+                  </label>
+                  {templateChannel === 'email' && (
+                    <p className="text-[11px] text-slate-500">
+                      ※ メール送信時は末尾に統一署名（有限会社MST）が自動付与されます。
+                    </p>
+                  )}
                 </div>
-              )}
+              </details>
             </div>
           )}
 
@@ -2695,8 +2715,13 @@ export const CommunicationSendCenter: React.FC<Props> = ({
                   className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 shadow-xs shadow-emerald-600/20 cursor-pointer disabled:opacity-50"
                 >
                   <Send className="h-4 w-4" />
-                  {busy ? '送信中…' : uploadingAttachments ? '添付アップロード中…' : '確定して送信する'}
+                  <span>{busy ? '送信中…' : uploadingAttachments ? '添付アップロード中…' : '確定して送信する'}</span>
                 </button>
+              )}
+              {uploadingAttachments && (
+                <span className="text-[11px] text-amber-700 self-center">
+                  ※ 添付ファイルのアップロードが完了すると押せます
+                </span>
               )}
             </div>
           )}

@@ -419,7 +419,19 @@ export const MarketingQuickLinksHub: React.FC<{
     const trimmedUrl = editUrl.trim();
     const detectedSns = detectSnsPlatformFromUrl(trimmedUrl);
     const trimmedTitle =
-      editTitle.trim() || (detectedSns ? `${SNS_PLATFORM_LABELS[detectedSns]}（SNS公式）` : '');
+      editTitle.trim() ||
+      (detectedSns
+        ? (() => {
+            try {
+              const p = new URL(trimmedUrl.startsWith('http') ? trimmedUrl : `https://${trimmedUrl}`);
+              const seg = p.pathname.replace(/^\/+|\/+$/g, '').split('/')[0];
+              if (seg && !['channel', 'user', 'profile.php'].includes(seg)) {
+                return `${SNS_PLATFORM_LABELS[detectedSns]} (${seg.startsWith('@') ? seg : `@${seg}`})`;
+              }
+            } catch {}
+            return `${SNS_PLATFORM_LABELS[detectedSns]}公式アカウント`;
+          })()
+        : '');
 
     if (!trimmedUrl) {
       setEditError('URLを入力してください。');
@@ -783,19 +795,6 @@ export const MarketingQuickLinksHub: React.FC<{
               </div>
             );
           })}
-
-          {/* 新規公式URL追加カード */}
-          <button
-            type="button"
-            onClick={handleOpenCreate}
-            className="rounded-xl border border-dashed border-slate-300 hover:border-purple-400 bg-slate-50/70 hover:bg-purple-50/40 p-4 flex flex-col items-center justify-center gap-1.5 transition text-center min-h-[140px] group cursor-pointer"
-          >
-            <div className="h-8 w-8 rounded-full bg-purple-100 flex items-center justify-center text-purple-700 group-hover:bg-purple-700 group-hover:text-white transition">
-              <Plus className="h-4 w-4" />
-            </div>
-            <span className="text-xs font-bold text-slate-700 group-hover:text-purple-700">＋ 新規リンクを追加</span>
-            <span className="text-[11px] text-slate-500">外部LPや別フォームを登録</span>
-          </button>
         </div>
       </section>
 
@@ -1226,7 +1225,7 @@ export const MarketingQuickLinksHub: React.FC<{
                   required
                   value={editUrl}
                   onChange={(e) => setEditUrl(e.target.value)}
-                  placeholder="https://example.com/your-form または /f/your-slug"
+                  placeholder="https://example.com/your-form または /f/form-name"
                   className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-slate-900 font-mono focus:border-purple-500 focus:ring-1 focus:ring-purple-500 focus:outline-none text-xs"
                 />
                 <p className="mt-1 text-[11px] text-slate-500">

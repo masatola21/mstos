@@ -20,6 +20,8 @@ import {
 } from 'lucide-react';
 import { getAuthHeaders } from '../../lib/supabaseClient';
 import { formatHumanError } from '../../utils/humanErrorMessage';
+import { readUrlSubTab, writeUrlSubTab } from '../../utils/workspaceRoutePersistence';
+import { ListSkeleton } from '../common/LoadingSkeleton';
 
 export interface MuseIntegrationViewProps {
   onKnowledgeOrRuleApplied?: (actionType: string) => void;
@@ -141,7 +143,12 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
   const [articles, setArticles] = useState<MuseArticleItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [processingId, setProcessingId] = useState<string | null>(null);
-  const [activeSubTab, setActiveSubTab] = useState<'approvals' | 'articles' | 'api_keys' | 'endpoints'>('approvals');
+  const [activeSubTab, setActiveSubTab] = useState<'approvals' | 'articles' | 'api_keys' | 'endpoints'>(() =>
+    readUrlSubTab('museTab', ['approvals', 'articles', 'api_keys', 'endpoints'] as const, 'approvals'),
+  );
+  useEffect(() => {
+    writeUrlSubTab('museTab', activeSubTab);
+  }, [activeSubTab]);
   const [statusFilter, setStatusFilter] = useState<'pending' | 'approved' | 'failed' | 'rejected'>('pending');
   const [expandedActionIds, setExpandedActionIds] = useState<Set<string>>(() => new Set());
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -628,7 +635,9 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                       : '待機中（未発行）'}
               </p>
               <p className="mt-1 text-[11px] leading-relaxed text-slate-600">
-                {statusError ? (
+                {loading && !status ? (
+                  '連携状態を確認しています…'
+                ) : statusError ? (
                   <>
                     <span>{formatHumanError(statusError, '連携先の状態を取得できませんでした。').summary}</span>
                     <details className="mt-1 text-[10px] text-rose-700">
@@ -638,10 +647,13 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                   </>
                 ) : status?.enabled
                   ? `読み取り用: ${readConfigured ? '設定済' : '未発行'} / 書き込み用: ${writeConfigured ? '設定済' : '未発行'}${status?.hasEnvToken ? ' / サーバー標準設定あり' : ''}`
-                  : '「APIキー管理（読み取り／書き込み）」タブからAPIキーを発行してください。'}
+                  : '「連携キー管理」タブから連携キーを発行してください。'}
               </p>
               <p className="mt-1.5 text-[11px] font-medium text-slate-600 tabular-nums">
-                最後に成功した日時: <span className="font-semibold text-slate-800">{formatMuseDateTime(effectiveLastUsedAt)}</span>
+                最後に成功した日時:{' '}
+                <span className="font-semibold text-slate-800">
+                  {loading && !status ? '確認中…' : formatMuseDateTime(effectiveLastUsedAt)}
+                </span>
               </p>
             </div>
 
@@ -756,24 +768,24 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
           <button
             type="button"
             onClick={() => setActiveSubTab('approvals')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer tabular-nums ${
               activeSubTab === 'approvals'
                 ? 'bg-white text-purple-700 shadow-2xs border border-purple-200'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            承認キュー ({pendingCount}件待ち)
+            {loading && actions.length === 0 ? '承認待ち一覧' : `承認待ち一覧 (${pendingCount}件)`}
           </button>
           <button
             type="button"
             onClick={() => setActiveSubTab('articles')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer tabular-nums ${
               activeSubTab === 'articles'
                 ? 'bg-white text-purple-700 shadow-2xs border border-purple-200'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Muse記事一覧 ({articles.length})
+            {loading && articles.length === 0 ? 'Muse記事一覧' : `Muse記事一覧 (${articles.length})`}
           </button>
           <button
             type="button"
@@ -784,7 +796,7 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            APIキー管理（読み取り／書き込み）
+            連携キー管理
           </button>
           <button
             type="button"
@@ -795,7 +807,7 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            API仕様・接続情報
+            接続情報・詳細
           </button>
         </div>
 
@@ -803,10 +815,10 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
           <div className="flex items-center gap-1.5 flex-wrap" role="tablist" aria-label="Muse承認ステータス">
             {(
               [
-                ['pending', `承認待ち (${pendingCount})`],
-                ['approved', `実行済み (${approvedCount})`],
-                ['failed', `失敗 (${failedCount})`],
-                ['rejected', `却下 (${rejectedCount})`],
+                ['pending', loading && actions.length === 0 ? '承認待ち' : `承認待ち (${pendingCount})`],
+                ['approved', loading && actions.length === 0 ? '実行済み' : `実行済み (${approvedCount})`],
+                ['failed', loading && actions.length === 0 ? '失敗' : `失敗 (${failedCount})`],
+                ['rejected', loading && actions.length === 0 ? '却下' : `却下 (${rejectedCount})`],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -831,7 +843,9 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
       {/* Tab 1: Approval Queue */}
       {activeSubTab === 'approvals' && (
         <div className="space-y-3">
-          {filteredActions.length === 0 ? (
+          {loading && actions.length === 0 ? (
+            <ListSkeleton rows={3} />
+          ) : filteredActions.length === 0 ? (
             <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600 flex items-center gap-2">
               <ShieldCheck className="h-4 w-4 text-slate-400 shrink-0" />
               <span>
@@ -937,7 +951,7 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                                 )}
                               </div>
                               <div>
-                                <span className="text-[11px] text-slate-400 block">スラッグ / キーワード</span>
+                                <span className="text-[11px] text-slate-400 block">記事URL名 / キーワード</span>
                                 <span className="font-mono text-[11px] text-slate-800">
                                   {item.draftSummary.slug || '-'}
                                 </span>
@@ -1037,7 +1051,9 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
       {/* Tab 2: Muse Articles List */}
       {activeSubTab === 'articles' && (
         <div className="space-y-3">
-          {articles.length === 0 ? (
+          {loading && articles.length === 0 ? (
+            <ListSkeleton rows={3} />
+          ) : articles.length === 0 ? (
             <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center space-y-2">
               <FileText className="h-8 w-8 text-slate-400 mx-auto" />
               <h3 className="text-sm font-bold text-slate-800">Muse経由で登録された記事はまだありません</h3>
@@ -1066,8 +1082,8 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                     </div>
                     <div className="text-[11px] text-slate-500 flex flex-wrap gap-x-3 gap-y-1">
                       <span>カテゴリ: {art.category || '未設定'}</span>
-                      <span className="font-mono">slug: {art.slug || '-'}</span>
-                      {art.keyword && <span>KW: {art.keyword}</span>}
+                      <span>記事URL名: {art.slug || '-'}</span>
+                      {art.keyword && <span>キーワード: {art.keyword}</span>}
                     </div>
                     {art.publishedUrl && (
                       <a
@@ -1123,18 +1139,28 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-600 leading-relaxed">
-                参照のみ許可されます（<code className="font-mono">summary</code>・<code className="font-mono">knowledge</code>・<code className="font-mono">articles</code> の取得）。書き込み操作は実行できません。
+                概要・ナレッジ・記事一覧の参照のみ許可されます。データの書き込みや公開操作は実行できません。
               </p>
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1 text-[11px] text-slate-600">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5 text-[11px] text-slate-600">
                 <div>
-                  認証ヘッダー: <code className="font-mono font-semibold text-slate-800">X-Muse-Api-Key</code>
+                  利用状態: <span className="font-semibold text-slate-800">{readConfigured ? '設定済み' : '未発行'}</span>
                 </div>
                 <div>
-                  現在のキー: <span className="font-semibold text-slate-800">{readConfigured ? keysState?.readKey?.hint || '設定済み' : '未発行'}</span>
+                  最後に使われた日時: <span className="font-semibold text-slate-800 tabular-nums">{formatMuseDateTime(keysState?.readKey?.lastUsedAt ?? status?.readKey?.lastUsedAt)}</span>
                 </div>
-                <div>
-                  最後に使われた日時: <span className="font-semibold text-slate-800">{formatMuseDateTime(keysState?.readKey?.lastUsedAt ?? status?.readKey?.lastUsedAt)}</span>
-                </div>
+                <details className="pt-1 border-t border-slate-200/70">
+                  <summary className="cursor-pointer font-semibold text-slate-600 hover:text-slate-800">
+                    技術情報（認証方法・識別記号）を見る
+                  </summary>
+                  <div className="mt-1.5 space-y-1 text-[11px] text-slate-600">
+                    <div>
+                      認証ヘッダー: <code className="font-mono font-semibold text-slate-800">X-Muse-Api-Key</code>
+                    </div>
+                    <div>
+                      登録キーの識別表示: <span className="font-mono font-semibold text-slate-800">{readConfigured ? keysState?.readKey?.hint || '設定済み' : '未発行'}</span>
+                    </div>
+                  </div>
+                </details>
               </div>
 
               {issuedTokens.read && (
@@ -1191,18 +1217,28 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-600 leading-relaxed">
-                下書き→承認→実行フローが必須です（<code className="font-mono">drafts/article</code>・<code className="font-mono">knowledge</code> の提案を受け付け、OS側の承認後に反映されます）。
+                下書きとナレッジ提案の送信を受け付け、このOS画面での承認後に公式HPへ公開・反映されます。
               </p>
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1 text-[11px] text-slate-600">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5 text-[11px] text-slate-600">
                 <div>
-                  認証ヘッダー: <code className="font-mono font-semibold text-slate-800">X-Muse-Api-Key</code>
+                  利用状態: <span className="font-semibold text-slate-800">{writeConfigured ? '設定済み' : '未発行'}</span>
                 </div>
                 <div>
-                  現在のキー: <span className="font-semibold text-slate-800">{writeConfigured ? keysState?.writeKey?.hint || '設定済み' : '未発行'}</span>
+                  最後に使われた日時: <span className="font-semibold text-slate-800 tabular-nums">{formatMuseDateTime(keysState?.writeKey?.lastUsedAt ?? status?.writeKey?.lastUsedAt)}</span>
                 </div>
-                <div>
-                  最後に使われた日時: <span className="font-semibold text-slate-800">{formatMuseDateTime(keysState?.writeKey?.lastUsedAt ?? status?.writeKey?.lastUsedAt)}</span>
-                </div>
+                <details className="pt-1 border-t border-slate-200/70">
+                  <summary className="cursor-pointer font-semibold text-slate-600 hover:text-slate-800">
+                    技術情報（認証方法・識別記号）を見る
+                  </summary>
+                  <div className="mt-1.5 space-y-1 text-[11px] text-slate-600">
+                    <div>
+                      認証ヘッダー: <code className="font-mono font-semibold text-slate-800">X-Muse-Api-Key</code>
+                    </div>
+                    <div>
+                      登録キーの識別表示: <span className="font-mono font-semibold text-slate-800">{writeConfigured ? keysState?.writeKey?.hint || '設定済み' : '未発行'}</span>
+                    </div>
+                  </div>
+                </details>
               </div>
 
               {issuedTokens.write && (
@@ -1242,36 +1278,45 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
         </div>
       )}
 
-      {/* Tab 4: API Spec & Auth Info */}
+      {/* Tab 4: Connection Info & Developer Details */}
       {activeSubTab === 'endpoints' && (
         <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
           <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
             <KeyRound className="h-4 w-4 text-purple-600" />
-            <span>Muse外部連携エンドポイント・認証方式</span>
+            <span>Muse外部連携の接続案内</span>
           </div>
           <p className="text-xs text-slate-600 leading-relaxed">
-            認証は <code className="font-mono bg-slate-100 px-1.5 py-0.5 rounded">X-Muse-Api-Key: &lt;API_KEY&gt;</code> ヘッダーで行います。
-            「APIキー管理（読み取り／書き込み）」タブで用途別にキーを発行して設定してください（読み取り用は参照のみ、書き込み用は下書き→承認→実行フロー必須）。
+            「連携キー管理」タブで読み取り用・書き込み用のキーを発行し、外部のMuse連携設定に登録して利用します（書き込み操作はすべてOS側の承認後に反映されます）。
           </p>
-          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
-            {(status?.endpoints || []).map((ep) => (
-              <div key={`${ep.method}-${ep.path}`} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3 text-xs">
-                <div className="flex items-center gap-2.5">
-                  <span
-                    className={`px-2 py-0.5 rounded font-mono text-[11px] font-bold ${
-                      ep.method === 'POST'
-                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                        : 'bg-blue-50 text-blue-700 border border-blue-200'
-                    }`}
-                  >
-                    {ep.method}
-                  </span>
-                  <code className="font-mono font-semibold text-slate-900">{ep.path}</code>
-                </div>
-                <span className="text-slate-500">{ep.description}</span>
+          <details className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs">
+            <summary className="cursor-pointer font-semibold text-slate-700 hover:text-slate-900">
+              技術仕様・接続先一覧（開発者向け詳細）を開く
+            </summary>
+            <div className="mt-3 space-y-3">
+              <p className="text-xs text-slate-600 leading-relaxed">
+                認証は <code className="font-mono bg-white px-1.5 py-0.5 rounded border border-slate-200">X-Muse-Api-Key: &lt;連携キー&gt;</code> ヘッダーで行います。
+              </p>
+              <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
+                {(status?.endpoints || []).map((ep) => (
+                  <div key={`${ep.method}-${ep.path}`} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3 text-xs">
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className={`px-2 py-0.5 rounded font-mono text-[11px] font-bold ${
+                          ep.method === 'POST'
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-blue-50 text-blue-700 border border-blue-200'
+                        }`}
+                      >
+                        {ep.method}
+                      </span>
+                      <code className="font-mono font-semibold text-slate-900">{ep.path}</code>
+                    </div>
+                    <span className="text-slate-500">{ep.description}</span>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
+            </div>
+          </details>
         </div>
       )}
     </div>

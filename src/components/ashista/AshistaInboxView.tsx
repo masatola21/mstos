@@ -365,6 +365,8 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
   const [subTab, setSubTab] = useState<WorkspaceSubTab>(() =>
     readUrlSubTab<WorkspaceSubTab>('ashistaTab', ['all', 'email', 'inquiry', 'outbox'], 'all'),
   );
+  const activeSubTabRef = React.useRef<WorkspaceSubTab>(subTab);
+  activeSubTabRef.current = subTab;
   useEffect(() => {
     writeUrlSubTab('ashistaTab', subTab);
   }, [subTab]);
@@ -600,6 +602,9 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
   // Fetch full email detail & mark read when selecting an email
   const openEmailItem = useCallback(
     async (emailId: string) => {
+      if (activeSubTabRef.current === 'inquiry' || activeSubTabRef.current === 'outbox') {
+        return;
+      }
       setSelectedFeedKey(`email:${emailId}`);
       setDetailLoading(true);
       try {
@@ -608,6 +613,9 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
           headers,
         });
         const data = await res.json().catch(() => ({}));
+        if (activeSubTabRef.current === 'inquiry' || activeSubTabRef.current === 'outbox') {
+          return;
+        }
         if (res.ok && data.message) {
           const msg: AshistaEmailMessage = data.message;
           setSelectedEmailDetail(msg);
@@ -1436,13 +1444,8 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
               <StatPillSkeleton />
             </div>
           ) : (
-            <p className="text-xs text-slate-500 mt-1 tabular-nums">
-              未対応・未読 {emailUnreadCount + inquiryNewCount}件
-              {(emailUnreadCount > 0 || inquiryNewCount > 0) && (
-                <span>（メール未読 {emailUnreadCount}件 · HP問い合わせ未対応 {inquiryNewCount}件）</span>
-              )}
-              {draftCount > 0 && <span> · 下書き {draftCount}件</span>}
-              {awaitingApprovalCount > 0 && <span> · 承認待ち {awaitingApprovalCount}件</span>}
+            <p className="text-xs text-slate-500 mt-1">
+              {connectedAddress} 宛てのメールとHPフォーム問い合わせを一元管理します
             </p>
           )}
         </div>
@@ -1584,6 +1587,7 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
                   onClick={() => {
                     setSubTab(tab.id);
                     if (tab.id !== subTab) {
+                      setDetailLoading(false);
                       setSelectedFeedKey(null);
                       setSelectedEmailDetail(null);
                       setCheckedEmailIds([]);
@@ -2198,7 +2202,7 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
                   {subTab === 'inquiry'
                     ? filteredFeed.length === 0
                       ? '現在、表示対象のHP問い合わせはありません。'
-                      : '左のHP問い合わせ一覧から選択すると、内容確認・返信作成ができます。'
+                      : '左のHP問い合わせ一覧から選択すると、内容確認・対応状況の更新・メモ保存ができます。'
                     : '左の一覧からメッセージを選択すると、内容確認・振り分け・下書き承認・返信ができます。'}
                 </div>
               ) : (
@@ -2368,28 +2372,33 @@ export const AshistaInboxView: React.FC<AshistaInboxViewProps> = ({ onSummaryUpd
                         {(currentDetailEmail.backupStatus === 'failed' ||
                           !currentDetailEmail.backupStatus ||
                           currentDetailEmail.backupStatus === 'pending') && (
-                          <button
-                            type="button"
-                            onClick={() => void handleRetryBackup(currentDetailEmail.id)}
-                            disabled={retryingBackupId === currentDetailEmail.id || !resendConfigured}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded font-semibold text-xs transition cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0 ${
-                              currentDetailEmail.backupStatus === 'failed'
-                                ? 'bg-rose-600 hover:bg-rose-700 text-white'
-                                : 'bg-white border border-slate-300 hover:bg-slate-100 text-slate-700'
-                            }`}
-                            title="この受信メールの控えをGmailへ送信します"
-                          >
-                            {retryingBackupId === currentDetailEmail.id ? (
-                              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <Send className="w-3.5 h-3.5" />
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => void handleRetryBackup(currentDetailEmail.id)}
+                              disabled={retryingBackupId === currentDetailEmail.id || !resendConfigured}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded font-semibold text-xs transition cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0 ${
+                                currentDetailEmail.backupStatus === 'failed'
+                                  ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                                  : 'bg-white border border-slate-300 hover:bg-slate-100 text-slate-700'
+                              }`}
+                              title="この受信メールの控えをGmailへ送信します"
+                            >
+                              {retryingBackupId === currentDetailEmail.id ? (
+                                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Send className="w-3.5 h-3.5" />
+                              )}
+                              <span>
+                                {currentDetailEmail.backupStatus === 'failed'
+                                  ? '控えを再送する'
+                                  : 'Gmailへ控えを送る'}
+                              </span>
+                            </button>
+                            {!resendConfigured && (
+                              <span className="text-[11px] text-amber-700">メール送信設定が未完了のため送信できません</span>
                             )}
-                            <span>
-                              {currentDetailEmail.backupStatus === 'failed'
-                                ? '控えを再送する'
-                                : 'Gmailへ控えを送る'}
-                            </span>
-                          </button>
+                          </div>
                         )}
                       </div>
                     )}

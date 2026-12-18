@@ -372,15 +372,46 @@ export const SnsAccountsStatusPanel: React.FC<SnsAccountsStatusPanelProps> = ({
                   });
                 }
 
+                const platformName = SNS_PLATFORM_LABELS[acc.platform] || acc.platform;
+                const cleanSubLabel = (() => {
+                  const raw = String(acc.label || '').trim();
+                  const stripped = raw
+                    .replace(new RegExp(`^${platformName}[（(]([^）)]+)[）)]$`), '$1')
+                    .trim();
+                  if (
+                    !stripped ||
+                    stripped === platformName ||
+                    stripped === acc.platform ||
+                    stripped === 'SNS公式' ||
+                    stripped === '公式'
+                  ) {
+                    if (displayUrl) {
+                      try {
+                        const parsed = new URL(displayUrl.startsWith('http') ? displayUrl : `https://${displayUrl}`);
+                        const seg = parsed.pathname.replace(/^\/+|\/+$/g, '').split('/')[0];
+                        if (seg && !['channel', 'user', 'profile.php'].includes(seg)) {
+                          return seg.startsWith('@') ? seg : `@${seg}`;
+                        }
+                      } catch {}
+                    }
+                    return '';
+                  }
+                  return stripped;
+                })();
+
                 return (
                   <tr key={acc.id} className="hover:bg-slate-50/70 transition-colors align-middle">
                     <td className="py-2.5 px-3 max-w-[260px]">
                       <div className="flex items-center gap-1.5 text-slate-900 font-semibold truncate">
                         <span className="text-purple-700 shrink-0">
-                          {SNS_PLATFORM_LABELS[acc.platform] || acc.platform}
+                          {platformName}
                         </span>
-                        <span className="text-slate-300">·</span>
-                        <span className="truncate">{acc.label}</span>
+                        {cleanSubLabel && (
+                          <>
+                            <span className="text-slate-300">·</span>
+                            <span className="truncate">{cleanSubLabel}</span>
+                          </>
+                        )}
                       </div>
                       {displayUrl && (
                         <a

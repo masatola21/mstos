@@ -947,7 +947,7 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
                           {copiedId === form.id ? <ClipboardCheck className="h-3 w-3 text-emerald-600" /> : <Clipboard className="h-3 w-3" />}
                           {copiedId === form.id ? 'コピー済み' : 'URLをコピー'}
                         </button>
-                        <button type="button" onClick={() => onOpenSendCenter?.(form.id, publicUrl(form), form.form_type === 'diagnosis' ? 'diagnosis' : 'form')} className="rounded border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer" title="送信ドロワーで案内を送信します">送信案内</button>
+                        <button type="button" onClick={() => onOpenSendCenter?.(form.id, publicUrl(form), form.form_type === 'diagnosis' ? 'diagnosis' : 'form')} className="rounded border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer" title="送信パネルで案内を送信します">送信案内</button>
                       </div>
                     )}
                   </li>
@@ -1193,7 +1193,7 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
               <div>
                 <h3 className="text-sm font-bold text-slate-900">フォーム・診断回答の確認と対応は「受信箱」に一本化されました</h3>
                 <p className="mt-1 text-xs text-slate-600 max-w-xl">
-                  日常の反響確認、未対応バッジ管理、ステータス変更、メール/LINE返信（送信ドロワー連動）、反響リード登録、AI診断レポート・提案書の自動生成は、すべて「受信箱」で行えます。
+                  日常の反響確認、未対応バッジ管理、ステータス変更、メール/LINE返信（送信パネル連動）、反響リード登録、AI診断レポート・提案書の自動生成は、すべて「受信箱」で行えます。
                 </p>
               </div>
             </div>
@@ -1321,29 +1321,21 @@ export const DiagnosisFormsWorkspace: React.FC<DiagnosisFormsWorkspaceProps> = (
                           </div>
                         </td>
                         <td className="p-3 text-slate-500 text-xs">{new Date(answer.submitted_at).toLocaleString('ja-JP')}</td>
-                        <td className="p-3">
-                          <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
-                            answer.status === 'received'
-                              ? 'bg-amber-50 text-amber-800 border-amber-200'
-                              : answer.status === 'reviewing'
-                              ? 'bg-purple-50 text-purple-700 border-purple-200'
-                              : answer.status === 'completed'
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                              : 'bg-slate-100 text-slate-600 border-slate-200'
-                          }`}>
-                            {answer.status === 'received'
-                              ? '受付（未対応）'
-                              : answer.status === 'reviewing'
-                              ? '対応中'
-                              : answer.status === 'completed'
-                              ? '完了'
-                              : answer.status === 'rejected'
-                              ? '対象外'
-                              : answer.status}
-                          </span>
-                        </td>
-                        <td className="p-3">
-                          <select value={answer.status} onChange={event => void updateSubmission(answer, event.target.value as Submission['status'])} className="rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 shadow-2xs focus:outline-none focus:ring-1 focus:ring-purple-500">
+                        <td className="p-3" colSpan={2}>
+                          <select
+                            aria-label="対応状態"
+                            value={answer.status}
+                            onChange={event => void updateSubmission(answer, event.target.value as Submission['status'])}
+                            className={`rounded-full border px-2.5 py-1 text-xs font-semibold shadow-2xs focus:outline-none focus:ring-1 focus:ring-purple-500 cursor-pointer ${
+                              answer.status === 'received'
+                                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                : answer.status === 'reviewing'
+                                ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                : answer.status === 'completed'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-slate-100 text-slate-600 border-slate-200'
+                            }`}
+                          >
                             <option value="received">受付（未対応）</option>
                             <option value="reviewing">対応中</option>
                             <option value="completed">完了</option>

@@ -145,11 +145,22 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
     return [];
   });
 
+  const matchesListView = React.useCallback(
+    (status?: string) => {
+      if (productListView === 'archived') return status === 'archived';
+      if (productListView === 'developing') return status === 'planning' || status === 'developing';
+      return status !== 'archived' && status !== 'planning' && status !== 'developing';
+    },
+    [productListView],
+  );
+
   const distinctCategories = React.useMemo(() => {
     const cats = new Set<string>();
-    products.forEach((p) => {
-      if (p.category && p.category.trim()) cats.add(p.category.trim());
-    });
+    products
+      .filter((p) => matchesListView(p.status))
+      .forEach((p) => {
+        if (p.category && p.category.trim()) cats.add(p.category.trim());
+      });
     const baseList = Array.from(cats);
     return baseList.sort((a, b) => {
       const idxA = categoryOrder.indexOf(a);
@@ -159,7 +170,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
       if (idxB !== -1) return 1;
       return a.localeCompare(b);
     });
-  }, [products, categoryOrder]);
+  }, [products, categoryOrder, matchesListView]);
 
   const handleCategoryDrop = (targetCat: string) => {
     if (!draggedCategory || draggedCategory === targetCat) return;
@@ -204,7 +215,6 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
   const [isNewProductModalOpen, setIsNewProductModalOpen] = useState(false);
   const [isPublishModalOpen, setIsPublishModalOpen] = useState(false);
   const [editProductDraft, setEditProductDraft] = useState<ManagedProduct | null>(null);
-  const [editCustomFieldsJson, setEditCustomFieldsJson] = useState('{}');
   const [editProductError, setEditProductError] = useState('');
   const [publishInitialFee, setPublishInitialFee] = useState('');
   const [publishMonthlyFee, setPublishMonthlyFee] = useState('');
@@ -222,15 +232,10 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
   const [manualDesc, setManualDesc] = useState('');
 
   const displayProducts = React.useMemo(() => {
-    const matchesListView = (status?: string) => {
-      if (productListView === 'archived') return status === 'archived';
-      if (productListView === 'developing') return status === 'planning' || status === 'developing';
-      return status !== 'archived' && status !== 'planning' && status !== 'developing';
-    };
     return products
       .filter((p) => matchesListView(p.status))
       .filter((p) => selectedCategoryFilter === 'ALL' || p.category === selectedCategoryFilter);
-  }, [products, productListView, selectedCategoryFilter]);
+  }, [products, matchesListView, selectedCategoryFilter]);
 
   React.useEffect(() => {
     setSelectedProductId('');
@@ -268,7 +273,6 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
   const openProductEditor = () => {
     if (!selectedProduct) return;
     setEditProductDraft(JSON.parse(JSON.stringify(selectedProduct)) as ManagedProduct);
-    setEditCustomFieldsJson(JSON.stringify(selectedProduct.customFields || {}, null, 2));
     setEditProductError('');
   };
 
@@ -279,9 +283,29 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
       return;
     }
     const id = editProductDraft.id;
+    const isRetainer = editProductDraft.archetype === 'retainer';
+    const normalizedPrice = Math.max(
+      0,
+      Number(
+        editProductDraft.price ??
+          (isRetainer ? editProductDraft.salesMonthlyFee : editProductDraft.salesInitialFee) ??
+          0,
+      ) || 0,
+    );
+    const normalizedInitialFee = Math.max(
+      0,
+      Number(editProductDraft.salesInitialFee ?? (isRetainer ? 0 : normalizedPrice)) || 0,
+    );
+    const normalizedMonthlyFee = Math.max(
+      0,
+      Number(editProductDraft.salesMonthlyFee ?? (isRetainer ? normalizedPrice : 0)) || 0,
+    );
     const liveKpi = calculateProductKPIs(editProductDraft, contracts, invoices);
     const updates: Partial<ManagedProduct> = {
       ...editProductDraft,
+      price: normalizedPrice,
+      salesInitialFee: normalizedInitialFee,
+      salesMonthlyFee: normalizedMonthlyFee,
       customFields: editProductDraft.customFields || {},
       kpis: {
         targetRevenue: editProductDraft.kpis?.targetRevenue ?? 0,
@@ -477,7 +501,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
         </div>
 
         {/* Draggable Category Filter Bar */}
-        {distinctCategories.length > 0 && (
+        {distinctCategories.length > 0 && (products.some((p) => matchesListView(p.status)) || selectedCategoryFilter !== 'ALL') && (
           <div className="flex items-center gap-1.5 overflow-x-auto px-4 py-2 border-b border-slate-100 bg-slate-50/70 text-xs no-scrollbar">
             <span className="text-[10px] text-slate-500 shrink-0 font-semibold uppercase tracking-wider">カテゴリ:</span>
             <button
@@ -600,11 +624,6 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
                   </div>
                   <div className="truncate text-xs font-semibold flex items-center gap-1.5 min-w-0">
                     <span className="truncate">{p.name}</span>
-                    {p.code && (
-                      <span className="text-[10px] px-1 py-0.2 rounded bg-slate-100 text-slate-500 font-mono shrink-0">
-                        {p.code}
-                      </span>
-                    )}
                   </div>
                   <span className="truncate text-[11px] text-slate-500">
                     {PRODUCT_ARCHETYPES[p.archetype]?.label || p.category}
@@ -640,15 +659,12 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
                     {getArchetypeIcon(selectedProduct.archetype)}
                     {PRODUCT_ARCHETYPES[selectedProduct.archetype]?.label}
                   </span>
-                  <span className="text-xs text-slate-500 font-mono">
-                    コード: {selectedProduct.code || selectedProduct.id}
-                  </span>
                   <span className={`text-[10px] px-2 py-0.5 rounded font-semibold ${
                     selectedProduct.status === 'active' 
                       ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                       : 'bg-amber-50 text-amber-700 border border-amber-200'
                   }`}>
-                    {selectedProduct.status === 'active' ? '運用中' : selectedProduct.status === 'archived' ? '取扱停止' : '開発・準備中'}
+                    {selectedProduct.status === 'active' ? '運用中' : selectedProduct.status === 'archived' ? '取扱停止' : '準備中'}
                   </span>
                 </div>
                 <h3 className="text-2xl font-black text-slate-900">{selectedProduct.name}</h3>
@@ -1034,7 +1050,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
               setIsPublishModalOpen(false);
               window.setTimeout(() => { void refreshCrmCatalogSync(); }, 250);
             } catch (error) {
-              setPublishError(error instanceof Error ? error.message : '商品マスタを更新できませんでした。');
+              setPublishError(error instanceof Error ? error.message : '販売商品・料金台帳を更新できませんでした。');
             } finally {
               setIsPublishing(false);
             }
@@ -1047,7 +1063,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
               <div className="rounded-xl border border-purple-200 bg-purple-50/70 p-3 text-xs text-purple-900 space-y-1">
                 <div className="flex items-center gap-1.5 font-semibold text-purple-800">
                   <Sparkles className="w-4 h-4 text-purple-600" />
-                  <span>融通設定: {selectedProduct.pricingModel === 'starting_at' ? '最低価格〜（商談で本決め）' : selectedProduct.pricingModel === 'range' ? '価格帯（商談で本決め）' : '個別見積'}</span>
+                  <span>料金タイプ: {selectedProduct.pricingModel === 'starting_at' ? '最低価格〜（商談で本決め）' : selectedProduct.pricingModel === 'range' ? '価格帯（商談で本決め）' : '個別見積'}</span>
                 </div>
                 {selectedProduct.priceNote && <div className="text-[11px] text-purple-700">メモ: {selectedProduct.priceNote}</div>}
               </div>
@@ -1082,11 +1098,11 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
             <h3 className="mb-1 text-lg font-bold text-slate-900">商品企画メモを編集</h3>
             <p className="mb-5 text-xs text-slate-500">管理番号・価格・状態・目標売上・詳細項目を更新できます。関連する契約やタスクとの紐付けを維持したまま保存します。</p>
             <div className="grid gap-4 md:grid-cols-2">
-              <label className="space-y-1 text-xs font-medium text-slate-700">商品コード<input value={editProductDraft.code || ''} onChange={e=>setEditProductDraft({...editProductDraft,code:e.target.value})} className="w-full rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs" /></label>
+              <label className="space-y-1 text-xs font-medium text-slate-700">管理番号<input value={editProductDraft.code || ''} onChange={e=>setEditProductDraft({...editProductDraft,code:e.target.value})} className="w-full rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs" /></label>
               <label className="space-y-1 text-xs font-medium text-slate-700">商品名<input required value={editProductDraft.name} onChange={e=>setEditProductDraft({...editProductDraft,name:e.target.value})} className="w-full rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs" /></label>
               <label className="space-y-1 text-xs font-medium text-slate-700">商品タイプ<select value={editProductDraft.archetype} onChange={e=>setEditProductDraft({...editProductDraft,archetype:e.target.value as ProductArchetype})} className="w-full rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs">{(Object.keys(PRODUCT_ARCHETYPES) as ProductArchetype[]).map(key=><option key={key} value={key}>{PRODUCT_ARCHETYPES[key].label}</option>)}</select></label>
               <label className="space-y-1 text-xs font-medium text-slate-700">分類<input value={editProductDraft.category || ''} onChange={e=>setEditProductDraft({...editProductDraft,category:e.target.value})} className="w-full rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs" /></label>
-              <label className="space-y-1 text-xs font-medium text-slate-700">ステータス<select value={editProductDraft.status} onChange={e=>setEditProductDraft({...editProductDraft,status:e.target.value as ManagedProduct['status']})} className="w-full rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs"><option value="planning">企画中</option><option value="developing">開発中</option><option value="active">運用中</option><option value="archived">取扱停止</option></select></label>
+              <label className="space-y-1 text-xs font-medium text-slate-700">状態<select value={editProductDraft.status} onChange={e=>setEditProductDraft({...editProductDraft,status:e.target.value as ManagedProduct['status']})} className="w-full rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs"><option value="planning">企画中</option><option value="developing">準備中</option><option value="active">運用中</option><option value="archived">取扱停止</option></select></label>
               <div className="md:col-span-2 rounded-xl border border-purple-200 bg-purple-50/50 p-4 space-y-3">
                 <div>
                   <h4 className="text-xs font-bold text-purple-900 flex items-center gap-1.5">
@@ -1142,7 +1158,26 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
 
               <label className="space-y-1 text-xs font-medium text-slate-700">
                 {editProductDraft.pricingModel === 'starting_at' ? '最低標準価格（税抜・円）' : editProductDraft.pricingModel === 'range' ? '下限標準価格（税抜・円）' : '標準価格（税抜・円）'}
-                <input type="number" min="0" value={editProductDraft.price ?? ''} onChange={e=>setEditProductDraft({...editProductDraft,price:e.target.value===''?undefined:Number(e.target.value)})} className="w-full rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs" />
+                <input
+                  type="number"
+                  min="0"
+                  value={editProductDraft.price ?? ''}
+                  onChange={(e) => {
+                    const nextPrice = e.target.value === '' ? undefined : Number(e.target.value);
+                    const isRetainer = editProductDraft.archetype === 'retainer';
+                    const prevPrice = editProductDraft.price;
+                    const nextUpdates: Partial<ManagedProduct> = { price: nextPrice };
+                    if (isRetainer) {
+                      if (editProductDraft.salesMonthlyFee == null || editProductDraft.salesMonthlyFee === prevPrice || editProductDraft.salesMonthlyFee === 0) {
+                        nextUpdates.salesMonthlyFee = nextPrice ?? 0;
+                      }
+                    } else if (editProductDraft.salesInitialFee == null || editProductDraft.salesInitialFee === prevPrice || editProductDraft.salesInitialFee === 0) {
+                      nextUpdates.salesInitialFee = nextPrice ?? 0;
+                    }
+                    setEditProductDraft({ ...editProductDraft, ...nextUpdates });
+                  }}
+                  className="w-full rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs"
+                />
                 {editProductDraft.price != null && !isNaN(editProductDraft.price) && (
                   <span className="block text-[11px] text-purple-700 font-semibold">
                     {editProductDraft.pricingModel === 'starting_at'
@@ -1153,14 +1188,40 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
               </label>
               <label className="space-y-1 text-xs font-medium text-slate-700">
                 {editProductDraft.pricingModel === 'starting_at' ? '販売台帳 最低初期費用（税抜・円）' : '販売台帳 初期費用（税抜・円）'}
-                <input type="number" min="0" value={editProductDraft.salesInitialFee ?? ''} onChange={e=>setEditProductDraft({...editProductDraft,salesInitialFee:e.target.value===''?undefined:Number(e.target.value)})} className="w-full rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs" />
+                <input
+                  type="number"
+                  min="0"
+                  value={editProductDraft.salesInitialFee ?? ''}
+                  onChange={(e) => {
+                    const nextInitial = e.target.value === '' ? undefined : Number(e.target.value);
+                    const nextUpdates: Partial<ManagedProduct> = { salesInitialFee: nextInitial };
+                    if (editProductDraft.archetype !== 'retainer' && (editProductDraft.salesMonthlyFee ?? 0) === 0 && nextInitial != null) {
+                      nextUpdates.price = nextInitial;
+                    }
+                    setEditProductDraft({ ...editProductDraft, ...nextUpdates });
+                  }}
+                  className="w-full rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs"
+                />
                 {editProductDraft.salesInitialFee != null && !isNaN(editProductDraft.salesInitialFee) && (
                   <span className="block text-[11px] text-purple-700 font-semibold">税込 (10%): ¥{calculateTaxInclusiveAmount(editProductDraft.salesInitialFee).toLocaleString()}</span>
                 )}
               </label>
               <label className="space-y-1 text-xs font-medium text-slate-700">
                 {editProductDraft.pricingModel === 'starting_at' ? '販売台帳 最低月額費用（税抜・円）' : '販売台帳 月額費用（税抜・円）'}
-                <input type="number" min="0" value={editProductDraft.salesMonthlyFee ?? ''} onChange={e=>setEditProductDraft({...editProductDraft,salesMonthlyFee:e.target.value===''?undefined:Number(e.target.value)})} className="w-full rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs" />
+                <input
+                  type="number"
+                  min="0"
+                  value={editProductDraft.salesMonthlyFee ?? ''}
+                  onChange={(e) => {
+                    const nextMonthly = e.target.value === '' ? undefined : Number(e.target.value);
+                    const nextUpdates: Partial<ManagedProduct> = { salesMonthlyFee: nextMonthly };
+                    if ((editProductDraft.archetype === 'retainer' || (editProductDraft.salesInitialFee ?? 0) === 0) && nextMonthly != null) {
+                      nextUpdates.price = nextMonthly;
+                    }
+                    setEditProductDraft({ ...editProductDraft, ...nextUpdates });
+                  }}
+                  className="w-full rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs"
+                />
                 {editProductDraft.salesMonthlyFee != null && !isNaN(editProductDraft.salesMonthlyFee) && (
                   <span className="block text-[11px] text-purple-700 font-semibold">税込 (10%): ¥{calculateTaxInclusiveAmount(editProductDraft.salesMonthlyFee).toLocaleString()}</span>
                 )}
@@ -1191,7 +1252,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
                 </span>
                 <span className="text-[10px] text-slate-400">※締結済み契約書から自動計算</span>
               </div>
-              {PRODUCT_ARCHETYPES[editProductDraft.archetype]?.customFieldTemplates.map((field) => <label key={field.key} className="space-y-1 text-xs font-medium text-slate-700">{field.label}<input type={field.type==='date'?'date':field.type==='number'?'number':field.type==='url'?'url':'text'} value={String(editProductDraft.customFields?.[field.key] ?? '')} onChange={e=>{const next={...(editProductDraft.customFields||{}),[field.key]:field.type==='number'?(e.target.value===''?undefined:Number(e.target.value)):e.target.value};setEditProductDraft({...editProductDraft,customFields:next});setEditCustomFieldsJson(JSON.stringify(next,null,2))}} className="w-full rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs" /></label>)}
+              {PRODUCT_ARCHETYPES[editProductDraft.archetype]?.customFieldTemplates.map((field) => <label key={field.key} className="space-y-1 text-xs font-medium text-slate-700">{field.label}<input type={field.type==='date'?'date':field.type==='number'?'number':field.type==='url'?'url':'text'} value={String(editProductDraft.customFields?.[field.key] ?? '')} onChange={e=>{const next={...(editProductDraft.customFields||{}),[field.key]:field.type==='number'?(e.target.value===''?undefined:Number(e.target.value)):e.target.value};setEditProductDraft({...editProductDraft,customFields:next})}} className="w-full rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs" /></label>)}
               <label className="space-y-1 text-xs font-medium text-slate-700 md:col-span-2">説明<textarea rows={4} value={editProductDraft.description || ''} onChange={e=>setEditProductDraft({...editProductDraft,description:e.target.value})} className="w-full rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 shadow-2xs" /></label>
             </div>
             {editProductError && <p role="alert" className="mt-3 text-sm font-medium text-rose-600 bg-rose-50 border border-rose-200 rounded-xl p-3">{editProductError}</p>}
@@ -1253,7 +1314,7 @@ export const ProductHubView: React.FC<ProductHubViewProps> = ({
               </div>
 
               <div className="rounded-xl border border-purple-200 bg-purple-50/50 p-3.5 space-y-2">
-                <label className="block text-xs font-semibold text-purple-900">料金モデル（融通設定）</label>
+                <label className="block text-xs font-semibold text-purple-900">料金モデル（料金タイプ）</label>
                 <select
                   value={manualPricingModel}
                   onChange={(e) => setManualPricingModel(e.target.value as PricingModel)}

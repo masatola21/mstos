@@ -65,6 +65,7 @@ export const CustomListManager: React.FC<CustomListManagerProps> = ({
   const [selectedProductFilter, setSelectedProductFilter] = useState<string>('all');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('all');
   const [deleteError, setDeleteError] = useState('');
+  const [confirmDeleteContractId, setConfirmDeleteContractId] = useState('');
   const [confirmDeleteInvoiceId, setConfirmDeleteInvoiceId] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
@@ -218,7 +219,18 @@ export const CustomListManager: React.FC<CustomListManagerProps> = ({
         })}
       </div>
 
-      {/* Filter and Category Ribbon */}
+      {/* Filter and Category Ribbon (0件時は非表示) */}
+      {(() => {
+        const activeCount =
+          selectedListId === 'list-contracts'
+            ? contracts.length
+            : selectedListId === 'list-invoices'
+            ? invoices.length
+            : tools.length;
+        const hasActiveFilter =
+          searchQuery.trim() !== '' || selectedProductFilter !== 'all' || selectedCategoryFilter !== 'all';
+        if (activeCount === 0 && !hasActiveFilter) return null;
+        return (
       <div className="bg-slate-900 border border-slate-800 p-4 rounded-xl flex flex-wrap items-center justify-between gap-3">
         {/* Category pills for the selected list */}
         <div className="flex items-center gap-1.5 flex-wrap">
@@ -281,6 +293,8 @@ export const CustomListManager: React.FC<CustomListManagerProps> = ({
           </div>
         </div>
       </div>
+        );
+      })()}
 
       {/* Main List Content */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
@@ -321,21 +335,43 @@ export const CustomListManager: React.FC<CustomListManagerProps> = ({
                               ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
                               : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
                           }`}>
-                            {c.status === 'signed' ? '締結完了' : '確認中/ドラフト'}
+                            {c.status === 'signed' ? '締結完了' : '下書き'}
                           </span>
                         </td>
                         <td className="py-3 px-3 text-slate-400">
                           {c.startDate || '未定'} 〜 {c.endDate || '自動更新'}
                         </td>
                         <td className="py-3 px-3">
-                          <button type="button" onClick={async () => {
-                            const details = `契約名: ${c.title}\n契約相手: ${c.counterpartyName}\n状態: ${c.status}`;
-                            if (!window.confirm(`この契約を削除しますか？\n\n${details}`)) return;
-                            if (['signed', 'active', 'effective', 'in_force'].includes(String(c.status).toLowerCase()) && !window.confirm('確定した記録です。会計・契約の記録として残す場合は、削除ではなく『取消』の状態にしてください。削除すると元に戻せません。')) return;
-                            setDeleteError('');
-                            if (!onDeleteContract) { setDeleteError('削除処理が接続されていません。'); return; }
-                            try { await onDeleteContract(c.id); } catch (error) { setDeleteError(error instanceof Error ? error.message : '契約の削除に失敗しました。'); }
-                          }} className="rounded border border-rose-500/40 px-2 py-1 text-rose-300 hover:bg-rose-500/10">削除</button>
+                          {confirmDeleteContractId === c.id ? (
+                            <span className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  setDeleteError('');
+                                  if (!onDeleteContract) { setDeleteError('削除処理が接続されていません。'); return; }
+                                  try { await onDeleteContract(c.id); setConfirmDeleteContractId(''); } catch (error) { setDeleteError(error instanceof Error ? error.message : '契約の削除に失敗しました。'); }
+                                }}
+                                className="rounded bg-rose-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-rose-700"
+                              >
+                                {['signed', 'active', 'effective', 'in_force'].includes(String(c.status).toLowerCase()) ? '確定済みを削除' : '削除確定'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteContractId('')}
+                                className="rounded border border-slate-600 px-1.5 py-1 text-[10px] text-slate-300"
+                              >
+                                取消
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteContractId(c.id)}
+                              className="rounded border border-rose-500/40 px-2 py-1 text-rose-300 hover:bg-rose-500/10"
+                            >
+                              削除
+                            </button>
+                          )}
                         </td>
                       </tr>
                     );

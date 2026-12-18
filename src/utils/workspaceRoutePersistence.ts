@@ -166,6 +166,17 @@ export function buildWorkspaceUrl(
       url.searchParams.delete('mediaTab');
       url.searchParams.delete('seoView');
     }
+    if (route.tab !== 'inbox_hub') url.searchParams.delete('inboxTab');
+    if (route.tab !== 'ai_tasks' && route.tab !== 'ai_projects' && route.tab !== 'ai_approvals') {
+      url.searchParams.delete('taskTab');
+    }
+    if (route.tab !== 'marketing_automation') url.searchParams.delete('autoTab');
+    if (route.tab !== 'muse_integration') url.searchParams.delete('museTab');
+    if (route.tab !== 'customer_operations') url.searchParams.delete('opsTab');
+    if (route.tab !== 'communication_send') url.searchParams.delete('sendTab');
+    if (route.tab !== 'ashista_inbox' && route.tab !== 'ashista_inquiries') {
+      url.searchParams.delete('ashistaInboxTab');
+    }
     return url.toString();
   } catch {
     const params = new URLSearchParams();
@@ -194,6 +205,11 @@ export function resolveInitialWorkspaceRoute(hrefOverride?: string): PersistedWo
     const href = hrefOverride || window.location.href;
     const url = new URL(href, 'https://app.local');
     const paramTab = normalizeWorkspaceTab(url.searchParams.get('tab'));
+    const paramInboxTab = String(url.searchParams.get('inboxTab') || '').trim();
+    const validParamInboxTab =
+      paramInboxTab === 'forms' || paramInboxTab === 'line' || paramInboxTab === 'email'
+        ? paramInboxTab
+        : undefined;
     const paramAcqTab = normalizeAcquisitionTab(url.searchParams.get('acqTab'));
     const paramMediaTab = normalizeOwnMediaSubTab(url.searchParams.get('mediaTab'));
     const paramSeoView = normalizeSeoSubMode(url.searchParams.get('seoView'));
@@ -214,7 +230,7 @@ export function resolveInitialWorkspaceRoute(hrefOverride?: string): PersistedWo
 
     return {
       tab: resolved,
-      inboxTargetChannel: saved.inboxTargetChannel ?? saved.inboxChannel,
+      inboxTargetChannel: validParamInboxTab ?? saved.inboxTargetChannel ?? saved.inboxChannel,
       acquisitionTargetTab: resolvedAcqTab,
       ownMediaSubTab: resolvedMediaTab,
       seoSubMode: resolvedSeoView,

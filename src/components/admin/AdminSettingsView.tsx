@@ -286,9 +286,9 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
       </section>
 
       {/* システム基盤・バックアップ */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-2xs space-y-3">
-        <h2 className="text-sm font-bold text-slate-900">データ管理・外部接続・会社設定</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-2xs space-y-4">
+        <h2 className="text-sm font-bold text-slate-900">会社・送信元設定</h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <button
             type="button"
             onClick={onOpenProfile}
@@ -296,47 +296,54 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
           >
             <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
               <Building2 className="w-4 h-4 text-purple-600" />
-              <span>企業情報・個人プロファイル</span>
+              <span>企業情報・個人プロフィール</span>
             </div>
             <p className="text-[11px] text-slate-500">会社名・送信元メール・AIの記憶メモ</p>
           </button>
-
-          <button
-            type="button"
-            onClick={onOpenBackup}
-            className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-white hover:border-purple-300 text-left transition-colors cursor-pointer space-y-1"
-          >
-            <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
-              <Download className="w-4 h-4 text-blue-600" />
-              <span>バックアップ・復元</span>
-            </div>
-            <p className="text-[11px] text-slate-500">データのJSON書き出し・復元</p>
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenConfig}
-            className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-white hover:border-purple-300 text-left transition-colors cursor-pointer space-y-1"
-          >
-            <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
-              <Database className="w-4 h-4 text-emerald-600" />
-              <span>データベース接続設定</span>
-            </div>
-            <p className="text-[11px] text-slate-500">データベース接続・セットアップ確認</p>
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenRls}
-            className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-white hover:border-purple-300 text-left transition-colors cursor-pointer space-y-1"
-          >
-            <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
-              <ShieldCheck className="w-4 h-4 text-amber-600" />
-              <span>アクセス権限設定</span>
-            </div>
-            <p className="text-[11px] text-slate-500">セキュリティポリシーの確認</p>
-          </button>
         </div>
+
+        <details className="rounded-xl border border-slate-200 bg-slate-50/50 p-3">
+          <summary className="cursor-pointer text-xs font-semibold text-slate-700 hover:text-slate-900 select-none">
+            システム詳細・保守設定（管理者用）
+          </summary>
+          <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <button
+              type="button"
+              onClick={onOpenBackup}
+              className="p-4 rounded-xl border border-slate-200 bg-white hover:border-purple-300 text-left transition-colors cursor-pointer space-y-1"
+            >
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+                <Download className="w-4 h-4 text-blue-600" />
+                <span>バックアップ・復元</span>
+              </div>
+              <p className="text-[11px] text-slate-500">データの書き出し・復元</p>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenConfig}
+              className="p-4 rounded-xl border border-slate-200 bg-white hover:border-purple-300 text-left transition-colors cursor-pointer space-y-1"
+            >
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+                <Database className="w-4 h-4 text-emerald-600" />
+                <span>データベース接続設定</span>
+              </div>
+              <p className="text-[11px] text-slate-500">データベース接続・セットアップ確認</p>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenRls}
+              className="p-4 rounded-xl border border-slate-200 bg-white hover:border-purple-300 text-left transition-colors cursor-pointer space-y-1"
+            >
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+                <ShieldCheck className="w-4 h-4 text-amber-600" />
+                <span>アクセス権限設定</span>
+              </div>
+              <p className="text-[11px] text-slate-500">セキュリティポリシーの確認</p>
+            </button>
+          </div>
+        </details>
       </section>
     </div>
   );

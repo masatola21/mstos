@@ -135,9 +135,16 @@ export function calculateTaxInclusiveAmount(baseAmount: number | null | undefine
 }
 
 export function formatProductTaxInclusiveLabel(product: ProductPricingInput): string {
-  const { model, initial, monthly, fallbackBase } = resolveProductPricingFees(product);
+  const { model, initial, monthly, fallbackBase, max } = resolveProductPricingFees(product);
   if (model === 'custom_quote') {
     return '個別見積・商談時決定';
+  }
+  if (model === 'range') {
+    const base = monthly > 0 ? monthly : initial > 0 ? initial : fallbackBase;
+    const period = monthly > 0 ? '月額 ' : initial > 0 ? '初期 ' : '';
+    const minText = `税込 ¥${calculateTaxInclusiveAmount(base).toLocaleString('ja-JP')}`;
+    const maxText = max ? `税込 ¥${calculateTaxInclusiveAmount(max).toLocaleString('ja-JP')}` : '上限応相談';
+    return `${period}${minText} 〜 ${maxText}`;
   }
   const parts: string[] = [];
   if (initial > 0) parts.push(`初期 税込 ¥${calculateTaxInclusiveAmount(initial).toLocaleString('ja-JP')}`);
@@ -252,7 +259,7 @@ export async function syncManagedProductToSalesCatalog(
   }
 
   if (error) {
-    console.warn(`営業商品マスタへの自動同期をスキップ（オフラインまたは未接続）: ${error.message}`);
+    console.warn(`販売商品・料金台帳への自動同期をスキップ（オフラインまたは未接続）: ${error.message}`);
   }
 }
 
@@ -353,13 +360,13 @@ export async function syncAllProductsBidirectionally(
       sampleIds,
     );
   } catch (err) {
-    console.warn('商品マスタ双方向同期エラー:', err);
+    console.warn('販売商品・料金台帳の双方向同期エラー:', err);
     return managedProducts;
   }
 }
 
 /**
- * Loads products directly from the official 商品マスタ (products table in Supabase)
+ * Loads products directly from the official 販売商品・料金台帳 (products table in Supabase)
  * ensuring it acts as the Single Source of Truth across AI President Dashboard & Operations.
  */
 export async function loadLiveProductsFromMaster(): Promise<ManagedProduct[]> {
@@ -372,7 +379,7 @@ export async function loadLiveProductsFromMaster(): Promise<ManagedProduct[]> {
       .order('id', { ascending: true });
 
     if (error || !crmProducts) {
-      console.warn('商品マスタ取得エラー:', error);
+      console.warn('販売商品・料金台帳の取得エラー:', error);
       return [];
     }
 
@@ -419,7 +426,7 @@ export async function loadLiveProductsFromMaster(): Promise<ManagedProduct[]> {
         } as ManagedProduct;
       });
   } catch (err) {
-    console.warn('商品マスタ読み込み例外:', err);
+    console.warn('販売商品・料金台帳の読み込み例外:', err);
     return [];
   }
 }

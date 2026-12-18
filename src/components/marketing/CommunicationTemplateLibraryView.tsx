@@ -1049,7 +1049,7 @@ export const CommunicationTemplateLibraryView: React.FC = () => {
 
       <div className="flex flex-wrap items-center justify-between text-xs text-slate-400 pt-1">
         <span>合計 {visibleRows.length} 件の文例・素材を表示中</span>
-        <span>※LINE画像・動画の素材ファイルはSupabase Storageでセキュアに管理されます。</span>
+        <span>※LINE画像・動画の素材ファイルは安全なクラウドストレージで安全に管理されます。</span>
       </div>
     </section>
   );

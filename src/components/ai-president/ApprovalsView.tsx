@@ -247,7 +247,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              承認 ({pendingCount}件待ち)
+              承認待ち ({pendingCount}件)
             </button>
             <button
               type="button"

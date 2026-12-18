@@ -101,9 +101,16 @@ const asDateTimeLocal = (value?: string | null) => {
   if (Number.isNaN(date.getTime())) return '';
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 };
+const ENGAGEMENT_STATUS_LABELS: Record<string, string> = {
+  planned: '予定',
+  active: '進行中',
+  paused: '保留',
+  completed: '完了',
+  canceled: '中止',
+};
 const supportErrorMessage = (error: any, fallback: string) =>
   error?.code === '42P01' || error?.code === '42703'
-    ? '支援管理DBのマイグレーションが未適用です。supabase/migrations/20261019030537_customer_support_management.sql を適用してから再読み込みしてください。'
+    ? '支援管理データの初期化が必要です。管理設定または担当者にご確認ください。'
     : error?.message || fallback;
 const displayDate = (value?: string | null) => value ? new Date(value).toLocaleString('ja-JP') : '未設定';
 
@@ -147,6 +154,7 @@ export const CustomerSupportWorkspace: React.FC<Props> = ({
   const [milestoneDraft, setMilestoneDraft] = useState('');
   const [milestoneDueDate, setMilestoneDueDate] = useState('');
   const [deletingEngagement, setDeletingEngagement] = useState<Row | null>(null);
+  const [confirmDeleteTaskId, setConfirmDeleteTaskId] = useState<string | null>(null);
   const [showNewSupport, setShowNewSupport] = useState(false);
   const [newSupport, setNewSupport] = useState({
     title: '', company_id: '', contract_id: '', service_type: 'implementation_support',
@@ -566,8 +574,7 @@ export const CustomerSupportWorkspace: React.FC<Props> = ({
     });
   };
 
-  const handleDeleteTask = async (taskId: string, taskTitle?: string) => {
-    if (!window.confirm(`タスク「${taskTitle || '選択したタスク'}」を削除しますか？`)) return;
+  const handleDeleteTask = async (taskId: string) => {
     try {
       if (onDeleteTask) {
         await onDeleteTask(taskId);
@@ -581,6 +588,7 @@ export const CustomerSupportWorkspace: React.FC<Props> = ({
         setEditingTaskId('');
         setTaskDraft(EMPTY_TASK);
       }
+      setConfirmDeleteTaskId(null);
       setNotice('タスクを削除しました。');
       await onRefresh();
     } catch (err: any) {
@@ -629,7 +637,7 @@ export const CustomerSupportWorkspace: React.FC<Props> = ({
     {showNewSupport && <form onSubmit={createSupport} className="grid gap-3.5 rounded-2xl border border-slate-200 bg-slate-50 p-4 md:grid-cols-2 shadow-xs">
       <label className="text-xs font-semibold text-slate-700">支援名（自動）<input readOnly value={`${newSupport.company_id ? companyName(newSupport.company_id) : '顧客未選択'} ${SERVICE_TYPE_LABELS[newSupport.service_type] || '構築支援'}`} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-500 shadow-2xs" /></label>
       <label className="text-xs font-semibold text-slate-700">顧客<select required value={companyId || newSupport.company_id} disabled={Boolean(companyId)} onChange={(event) => { const nextCompanyId = event.target.value; const candidates = serviceContracts.filter((item) => item.company_id === nextCompanyId); const linkedContract = candidates.length === 1 ? candidates[0] : undefined; setNewSupport({ ...newSupport, company_id: nextCompanyId, contract_id: linkedContract?.id || '', startedAt: linkedContract?.start_date || todayJst() }); }} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-purple-600 shadow-2xs"><option value="">顧客を選択</option>{companies.map((item) => <option key={item.id} value={item.id}>{item.company_name}</option>)}</select></label>
-      <label className="text-xs font-semibold text-slate-700">契約<select value={newSupport.contract_id} onChange={(event) => { const contractId = event.target.value; const contract = serviceContracts.find((item) => item.id === contractId); setNewSupport({ ...newSupport, contract_id: contractId, startedAt: contract?.start_date || newSupport.startedAt || todayJst() }); }} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-purple-600 shadow-2xs"><option value="">契約と紐付けない</option>{serviceContracts.filter((item) => item.company_id === (companyId || newSupport.company_id)).map((item) => <option key={item.id} value={item.id}>{item.title} · {item.status}</option>)}</select></label>
+      <label className="text-xs font-semibold text-slate-700">契約<select value={newSupport.contract_id} onChange={(event) => { const contractId = event.target.value; const contract = serviceContracts.find((item) => item.id === contractId); setNewSupport({ ...newSupport, contract_id: contractId, startedAt: contract?.start_date || newSupport.startedAt || todayJst() }); }} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-purple-600 shadow-2xs"><option value="">契約と紐付けない</option>{serviceContracts.filter((item) => item.company_id === (companyId || newSupport.company_id)).map((item) => <option key={item.id} value={item.id}>{item.title} · {CONTRACT_STATUS_LABELS[item.status]?.label || '未締結'}</option>)}</select></label>
       <label className="text-xs font-semibold text-slate-700">支援種別<select value={newSupport.service_type} onChange={(event) => { const serviceType = event.target.value; setNewSupport({ ...newSupport, service_type: serviceType, purpose: SERVICE_TYPE_LABELS[serviceType] || '構築支援' }); }} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-purple-600 shadow-2xs">{SERVICE_TYPE_OPTIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}</select></label>
       <label className="text-xs font-semibold text-slate-700 md:col-span-2">開始日（契約から自動入力）<input type="date" value={newSupport.startedAt} onChange={(event) => setNewSupport({ ...newSupport, startedAt: event.target.value })} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-purple-600 shadow-2xs" /></label>
       <p className="text-xs text-slate-500 md:col-span-2">支援種別（構築 / 顧問 / 両方）を選択して登録します。契約が1件だけなら自動で関連付けます。</p>
@@ -703,7 +711,7 @@ export const CustomerSupportWorkspace: React.FC<Props> = ({
 
       {selected ? <section className="min-w-0 rounded-2xl border border-slate-200 bg-white shadow-xs">
         <div className="border-b border-slate-100 p-4">
-          <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold text-slate-900 text-sm">{companyName(selected.company_id)} · {selected.title}</h3><div className="mt-0.5 text-xs text-slate-500">{selected.service_type === 'implementation_support' ? '構築支援' : '顧問'} · {selected.status}</div></div>
+          <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold text-slate-900 text-sm">{companyName(selected.company_id)} · {selected.title}</h3><div className="mt-0.5 text-xs text-slate-500">{SERVICE_TYPE_LABELS[selected.service_type] || '支援'} · {ENGAGEMENT_STATUS_LABELS[selected.status] || '進行中'}</div></div>
           <div className="flex flex-wrap gap-2">{sections.map(([key, label]) => <button key={key} type="button" onClick={() => setActiveSection(key)} className={'rounded-xl px-3 py-1.5 text-xs font-semibold transition cursor-pointer ' + (activeSection === key ? 'bg-purple-600 text-white shadow-2xs' : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100')}>{label}</button>)}</div></div>
         </div>
 
@@ -713,7 +721,7 @@ export const CustomerSupportWorkspace: React.FC<Props> = ({
             const supabase = getSupabase(); if (!supabase) return;
             const { error: updateError } = await supabase.from('customer_service_engagements').update({ contract_id: event.target.value || null, updated_at: new Date().toISOString() }).eq('id', selected.id);
             if (updateError) setError(updateError.message); else { setNotice('契約との関連付けを更新しました。'); await onRefresh(); }
-          }} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-purple-600 shadow-2xs"><option value="">未関連付け</option>{serviceContracts.filter((item) => item.company_id === selected.company_id).map((item) => <option key={item.id} value={item.id}>{item.title} · {item.status}</option>)}</select></label>
+          }} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-purple-600 shadow-2xs"><option value="">未関連付け</option>{serviceContracts.filter((item) => item.company_id === selected.company_id).map((item) => <option key={item.id} value={item.id}>{item.title} · {CONTRACT_STATUS_LABELS[item.status]?.label || '未締結'}</option>)}</select></label>
           <label className="text-xs font-semibold text-slate-700">支援種別・内容<select value={selected.service_type || 'implementation_support'} onChange={async (event) => {
             const nextType = event.target.value;
             const supabase = getSupabase(); if (!supabase) return;
@@ -832,13 +840,32 @@ export const CustomerSupportWorkspace: React.FC<Props> = ({
               </button>
               {editingTaskId && (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => void handleDeleteTask(editingTaskId, taskDraft.title)}
-                    className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer"
-                  >
-                    タスクを削除
-                  </button>
+                  {confirmDeleteTaskId === editingTaskId ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteTask(editingTaskId)}
+                        className="font-bold text-rose-700 hover:underline cursor-pointer"
+                      >
+                        削除を確定
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteTaskId(null)}
+                        className="text-slate-600 hover:text-slate-900 cursor-pointer"
+                      >
+                        キャンセル
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteTaskId(editingTaskId)}
+                      className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                    >
+                      タスクを削除
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => openTaskEditor()}
@@ -860,15 +887,34 @@ export const CustomerSupportWorkspace: React.FC<Props> = ({
                   <div className="flex items-center gap-1.5">
                     <select aria-label={task.title + 'の状態'} value={task.status === 'completed' ? 'completed' : 'waiting'} onChange={(event) => setTaskStatus(task, event.target.value as TaskItem['status'])} className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 focus:outline-none focus:border-purple-600 shadow-2xs"><option value="waiting">未完了</option><option value="completed">完了</option></select>
                     <button type="button" onClick={() => openTaskEditor(task)} className="rounded-lg border border-purple-200 bg-purple-50 px-2 py-1 text-xs font-semibold text-purple-700 hover:bg-purple-100 cursor-pointer shadow-2xs">編集</button>
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteTask(task.id, task.title)}
-                      className="p-1 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 text-slate-400 transition cursor-pointer shadow-2xs"
-                      title={`タスク「${task.title}」を削除`}
-                      aria-label={`タスク「${task.title}」を削除`}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    {confirmDeleteTaskId === task.id ? (
+                      <span className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteTask(task.id)}
+                          className="font-bold text-rose-700 hover:underline cursor-pointer"
+                        >
+                          確定
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteTaskId(null)}
+                          className="text-slate-500 hover:text-slate-800 cursor-pointer"
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteTaskId(task.id)}
+                        className="p-1 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 text-slate-400 transition cursor-pointer shadow-2xs"
+                        title={`タスク「${task.title}」を削除`}
+                        aria-label={`タスク「${task.title}」を削除`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
                   </div>
                 </li>)}</ul>}

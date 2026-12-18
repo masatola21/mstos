@@ -267,7 +267,7 @@ const DiagnosisRecordsView: React.FC<DiagnosisManagerProps> = ({ onOpenRls, init
                 onClick={onOpenRls}
                 className="text-xs text-rose-700 underline font-medium hover:text-rose-900"
               >
-                RLSポリシーの設定手順を確認する
+                接続・アクセス権限の確認手順を開く
               </button>
             )}
           </div>

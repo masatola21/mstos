@@ -327,13 +327,12 @@ function AppContent() {
       case 'product_hub': return '商品企画メモ';
       case 'ai_tasks':
       case 'ai_projects':
-        return 'タスク';
       case 'ai_approvals':
-        return '承認';
+        return 'タスク';
       case 'ai_chat': return 'AIに相談';
       case 'ai_knowledge': return '社内ナレッジ';
       case 'automations': return '自動化ルール';
-      case 'muse_integration': return '外部サービス連携';
+      case 'muse_integration': return 'Muse連携承認';
       case 'ashista_inbox':
       case 'ashista_inquiries':
         return 'アシスタ受信箱';

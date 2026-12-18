@@ -189,7 +189,7 @@ export const UserProfileEditor: React.FC<UserProfileEditorProps> = ({
       setSaveNotice(
         activeTab === 'company'
           ? 'オーナー企業情報・差出人設定を保存しました！'
-          : '作成者の個人プロファイル（AI記憶）を保存しました！'
+          : '作成者の個人プロフィール（AI記憶）を保存しました！'
       );
       window.setTimeout(() => setSaveNotice(null), 2500);
     } finally {

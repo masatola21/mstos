@@ -86,6 +86,17 @@ export async function fetchTableCounts(): Promise<{ counts: Record<TableKey, num
 
   for (const table of tables) {
     try {
+      if (table === 'products') {
+        const sampleIds = matrixService.SAMPLE_RECORD_IDS?.products || new Set(['prd-sys-01', 'prd-ret-02', 'prd-med-04', 'prd-dig-03']);
+        const { data: prodRows, error } = await supabase.from('products').select('id');
+        if (error) {
+          if (!detectedError) detectedError = parseSupabaseError(error);
+          counts.products = 0;
+        } else {
+          counts.products = (prodRows || []).filter((r: any) => !sampleIds.has(String(r?.id || ''))).length;
+        }
+        continue;
+      }
       const { count, error } = await supabase.from(table).select('*', { count: 'exact', head: true });
       if (error) {
         if (!detectedError) detectedError = parseSupabaseError(error);
@@ -180,17 +191,20 @@ export async function fetchProductsList(): Promise<Product[]> {
         data = fallback.data;
       }
       if (!data) return [];
+      const sampleIds = matrixService.SAMPLE_RECORD_IDS?.products || new Set(['prd-sys-01', 'prd-ret-02', 'prd-med-04', 'prd-dig-03']);
       const localProducts = matrixService.loadProducts();
       const localMap = new Map(localProducts.map(p => [p.id, p]));
-      const list = (data as Product[]).map(item => {
-        const local = localMap.get(String(item.id));
-        return {
-          ...item,
-          pricing_model: item.pricing_model || local?.pricingModel || 'fixed',
-          price_range_max: item.price_range_max ?? local?.priceRangeMax ?? null,
-          price_note: item.price_note || local?.priceNote || null,
-        };
-      });
+      const list = (data as Product[])
+        .filter(item => !sampleIds.has(String(item.id)))
+        .map(item => {
+          const local = localMap.get(String(item.id));
+          return {
+            ...item,
+            pricing_model: item.pricing_model || local?.pricingModel || 'fixed',
+            price_range_max: item.price_range_max ?? local?.priceRangeMax ?? null,
+            price_note: item.price_note || local?.priceNote || null,
+          };
+        });
       lookupCache.set('products', { data: list, expiresAt: Date.now() + LOOKUP_CACHE_TTL_MS });
       return list;
     } catch {
@@ -307,17 +321,20 @@ export async function fetchTableData(
     let enrichedData: any[] = [...data];
 
     if (tableKey === 'products') {
+      const sampleIds = matrixService.SAMPLE_RECORD_IDS?.products || new Set(['prd-sys-01', 'prd-ret-02', 'prd-med-04', 'prd-dig-03']);
       const localProducts = matrixService.loadProducts();
       const localMap = new Map(localProducts.map(p => [p.id, p]));
-      enrichedData = enrichedData.map(item => {
-        const local = localMap.get(String(item.id));
-        return {
-          ...item,
-          pricing_model: item.pricing_model || local?.pricingModel || 'fixed',
-          price_range_max: item.price_range_max ?? local?.priceRangeMax ?? null,
-          price_note: item.price_note || local?.priceNote || null,
-        };
-      });
+      enrichedData = enrichedData
+        .filter(item => !sampleIds.has(String(item.id)))
+        .map(item => {
+          const local = localMap.get(String(item.id));
+          return {
+            ...item,
+            pricing_model: item.pricing_model || local?.pricingModel || 'fixed',
+            price_range_max: item.price_range_max ?? local?.priceRangeMax ?? null,
+            price_note: item.price_note || local?.priceNote || null,
+          };
+        });
     }
 
     if (['contacts', 'prospects', 'leads', 'deals', 'customers'].includes(tableKey)) {

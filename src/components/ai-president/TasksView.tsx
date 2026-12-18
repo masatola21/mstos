@@ -51,6 +51,7 @@ import { AI_WORK_MODES, RoleAIOverrides, resolveWorkMode } from '../../data/aiWo
 import { dateAfterDaysJst, todayJst } from '../../utils/date';
 import { formatHumanError } from '../../utils/humanErrorMessage';
 import { getViewCache, setViewCache } from '../../utils/viewDataCache';
+import { readUrlSubTab, writeUrlSubTab } from '../../utils/workspaceRoutePersistence';
 import { deduplicateSystemTasks, deduplicateWorkspaceTasks, hasDuplicateOpenWorkspaceTask } from '../../utils/taskDeduplication';
 import { summarizeTaskCounts, SYSTEM_TASKS_CACHE_KEY } from '../../utils/taskMetrics';
 import {
@@ -165,9 +166,28 @@ export const TasksView: React.FC<TasksViewProps> = ({
   onSectionChange,
   onNavigateTab,
 }) => {
-  const [activeSection, setActiveSection] = useState<'tasks' | 'approvals' | 'logs'>(initialSection);
-  useEffect(() => setActiveSection(initialSection), [initialSection]);
+  const [activeSection, setActiveSection] = useState<'tasks' | 'approvals' | 'logs'>(() =>
+    initialSection === 'approvals'
+      ? 'approvals'
+      : readUrlSubTab<'tasks' | 'approvals' | 'logs'>('taskTab', ['tasks', 'approvals', 'logs'] as const, initialSection),
+  );
+  const prevInitialSectionRef = useRef(initialSection);
+  useEffect(() => {
+    if (activeSection !== initialSection && prevInitialSectionRef.current === initialSection) {
+      onSectionChange?.(activeSection);
+      prevInitialSectionRef.current = activeSection;
+      return;
+    }
+    if (prevInitialSectionRef.current !== initialSection) {
+      prevInitialSectionRef.current = initialSection;
+      setActiveSection(initialSection);
+    }
+  }, [initialSection]);
+  useEffect(() => {
+    writeUrlSubTab('taskTab', activeSection);
+  }, [activeSection]);
   const selectSection = (section: 'tasks' | 'approvals' | 'logs') => {
+    prevInitialSectionRef.current = section;
     setActiveSection(section);
     onSectionChange?.(section);
   };
@@ -225,7 +245,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
   const showLogsTab = showAllMenus || activeSection === 'logs' || initialSection === 'logs';
 
   const visibleSections = [
-    { id: 'tasks' as const, label: systemTasksLoading && systemTasks.length === 0 ? 'タスク' : `タスク (${taskCounts.inProgressCount})` },
+    { id: 'tasks' as const, label: 'タスク' },
     ...(showApprovalsTab ? [{ id: 'approvals' as const, label: `承認待ち (${pendingApprovalsCount}件)` }] : []),
     ...(showLogsTab ? [{ id: 'logs' as const, label: `活動履歴 (${activityLogs.length}件)` }] : []),
   ];
@@ -1599,7 +1619,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                       >
                         {renderCommandIcon(opt.id, `w-3.5 h-3.5 ${active ? 'text-white' : opt.id === 'generate_diagnosis_report' ? 'text-emerald-600' : opt.id === 'billing_or_warning' ? 'text-rose-600' : 'text-slate-500'}`)}
                         <span>{opt.label}</span>
-                        <span className={`text-[10px] font-mono ${active ? 'text-slate-300' : 'text-slate-400'}`}>
+                        <span className={`text-[10px] tabular-nums ${active ? 'text-slate-300' : 'text-slate-400'}`}>
                           {count}
                         </span>
                       </button>
@@ -1609,7 +1629,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
 
                 <div className="flex flex-wrap items-center gap-3 text-xs">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-slate-500 text-[11px] font-semibold">PJ:</span>
+                    <span className="text-slate-500 text-[11px] font-semibold">プロジェクト:</span>
                     <select
                       value={filterProject}
                       onChange={(e) => setFilterProject(e.target.value)}
@@ -2554,7 +2574,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                         {relatedRecordType !== 'none' && (
                           <div className="grid grid-cols-2 gap-2">
                             <input value={relatedRecordLabel} onChange={(e) => setRelatedRecordLabel(e.target.value)} placeholder="関連先の名前" className="w-full rounded-lg bg-white border border-slate-200 px-3 py-2 text-xs text-slate-800 shadow-2xs" />
-                            <input value={relatedRecordId} onChange={(e) => setRelatedRecordId(e.target.value)} placeholder="レコードID（自動連携用）" className="w-full rounded-lg bg-white border border-slate-200 px-3 py-2 text-xs text-slate-800 shadow-2xs" />
+                            <input value={relatedRecordId} onChange={(e) => setRelatedRecordId(e.target.value)} placeholder="関連先の管理番号（任意）" className="w-full rounded-lg bg-white border border-slate-200 px-3 py-2 text-xs text-slate-800 shadow-2xs" />
                           </div>
                         )}
                       </div>

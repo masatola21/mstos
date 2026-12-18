@@ -65,7 +65,6 @@ export const AppHeader: React.FC<AppHeaderProps> = React.memo(({
       case 'inbox_hub':
         return { category: '日常業務', page: '受信箱' };
       case 'ai_approvals':
-        return { category: '日常業務', page: '承認' };
       case 'ai_tasks':
       case 'ai_projects':
         return { category: '日常業務', page: 'タスク' };
@@ -95,7 +94,7 @@ export const AppHeader: React.FC<AppHeaderProps> = React.memo(({
       case 'communication_send':
       case 'deal_invitations':
       case 'customer_meeting_invitations':
-        return { category: '顧客・契約', page: '送信管理・履歴' };
+        return { category: '管理', page: '送信管理・履歴' };
       case 'admin_settings':
         return { category: '管理', page: 'AI・システム管理' };
       case 'ai_chat':

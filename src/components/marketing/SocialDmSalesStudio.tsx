@@ -753,6 +753,7 @@ ${body.trim() ? `【現在の下書き（これを土台に改善・書き直し
                   </option>
                 ))}
               </select>
+              <p className="mt-1 text-[10px] text-slate-500">※ YouTubeはDM機能がないため対象外です。</p>
             </div>
           </div>
 
@@ -799,7 +800,7 @@ ${body.trim() ? `【現在の下書き（これを土台に改善・書き直し
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold text-slate-900">テンプレート本文</label>
-              <span className="text-[11px] font-mono text-slate-500">{body.length}文字</span>
+              <span className="text-[11px] tabular-nums text-slate-500">{body.length}文字</span>
             </div>
             <textarea
               rows={12}
@@ -858,15 +859,20 @@ ${body.trim() ? `【現在の下書き（これを土台に改善・書き直し
 
           {/* ── 保存＆コピーバー ── */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={handleCopy}
-              disabled={!body.trim()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-bold text-slate-800 transition cursor-pointer disabled:opacity-50"
-            >
-              {copied ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4 text-slate-500" />}
-              <span>{copied ? 'コピーしました！' : '文面をコピー（リンク反映済）'}</span>
-            </button>
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={handleCopy}
+                disabled={!body.trim()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-bold text-slate-800 transition cursor-pointer disabled:opacity-50"
+              >
+                {copied ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4 text-slate-500" />}
+                <span>{copied ? 'コピーしました！' : '文面をコピー（リンク反映済）'}</span>
+              </button>
+              {!body.trim() && (
+                <span className="text-[11px] text-slate-500">※ 本文を入力するとコピーできます。</span>
+              )}
+            </div>
 
             <div className="flex flex-wrap items-center gap-2">
               {selectedId && (

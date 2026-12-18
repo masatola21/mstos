@@ -114,7 +114,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
   const [newDueDays, setNewDueDays] = useState(3);
   const [newWorkModeId, setNewWorkModeId] = useState<AutomationRule['workModeId']>('customer_product');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [showSystemAutomations, setShowSystemAutomations] = useState(true);
+  const [showSystemAutomations, setShowSystemAutomations] = useState(false);
 
   const enabledCount = automations.filter((rule) => rule.isEnabled).length;
   const automationHistory = activityLogs
@@ -448,7 +448,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
               {/* 開始条件 */}
               <div className="flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-1.5 border border-slate-150 text-xs">
                 <span className="font-semibold text-purple-700 shrink-0 flex items-center gap-1">
-                  <Zap className="h-3 w-3" /> トリガー:
+                  <Zap className="h-3 w-3" /> 開始条件:
                 </span>
                 <span className="text-slate-800 font-medium truncate">{triggerLabels[rule.triggerEvent] || rule.triggerEvent}</span>
               </div>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   LayoutDashboard,
   Megaphone,
@@ -7,7 +7,6 @@ import {
   Inbox,
   Calendar,
   CheckSquare,
-  CheckCircle2,
   Settings,
   ChevronDown,
   ChevronRight,
@@ -53,11 +52,12 @@ const DAILY_ITEMS: Array<{
 }> = [
   { id: 'mst_dashboard', label: 'ダッシュボード', icon: LayoutDashboard },
   { id: 'inbox_hub', label: '受信箱', icon: Inbox },
-  { id: 'ai_approvals', label: '承認', icon: CheckCircle2 },
   { id: 'ai_tasks', label: 'タスク', icon: CheckSquare },
   { id: 'deals', label: '商談', icon: Handshake },
   { id: 'unified_calendar', label: 'カレンダー', icon: Calendar },
 ];
+
+const SIDEBAR_OPEN_GROUPS_KEY = 'mst_sidebar_open_groups_v1';
 
 const NAV_GROUPS: NavGroupConfig[] = [
   {
@@ -116,25 +116,56 @@ export const AppSidebar: React.FC<AppSidebarProps> = React.memo(({
     const activeGroup = NAV_GROUPS.find((group) =>
       group.items.some((item) => item.id === currentTab),
     );
+    let saved: Record<string, boolean> = {};
+    try {
+      const raw = localStorage.getItem(SIDEBAR_OPEN_GROUPS_KEY);
+      if (raw) saved = JSON.parse(raw) as Record<string, boolean>;
+    } catch {}
     return {
-      acquisition: activeGroup?.id === 'acquisition',
-      customer_contract: activeGroup?.id === 'customer_contract',
-      admin: activeGroup?.id === 'admin',
+      acquisition: Boolean(saved.acquisition) || activeGroup?.id === 'acquisition',
+      customer_contract: Boolean(saved.customer_contract) || activeGroup?.id === 'customer_contract',
+      admin: Boolean(saved.admin) || activeGroup?.id === 'admin',
     };
   });
 
+  useEffect(() => {
+    const activeGroup = NAV_GROUPS.find((group) =>
+      group.items.some((item) =>
+        item.id === currentTab ||
+        (item.id === 'companies' && currentTab === 'products') ||
+        (item.id === 'contacts' && currentTab === 'prospects') ||
+        (item.id === 'communication_send' &&
+          (currentTab === 'deal_invitations' || currentTab === 'customer_meeting_invitations')),
+      ),
+    );
+    if (!activeGroup) return;
+    setOpenGroups((prev) => {
+      if (prev[activeGroup.id]) return prev;
+      const next = { ...prev, [activeGroup.id]: true };
+      try {
+        localStorage.setItem(SIDEBAR_OPEN_GROUPS_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }, [currentTab]);
+
   const toggleGroup = (groupId: string) => {
-    setOpenGroups((prev) => ({
-      ...prev,
-      [groupId]: !prev[groupId],
-    }));
+    setOpenGroups((prev) => {
+      const next = {
+        ...prev,
+        [groupId]: !prev[groupId],
+      };
+      try {
+        localStorage.setItem(SIDEBAR_OPEN_GROUPS_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
   };
 
   const isTabActive = (tabId: string): boolean => {
     if (currentTab === tabId) return true;
     if (tabId === 'mst_dashboard' && (currentTab === 'mst_dashboard' || currentTab === 'inflow_dashboard')) return true;
-    if (tabId === 'ai_tasks' && (currentTab === 'ai_tasks' || currentTab === 'ai_projects')) return true;
-    if (tabId === 'ai_approvals' && currentTab === 'ai_approvals') return true;
+    if (tabId === 'ai_tasks' && (currentTab === 'ai_tasks' || currentTab === 'ai_projects' || currentTab === 'ai_approvals')) return true;
     if (tabId === 'companies' && (currentTab === 'companies' || currentTab === 'products')) return true;
     if (tabId === 'contacts' && currentTab === 'prospects') return true;
     if (tabId === 'communication_send' && (currentTab === 'deal_invitations' || currentTab === 'customer_meeting_invitations')) return true;
@@ -325,7 +356,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = React.memo(({
                 const badgeCount =
                   item.id === 'inbox_hub'
                     ? inboxAttentionCount
-                    : item.id === 'ai_approvals'
+                    : item.id === 'ai_tasks'
                     ? pendingApprovalsCount
                     : 0;
 
@@ -349,12 +380,13 @@ export const AppSidebar: React.FC<AppSidebarProps> = React.memo(({
                     {badgeCount > 0 && (
                       <span
                         className={`px-1.5 py-0.5 text-[10px] font-bold rounded-full border tabular-nums shrink-0 ${
-                          item.id === 'ai_approvals'
+                          item.id === 'ai_tasks'
                             ? 'bg-amber-100 text-amber-800 border-amber-200'
                             : 'bg-rose-100 text-rose-800 border-rose-200'
                         }`}
+                        title={item.id === 'ai_tasks' ? `承認待ち ${badgeCount}件` : undefined}
                       >
-                        {badgeCount > 99 ? '99+' : badgeCount}
+                        {item.id === 'ai_tasks' ? `承認待ち ${badgeCount > 99 ? '99+' : badgeCount}` : badgeCount > 99 ? '99+' : badgeCount}
                       </span>
                     )}
                   </button>

@@ -788,11 +788,22 @@ export const MarketingAssetLibrary: React.FC<{
               !isDbReady ||
               (uploadMode === 'file' ? !file : uploadMode === 'url' ? !externalUrl.trim() : !contentText.trim())
             }
-            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-purple-600 hover:bg-purple-700 p-3 text-xs font-bold text-white shadow-xs transition cursor-pointer disabled:opacity-40"
+            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-purple-600 hover:bg-purple-700 p-3 text-xs font-bold text-white shadow-xs transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <Upload className="h-4 w-4" />
             {saving ? 'クラウド保管庫に保存中…' : '保管庫に保存する'}
           </button>
+          {!saving && (
+            !isDbReady ? (
+              <p className="text-[11px] text-amber-700">
+                ※ クラウド保存の準備が完了してから保存できます。
+              </p>
+            ) : (uploadMode === 'file' ? !file : uploadMode === 'url' ? !externalUrl.trim() : !contentText.trim()) ? (
+              <p className="text-[11px] text-slate-500">
+                ※ {uploadMode === 'file' ? 'ファイルを選択する' : uploadMode === 'url' ? '公開・共有URLを入力する' : 'テキスト内容を入力する'}と保存できます。
+              </p>
+            ) : null
+          )}
 
           {/* 任意: 詳細紐付け設定 */}
           <div className="border-t border-slate-100 pt-2">
@@ -824,7 +835,7 @@ export const MarketingAssetLibrary: React.FC<{
                 </div>
 
                 <div>
-                  <label className="block text-slate-600 mb-1">対象商品（商品マスター）</label>
+                  <label className="block text-slate-600 mb-1">対象商品（販売商品・料金台帳）</label>
                   <select
                     value={productId}
                     onChange={(e) => setProductId(e.target.value)}

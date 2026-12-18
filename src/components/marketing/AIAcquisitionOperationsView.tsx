@@ -489,7 +489,7 @@ export const AIAcquisitionOperationsView: React.FC<{
     const newlyCreatedRecords = createdRecords.filter((record) => !records.some((existing) => existing.id === record.id));
     newlyCreatedRecords.forEach((record) => onCreateTask?.({
       title: `${typeLabels[record.record_type]}「${record.title}」を確認する`,
-      description: `集客戦略「${strategyRow.title}」から作成された草案です。内容・事実関係・ブランド表現を確認し、必要ならAIで具体化してください。成果物ID: ${record.id}`,
+      description: `集客戦略「${strategyRow.title}」から作成された草案です。内容・事実関係・ブランド表現を確認し、必要ならAIで具体化してください。`,
       projectId: '', workArea: 'project', sourceCategory: 'business_operations', taskKind: 'review',
       relatedRecord: productId ? { type: 'product', id: productId, label: products.find((product) => product.id === productId)?.product_name } : undefined,
       priority: 'medium', assignee: { type: 'human', name: '人間 (あなた)' }, status: 'waiting',
@@ -951,7 +951,11 @@ export const AIAcquisitionOperationsView: React.FC<{
                     <Sparkles className="h-4 w-4 text-purple-600" />
                     {aiGenerating ? '草案を考えています…' : aiConversation.length ? '社内AIで草案を作成・調整' : '社内AIに草案を作ってもらう'}
                   </button>
-                  <span className="text-[11px] text-slate-500">直接作成した案も保存・公開前に確認できます。</span>
+                  <span className="text-[11px] text-slate-500">
+                    {!aiInstruction.trim()
+                      ? '※ 上の指示欄に依頼内容を入力するとAI作成を実行できます。'
+                      : '直接作成した案も保存・公開前に確認できます。'}
+                  </span>
                 </div>
 
                 <div className="border-t border-purple-200/60 pt-3">
@@ -1000,15 +1004,20 @@ export const AIAcquisitionOperationsView: React.FC<{
                         placeholder="外部AIが作成した原稿をここに貼り付け"
                         className="mt-3 block w-full rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-purple-600 focus:outline-none"
                       />
-                      <button
-                        type="button"
-                        disabled={aiGenerating || !externalDraft.trim()}
-                        onClick={() => void reviewExternalDraft()}
-                        className="mt-2 inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-3.5 py-2 text-sm font-semibold shadow-2xs disabled:opacity-50 transition cursor-pointer"
-                      >
-                        <Sparkles className="h-4 w-4 text-emerald-600" />
-                        {aiGenerating ? '社内AIがレビュー中…' : '社内AIにレビューを依頼'}
-                      </button>
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={aiGenerating || !externalDraft.trim()}
+                          onClick={() => void reviewExternalDraft()}
+                          className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-3.5 py-2 text-sm font-semibold shadow-2xs disabled:opacity-50 transition cursor-pointer"
+                        >
+                          <Sparkles className="h-4 w-4 text-emerald-600" />
+                          {aiGenerating ? '社内AIがレビュー中…' : '社内AIにレビューを依頼'}
+                        </button>
+                        {!externalDraft.trim() && (
+                          <span className="text-[11px] text-slate-500">※ 外部AIの原稿を貼り付けるとレビューを依頼できます。</span>
+                        )}
+                      </div>
                       {externalReview && (
                         <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
                           <p className="mb-1 font-semibold text-emerald-950">社内AIのレビュー</p>
@@ -1083,31 +1092,58 @@ export const AIAcquisitionOperationsView: React.FC<{
                       <option key={product.id} value={product.id}>{product.product_name}</option>
                     ))}
                   </select>
-                  {!products.length && <span className="text-xs text-slate-400">商品マスターの情報は未連携、または未登録です。</span>}
+                  {!products.length && <span className="text-xs text-slate-400">販売商品・料金台帳の情報は未連携、または未登録です。</span>}
                 </label>
 
                 {fields[type].map((field) => (
                   <label key={field.key} className={`text-sm font-medium text-slate-700 ${field.kind === 'textarea' ? 'md:col-span-2' : ''}`}>
                     {field.label}
                     {field.kind === 'multiselect' ? (
-                      <div className="mt-1 grid gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
-                        {field.options?.map((option) => (
-                          <label key={option} className="flex items-center gap-2 text-sm text-slate-800">
-                            <input
-                              type="checkbox"
-                              checked={(payload[field.key] || '').split('|').includes(option)}
-                              onChange={(event) =>
-                                setPayload((previous) => {
-                                  const selected = new Set((previous[field.key] || '').split('|').filter(Boolean));
-                                  event.target.checked ? selected.add(option) : selected.delete(option);
-                                  return { ...previous, [field.key]: [...selected].join('|') };
-                                })
-                              }
-                            />
-                            {typeLabels[option as RecordType] || option}
-                          </label>
-                        ))}
-                      </div>
+                      <>
+                        <div className="mt-1 grid gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
+                          {field.options?.map((option) => {
+                            const selectedList = (payload[field.key] || '').split('|').filter(Boolean);
+                            const isChecked = selectedList.includes(option);
+                            const isSnsLimitReached = field.key === 'snsPlatforms' && selectedList.length >= 3 && !isChecked;
+                            return (
+                              <label
+                                key={option}
+                                className={`flex items-center gap-2 text-sm ${
+                                  isSnsLimitReached ? 'text-slate-400 cursor-not-allowed' : 'text-slate-800'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={isChecked}
+                                  disabled={isSnsLimitReached}
+                                  onChange={(event) =>
+                                    setPayload((previous) => {
+                                      const selected = new Set((previous[field.key] || '').split('|').filter(Boolean));
+                                      if (event.target.checked) {
+                                        if (field.key === 'snsPlatforms' && selected.size >= 3) {
+                                          return previous;
+                                        }
+                                        selected.add(option);
+                                      } else {
+                                        selected.delete(option);
+                                      }
+                                      return { ...previous, [field.key]: [...selected].join('|') };
+                                    })
+                                  }
+                                />
+                                {typeLabels[option as RecordType] || option}
+                              </label>
+                            );
+                          })}
+                        </div>
+                        {field.key === 'snsPlatforms' && (
+                          <span className="mt-1 block text-[11px] text-slate-500">
+                            {(payload[field.key] || '').split('|').filter(Boolean).length >= 3
+                              ? '※ 最大3件選択済みです。別のSNSを選ぶ場合は選択中のチェックを外してください。'
+                              : '※ 1〜2つ推奨（最大3件まで選択できます）。'}
+                          </span>
+                        )}
+                      </>
                     ) : field.key === 'audienceSegmentId' ? (
                       <>
                         <select
@@ -1229,7 +1265,7 @@ export const AIAcquisitionOperationsView: React.FC<{
               <div className="flex items-center justify-between">
                 <div>
                   <h2 className="font-semibold text-slate-900">{tabs.find((tab) => tab.id === activeTab)?.label}</h2>
-                  <p className="mt-0.5 text-xs text-slate-500">商品マスターの商品と関連付けて登録できます。実行・公開は外部サービスで行ってください。</p>
+                  <p className="mt-0.5 text-xs text-slate-500">販売商品・料金台帳の商品と関連付けて登録できます。実行・公開は外部サービスで行ってください。</p>
                 </div>
                 <button
                   onClick={() => createRecord('strategy')}

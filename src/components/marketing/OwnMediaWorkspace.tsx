@@ -276,6 +276,12 @@ export const OwnMediaWorkspace: React.FC<{
 
   const selectOwnMediaTab = (nextTab: Tab) => {
     setTab(nextTab);
+    setForm(false);
+    setEditing(null);
+    setNotice('');
+    setError('');
+    setAiNotice('');
+    setAiError('');
     onSubTabChange?.(nextTab, seoSubMode);
   };
 
@@ -3352,7 +3358,7 @@ export const OwnMediaWorkspace: React.FC<{
                           </span>
                         </div>
                         <p className="text-xs text-slate-600 mt-1 tabular-nums">
-                          自動連携中 · 最終更新: <span className="font-mono">{latestUpdateLabel}</span> · 公開記事 {publishedArticles.length}件・掲載資料 {publishedProducts.length}件
+                          自動連携中 · 最終更新: <span className="font-mono">{latestUpdateLabel}</span> · 公開記事 {publishedArticles.length}件・HP掲載商品 {publishedProducts.length}件
                         </p>
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 mt-1">
                           <span>
@@ -3728,7 +3734,7 @@ export const OwnMediaWorkspace: React.FC<{
                       <h3 className="font-bold text-base text-slate-900">SEO分析＆リライト管理</h3>
                     </div>
                     <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                      公開記事 {publishedArticles.length} / {articles.length}件 · 掲載資料 {publishedProducts.length} / {allProducts.length}件 · {hasDeployHook ? '自動再構築フック有効' : '更新フック未設定'}
+                      公開記事 {publishedArticles.length} / {articles.length}件 · HP掲載商品 {publishedProducts.length} / {allProducts.length}件 · {hasDeployHook ? '自動再構築フック有効' : '更新フック未設定'}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">

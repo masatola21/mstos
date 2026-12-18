@@ -217,7 +217,7 @@ export const SendDrawerProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             <aside
               role="dialog"
               aria-modal="true"
-              aria-label="送信ドロワー"
+              aria-label="送信パネル"
               className="w-screen max-w-2xl lg:max-w-3xl bg-white shadow-2xl flex flex-col h-full border-l border-slate-200 animate-in slide-in-from-right duration-200 max-sm:rounded-t-2xl max-sm:mt-12"
             >
               {/* Drawer Header */}
@@ -230,7 +230,7 @@ export const SendDrawerProvider: React.FC<{ children: React.ReactNode }> = ({ ch
                     <div className="flex items-center gap-2">
                       <h2 className="text-base font-bold text-slate-900 tracking-tight">個別送信（LINE・メール）</h2>
                       <span className="rounded-full bg-purple-100 text-purple-800 text-[10px] font-bold px-2 py-0.5 border border-purple-200">
-                        ドロワー送信
+                        画面内送信
                       </span>
                     </div>
                     <p className="text-xs text-slate-500 mt-0.5">
@@ -242,7 +242,7 @@ export const SendDrawerProvider: React.FC<{ children: React.ReactNode }> = ({ ch
                   type="button"
                   onClick={() => closeSendDrawer()}
                   className="rounded-lg p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition cursor-pointer"
-                  title="ドロワーを閉じる（Esc）"
+                  title="パネルを閉じる（Esc）"
                 >
                   <X className="h-5 w-5" />
                 </button>
@@ -253,7 +253,7 @@ export const SendDrawerProvider: React.FC<{ children: React.ReactNode }> = ({ ch
                 <div className="bg-amber-50 border-b border-amber-200 px-5 py-3.5 flex items-center justify-between gap-3 animate-in fade-in duration-150 shrink-0">
                   <div className="flex items-center gap-2.5 text-xs text-amber-900 font-medium">
                     <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
-                    <span>編集中の内容があります。下書きを破棄してドロワーを閉じますか？</span>
+                    <span>編集中の内容があります。下書きを破棄してパネルを閉じますか？</span>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <button
@@ -280,7 +280,7 @@ export const SendDrawerProvider: React.FC<{ children: React.ReactNode }> = ({ ch
                   <Suspense fallback={
                     <div className="flex flex-col items-center justify-center p-12 text-slate-400 space-y-2">
                       <div className="w-6 h-6 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
-                      <span className="text-xs">送信センターを読み込み中…</span>
+                      <span className="text-xs">送信管理・履歴を読み込み中…</span>
                     </div>
                   }>
                     <CommunicationSendCenter

@@ -189,9 +189,6 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
       setManualNotice('非表示にする取消済みジョブはありません。');
       return;
     }
-    if (!window.confirm(`取消済みのジョブ（${count}件）を非表示にして整理しますか？\n※ 過去の配信履歴データはDBに保持され、同一トリガーの誤った再作成を防ぎます。`)) {
-      return;
-    }
     setHidingCanceled(true);
     setError('');
     setManualNotice('');
@@ -209,10 +206,10 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || '整理に失敗しました。');
 
-      setManualNotice(`✅ 取消済みジョブ ${data.hiddenCount || count}件を非表示に整理しました。`);
+      setManualNotice(`取消済みの配信予定 ${data.hiddenCount || count}件を非表示に整理しました（過去の配信履歴は保持されています）。`);
       await Promise.all([refresh(), refreshHealth()]);
     } catch (err: any) {
-      setError(err?.message || '取消済みジョブの整理中にエラーが発生しました。');
+      setError(err?.message || '取消済み配信予定の整理中にエラーが発生しました。');
     } finally {
       setHidingCanceled(false);
     }
@@ -411,18 +408,6 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
 
   const changeJob = async (job: JobView, action: 'retry' | 'cancel' | 'resume') => {
     if (!db) return;
-    if (action === 'resume') {
-      const targetName = job.contactCompanyName
-        ? `${job.contactCompanyName} / ${job.contactName}`
-        : job.contactName;
-      if (
-        !window.confirm(
-          `${targetName} 様宛のステップ配信「${job.scenarioName}」を手動で再開しますか？\n※ 停止後は自動再開しないため、この操作時のみ再開されます。`,
-        )
-      ) {
-        return;
-      }
-    }
     setBusyJobId(job.id);
     setError('');
     setManualNotice('');
@@ -585,38 +570,46 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
                 <span>最終実行時刻（永続記録）</span>
               </span>
               <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                !health?.runnerLastRunAt
-                  ? 'bg-slate-200 text-slate-700'
-                  : (hasOverdueQueuedJob || runnerIsStale || cronIsStale)
-                    ? 'bg-amber-100 text-amber-800'
-                    : 'bg-emerald-100 text-emerald-800'
+                loading && !health
+                  ? 'bg-slate-100 text-slate-500'
+                  : !health?.runnerLastRunAt
+                    ? 'bg-slate-200 text-slate-700'
+                    : (hasOverdueQueuedJob || runnerIsStale || cronIsStale)
+                      ? 'bg-amber-100 text-amber-800'
+                      : 'bg-emerald-100 text-emerald-800'
               }`}>
-                {!health?.runnerLastRunAt
-                  ? '未実行'
-                  : hasOverdueQueuedJob
-                    ? '遅延あり（要確認）'
-                    : runnerIsStale
-                      ? '26時間以上未実行'
-                      : cronIsStale
-                        ? '定期自動実行 停止/遅延'
-                        : Date.now() - Date.parse(health.runnerLastRunAt) <= 15 * 60 * 1000
-                          ? '高頻度稼働中'
-                          : '待機・正常'}
+                {loading && !health
+                  ? '確認中…'
+                  : !health?.runnerLastRunAt
+                    ? '未実行'
+                    : hasOverdueQueuedJob
+                      ? '遅延あり（要確認）'
+                      : runnerIsStale
+                        ? '26時間以上未実行'
+                        : cronIsStale
+                          ? '定期自動実行 停止/遅延'
+                          : Date.now() - Date.parse(health.runnerLastRunAt) <= 15 * 60 * 1000
+                            ? '高頻度稼働中'
+                            : '待機・正常'}
               </span>
             </div>
-            <p className="text-xs font-mono font-bold text-slate-900">
-              {health?.runnerLastRunAt
-                ? new Date(health.runnerLastRunAt).toLocaleString('ja-JP')
-                : '実行ログなし'}
+            <p className="text-xs font-mono font-bold text-slate-900 tabular-nums">
+              {loading && !health
+                ? '確認中…'
+                : health?.runnerLastRunAt
+                  ? new Date(health.runnerLastRunAt).toLocaleString('ja-JP')
+                  : '実行ログなし'}
             </p>
             <p className="text-[10px] text-slate-500 mt-1">
               定期自動実行 最終実行:{' '}
               <span className="font-mono font-semibold text-slate-700">
-                {cronEffectiveAt
-                  ? new Date(cronEffectiveAt).toLocaleString('ja-JP')
-                  : health?.runnerLastRunAt
-                    ? '日次/トリガー実行で待機中'
-                    : '未記録（スケジュール未発火）'}
+                {loading && !health
+                  ? '確認中…'
+                  : cronEffectiveAt
+                    ? new Date(cronEffectiveAt).toLocaleString('ja-JP')
+                    : health?.runnerLastRunAt
+                      ? '日次・自動起点で待機中'
+                      : '未記録（スケジュール未実行）'}
               </span>
             </p>
           </div>
@@ -658,14 +651,26 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
             <div className="flex flex-col gap-1.5 text-xs">
               <div className="flex items-center justify-between">
                 <span>メール送信:</span>
-                <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${health?.emailConfigured ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
-                  {health?.emailConfigured ? '連携済' : '未設定'}
+                <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                  loading && !health
+                    ? 'bg-slate-100 text-slate-500'
+                    : health?.emailConfigured
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-amber-100 text-amber-800'
+                }`}>
+                  {loading && !health ? '確認中…' : health?.emailConfigured ? '連携済' : '未設定'}
                 </span>
               </div>
               <div className="flex items-center justify-between">
                 <span>LINE配信:</span>
-                <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${health?.lineConfigured ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
-                  {health?.lineConfigured ? '連携済' : '未設定'}
+                <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                  loading && !health
+                    ? 'bg-slate-100 text-slate-500'
+                    : health?.lineConfigured
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-amber-100 text-amber-800'
+                }`}>
+                  {loading && !health ? '確認中…' : health?.lineConfigured ? '連携済' : '未設定'}
                 </span>
               </div>
             </div>
@@ -678,7 +683,7 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
             <span>自動配信の実行スケジュール補足</span>
           </summary>
           <p className="mt-2 text-slate-700 leading-relaxed text-[11px]">
-            標準の自動実行は毎日10:05頃に動作します。高頻度スケジュール連携が有効な環境では数分間隔で順次送信されます。急ぎで送信したい場合は右上の「今すぐキューを実行」を押してください。
+            標準の自動実行は毎日10:05頃に動作します。高頻度スケジュール連携が有効な環境では数分間隔で順次送信されます。急ぎで送信したい場合は右上の「待機中の配信を今すぐ実行」を押してください。
           </p>
         </details>
 
@@ -750,8 +755,8 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
           <div className="max-w-3xl">
             <h2 className="font-bold text-slate-900">配信ジョブ</h2>
             <p className="mt-0.5 text-xs text-slate-500 leading-relaxed">
-              最新200件。状態とエラーを確認し、失敗ジョブを再実行・取消できます。<br />
-              ※「LINE＋メール（both）」設定のステップは二重送信防止のため、<strong>LINE友だち連携済みの相手にはLINEのみ</strong>、<strong>LINE未連携・ブロック時はメールのみ</strong>でジョブが作成されます（HP送信直後の自動返信メールは即時送信されるため待機ジョブには並びません）。
+              最新200件。状態とエラーを確認し、失敗した配信を再実行・取消できます。<br />
+              ※「LINE＋メール」設定のステップは二重送信防止のため、<strong>LINE友だち連携済みの相手にはLINEのみ</strong>、<strong>LINE未連携・ブロック時はメールのみ</strong>で配信予定が作成されます（HP送信直後の自動返信メールは即時送信されるため待機一覧には並びません）。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -832,7 +837,7 @@ export const MarketingAutomationJobsPanel: React.FC<Props> = ({ health, onHealth
               disabled={hidingCanceled || (jobCounts.canceled ?? 0) === 0}
               onClick={() => void handleHideCanceled()}
               className="inline-flex items-center gap-1 px-3 py-1 text-xs font-medium text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg cursor-pointer transition disabled:opacity-40 disabled:cursor-not-allowed shadow-2xs"
-              title="取消済みのジョブを一括で非表示に整理します（DB履歴は保持され、同一トリガーの意図しない再作成を防ぎます）"
+              title="取消済みの配信予定を一括で非表示に整理します（過去の配信履歴は保持され、同じ自動起点からの重複作成を防ぎます）"
             >
               <Archive className="h-3.5 w-3.5 text-slate-500" />
               <span>{hidingCanceled ? '整理中…' : '取消済みを整理'}</span>

@@ -223,6 +223,8 @@ import { MarketingEmailInboxView } from './MarketingEmailInboxView';
 import { SalesOperationsWorkspace } from '../SalesOperationsWorkspace';
 import { fetchMarketingAutomationHealth, MarketingAutomationHealth, MarketingAutomationJobsPanel } from './MarketingAutomationJobsPanel';
 import { deduplicateMarketingScenarios } from '../../utils/marketingStorage';
+import { readUrlSubTab, writeUrlSubTab } from '../../utils/workspaceRoutePersistence';
+import { HelpTip } from '../common/HelpTip';
 import { MarketingFlowStudio } from './MarketingFlowStudio';
 import { FlowStepInspectorModal } from './FlowStepInspectorModal';
 
@@ -276,7 +278,7 @@ const workflowStages = [
     title: 'LINE・メールの文案を準備',
     trigger: 'シナリオを新規作成、または編集する',
     automation: 'LINE・メールの本文やカードを入力し、下書きとして保存できます。',
-    ai: '定型外の施策は外部AIで草案を作り、JSONを取り込んで内容を編集できます。アプリ内AI APIは呼び出しません。',
+    ai: '定型外の施策は外部AIで草案を作り、設定データを取り込んで内容を編集できます。アプリ内AI APIは呼び出しません。',
     approval: '宛先に合わせた文面・リンク・添付内容を人が確認します。',
     data: 'シナリオ・配信文案',
     status: '文案保存・配信サービスへ接続',
@@ -358,7 +360,12 @@ export const MarketingAutomationPrototypeView: React.FC<Props> = ({ scenarios, o
     const id = value.startsWith('segment:') ? value.slice('segment:'.length) : '';
     return segments.find((segment) => segment.id === id)?.name || value || '配信対象未設定';
   };
-  const [activeTab, setActiveTab] = useState<'flows' | 'jobs' | 'line_settings'>('flows');
+  const [activeTab, setActiveTab] = useState<'flows' | 'jobs' | 'line_settings'>(() =>
+    readUrlSubTab<'flows' | 'jobs' | 'line_settings'>('autoTab', ['flows', 'jobs', 'line_settings'] as const, 'flows'),
+  );
+  useEffect(() => {
+    writeUrlSubTab('autoTab', activeTab);
+  }, [activeTab]);
   const [lineView, setLineView] = useState<'broadcast' | 'inbox' | 'settings'>('broadcast');
   const consumedLineInboxRef = useRef<string | null>(null);
 
@@ -704,7 +711,7 @@ export const MarketingAutomationPrototypeView: React.FC<Props> = ({ scenarios, o
       setForm(next);
       setNotice('草案をシナリオ設定に反映しました。内容を確認・編集してから保存してください。');
     } catch {
-      setNotice('JSONを読み取れませんでした。外部AIの回答をJSON形式で貼り付けてください。');
+      setNotice('データ形式を読み取れませんでした。外部AIで作成した設定データをそのまま貼り付けてください。');
     }
   };
 
@@ -753,22 +760,29 @@ export const MarketingAutomationPrototypeView: React.FC<Props> = ({ scenarios, o
         </div>
       </div>
 
-      <nav className="flex gap-1.5 overflow-x-auto rounded-xl border border-slate-200 bg-slate-100 p-1" aria-label="自動配信メニュー">
-        {tabs.map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            onClick={() => { setActiveTab(id); setNotice(''); }}
-            className={`flex shrink-0 items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer whitespace-nowrap ${
-              activeTab === id
-                ? 'bg-white text-slate-900 font-bold shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Icon className="h-3.5 w-3.5" />
-            {label}
-          </button>
-        ))}
-      </nav>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <nav className="flex gap-1.5 overflow-x-auto rounded-xl border border-slate-200 bg-slate-100 p-1" aria-label="自動配信メニュー">
+          {tabs.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              onClick={() => { setActiveTab(id); setNotice(''); }}
+              className={`flex shrink-0 items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer whitespace-nowrap ${
+                activeTab === id
+                  ? 'bg-white text-slate-900 font-bold shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {label}
+            </button>
+          ))}
+        </nav>
+        {activeTab === 'line_settings' && (
+          <HelpTip title="LINE設定について">
+            LINE公式アカウントの基本設定やリッチメニューを管理します。友だちごとの個別対話は「受信箱」で行えます。
+          </HelpTip>
+        )}
+      </div>
 
       {notice && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 font-medium">{notice}</div>}
 
@@ -794,9 +808,6 @@ export const MarketingAutomationPrototypeView: React.FC<Props> = ({ scenarios, o
 
       {activeTab === 'line_settings' && (
         <div className="space-y-4">
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-xs text-slate-600">
-            LINE公式アカウントの基本設定やリッチメニューを管理します。友だちごとの個別対話は「受信箱」で行えます。
-          </div>
           <MarketingLineSettingsView onNavigateToWelcomeFlow={() => setActiveTab('flows')} />
         </div>
       )}

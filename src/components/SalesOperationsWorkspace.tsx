@@ -86,7 +86,7 @@ const segmentConditionFieldHelp: Record<string, string> = {
   industry: '会社の業種（例：飲食、不動産）',
   status: '現在の対応状況（例：新規、対応中）',
   approach_method: '見込み企業への接触方法（例：電話、メール）',
-  target_flag: '対象にするかどうかの登録値（例：true、false）',
+  target_flag: '対象にするかどうかの設定値',
   service_type: 'リードが希望するサービス（例：集客支援）',
   priority_channel: '優先する連絡方法（例：メール、電話）',
   proposal_status: '提案の進み具合（例：準備中、提出済み）',
@@ -168,10 +168,10 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, hidePageTitle =
     if (initialOpsTab) setActiveOpsTab(initialOpsTab);
   }, [initialOpsTab]);
   useEffect(() => {
-    if (tab === 'operations' && !initialOpsTab) {
+    if (tab === 'operations') {
       writeUrlSubTab('opsTab', activeOpsTab);
     }
-  }, [tab, activeOpsTab, initialOpsTab]);
+  }, [tab, activeOpsTab]);
   const [loading, setLoading] = useState(() => !initialCache);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -1048,7 +1048,7 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, hidePageTitle =
     ? '一斉配信や自動配信で、この条件に合う人だけに送るために使います。CRMレコードを条件で抽出します。会社・連絡先の複製は作りません。'
     : tab === 'documents'
       ? '生成済み書類と送信履歴を同じ顧客・商談に紐付けて追跡します。'
-      : '契約・請求・顧問・構築支援の状態を管理します。顧客への連絡は送信センターへ渡します。';
+      : '契約・請求・顧問・構築支援の状態を管理します。顧客への連絡は送信管理・履歴へ渡します。';
 
   return <div className="space-y-5">
     {!hidePageTitle && (
@@ -1686,22 +1686,28 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, hidePageTitle =
         </div>
       )}
 
-      {activeOpsTab === 'services' ? <CustomerSupportWorkspace
-        companyId={companyId}
-        initialSection={initialSupportSection}
-        companies={companies}
-        engagements={records}
-        invoices={invoices}
-        tasks={tasks}
-        onCreateTask={(task) => onCreateTask?.(task)}
-        onUpdateTask={(task) => onUpdateTask?.(task)}
-        onDeleteTask={(id) => onDeleteTask?.(id)}
-        onRefresh={load}
-        onAddMilestone={addServiceMilestone}
-        onCompleteMilestone={reachServiceMilestone}
-        onDeleteMilestone={deleteServiceMilestone}
-        onToggleMilestone={toggleServiceMilestone}
-      /> : <>
+      {activeOpsTab === 'services' ? (
+        loading && records.length === 0 ? (
+          <ListSkeleton rows={4} />
+        ) : (
+          <CustomerSupportWorkspace
+            companyId={companyId}
+            initialSection={initialSupportSection}
+            companies={companies}
+            engagements={records}
+            invoices={invoices}
+            tasks={tasks}
+            onCreateTask={(task) => onCreateTask?.(task)}
+            onUpdateTask={(task) => onUpdateTask?.(task)}
+            onDeleteTask={(id) => onDeleteTask?.(id)}
+            onRefresh={load}
+            onAddMilestone={addServiceMilestone}
+            onCompleteMilestone={reachServiceMilestone}
+            onDeleteMilestone={deleteServiceMilestone}
+            onToggleMilestone={toggleServiceMilestone}
+          />
+        )
+      ) : <>
       {formOpen && <form onSubmit={createOperation} className="grid gap-3.5 rounded-xl border border-slate-200 bg-slate-50 p-4 md:grid-cols-2">
         <label className="text-xs font-semibold text-slate-700">名称（初期入力済み・必要な場合のみ修正）<input required value={recordTitle} onChange={(e)=>setRecordTitle(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-purple-600 focus:outline-none shadow-2xs" /></label>
         <label className="text-xs font-semibold text-slate-700">会社<select value={companyId || recordCompany} disabled={Boolean(companyId)} onChange={(e)=>setRecordCompany(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 disabled:opacity-60 focus:border-purple-600 focus:outline-none shadow-2xs"><option value="">会社を選択</option>{companies.map(company=><option key={company.id} value={company.id}>{company.company_name}</option>)}</select></label>
@@ -1864,7 +1870,7 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, hidePageTitle =
             {/* 日付・対象月設定 */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-xs">
               <div>
-                <label className="block text-slate-600 font-semibold mb-1">対象月 (YYYY-MM)</label>
+                <label className="block text-slate-600 font-semibold mb-1">対象月</label>
                 <input
                   type="month"
                   value={recurringMonth}
@@ -2452,7 +2458,7 @@ export const SalesOperationsWorkspace: React.FC<Props> = ({ tab, hidePageTitle =
                     className="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 px-3.5 py-1.5 text-xs font-semibold text-white shadow-2xs cursor-pointer"
                   >
                     <Send className="h-3.5 w-3.5" />
-                    <span>{previewNormStatus === 'sent' ? '再送・別宛先へ送る' : '送信ドロワーで送る'}</span>
+                    <span>{previewNormStatus === 'sent' ? '再送・別宛先へ送る' : '送信パネルで送る'}</span>
                   </button>
                 )}
               </div>

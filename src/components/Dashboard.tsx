@@ -301,13 +301,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
         fetchDiagnosisCounts(),
         fetchCompaniesList(),
         fetchDeals(),
-        supabase
-          ? supabase
-              .from('leads')
-              .select('id, company_id, contact_id, line_user_id, source, service_type, inquiry_type, status, priority_channel, meeting_date, meeting_start_time, next_action_at, notes, created_at')
-              .order('created_at', { ascending: false })
-              .limit(1000)
-          : Promise.resolve({ data: null }),
+        (async () => {
+          if (!supabase) return { data: null };
+          const primary = await supabase
+            .from('leads')
+            .select('id, company_id, contact_id, line_user_id, source, service_type, inquiry_type, status, priority_channel, meeting_date, meeting_start_time, next_action_at, notes, created_at')
+            .order('created_at', { ascending: false })
+            .limit(1000);
+          if (!primary.error) return primary;
+          return supabase.from('leads').select('*').order('created_at', { ascending: false }).limit(1000);
+        })(),
         fetchProspects(),
         supabase
           ? supabase
@@ -351,7 +354,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       if (dealsData) {
         const enriched = dealsData.map((d: any) => ({
           ...d,
-          companyName: compMap.get(String(d.company_id)) || d.company_id || '未設定',
+          companyName: compMap.get(String(d.company_id)) || '企業未設定',
         }));
         nextDealsList = enriched;
         setDealsList(enriched);
@@ -867,8 +870,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
           )}
         </div>
 
-        {/* 受信・承認・本日面談アラート（0件のときは表示しない） */}
-        {(resolvedInboxAttentionCount > 0 || pendingApprovalsCount > 0 || todayMeetingsCount > 0) && (
+        {/* 受信・承認・本日面談アラート（読み込み中・0件のときは表示しない） */}
+        {!(loading && !initialCache) && (resolvedInboxAttentionCount > 0 || pendingApprovalsCount > 0 || todayMeetingsCount > 0) && (
           <div className={`grid gap-3 grid-cols-1 ${[resolvedInboxAttentionCount > 0, pendingApprovalsCount > 0, todayMeetingsCount > 0].filter(Boolean).length >= 2 ? 'sm:grid-cols-2' : ''}`}>
             {resolvedInboxAttentionCount > 0 && (
               <button
@@ -1028,7 +1031,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <button
                 type="submit"
                 disabled={!quickTaskTitle.trim() || isSubmittingTask}
-                className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs inline-flex items-center gap-1 transition-colors disabled:opacity-40 cursor-pointer shrink-0 whitespace-nowrap"
+                className="px-3.5 py-2 rounded-xl bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold text-xs inline-flex items-center gap-1 transition-colors disabled:opacity-40 cursor-pointer shrink-0 whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>追加</span>
@@ -1137,11 +1140,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <Receipt className="w-4 h-4 text-emerald-600 shrink-0" />
               <span className="font-bold text-sm text-slate-900">月別 売上・入金管理</span>
               <span className="text-xs text-slate-500 font-mono tabular-nums truncate">
-                ({selectedMonthBucket
-                  ? selectedMonthBucket.paidTotal > 0
-                    ? `${selectedMonthBucket.label}: ¥${selectedMonthBucket.paidTotal.toLocaleString()}`
-                    : selectedMonthBucket.label
-                  : '詳細を開く'})
+                {loading && !initialCache
+                  ? '（読み込み中…）'
+                  : `(${selectedMonthBucket
+                      ? selectedMonthBucket.paidTotal > 0
+                        ? `${selectedMonthBucket.label}: ¥${selectedMonthBucket.paidTotal.toLocaleString()}`
+                        : selectedMonthBucket.label
+                      : '詳細を開く'})`}
               </span>
             </div>
             {isMonthlyRevenueOpen ? (
@@ -1426,7 +1431,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                             className="hover:bg-slate-50 cursor-pointer"
                           >
                             <td className="py-2.5 px-3 font-bold text-slate-900 truncate max-w-[200px]">
-                              {deal.proposal_plan_name || deal.deal_name || `商談 #${deal.id}`}
+                              {deal.proposal_plan_name || deal.deal_name || '名称未設定の商談'}
                             </td>
                             <td className="py-2.5 px-3 truncate max-w-[140px]">{deal.companyName}</td>
                             <td className="py-2.5 px-3">
@@ -1546,7 +1551,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
                   <span className="text-xs text-slate-500 block">締結済み契約件数</span>
                   <span className="text-xl font-black font-mono tabular-nums text-slate-900 mt-1 block">
-                    {contracts.filter((c) => c.status === 'signed').length} / {contracts.length} 件
+                    {loading && !initialCache
+                      ? '読込中…'
+                      : `${contracts.filter((c) => c.status === 'signed').length} / ${contracts.length} 件`}
                   </span>
                 </div>
                 <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">

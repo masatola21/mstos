@@ -135,6 +135,18 @@ export function syncOfficialLinksWithSnsAccounts(
   const next = [...pruned];
   let changed = pruned.length !== baseDeduped.length || baseDeduped.length !== links.length;
 
+  const formatDefaultAccountLabel = (platform: SnsPlatformId, url: string) => {
+    const platName = SNS_PLATFORM_LABELS[platform];
+    try {
+      const parsed = new URL(url.startsWith('http') ? url : `https://${url}`);
+      const seg = parsed.pathname.replace(/^\/+|\/+$/g, '').split('/')[0];
+      if (seg && !['channel', 'user', 'profile.php'].includes(seg)) {
+        return `${platName} (${seg.startsWith('@') ? seg : `@${seg}`})`;
+      }
+    } catch {}
+    return `${platName}公式アカウント`;
+  };
+
   for (const acc of dedupedAccounts) {
     const normUrl = normalizeSnsUrl(acc.url);
     const canonicalAccUrl = canonicalizeSnsUrl(acc.url);
@@ -144,10 +156,16 @@ export function syncOfficialLinksWithSnsAccounts(
       return canonicalizeSnsUrl(l.url) === canonicalAccUrl && (!lPlatform || lPlatform === acc.platform);
     });
     if (!exists) {
+      const rawLabel = String(acc.label || '').trim();
+      const platName = SNS_PLATFORM_LABELS[acc.platform];
+      const normalizedTitle =
+        !rawLabel || rawLabel === platName || rawLabel === 'SNS公式' || rawLabel === `${platName}（SNS公式）`
+          ? formatDefaultAccountLabel(acc.platform, normUrl)
+          : rawLabel;
       next.push({
         id: `sns_link_${acc.id}`,
-        title: acc.label || SNS_PLATFORM_LABELS[acc.platform],
-        description: acc.themeDirection || `${SNS_PLATFORM_LABELS[acc.platform]} 公式アカウント`,
+        title: normalizedTitle,
+        description: acc.themeDirection || `${platName} 公式アカウント`,
         url: safeDecodeDisplayUrl(normUrl),
         badge: 'SNS',
         badgeColor: 'bg-sky-50 text-sky-700 border-sky-200',

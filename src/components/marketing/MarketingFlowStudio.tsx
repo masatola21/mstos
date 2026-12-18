@@ -3487,7 +3487,7 @@ export const MarketingFlowStudio: React.FC<MarketingFlowStudioProps> = ({
                     <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500 text-slate-950">④ 商談後（商談者のみ）</span>
                     <p className="font-bold text-white">ご提案書（診断結果＋提案）送付</p>
                     <p className="text-[11px] text-slate-300 leading-relaxed">
-                      商談を実施された方限定で、商談後に担当者が送信センター等から個別にお送りします。
+                      商談を実施された方限定で、商談後に担当者が「送信管理・履歴」等から個別にお送りします。
                     </p>
                   </div>
                 </div>

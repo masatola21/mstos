@@ -44,6 +44,7 @@ import {
   matchesEntityFilter,
 } from '../../utils/entityFilter';
 import { getViewCache, setViewCache } from '../../utils/viewDataCache';
+import { readUrlSubTab, writeUrlSubTab } from '../../utils/workspaceRoutePersistence';
 import { fetchAllDiagnosisSubmissions, summarizeDiagnosisSubmissions } from '../../utils/diagnosisCountHelpers';
 
 interface UnifiedInboxCacheSnapshot {
@@ -122,6 +123,8 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
   const initialCache = initialCacheRef.current;
 
   const [activeChannel, setActiveChannel] = useState<InboxChannel>(() => {
+    const fromUrl = readUrlSubTab<'forms' | 'line' | 'email' | ''>('inboxTab', ['forms', 'line', 'email', ''] as const, '');
+    if (fromUrl) return fromUrl;
     if (initialChannel && initialChannel !== 'forms') return initialChannel;
     try {
       const saved = localStorage.getItem('unified_inbox_active_channel') as InboxChannel | null;
@@ -132,14 +135,25 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
     return initialChannel || 'forms';
   });
 
+  const prevInitialChannelRef = useRef(initialChannel);
   useEffect(() => {
-    if (initialChannel) {
+    if (initialChannel && prevInitialChannelRef.current !== initialChannel) {
+      prevInitialChannelRef.current = initialChannel;
       setActiveChannel(initialChannel);
     }
   }, [initialChannel]);
 
+  useEffect(() => {
+    writeUrlSubTab('inboxTab', activeChannel);
+  }, [activeChannel]);
+
   const handleSelectChannel = (ch: InboxChannel) => {
     setActiveChannel(ch);
+    setExpandedSubmissionId(null);
+    setSelectedSubmissionIds([]);
+    setSubmissionNotice('');
+    setSubmissionError('');
+    setMeetingSub(null);
     try {
       localStorage.setItem('unified_inbox_active_channel', ch);
     } catch {}
@@ -1029,10 +1043,10 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
           <button
             onClick={() => openSendDrawer({ kind: 'announcement' })}
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-purple-600 hover:bg-purple-700 text-xs font-semibold text-white transition cursor-pointer"
-            title="受信箱を離れずに右側の送信ドロワーで個別連絡を作成します"
+            title="受信箱を離れずに送信パネルで個別連絡を作成します"
           >
             <Send className="w-3.5 h-3.5" />
-            <span>個別送信（ドロワー）</span>
+            <span>個別送信</span>
           </button>
         </div>
       </div>
@@ -1596,7 +1610,7 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 border border-slate-200 shadow-xs transition cursor-pointer"
                         >
                           <Calendar className="w-3.5 h-3.5 text-purple-600" />
-                          <span>{isContracted ? '面談案内（ドロワー）' : '商談案内（ドロワー）'}</span>
+                          <span>{isContracted ? '面談案内を送る' : '商談案内を送る'}</span>
                         </button>
 
                         {/* 診断レポート作成（無料診断のみ） / 書類台帳（資料請求・お問い合わせ相談） */}
@@ -1685,20 +1699,27 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
                           }
 
                           return (
-                            <button
-                              type="button"
-                              disabled={needsCompany}
-                              onClick={() => void handleGenerateReport(sub)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-800 border border-emerald-200 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-emerald-50 shadow-2xs"
-                              title={
-                                needsCompany
-                                  ? '会社が紐付いていません。先に「反響リードに登録」を押してください'
-                                  : 'この回答をもとに、AIが診断レポートを自動で作成します'
-                              }
-                            >
-                              <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-                              <span>AI診断レポート作成</span>
-                            </button>
+                            <span className="inline-flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={needsCompany}
+                                onClick={() => void handleGenerateReport(sub)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-800 border border-emerald-200 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-emerald-50 shadow-2xs"
+                                title={
+                                  needsCompany
+                                    ? '会社が紐付いていません。先に「反響リードに登録」を押してください'
+                                    : 'この回答をもとに、AIが診断レポートを自動で作成します'
+                                }
+                              >
+                                <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+                                <span>AI診断レポート作成</span>
+                              </button>
+                              {needsCompany && (
+                                <span className="text-[11px] text-amber-700">
+                                  ※ 先に「反響リードに登録」で会社を紐付けると作成できます
+                                </span>
+                              )}
+                            </span>
                           );
                         })()}
 
@@ -1747,7 +1768,7 @@ export const UnifiedInboxView: React.FC<UnifiedInboxViewProps> = ({
                                       : Array.isArray(val)
                                       ? val.join('、')
                                       : typeof val === 'object' && val !== null
-                                      ? JSON.stringify(val, null, 2)
+                                      ? Object.entries(val as Record<string, unknown>).map(([k, v]) => `${k}: ${String(v ?? '')}`).join(' / ')
                                       : String(val ?? '—');
 
                                   return (
