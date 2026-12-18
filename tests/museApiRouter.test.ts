@@ -27,8 +27,11 @@ function createInMemorySupabase(initial: Record<string, any[]>) {
       if (!tables[table]) tables[table] = [];
     }
 
+    private returnRows = false;
+
     select(_cols?: string, opts?: { count?: string; head?: boolean }) {
-      this.pendingOp = 'select';
+      if (this.pendingOp === 'select') this.pendingOp = 'select';
+      this.returnRows = true;
       this.wantCount = Boolean(opts?.count);
       this.headOnly = Boolean(opts?.head);
       return this;
@@ -38,7 +41,11 @@ function createInMemorySupabase(initial: Record<string, any[]>) {
       if (this.table === 'products' && col === 'owner_id') {
         throw new Error('column products.owner_id does not exist');
       }
-      this.filters.push((row) => row?.[col] === val);
+      this.filters.push((row) => {
+        const [root, jsonKey] = col.split('->>');
+        const actual = jsonKey ? row?.[root]?.[jsonKey] : row?.[col];
+        return actual === val;
+      });
       return this;
     }
 
@@ -92,12 +99,14 @@ function createInMemorySupabase(initial: Record<string, any[]>) {
       }
 
       if (this.pendingOp === 'update') {
+        const updatedRows: any[] = [];
         for (let i = 0; i < list.length; i += 1) {
           if (this.filters.every((fn) => fn(list[i]))) {
             list[i] = { ...list[i], ...structuredClone(this.updatePatch) };
+            updatedRows.push(structuredClone(list[i]));
           }
         }
-        return { data: null, error: null };
+        return { data: this.returnRows ? updatedRows : null, error: null };
       }
 
       if (this.pendingOp === 'delete') {
@@ -225,6 +234,7 @@ describe('Muse Integration API Router', () => {
           payload: {
             url: 'https://corp.mstcorp.info',
             mediaUrl: 'https://corp.mstcorp.info/media',
+            vercelDeployHook: 'https://example.com/deploy',
             cms: 'Astro',
           },
         },
@@ -255,6 +265,14 @@ describe('Muse Integration API Router', () => {
       },
     });
 
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url === 'https://example.com/deploy') return new Response('', { status: 200 });
+      if (url.startsWith('https://corp.mstcorp.info/media/')) return new Response('<html>published</html>', { status: 200 });
+      return originalFetch(input, init);
+    }) as typeof fetch;
+    try {
     await withTestServer(router, async (baseUrl) => {
       // Unauthorized without header
       const unauthRes = await fetch(`${baseUrl}/api/muse/summary`);
@@ -338,7 +356,32 @@ describe('Muse Integration API Router', () => {
 
       const resolvedApproval = db.tables.mst_ai_approvals.find((a: any) => a.id === draftJson.approvalId);
       assert.equal(resolvedApproval.status, 'approved');
+
+      const duplicateDraftRes = await fetch(`${baseUrl}/api/muse/drafts/article`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${SECRET_TOKEN}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          title: '小さな会社のDX入門ガイド',
+          body: '## はじめに\n小さな会社のDXは業務棚卸しから始めましょう。',
+          category: 'IT・DX・AI活用',
+          slug: 'small-company-dx-intro',
+          keyword: '小さな会社のDX',
+          metaDescription: '中小企業向けのDX推進ステップを解説します。',
+        }),
+      });
+      assert.equal(duplicateDraftRes.status, 200);
+      const duplicateDraftJson: any = await duplicateDraftRes.json();
+      assert.equal(duplicateDraftJson.articleId, draftJson.articleId);
+      assert.equal(duplicateDraftJson.alreadyPublished, true);
+      assert.equal(db.tables.mst_ai_acquisition_records.filter((r: any) => r.record_type === 'article').length, 1);
+      assert.equal(db.tables.mst_ai_approvals.filter((a: any) => a.source_automation_id === 'muse_api').length, 1);
     });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
   it('supports issuing, registering custom token, authenticating, and revoking DB-stored Muse token without env vars', async () => {
