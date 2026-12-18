@@ -2341,11 +2341,14 @@ function AppContent() {
     setActivityLogs(loadActivityLogs());
   };
 
-  const handleClearApprovals = (statusFilter?: 'pending' | 'approved' | 'rejected' | 'all') => {
+  const handleClearApprovals = (statusFilter?: 'pending' | 'approved' | 'rejected' | 'failed' | 'history' | 'all') => {
     const filter = statusFilter || 'all';
-    const itemsToRemove = filter === 'all'
-      ? approvals
-      : approvals.filter((a) => a.status === filter);
+    const itemsToRemove =
+      filter === 'all'
+        ? approvals
+        : filter === 'history'
+          ? approvals.filter((a) => a.status === 'approved' || a.status === 'failed')
+          : approvals.filter((a) => a.status === filter);
 
     if (itemsToRemove.length === 0) return;
 
@@ -2375,6 +2378,8 @@ function AppContent() {
       pending: '確認待ち',
       approved: '承認済み',
       rejected: '却下',
+      failed: '実行失敗',
+      history: '実行履歴',
     };
     recordActivityLog(
       'task_updated',
@@ -4056,6 +4061,15 @@ function AppContent() {
             <div className="max-w-6xl mx-auto px-4 sm:px-6 pb-6">
               <MuseIntegrationView
                 mode="approvals_only"
+                onActionsDeleted={(deletedIds) => {
+                  if (deletedIds.length === 0) return;
+                  const deletedSet = new Set(deletedIds);
+                  setApprovals((prev) => {
+                    const next = prev.filter((a) => !deletedSet.has(a.id));
+                    saveApprovals(next);
+                    return next;
+                  });
+                }}
                 onKnowledgeOrRuleApplied={(actionType) => {
                   if (
                     user &&

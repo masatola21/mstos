@@ -1980,14 +1980,23 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       if (museArticlesRes.error) throw museArticlesRes.error;
 
       const articleMap = new Map<string, any>();
+      const publishedSlugs = new Set<string>();
+      const publishedTitles = new Set<string>();
       const museDraftArticles: any[] = [];
       for (const art of museArticlesRes.data || []) {
         articleMap.set(String(art.id), art);
+        const artPublished = isPublishedStatus(art.status, art.payload?.publishStatus);
+        if (artPublished) {
+          const s = String(art.payload?.slug || '').trim().toLowerCase();
+          const t = String(art.title || '').trim().toLowerCase();
+          if (s) publishedSlugs.add(s);
+          if (t) publishedTitles.add(t);
+        }
         if (art.payload?.source === 'muse') {
           museDraftArticles.push({
             id: String(art.id),
             title: String(art.title || ''),
-            status: isPublishedStatus(art.status, art.payload?.publishStatus) ? '公開' : '下書き',
+            status: artPublished ? '公開' : '下書き',
             slug: String(art.payload?.slug || ''),
             category: String(art.payload?.category || ''),
             keyword: String(art.payload?.keyword || ''),
@@ -2007,14 +2016,27 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
           const articleIsPublished = Boolean(
             linkedArticle && isPublishedStatus(linkedArticle.status, linkedArticle.payload?.publishStatus),
           );
+          const linkedSlug = String(linkedArticle?.payload?.slug || payload.draftSummary?.slug || '').trim().toLowerCase();
+          const linkedTitle = String(linkedArticle?.title || '').trim().toLowerCase();
+          const publishedElsewhere = Boolean(
+            (linkedSlug && publishedSlugs.has(linkedSlug)) ||
+              (linkedTitle && publishedTitles.has(linkedTitle)),
+          );
           const isDraftStage = payload.approvalStage === 'chat_draft' && String(row.status) === 'pending';
           const rawApprovalStatus = String(payload.status || row.status || 'pending');
           const hasExecutionFailure = payload.executionStatus === 'failed' || rawApprovalStatus === 'failed';
           const approvalStatus = row.status === 'rejected' ? 'rejected' : hasExecutionFailure ? 'failed' : String(row.status || rawApprovalStatus);
-          const needsPublishRetry = actionType === 'article_publish' && approvalStatus === 'approved' && linkedArticle && !articleIsPublished;
+          const needsPublishRetry =
+            actionType === 'article_publish' &&
+            approvalStatus === 'approved' &&
+            linkedArticle &&
+            !articleIsPublished &&
+            !publishedElsewhere;
           const executionIssue = String(
             payload.errorMessage ||
-              (needsPublishRetry ? '承認記録はありますが、記事の公開が完了していません。公開を再試行してください。' : ''),
+              (needsPublishRetry
+                ? '承認記録はありますが、対象記事は現在下書き状態です。不要な履歴は削除し、公開が必要な場合は記事管理画面またはチャットから新しく実行してください。'
+                : ''),
           );
           return {
             id: String(row.id),
@@ -2174,6 +2196,25 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       }
 
       const payload = approvalRow.payload && typeof approvalRow.payload === 'object' ? approvalRow.payload : {};
+      const currentStatus = String(approvalRow.status || payload.status || 'pending');
+      if (currentStatus === 'failed' || payload.executionStatus === 'failed') {
+        return res.status(409).json({
+          error: '失敗した実行履歴から再公開・再実行はできません。不要な履歴は削除し、必要であればチャットまたは記事管理画面から新しく実行してください。',
+          code: 'FAILED_HISTORY_RETRY_BLOCKED',
+        });
+      }
+      if (currentStatus === 'approved') {
+        return res.status(409).json({
+          error: 'この承認アイテムはすでに実行済みです。二重実行を防ぐため再実行はできません。',
+          code: 'ALREADY_APPROVED_BLOCKED',
+        });
+      }
+      if (currentStatus === 'rejected') {
+        return res.status(409).json({
+          error: '却下済みの承認アイテムは実行できません。',
+          code: 'REJECTED_ITEM_BLOCKED',
+        });
+      }
       const actionType = String(payload.actionType || 'article_publish') as MuseActionType;
       let resultExtra: Record<string, any> = {};
 
@@ -2436,6 +2477,201 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
     } catch (err: any) {
       console.error('[Muse API] POST /api/muse/actions/:id/reject error:', err);
       return res.status(500).json({ error: err?.message || 'Museリクエストの却下処理に失敗しました。' });
+    }
+  });
+
+  // 9b. OS UI Endpoint: Delete a single Muse approval / execution history item
+  router.delete('/api/muse/actions/:id', requireUserSession, async (req, res) => {
+    const db = getDb();
+    if (!db) {
+      return res.status(503).json({ error: 'DB接続が設定されていません。' });
+    }
+    try {
+      const userId = String((req as any).user?.id || '');
+      if (!userId) return res.status(401).json({ error: 'ログインが必要です。' });
+
+      const rawId = String(req.params.id || '').trim();
+      if (!rawId) {
+        return res.status(400).json({ error: '削除対象のIDが指定されていません。' });
+      }
+      if (rawId.startsWith('article-draft:')) {
+        return res.status(400).json({
+          error: '下書き記事の仮項目は実行履歴から直接削除できません。記事管理画面から下書きを操作してください。',
+        });
+      }
+
+      const { data: approvalRow, error: fetchErr } = await db
+        .from('mst_ai_approvals')
+        .select('id, status, action_title, source_automation_id, payload')
+        .eq('user_id', userId)
+        .eq('id', rawId)
+        .maybeSingle();
+
+      if (fetchErr) throw fetchErr;
+      if (!approvalRow || (approvalRow.source_automation_id !== 'muse_api' && approvalRow.payload?.source !== 'muse')) {
+        return res.status(404).json({ error: '削除対象の実行履歴が見つかりません。' });
+      }
+
+      const { error: deleteErr } = await db
+        .from('mst_ai_approvals')
+        .delete()
+        .eq('user_id', userId)
+        .eq('id', rawId);
+
+      if (deleteErr) throw deleteErr;
+
+      await appendActivityLog(db, userId, {
+        actionType: 'task_updated',
+        actor: '人間',
+        summary: `外部AI（Muse）実行履歴を削除しました: ${approvalRow.action_title || rawId}`,
+      });
+
+      return res.json({ success: true, deletedId: rawId });
+    } catch (err: any) {
+      console.error('[Muse API] DELETE /api/muse/actions/:id error:', err);
+      return res.status(500).json({ error: err?.message || '実行履歴の削除に失敗しました。' });
+    }
+  });
+
+  // 9c. OS UI Endpoint: Batch delete Muse approval / execution history items
+  router.post('/api/muse/actions/delete', requireUserSession, async (req, res) => {
+    const db = getDb();
+    if (!db) {
+      return res.status(503).json({ error: 'DB接続が設定されていません。' });
+    }
+    try {
+      const userId = String((req as any).user?.id || '');
+      if (!userId) return res.status(401).json({ error: 'ログインが必要です。' });
+
+      const ALLOWED_STATUS_FILTERS = new Set(['failed', 'history', 'approved', 'rejected', 'pending']);
+      const rawIds = Array.isArray(req.body?.ids) ? req.body.ids : null;
+      const statusFilter =
+        typeof req.body?.statusFilter === 'string' && req.body.statusFilter.trim()
+          ? req.body.statusFilter.trim()
+          : null;
+
+      if (statusFilter && !ALLOWED_STATUS_FILTERS.has(statusFilter)) {
+        return res.status(400).json({ error: '無効な削除フィルターが指定されました。' });
+      }
+
+      const cleanIds: string[] = rawIds
+        ? Array.from(
+            new Set<string>(
+              rawIds
+                .map((id: unknown) => (typeof id === 'string' ? id.trim() : ''))
+                .filter((id: string) => Boolean(id) && !id.startsWith('article-draft:')),
+            ),
+          ).slice(0, 200)
+        : [];
+
+      if (cleanIds.length === 0 && !statusFilter) {
+        return res.status(400).json({ error: '削除対象のIDまたはステータスを指定してください。' });
+      }
+
+      const { data: approvalsRows, error: fetchErr } = await db
+        .from('mst_ai_approvals')
+        .select('id, status, action_title, source_automation_id, payload')
+        .eq('user_id', userId)
+        .limit(500);
+
+      if (fetchErr) throw fetchErr;
+
+      let articleMap = new Map<string, any>();
+      const publishedSlugs = new Set<string>();
+      const publishedTitles = new Set<string>();
+      if (statusFilter) {
+        const { data: articlesRows, error: artErr } = await db
+          .from('mst_ai_acquisition_records')
+          .select('id, title, status, payload')
+          .eq('user_id', userId)
+          .eq('record_type', 'article')
+          .limit(200);
+        if (artErr) throw artErr;
+        for (const art of articlesRows || []) {
+          articleMap.set(String(art.id), art);
+          if (isPublishedStatus(art.status, art.payload?.publishStatus)) {
+            const s = String(art.payload?.slug || '').trim().toLowerCase();
+            const t = String(art.title || '').trim().toLowerCase();
+            if (s) publishedSlugs.add(s);
+            if (t) publishedTitles.add(t);
+          }
+        }
+      }
+
+      const idSet = new Set<string>(cleanIds);
+      const targetIds: string[] = [];
+
+      for (const row of approvalsRows || []) {
+        const isMuseRow = row.source_automation_id === 'muse_api' || row.payload?.source === 'muse';
+        if (!isMuseRow) continue;
+        const rowId = String(row.id || '');
+        if (!rowId) continue;
+
+        if (idSet.size > 0) {
+          if (idSet.has(rowId)) {
+            targetIds.push(rowId);
+          }
+          continue;
+        }
+
+        const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
+        const isDraftStage = payload.approvalStage === 'chat_draft' && String(row.status) === 'pending';
+        if (isDraftStage) continue;
+
+        const linkedArticle = payload.articleId ? articleMap.get(String(payload.articleId)) : null;
+        const actionType = String(payload.actionType || 'article_publish');
+        const articleIsPublished = Boolean(
+          linkedArticle && isPublishedStatus(linkedArticle.status, linkedArticle.payload?.publishStatus),
+        );
+        const linkedSlug = String(linkedArticle?.payload?.slug || payload.draftSummary?.slug || '').trim().toLowerCase();
+        const linkedTitle = String(linkedArticle?.title || '').trim().toLowerCase();
+        const publishedElsewhere = Boolean(
+          (linkedSlug && publishedSlugs.has(linkedSlug)) ||
+            (linkedTitle && publishedTitles.has(linkedTitle)),
+        );
+        const rawApprovalStatus = String(payload.status || row.status || 'pending');
+        const hasExecutionFailure = payload.executionStatus === 'failed' || rawApprovalStatus === 'failed';
+        const approvalStatus = row.status === 'rejected' ? 'rejected' : hasExecutionFailure ? 'failed' : String(row.status || rawApprovalStatus);
+        const needsPublishRetry =
+          actionType === 'article_publish' &&
+          approvalStatus === 'approved' &&
+          linkedArticle &&
+          !articleIsPublished &&
+          !publishedElsewhere;
+        const effectiveStatus = needsPublishRetry ? 'failed' : approvalStatus;
+
+        if (statusFilter === 'history') {
+          if (effectiveStatus === 'approved' || effectiveStatus === 'failed') {
+            targetIds.push(rowId);
+          }
+        } else if (effectiveStatus === statusFilter) {
+          targetIds.push(rowId);
+        }
+      }
+
+      if (targetIds.length > 0) {
+        const { error: deleteErr } = await db
+          .from('mst_ai_approvals')
+          .delete()
+          .eq('user_id', userId)
+          .in('id', targetIds);
+        if (deleteErr) throw deleteErr;
+
+        await appendActivityLog(db, userId, {
+          actionType: 'task_updated',
+          actor: '人間',
+          summary: `外部AI（Muse）実行履歴（${targetIds.length}件）を一括削除しました`,
+        });
+      }
+
+      return res.json({
+        success: true,
+        deletedCount: targetIds.length,
+        deletedIds: targetIds,
+      });
+    } catch (err: any) {
+      console.error('[Muse API] POST /api/muse/actions/delete error:', err);
+      return res.status(500).json({ error: err?.message || '実行履歴の一括削除に失敗しました。' });
     }
   });
 

@@ -126,7 +126,7 @@ interface TasksViewProps {
   onResolveApproval: (id: string, status: 'approved' | 'rejected', note?: string) => void;
   onDeleteApproval?: (id: string) => void;
   onBatchDeleteApprovals?: (ids: string[]) => void;
-  onClearApprovals?: (statusFilter?: 'pending' | 'approved' | 'rejected' | 'all') => void;
+  onClearApprovals?: (statusFilter?: 'pending' | 'approved' | 'rejected' | 'failed' | 'history' | 'all') => void;
   onDeleteActivityLog?: (id: string) => void;
   onBatchDeleteActivityLogs?: (ids: string[]) => void;
   onClearActivityLogs?: () => void;

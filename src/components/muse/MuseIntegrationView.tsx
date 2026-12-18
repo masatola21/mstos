@@ -15,6 +15,7 @@ import {
   PlugZap,
   RefreshCw,
   ShieldCheck,
+  Trash2,
   X,
   XCircle,
 } from 'lucide-react';
@@ -22,12 +23,14 @@ import { getAuthHeaders } from '../../lib/supabaseClient';
 import { formatHumanError } from '../../utils/humanErrorMessage';
 import { readUrlSubTab, writeUrlSubTab } from '../../utils/workspaceRoutePersistence';
 import { ListSkeleton } from '../common/LoadingSkeleton';
+import { OverflowMenu } from '../common/OverflowMenu';
 
 export interface MuseIntegrationViewProps {
   mode?: 'settings' | 'approvals_only';
   onOpenApprovals?: () => void;
   onOpenArticles?: () => void;
   onKnowledgeOrRuleApplied?: (actionType: string) => void;
+  onActionsDeleted?: (deletedIds: string[]) => void;
 }
 
 interface MuseEndpointDoc {
@@ -145,6 +148,7 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
   onOpenApprovals,
   onOpenArticles,
   onKnowledgeOrRuleApplied,
+  onActionsDeleted,
 }) => {
   const [status, setStatus] = useState<MuseStatusData | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
@@ -165,6 +169,10 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
   const [expandedActionIds, setExpandedActionIds] = useState<Set<string>>(() => new Set());
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string; technicalDetail?: string; url?: string } | null>(null);
+  const [selectedActionIds, setSelectedActionIds] = useState<string[]>([]);
+  const [actionToDelete, setActionToDelete] = useState<MuseActionItem | null>(null);
+  const [batchDeleteMode, setBatchDeleteMode] = useState<'selected' | 'failed' | 'history' | 'rejected' | 'pending' | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const [issuingScope, setIssuingScope] = useState<'read' | 'write' | null>(null);
   const [issuedTokens, setIssuedTokens] = useState<{ read?: string; write?: string }>({});
@@ -321,6 +329,20 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
     };
   }, [actions, statusFilter]);
 
+  const deletableFilteredActions = useMemo(
+    () => filteredActions.filter((a) => !a.id.startsWith('article-draft:')),
+    [filteredActions],
+  );
+
+  useEffect(() => {
+    const visibleIds = new Set(deletableFilteredActions.map((a) => a.id));
+    setSelectedActionIds((prev) => prev.filter((id) => visibleIds.has(id)));
+  }, [deletableFilteredActions]);
+
+  const allDeletableSelected =
+    deletableFilteredActions.length > 0 &&
+    deletableFilteredActions.every((a) => selectedActionIds.includes(a.id));
+
   const toggleActionDetail = (id: string) => {
     setExpandedActionIds((prev) => {
       const next = new Set(prev);
@@ -402,6 +424,91 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
       });
     } finally {
       setProcessingId(null);
+    }
+  };
+
+  const confirmDeleteSingleAction = async () => {
+    if (!actionToDelete || deleting) return;
+    const target = actionToDelete;
+    setDeleting(true);
+    setNotice(null);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(`/api/muse/actions/${encodeURIComponent(target.id)}`, {
+        method: 'DELETE',
+        headers,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || '実行履歴の削除に失敗しました。');
+      }
+      setActions((prev) => prev.filter((a) => a.id !== target.id));
+      setSelectedActionIds((prev) => prev.filter((id) => id !== target.id));
+      setActionToDelete(null);
+      onActionsDeleted?.([target.id]);
+      setNotice({
+        type: 'success',
+        text: `実行履歴「${target.actionTitle}」を削除しました。`,
+      });
+      await loadAll();
+    } catch (err: any) {
+      const formatted = formatHumanError(err, '実行履歴の削除に失敗しました。時間をおいて再度お試しください。');
+      setNotice({
+        type: 'error',
+        text: formatted.summary,
+        technicalDetail: formatted.technicalDetail,
+      });
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const confirmBatchDeleteActions = async () => {
+    if (!batchDeleteMode || deleting) return;
+    if (batchDeleteMode === 'selected' && selectedActionIds.length === 0) return;
+    setDeleting(true);
+    setNotice(null);
+    try {
+      const headers = await getAuthHeaders();
+      const payload =
+        batchDeleteMode === 'selected'
+          ? { ids: selectedActionIds }
+          : { statusFilter: batchDeleteMode };
+      const res = await fetch('/api/muse/actions/delete', {
+        method: 'POST',
+        headers: {
+          ...headers,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || '実行履歴の一括削除に失敗しました。');
+      }
+      const deletedIds: string[] = Array.isArray(data?.deletedIds) ? data.deletedIds.map(String) : [];
+      const deletedCount = typeof data?.deletedCount === 'number' ? data.deletedCount : deletedIds.length;
+      if (deletedIds.length > 0) {
+        const deletedSet = new Set(deletedIds);
+        setActions((prev) => prev.filter((a) => !deletedSet.has(a.id)));
+        onActionsDeleted?.(deletedIds);
+      }
+      setSelectedActionIds([]);
+      setBatchDeleteMode(null);
+      setNotice({
+        type: 'success',
+        text: `外部AIの実行履歴（${deletedCount}件）を削除しました。`,
+      });
+      await loadAll();
+    } catch (err: any) {
+      const formatted = formatHumanError(err, '実行履歴の一括削除に失敗しました。時間をおいて再度お試しください。');
+      setNotice({
+        type: 'error',
+        text: formatted.summary,
+        technicalDetail: formatted.technicalDetail,
+      });
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -799,32 +906,53 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-sm font-bold text-slate-900">外部AI（Muse）チャット承認の実行履歴</h2>
-            <p className="text-xs text-slate-500">チャットで承認し実行したメール・ブログ・ナレッジ・タスク・見込み企業・自動配信の結果（成功／失敗と理由）を確認できます。</p>
+            <p className="text-xs text-slate-500">チャットで承認し実行したメール・ブログ・ナレッジ・タスク・見込み企業・自動配信の結果（成功／失敗と理由）を確認・削除できます。</p>
           </div>
-          <div className="flex items-center gap-1.5 flex-wrap" role="tablist" aria-label="Muse実行履歴ステータス">
-            {(
-              [
-                ['history', `実行履歴 (${loading && actions.length === 0 ? '—' : historyCount})`],
-                ['failed', `失敗 (${loading && actions.length === 0 ? '—' : failedCount})`],
-                ['pending', `確認待ち (${loading && actions.length === 0 ? '—' : pendingCount})`],
-                ['rejected', `却下 (${loading && actions.length === 0 ? '—' : rejectedCount})`],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={statusFilter === key}
-                onClick={() => setStatusFilter(key)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer whitespace-nowrap tabular-nums ${
-                  statusFilter === key
-                    ? 'bg-purple-600 text-white border-purple-600'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5 flex-wrap" role="tablist" aria-label="Muse実行履歴ステータス">
+              {(
+                [
+                  ['history', `実行履歴 (${loading && actions.length === 0 ? '—' : historyCount})`],
+                  ['failed', `失敗 (${loading && actions.length === 0 ? '—' : failedCount})`],
+                  ['pending', `確認待ち (${loading && actions.length === 0 ? '—' : pendingCount})`],
+                  ['rejected', `却下 (${loading && actions.length === 0 ? '—' : rejectedCount})`],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={statusFilter === key}
+                  onClick={() => setStatusFilter(key)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer whitespace-nowrap tabular-nums ${
+                    statusFilter === key
+                      ? 'bg-purple-600 text-white border-purple-600'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {deletableFilteredActions.length > 0 && (
+              <OverflowMenu
+                label="一括操作"
+                items={[
+                  {
+                    id: 'clear-muse-tab',
+                    label:
+                      statusFilter === 'failed'
+                        ? '失敗履歴を一括削除'
+                        : statusFilter === 'history'
+                          ? '実行履歴を一括削除'
+                          : 'このタブを一括削除',
+                    icon: <Trash2 className="w-3.5 h-3.5" />,
+                    danger: true,
+                    onClick: () => setBatchDeleteMode(statusFilter),
+                  },
+                ]}
+              />
+            )}
           </div>
         </div>
       )}
@@ -832,6 +960,39 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
       {/* Execution History & Legacy Pending Queue */}
       {showApprovalsPanel && (
         <div className="space-y-3">
+          {deletableFilteredActions.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs shadow-2xs">
+              <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={allDeletableSelected}
+                  onChange={(e) => {
+                    if (e.target.checked) {
+                      setSelectedActionIds(deletableFilteredActions.map((a) => a.id));
+                    } else {
+                      setSelectedActionIds([]);
+                    }
+                  }}
+                  className="rounded border-slate-300 text-purple-600 focus:ring-purple-500 cursor-pointer"
+                />
+                <span>表示中の全{deletableFilteredActions.length}件を選択</span>
+              </label>
+              {selectedActionIds.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-purple-700 tabular-nums">{selectedActionIds.length}件選択中</span>
+                  <button
+                    type="button"
+                    onClick={() => setBatchDeleteMode('selected')}
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>選択削除 ({selectedActionIds.length}件)</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           {loading && actions.length === 0 ? (
             <ListSkeleton rows={3} />
           ) : filteredActions.length === 0 ? (
@@ -848,6 +1009,8 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
             filteredActions.map((item) => {
               const isBusy = processingId === item.id;
               const isExpanded = expandedActionIds.has(item.id);
+              const isVirtualDraft = item.id.startsWith('article-draft:');
+              const isSelected = selectedActionIds.includes(item.id);
               const whoTarget =
                 item.targetLabel ||
                 item.draftSummary?.relatedServiceName ||
@@ -862,10 +1025,27 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
               return (
                 <div
                   key={item.id}
-                  className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3 shadow-2xs"
+                  className={`rounded-2xl border bg-white p-4 sm:p-5 space-y-3 shadow-2xs transition-colors ${
+                    isSelected ? 'border-purple-400 bg-purple-50/20' : 'border-slate-200'
+                  }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 flex-wrap">
+                      {!isVirtualDraft && (
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedActionIds((prev) => (prev.includes(item.id) ? prev : [...prev, item.id]));
+                            } else {
+                              setSelectedActionIds((prev) => prev.filter((id) => id !== item.id));
+                            }
+                          }}
+                          aria-label={`選択 ${item.actionTitle}`}
+                          className="rounded border-slate-300 text-purple-600 focus:ring-purple-500 cursor-pointer shrink-0"
+                        />
+                      )}
                       {item.status === 'pending' && (
                         <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-bold text-amber-800">
                           <Clock className="h-3 w-3" /> 確認待ち
@@ -889,8 +1069,21 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                       )}
                       <span className="text-[11px] text-slate-500">申請元: {item.requestedBy}</span>
                     </div>
-                    <div className="text-[11px] text-slate-400 tabular-nums">
-                      実行・登録: {new Date(item.resolvedAt || item.createdAt).toLocaleString('ja-JP')}
+                    <div className="flex items-center gap-2">
+                      <div className="text-[11px] text-slate-400 tabular-nums">
+                        実行・登録: {new Date(item.resolvedAt || item.createdAt).toLocaleString('ja-JP')}
+                      </div>
+                      {!isVirtualDraft && (
+                        <button
+                          type="button"
+                          onClick={() => setActionToDelete(item)}
+                          title="この履歴を削除"
+                          aria-label={`「${item.actionTitle}」を削除`}
+                          className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-slate-100 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -997,12 +1190,17 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                   )}
 
                   {(item.executionIssue || item.errorMessage) && (
-                    <div className={`rounded-lg border px-3 py-2 text-xs font-medium ${item.status === 'failed' ? 'border-rose-200 bg-rose-50 text-rose-900' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
-                      {item.status === 'failed' ? `失敗理由: ${item.executionIssue || item.errorMessage}` : item.executionIssue}
+                    <div className={`rounded-lg border px-3 py-2 text-xs font-medium space-y-1 ${item.status === 'failed' ? 'border-rose-200 bg-rose-50 text-rose-900' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
+                      <div>{item.status === 'failed' ? `失敗理由: ${item.executionIssue || item.errorMessage}` : item.executionIssue}</div>
+                      {item.status === 'failed' && (
+                        <div className="text-[11px] text-rose-700">
+                          誤公開防止のため失敗履歴からの再公開ボタンは無効化されています。不要な履歴は削除し、必要な場合はチャットまたは記事管理画面から新しく実行してください。
+                        </div>
+                      )}
                     </div>
                   )}
 
-                  {item.status === 'pending' || (item.status === 'failed' && item.actionType === 'article_publish' && item.articleStatus === '下書き') ? (
+                  {item.status === 'pending' ? (
                     <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                       <input
                         type="text"
@@ -1022,24 +1220,20 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
                           <span>
                             {isBusy
                               ? '処理中...'
-                              : item.status === 'failed'
-                                ? '公開を再試行'
-                                : item.actionType === 'article_publish'
-                                  ? '承認して公式HPに公開'
-                                  : '承認して反映'}
+                              : item.actionType === 'article_publish'
+                                ? '承認して公式HPに公開'
+                                : '承認して反映'}
                           </span>
                         </button>
-                        {item.status === 'pending' && (
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => void handleReject(item)}
-                            className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 px-3.5 py-1.5 text-xs font-semibold text-rose-700 transition cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                            <span>却下</span>
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleReject(item)}
+                          className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 px-3.5 py-1.5 text-xs font-semibold text-rose-700 transition cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                          <span>却下</span>
+                        </button>
                       </div>
                     </div>
                   ) : (
@@ -1256,6 +1450,105 @@ export const MuseIntegrationView: React.FC<MuseIntegrationViewProps> = ({
               </div>
             </div>
           </details>
+        </div>
+      )}
+
+      {/* Single Delete Confirmation Modal */}
+      {actionToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 p-6 space-y-4 shadow-xl">
+            <div className="flex items-center gap-3 text-rose-600">
+              <div className="w-9 h-9 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <h3 className="text-base font-bold text-slate-900">外部AI実行履歴の削除</h3>
+            </div>
+            <div className="space-y-2 text-xs text-slate-600">
+              <p>以下の実行履歴を削除しますか？この操作は取り消せません。</p>
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                <div className="font-bold text-slate-900">{actionToDelete.actionTitle}</div>
+                <div className="text-slate-500">
+                  状態:{' '}
+                  {actionToDelete.status === 'failed'
+                    ? '実行失敗'
+                    : actionToDelete.status === 'approved'
+                      ? '実行成功'
+                      : actionToDelete.status === 'rejected'
+                        ? '却下済み'
+                        : '確認待ち'}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setActionToDelete(null)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                キャンセル
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void confirmDeleteSingleAction()}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white transition-all shadow-xs cursor-pointer disabled:opacity-50"
+              >
+                {deleting ? '削除中...' : '削除する'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Batch Delete Confirmation Modal */}
+      {batchDeleteMode && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 p-6 space-y-4 shadow-xl">
+            <div className="flex items-center gap-3 text-rose-600">
+              <div className="w-9 h-9 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <h3 className="text-base font-bold text-slate-900">
+                {batchDeleteMode === 'selected'
+                  ? '選択した実行履歴の削除'
+                  : batchDeleteMode === 'failed'
+                    ? '失敗履歴の一括削除'
+                    : batchDeleteMode === 'history'
+                      ? '実行履歴の一括削除'
+                      : batchDeleteMode === 'rejected'
+                        ? '却下履歴の一括削除'
+                        : '確認待ち項目の一括削除'}
+              </h3>
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              {batchDeleteMode === 'selected' && `選択中の外部AI実行履歴（全${selectedActionIds.length}件）を削除します。`}
+              {batchDeleteMode === 'failed' && `実行失敗の履歴（全${failedCount}件）を一括削除します。`}
+              {batchDeleteMode === 'history' && `表示中の実行履歴（成功・失敗 全${historyCount}件）を一括削除します。`}
+              {batchDeleteMode === 'rejected' && `却下済みの履歴（全${rejectedCount}件）を一括削除します。`}
+              {batchDeleteMode === 'pending' && `確認待ちの項目（全${deletableFilteredActions.length}件）を一括削除します。`}
+              <br />
+              この操作は取り消せません。実行しますか？
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setBatchDeleteMode(null)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                キャンセル
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void confirmBatchDeleteActions()}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white transition-all shadow-xs cursor-pointer disabled:opacity-50"
+              >
+                {deleting ? '削除中...' : '削除を実行'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

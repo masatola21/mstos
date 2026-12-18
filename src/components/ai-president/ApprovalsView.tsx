@@ -26,7 +26,7 @@ interface ApprovalsViewProps {
   onResolveApproval: (id: string, status: 'approved' | 'rejected', note?: string) => void;
   onDeleteApproval?: (id: string) => void;
   onBatchDeleteApprovals?: (ids: string[]) => void;
-  onClearApprovals?: (statusFilter?: 'pending' | 'approved' | 'rejected' | 'all') => void;
+  onClearApprovals?: (statusFilter?: 'pending' | 'approved' | 'rejected' | 'failed' | 'history' | 'all') => void;
   onDeleteActivityLog?: (id: string) => void;
   onBatchDeleteActivityLogs?: (ids: string[]) => void;
   onClearActivityLogs?: () => void;
@@ -65,7 +65,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
 
   // Deletion modals state
   const [approvalToDelete, setApprovalToDelete] = useState<ApprovalItem | null>(null);
-  const [batchDeleteType, setBatchDeleteType] = useState<'all' | 'rejected' | 'approved' | 'pending' | null>(null);
+  const [batchDeleteType, setBatchDeleteType] = useState<'all' | 'rejected' | 'approved' | 'pending' | 'failed' | 'history' | null>(null);
   const [isDeleteSelectedApprovalsModalOpen, setIsDeleteSelectedApprovalsModalOpen] = useState(false);
   const [isClearingLogsModalOpen, setIsClearingLogsModalOpen] = useState(false);
   const [isDeleteSelectedLogsModalOpen, setIsDeleteSelectedLogsModalOpen] = useState(false);
@@ -320,14 +320,19 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
               ))}
             </div>
 
-            {onClearApprovals && filteredApprovals.length > 0 && (approvalFilter === 'pending' || approvalFilter === 'rejected') && (
+            {onClearApprovals && filteredApprovals.length > 0 && (
               <div className="flex items-center gap-2 self-end sm:self-auto">
                 <OverflowMenu
                   label="一括操作"
                   items={[
                     {
                       id: 'clear-tab',
-                      label: 'このタブを一括削除',
+                      label:
+                        approvalFilter === 'failed'
+                          ? '失敗履歴を一括削除'
+                          : approvalFilter === 'history'
+                            ? '実行履歴を一括削除'
+                            : 'このタブを一括削除',
                       icon: <Trash2 className="w-3.5 h-3.5" />,
                       danger: true,
                       onClick: () => setBatchDeleteType(approvalFilter),
@@ -784,9 +789,11 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                 <div className="text-slate-500">状態: {
                   approvalToDelete.status === 'pending'
                     ? '確認待ち（削除すると紐づくタスクは進行中に戻ります）'
-                    : approvalToDelete.status === 'rejected'
-                    ? '却下済み'
-                    : '承認済み'
+                    : approvalToDelete.status === 'failed'
+                      ? '実行失敗'
+                      : approvalToDelete.status === 'rejected'
+                        ? '却下済み'
+                        : '承認済み'
                 }</div>
               </div>
             </div>
@@ -862,15 +869,21 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
               <h3 className="text-base font-bold text-slate-900">
                 {batchDeleteType === 'rejected'
                   ? '却下項目の全削除'
-                  : batchDeleteType === 'approved'
-                  ? '承認済み項目の全削除'
-                  : batchDeleteType === 'pending'
-                  ? '確認待ち項目の全削除'
-                  : '承認項目の全件クリア'}
+                  : batchDeleteType === 'failed'
+                    ? '失敗履歴の全削除'
+                    : batchDeleteType === 'history'
+                      ? '実行履歴の全削除'
+                      : batchDeleteType === 'approved'
+                        ? '承認済み項目の全削除'
+                        : batchDeleteType === 'pending'
+                          ? '確認待ち項目の全削除'
+                          : '承認項目の全件クリア'}
               </h3>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
               {batchDeleteType === 'rejected' && `却下済みの承認項目（全${rejectedCount}件）を一括削除します。`}
+              {batchDeleteType === 'failed' && `実行失敗の項目（全${failedCount}件）を一括削除します。`}
+              {batchDeleteType === 'history' && `表示中の実行履歴（成功・失敗 全${historyCount}件）を一括削除します。`}
               {batchDeleteType === 'approved' && `承認済みの項目（全${approvedCount}件）を一括削除します。`}
               {batchDeleteType === 'pending' && `確認待ちの項目（全${pendingCount}件）を一括削除します。関連するタスクは「進行中」に戻ります。`}
               {batchDeleteType === 'all' && `記録されているすべての承認項目（全${approvals.length}件）を削除します。確認待ちタスクは「進行中」に戻ります。`}

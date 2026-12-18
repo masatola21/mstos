@@ -1459,5 +1459,187 @@ describe('Muse Integration API Router', () => {
       globalThis.fetch = originalFetch;
     }
   });
+
+  it('allows deleting failed and already-succeeded execution history, enforces owner isolation, and blocks accidental publish retry', async () => {
+    const OTHER_OWNER_ID = '22222222-2222-2222-2222-222222222222';
+    const db = createInMemorySupabase({
+      mst_ai_tasks: [],
+      mst_ai_activity_logs: [],
+      mst_ai_user_preferences: [],
+      mst_ai_acquisition_records: [
+        {
+          id: 'art-draft-old',
+          user_id: OWNER_ID,
+          record_type: 'article',
+          title: '別記事で公開済みの記事',
+          status: '下書き',
+          created_at: '2026-12-18T00:00:00Z',
+          updated_at: '2026-12-18T00:00:00Z',
+          payload: { source: 'muse', slug: 'already-published-slug', publishStatus: '下書き' },
+        },
+        {
+          id: 'art-published-elsewhere',
+          user_id: OWNER_ID,
+          record_type: 'article',
+          title: '別記事で公開済みの記事',
+          status: '公開',
+          created_at: '2026-12-18T01:00:00Z',
+          updated_at: '2026-12-18T01:00:00Z',
+          payload: {
+            source: 'muse',
+            slug: 'already-published-slug',
+            publishStatus: '公開',
+            publishedUrl: 'https://corp.mstcorp.info/media/already-published-slug/',
+          },
+        },
+      ],
+      mst_ai_approvals: [
+        {
+          id: 'appr-failed-1',
+          user_id: OWNER_ID,
+          status: 'failed',
+          action_title: '失敗したブログ公開履歴',
+          requested_by: 'Muse AI',
+          source_automation_id: 'muse_api',
+          created_at: '2026-12-18T02:00:00Z',
+          resolved_at: '2026-12-18T02:01:00Z',
+          payload: {
+            source: 'muse',
+            actionType: 'article_publish',
+            articleId: 'art-draft-old',
+            status: 'failed',
+            executionStatus: 'failed',
+            errorMessage: 'デプロイフック未設定のため失敗',
+          },
+        },
+        {
+          id: 'appr-failed-2',
+          user_id: OWNER_ID,
+          status: 'failed',
+          action_title: '失敗したメール送信履歴',
+          requested_by: 'Muse AI',
+          source_automation_id: 'muse_api',
+          created_at: '2026-12-18T03:00:00Z',
+          resolved_at: '2026-12-18T03:01:00Z',
+          payload: {
+            source: 'muse',
+            actionType: 'email_send',
+            status: 'failed',
+            executionStatus: 'failed',
+            errorMessage: '宛先が配信停止中です',
+          },
+        },
+        {
+          id: 'appr-approved-elsewhere',
+          user_id: OWNER_ID,
+          status: 'approved',
+          action_title: '別で実行して成功した記事公開履歴',
+          requested_by: 'Muse AI',
+          source_automation_id: 'muse_api',
+          created_at: '2026-12-18T04:00:00Z',
+          resolved_at: '2026-12-18T04:01:00Z',
+          payload: {
+            source: 'muse',
+            actionType: 'article_publish',
+            articleId: 'art-draft-old',
+            status: 'approved',
+            approvedVia: 'chat',
+          },
+        },
+        {
+          id: 'appr-other-owner',
+          user_id: OTHER_OWNER_ID,
+          status: 'failed',
+          action_title: '別ユーザーの履歴',
+          requested_by: 'Muse AI',
+          source_automation_id: 'muse_api',
+          created_at: '2026-12-18T05:00:00Z',
+          payload: { source: 'muse', status: 'failed' },
+        },
+      ],
+    });
+
+    const router = createMuseApiRouter({
+      supabase: db,
+      env: { MUSE_API_TOKEN: SECRET_TOKEN },
+      resolveSystemOwnerId: async () => OWNER_ID,
+      requireAuth: (req, _res, next) => {
+        (req as any).user = { id: OWNER_ID };
+        next();
+      },
+    });
+
+    await withTestServer(router, async (baseUrl) => {
+      // 1. Article published under another record does not get flagged as needsPublishRetry/failed
+      const initialListRes = await fetch(`${baseUrl}/api/muse/actions`);
+      assert.equal(initialListRes.status, 200);
+      const initialListJson: any = await initialListRes.json();
+      const elsewhereItem = initialListJson.actions.find((a: any) => a.id === 'appr-approved-elsewhere');
+      assert.ok(elsewhereItem);
+      assert.equal(elsewhereItem.status, 'approved');
+
+      // 2. Approving/retrying failed or already-approved items is blocked (409)
+      const retryFailedRes = await fetch(`${baseUrl}/api/muse/actions/appr-failed-1/approve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      assert.equal(retryFailedRes.status, 409);
+      assert.equal((await retryFailedRes.json()).code, 'FAILED_HISTORY_RETRY_BLOCKED');
+
+      const retryApprovedRes = await fetch(`${baseUrl}/api/muse/actions/appr-approved-elsewhere/approve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      assert.equal(retryApprovedRes.status, 409);
+      assert.equal((await retryApprovedRes.json()).code, 'ALREADY_APPROVED_BLOCKED');
+
+      // 3. Owner isolation & virtual draft protection on DELETE
+      const otherOwnerDeleteRes = await fetch(`${baseUrl}/api/muse/actions/appr-other-owner`, {
+        method: 'DELETE',
+      });
+      assert.equal(otherOwnerDeleteRes.status, 404);
+      assert.ok(db.tables.mst_ai_approvals.some((a: any) => a.id === 'appr-other-owner'));
+
+      const virtualDeleteRes = await fetch(`${baseUrl}/api/muse/actions/article-draft:art-draft-old`, {
+        method: 'DELETE',
+      });
+      assert.equal(virtualDeleteRes.status, 400);
+
+      // 4. Delete single already-succeeded (executed elsewhere) item
+      const deleteApprovedRes = await fetch(`${baseUrl}/api/muse/actions/appr-approved-elsewhere`, {
+        method: 'DELETE',
+      });
+      assert.equal(deleteApprovedRes.status, 200);
+      assert.equal((await deleteApprovedRes.json()).deletedId, 'appr-approved-elsewhere');
+      assert.equal(db.tables.mst_ai_approvals.some((a: any) => a.id === 'appr-approved-elsewhere'), false);
+
+      // 5. Invalid batch delete filter rejected (400)
+      const badBatchRes = await fetch(`${baseUrl}/api/muse/actions/delete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ statusFilter: 'invalid_filter' }),
+      });
+      assert.equal(badBatchRes.status, 400);
+
+      // 6. Batch delete failed history items by statusFilter
+      const batchFailedRes = await fetch(`${baseUrl}/api/muse/actions/delete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ statusFilter: 'failed' }),
+      });
+      assert.equal(batchFailedRes.status, 200);
+      const batchFailedJson: any = await batchFailedRes.json();
+      assert.equal(batchFailedJson.deletedCount, 2);
+      assert.deepEqual(batchFailedJson.deletedIds.sort(), ['appr-failed-1', 'appr-failed-2']);
+
+      // Verify owner's approvals are empty while other owner's row remains intact
+      const afterListJson: any = await (await fetch(`${baseUrl}/api/muse/actions`)).json();
+      const ownerPersisted = afterListJson.actions.filter((a: any) => !String(a.id).startsWith('article-draft:'));
+      assert.equal(ownerPersisted.length, 0);
+      assert.ok(db.tables.mst_ai_approvals.some((a: any) => a.id === 'appr-other-owner'));
+    });
+  });
 });
 
