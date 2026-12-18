@@ -730,7 +730,17 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         { method: 'POST', path: '/api/muse/test', description: 'Muse連携の接続テスト（OS認証または X-Muse-Api-Key）' },
         { method: 'GET', path: '/api/muse/summary', description: '事業KPI・商品・記事・タスク・承認待ちサマリー取得（読み取り用キー）' },
         { method: 'GET', path: '/api/muse/knowledge', description: '社内ナレッジ一覧取得（読み取り用キー）' },
-        { method: 'POST', path: '/api/muse/knowledge', description: 'ナレッジ提案・登録・下書き→承認→実行（書き込み用キー）' },
+        { method: 'GET', path: '/api/knowledge', description: '社内ナレッジ一覧取得（互換URL）' },
+        { method: 'GET', path: '/api/muse/knowledge/:id', description: '社内ナレッジ詳細取得（読み取り用キー）' },
+        { method: 'GET', path: '/api/knowledge/:id', description: '社内ナレッジ詳細取得（互換URL）' },
+        { method: 'POST', path: '/api/muse/knowledge', description: '社内ナレッジ下書き作成（書き込み用キー・承認待ち）' },
+        { method: 'POST', path: '/api/muse/knowledge/drafts', description: '社内ナレッジ下書き作成（書き込み用キー・承認待ち）' },
+        { method: 'POST', path: '/api/knowledge', description: '社内ナレッジ下書き作成（互換URL・承認待ち）' },
+        { method: 'POST', path: '/api/knowledge/drafts', description: '社内ナレッジ下書き作成（互換URL・承認待ち）' },
+        { method: 'PUT', path: '/api/muse/knowledge/:id', description: '社内ナレッジ更新案を作成（承認待ち）' },
+        { method: 'PATCH', path: '/api/muse/knowledge/:id', description: '社内ナレッジ更新案を作成（承認待ち）' },
+        { method: 'PUT', path: '/api/knowledge/:id', description: '社内ナレッジ更新案を作成（互換URL・承認待ち）' },
+        { method: 'PATCH', path: '/api/knowledge/:id', description: '社内ナレッジ更新案を作成（互換URL・承認待ち）' },
         { method: 'POST', path: '/api/muse/drafts/article', description: '公式HP記事の下書き作成＆公開承認リクエスト起票（書き込み用キー）' },
         { method: 'GET', path: '/api/muse/articles', description: '登録済み記事一覧（下書き・公開）の取得（読み取り用キー）' },
         { method: 'GET', path: '/api/muse/ashista/summary', description: 'アシスタ大垣の事業ルール・ブログ・LINE・問い合わせサマリー取得（読み取り用キー）' },
@@ -870,7 +880,7 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
   });
 
   // 3. External Muse API: Knowledge List & Search
-  router.get('/api/muse/knowledge', requireMuseAuth('read'), async (req, res) => {
+  const handleKnowledgeList: express.RequestHandler = async (req, res) => {
     const db = getDb();
     if (!db) {
       return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
@@ -932,18 +942,59 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       console.error('[Muse API] GET /api/muse/knowledge error:', err);
       return res.status(500).json({ success: false, error: err?.message || 'ナレッジ取得に失敗しました。' });
     }
-  });
+  };
+  router.get('/api/muse/knowledge', requireMuseAuth('read'), handleKnowledgeList);
+  router.get('/api/knowledge', requireMuseAuth('read'), handleKnowledgeList);
 
+  // Retrieve one registered knowledge item by id.
+  const handleKnowledgeGet: express.RequestHandler = async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
+    try {
+      const requestedOwnerId = typeof req.query.ownerId === 'string' ? req.query.ownerId : (req as any).museResolvedOwnerId || undefined;
+      const ownerId = await resolveOwnerId(requestedOwnerId);
+      if (!ownerId) return res.status(404).json({ success: false, error: '対象オーナーが見つかりません。' });
+      const { data, error } = await db.from('mst_ai_knowledge_items')
+        .select('id, title, category, content, tags, source_role_id, created_at, updated_at, payload')
+        .eq('user_id', ownerId).eq('id', req.params.id).maybeSingle();
+      if (error) throw error;
+      if (!data) return res.status(404).json({ success: false, error: '指定された社内ナレッジが見つかりません。' });
+      const payload = data.payload && typeof data.payload === 'object' ? data.payload : {};
+      return res.json({ success: true, item: {
+        id: String(data.id), title: String(data.title || payload.title || ''),
+        category: String(data.category || payload.category || 'business'),
+        content: String(data.content ?? payload.content ?? ''),
+        tags: Array.isArray(data.tags) ? data.tags : Array.isArray(payload.tags) ? payload.tags : [],
+        sourceRoleId: data.source_role_id || payload.sourceRoleId || null,
+        createdAt: data.created_at, updatedAt: data.updated_at,
+      } });
+    } catch (err: any) {
+      console.error('[Muse API] GET /api/muse/knowledge/:id error:', err);
+      return res.status(500).json({ success: false, error: err?.message || 'ナレッジ取得に失敗しました。' });
+    }
+  };
+  router.get('/api/muse/knowledge/:id', requireMuseAuth('read'), handleKnowledgeGet);
+  router.get('/api/knowledge/:id', requireMuseAuth('read'), handleKnowledgeGet);
   // 4. External Muse API: Knowledge Submission (approval-queued by default; write-scoped key always requires approval)
-  router.post('/api/muse/knowledge', requireMuseAuth('write'), async (req, res) => {
+  const handleKnowledgeSubmission: express.RequestHandler = async (req, res) => {
     const db = getDb();
     if (!db) {
       return res.status(503).json({ success: false, error: 'DB接続が設定されていません。' });
     }
     try {
       const body = req.body && typeof req.body === 'object' ? req.body : {};
-      const title = String(body.title || '').trim();
-      const content = String(body.content || '').trim();
+      const routeKnowledgeId = String(req.params.id || '').trim();
+      const requestedKnowledgeId = routeKnowledgeId || String(body.id || '').trim();
+      let existingItem: any = null;
+      if (routeKnowledgeId) {
+        const { data, error } = await db.from('mst_ai_knowledge_items')
+          .select('id, title, category, content, tags').eq('user_id', (req as any).museResolvedOwnerId).eq('id', routeKnowledgeId).maybeSingle();
+        if (error) throw error;
+        existingItem = data;
+        if (!existingItem) return res.status(404).json({ success: false, error: '更新対象の社内ナレッジが見つかりません。' });
+      }
+      const title = String(body.title ?? existingItem?.title ?? '').trim();
+      const content = String(body.content ?? existingItem?.content ?? '').trim();
       if (!title || !content) {
         return res.status(400).json({ success: false, error: 'title と content は必須です。' });
       }
@@ -956,9 +1007,9 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         return res.status(404).json({ success: false, error: '対象オーナーが見つかりません。' });
       }
 
-      const category = normalizeKnowledgeCategory(body.category);
-      const tags = splitKeywordList(body.tags);
-      const knowledgeId = String(body.id || `muse-know-${Date.now()}-${randomUUID().slice(0, 6)}`).trim();
+      const category = normalizeKnowledgeCategory(body.category ?? existingItem?.category);
+      const tags = body.tags === undefined && existingItem ? splitKeywordList(existingItem.tags) : splitKeywordList(body.tags);
+      const knowledgeId = requestedKnowledgeId || `muse-know-${Date.now()}-${randomUUID().slice(0, 6)}`;
       const keyScope = ((req as any).museKeyScope || 'legacy') as MuseKeyScope;
       const autoApply = keyScope !== 'write' && body.autoApply === true && body.requireApproval !== true;
       const nowMs = Date.now();
@@ -1003,7 +1054,7 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       }
 
       const approvalId = `muse-appr-know-${Date.now()}-${randomUUID().slice(0, 6)}`;
-      const actionType: MuseActionType = body.id ? 'knowledge_update' : 'knowledge_create';
+      const actionType: MuseActionType = requestedKnowledgeId ? 'knowledge_update' : 'knowledge_create';
       const approvalPayload = {
         id: approvalId,
         source: 'muse',
@@ -1058,7 +1109,16 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
       console.error('[Muse API] POST /api/muse/knowledge error:', err);
       return res.status(500).json({ success: false, error: err?.message || 'ナレッジ登録に失敗しました。' });
     }
-  });
+  };
+  router.post('/api/muse/knowledge', requireMuseAuth('write'), handleKnowledgeSubmission);
+  router.post('/api/muse/knowledge/drafts', requireMuseAuth('write'), handleKnowledgeSubmission);
+  router.put('/api/muse/knowledge/:id', requireMuseAuth('write'), handleKnowledgeSubmission);
+  router.patch('/api/muse/knowledge/:id', requireMuseAuth('write'), handleKnowledgeSubmission);
+  // Compatibility aliases for clients configured against the earlier /api/knowledge base path.
+  router.post('/api/knowledge', requireMuseAuth('write'), handleKnowledgeSubmission);
+  router.post('/api/knowledge/drafts', requireMuseAuth('write'), handleKnowledgeSubmission);
+  router.put('/api/knowledge/:id', requireMuseAuth('write'), handleKnowledgeSubmission);
+  router.patch('/api/knowledge/:id', requireMuseAuth('write'), handleKnowledgeSubmission);
 
   // 5. External Muse API: List Articles (Drafts & Published)
   router.get('/api/muse/articles', requireMuseAuth('read'), async (req, res) => {
