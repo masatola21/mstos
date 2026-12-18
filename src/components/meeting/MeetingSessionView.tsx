@@ -172,7 +172,7 @@ export const MeetingSessionView: React.FC<Props> = ({ diagnosisId, companyId, co
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold">商談: {companyName || '(会社名なし)'}</h2>
-            <p className="text-xs text-slate-500">この画面は社内用です。画面共有は「共有用の画面」を使ってください(診断D0〜D5だけを表示します)。</p>
+            <p className="text-xs text-slate-500">この画面は社内用です。画面共有時は「共有用の画面」を使ってください（診断結果だけを表示します）。</p>
           </div>
           <div className="flex items-center gap-2">
             <button type="button" onClick={openShare} disabled={!report} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-800 text-white text-xs font-semibold disabled:opacity-50">
