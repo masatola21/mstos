@@ -49,71 +49,71 @@ import { SITE } from '../data/site';
             <span class="text-sm sm:text-base font-extrabold">料金メニュー（税込・最低60分〜）</span>
             <div class="flex items-center gap-4 sm:gap-8 text-xs sm:text-sm font-bold shrink-0">
               <span class="w-16 sm:w-20 text-right">30分</span>
-              <span class="w-20 sm:w-24 text-right">60分</span>
+              <span class="w-16 sm:w-20 text-right">60分</span>
             </div>
           </div>
 
           <!-- 1. 初回お試し -->
-          <div class="px-5 sm:px-7 py-5 sm:py-6 border-b border-warm-200 bg-ashista-50/35">
+          <div class="px-5 sm:px-7 py-3.5 sm:py-4 border-b border-warm-200 bg-ashista-50/35">
             <div class="flex items-baseline justify-between gap-4">
               <div class="min-w-0">
-                <h2 class="text-xl sm:text-2xl font-extrabold text-warm-900">初回お試し</h2>
-                <p class="text-xs sm:text-sm text-warm-700 mt-1">{SITE.pricing.trialCondition}</p>
+                <h2 class="text-lg sm:text-xl font-extrabold text-warm-900">初回お試し</h2>
+                <p class="text-xs sm:text-sm text-warm-700 mt-0.5">{SITE.pricing.trialCondition}</p>
               </div>
               <div class="flex items-baseline gap-4 sm:gap-8 shrink-0 tabular-nums">
                 <span class="w-16 sm:w-20 text-right text-base sm:text-lg font-extrabold text-ashista-700 whitespace-nowrap">1,400円</span>
-                <span class="w-20 sm:w-24 text-right text-2xl sm:text-3xl font-extrabold text-ashista-600 whitespace-nowrap">2,800円</span>
+                <span class="w-16 sm:w-20 text-right text-base sm:text-lg font-extrabold text-ashista-600 whitespace-nowrap">2,800円</span>
               </div>
             </div>
-            <div class="mt-3 pt-2.5 border-t border-dashed border-ashista-200 flex items-baseline justify-between gap-4 pl-3 text-xs sm:text-sm text-warm-700">
+            <div class="mt-2 pt-2 border-t border-dashed border-ashista-200 flex items-baseline justify-between gap-4 pl-3 text-xs sm:text-sm text-warm-700">
               <span>└ 送迎が発生する場合（定期と同額・{SITE.pricing.transportSurcharge}）</span>
               <div class="flex items-baseline gap-4 sm:gap-8 shrink-0 tabular-nums">
                 <span class="w-16 sm:w-20 text-right font-bold text-warm-800 whitespace-nowrap">1,900円</span>
-                <span class="w-20 sm:w-24 text-right font-bold text-warm-900 whitespace-nowrap">3,800円</span>
+                <span class="w-16 sm:w-20 text-right font-bold text-warm-900 whitespace-nowrap">3,800円</span>
               </div>
             </div>
           </div>
 
           <!-- 2. 定期サービス -->
-          <div class="px-5 sm:px-7 py-5 sm:py-6 border-b border-warm-200 bg-ashista-50/35">
+          <div class="px-5 sm:px-7 py-3.5 sm:py-4 border-b border-warm-200 bg-ashista-50/35">
             <div class="flex items-baseline justify-between gap-4">
               <div class="min-w-0">
-                <h2 class="text-xl sm:text-2xl font-extrabold text-warm-900">
+                <h2 class="text-lg sm:text-xl font-extrabold text-warm-900">
                   定期 <span class="text-xs sm:text-sm font-bold text-ashista-700 ml-1">おすすめ</span>
                 </h2>
-                <p class="text-xs sm:text-sm text-warm-700 mt-1">{SITE.pricing.regularCondition}（優先枠確保）</p>
+                <p class="text-xs sm:text-sm text-warm-700 mt-0.5">{SITE.pricing.regularCondition}（優先枠確保）</p>
               </div>
               <div class="flex items-baseline gap-4 sm:gap-8 shrink-0 tabular-nums">
                 <span class="w-16 sm:w-20 text-right text-base sm:text-lg font-extrabold text-ashista-700 whitespace-nowrap">1,400円</span>
-                <span class="w-20 sm:w-24 text-right text-2xl sm:text-3xl font-extrabold text-ashista-600 whitespace-nowrap">2,800円</span>
+                <span class="w-16 sm:w-20 text-right text-base sm:text-lg font-extrabold text-ashista-600 whitespace-nowrap">2,800円</span>
               </div>
             </div>
-            <div class="mt-3 pt-2.5 border-t border-dashed border-ashista-200 flex items-baseline justify-between gap-4 pl-3 text-xs sm:text-sm text-warm-700">
+            <div class="mt-2 pt-2 border-t border-dashed border-ashista-200 flex items-baseline justify-between gap-4 pl-3 text-xs sm:text-sm text-warm-700">
               <span>└ 送迎が発生する場合（{SITE.pricing.transportSurcharge}）</span>
               <div class="flex items-baseline gap-4 sm:gap-8 shrink-0 tabular-nums">
                 <span class="w-16 sm:w-20 text-right font-bold text-warm-800 whitespace-nowrap">1,900円</span>
-                <span class="w-20 sm:w-24 text-right font-bold text-warm-900 whitespace-nowrap">3,800円</span>
+                <span class="w-16 sm:w-20 text-right font-bold text-warm-900 whitespace-nowrap">3,800円</span>
               </div>
             </div>
           </div>
 
           <!-- 3. スポット -->
-          <div class="px-5 sm:px-7 py-5 sm:py-6 border-b border-warm-200 bg-white">
+          <div class="px-5 sm:px-7 py-3.5 sm:py-4 border-b border-warm-200 bg-white">
             <div class="flex items-baseline justify-between gap-4">
               <div class="min-w-0">
-                <h2 class="text-xl sm:text-2xl font-extrabold text-warm-900">スポット</h2>
-                <p class="text-xs sm:text-sm text-warm-700 mt-1">定期契約なしの都度利用</p>
+                <h2 class="text-lg sm:text-xl font-extrabold text-warm-900">スポット</h2>
+                <p class="text-xs sm:text-sm text-warm-700 mt-0.5">定期契約なしの都度利用</p>
               </div>
               <div class="flex items-baseline gap-4 sm:gap-8 shrink-0 tabular-nums">
                 <span class="w-16 sm:w-20 text-right text-base sm:text-lg font-extrabold text-warm-800 whitespace-nowrap">2,400円</span>
-                <span class="w-20 sm:w-24 text-right text-2xl sm:text-3xl font-extrabold text-warm-900 whitespace-nowrap">4,800円</span>
+                <span class="w-16 sm:w-20 text-right text-base sm:text-lg font-extrabold text-warm-900 whitespace-nowrap">4,800円</span>
               </div>
             </div>
-            <div class="mt-3 pt-2.5 border-t border-dashed border-warm-200 flex items-baseline justify-between gap-4 pl-3 text-xs sm:text-sm text-warm-700">
+            <div class="mt-2 pt-2 border-t border-dashed border-warm-200 flex items-baseline justify-between gap-4 pl-3 text-xs sm:text-sm text-warm-700">
               <span>└ 送迎が発生する場合（{SITE.pricing.transportSurcharge}）</span>
               <div class="flex items-baseline gap-4 sm:gap-8 shrink-0 tabular-nums">
                 <span class="w-16 sm:w-20 text-right font-bold text-warm-800 whitespace-nowrap">2,900円</span>
-                <span class="w-20 sm:w-24 text-right font-bold text-warm-900 whitespace-nowrap">5,800円</span>
+                <span class="w-16 sm:w-20 text-right font-bold text-warm-900 whitespace-nowrap">5,800円</span>
               </div>
             </div>
           </div>
