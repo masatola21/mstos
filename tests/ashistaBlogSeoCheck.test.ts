@@ -58,6 +58,24 @@ function runTests() {
   assert.equal(validRes.ok, true);
   assert.equal(validRes.warnings.length, 0);
 
+  // 4. 不正なスラッグ形式（大文字・アンダースコア・先頭/末尾ハイフン・連続ハイフン・日本語）
+  for (const badSlug of ['Ogaki-Test', 'ogaki_test', '-ogaki', 'ogaki-', 'ogaki--test', '大垣']) {
+    const badRes = evaluateAshistaBlogSeo({
+      id: 'art-new',
+      title: 'テスト記事',
+      slug: badSlug,
+      keywordsText: '大垣',
+      description: 'テスト説明文です。',
+      eyecatchImage: 'https://ashista.mstcorp.info/images/hero-accompany.jpg',
+      videoUrl: '',
+      existingArticles: [],
+    });
+    assert.ok(
+      badRes.warnings.some((w) => w.code === 'slug_invalid'),
+      `expected slug_invalid for "${badSlug}"`,
+    );
+  }
+
   console.log('ashistaBlogSeoCheck tests passed!');
 }
 

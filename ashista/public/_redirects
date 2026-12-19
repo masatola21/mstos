@@ -48,3 +48,9 @@
 /blog/_template_list.html /blog/ 301
 /blog/_template_detail.html /blog/ 301
 /blog/*.html /blog/ 301
+
+# Slug correction redirects (2026-12-19)
+/blog/column-guide-pypo/ /blog/ogaki-seizen-seiri-family/ 301
+/blog/column-guide-pypo /blog/ogaki-seizen-seiri-family/ 301
+/blog/column-guide-5icx/ /blog/ogaki-ninchisho-yobo-14nin/ 301
+/blog/column-guide-5icx /blog/ogaki-ninchisho-yobo-14nin/ 301

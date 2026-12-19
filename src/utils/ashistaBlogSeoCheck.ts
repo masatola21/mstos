@@ -10,6 +10,24 @@ export interface AshistaSeoCheckInput {
   existingArticles?: Array<{ id: string; slug: string; title?: string }>;
 }
 
+export const ASHISTA_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+export function validateAshistaSlug(
+  rawSlug?: string | null,
+): { ok: true; slug: string } | { ok: false; error: string } {
+  const trimmed = String(rawSlug || '').trim();
+  if (!trimmed) {
+    return { ok: false, error: 'スラッグは必須です（英小文字・数字・ハイフンのみ）。' };
+  }
+  if (!ASHISTA_SLUG_PATTERN.test(trimmed)) {
+    return {
+      ok: false,
+      error: 'スラッグは英小文字・数字・ハイフン（-）のみ使用できます（先頭・末尾・連続ハイフン不可）。',
+    };
+  }
+  return { ok: true, slug: trimmed };
+}
+
 export interface AshistaSeoCheckWarning {
   code:
     | 'title_missing'
@@ -18,6 +36,7 @@ export interface AshistaSeoCheckWarning {
     | 'description_too_long'
     | 'keywords_missing'
     | 'slug_missing'
+    | 'slug_invalid'
     | 'slug_duplicate'
     | 'media_missing';
   label: string;
@@ -85,7 +104,13 @@ export function evaluateAshistaBlogSeo(input: AshistaSeoCheckInput): AshistaSeoC
     warnings.push({
       code: 'slug_missing',
       label: 'スラッグ未入力',
-      message: '英語スラッグが未入力です（空欄時は保存時に自動生成されます）。',
+      message: 'スラッグ（英小文字・数字・ハイフンのみ）を入力してください。',
+    });
+  } else if (!ASHISTA_SLUG_PATTERN.test(rawSlug)) {
+    warnings.push({
+      code: 'slug_invalid',
+      label: 'スラッグ形式エラー',
+      message: '英小文字・数字・ハイフン（-）のみ使用できます（大文字・記号・先頭/末尾/連続ハイフン不可）。',
     });
   }
 
@@ -99,7 +124,7 @@ export function evaluateAshistaBlogSeo(input: AshistaSeoCheckInput): AshistaSeoC
       warnings.push({
         code: 'slug_duplicate',
         label: 'スラッグ重複',
-        message: `スラッグ「${resolvedSlug}」が既存記事（${duplicate.title || duplicate.id}）と重複しています。`,
+        message: `スラッグ「${resolvedSlug}」が既存記事（${duplicate.title || duplicate.id}）と重複しています。別のスラッグを指定してください。`,
       });
     }
   }

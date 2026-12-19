@@ -2248,7 +2248,7 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
           input: {
             id: existingAshista.id,
             title: existingAshista.title,
-            slug: ap.slug,
+            slug: String(ap.slug || payload.draftSummary?.slug || '').trim() || undefined,
             category: ap.category,
             keyword: ap.keyword,
             keywords: ap.keywords,
@@ -3570,7 +3570,13 @@ export function createMuseApiRouter(options: MuseApiRouterOptions = {}): express
         approvalStatus,
       });
     } catch (err: any) {
-      return res.status(500).json({ success: false, error: err?.message || 'アシスタ記事下書きの作成に失敗しました。' });
+      const status = Number(err?.statusCode || 0);
+      const httpStatus = status >= 400 && status < 500 ? status : 500;
+      return res.status(httpStatus).json({
+        success: false,
+        ...(err?.code ? { code: err.code } : {}),
+        error: err?.message || 'アシスタ記事下書きの作成に失敗しました。',
+      });
     }
   }
 

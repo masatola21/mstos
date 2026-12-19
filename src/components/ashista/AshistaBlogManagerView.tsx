@@ -15,8 +15,11 @@ import {
   Video,
 } from 'lucide-react';
 import { getAuthHeaders } from '../../lib/supabaseClient';
-import { buildReadableArticleSlug } from '../../utils/articleSlug';
-import { evaluateAshistaBlogSeo } from '../../utils/ashistaBlogSeoCheck';
+import {
+  ASHISTA_SLUG_PATTERN,
+  evaluateAshistaBlogSeo,
+  validateAshistaSlug,
+} from '../../utils/ashistaBlogSeoCheck';
 import { parseVideoEmbed } from '../../utils/mediaVideoEmbed';
 import { ListSkeleton } from '../common/LoadingSkeleton';
 
@@ -156,16 +159,32 @@ export const AshistaBlogManagerView: React.FC = () => {
     setErrorMsg(null);
   };
 
-  const effectiveSlugPreview = useMemo(() => {
-    if (!form.title.trim() && !form.slug.trim()) return '';
-    return buildReadableArticleSlug({
-      title: form.title,
-      slug: form.slug || undefined,
-      existingId: form.id || 'new',
-      keywords: form.keywordsText,
-      category: form.category,
-    });
-  }, [form.title, form.slug, form.id, form.keywordsText, form.category]);
+  const slugValidation = useMemo(() => {
+    const trimmed = form.slug.trim();
+    if (!trimmed) {
+      return { state: 'empty' as const, message: '' };
+    }
+    if (!ASHISTA_SLUG_PATTERN.test(trimmed)) {
+      return {
+        state: 'invalid' as const,
+        message: '英小文字・数字・ハイフン（-）のみ使用できます（先頭・末尾・連続ハイフン不可）。',
+      };
+    }
+    const duplicate = articles.find(
+      (art) =>
+        art.id !== (form.id || '') &&
+        String(art.slug || '').trim().toLowerCase() === trimmed.toLowerCase(),
+    );
+    if (duplicate) {
+      return {
+        state: 'duplicate' as const,
+        message: `スラッグ「${trimmed}」は既に別記事「${duplicate.title}」で使用されています。別のスラッグを指定してください。`,
+      };
+    }
+    return { state: 'ok' as const, message: '' };
+  }, [form.slug, form.id, articles]);
+
+  const effectiveSlugPreview = form.slug.trim();
 
   const parsedVideo = useMemo(() => parseVideoEmbed(form.videoUrl), [form.videoUrl]);
 
@@ -238,6 +257,22 @@ export const AshistaBlogManagerView: React.FC = () => {
       setErrorMsg('記事タイトルと本文は必須です。');
       return;
     }
+    const slugCheck = validateAshistaSlug(form.slug);
+    if (slugCheck.ok === false) {
+      setErrorMsg(slugCheck.error);
+      return;
+    }
+    const duplicateArticle = articles.find(
+      (art) =>
+        art.id !== (form.id || '') &&
+        String(art.slug || '').trim().toLowerCase() === slugCheck.slug.toLowerCase(),
+    );
+    if (duplicateArticle) {
+      setErrorMsg(
+        `スラッグ「${slugCheck.slug}」は既に別記事「${duplicateArticle.title}」で使用されています。別のスラッグを指定してください。`,
+      );
+      return;
+    }
     setSaving(true);
     setErrorMsg(null);
     try {
@@ -253,7 +288,8 @@ export const AshistaBlogManagerView: React.FC = () => {
         body: JSON.stringify({
           id: form.id || undefined,
           title: form.title.trim(),
-          slug: form.slug.trim() || undefined,
+          slug: slugCheck.slug,
+          requireExplicitSlug: true,
           category: form.category,
           keyword: keywords[0] || '',
           keywords,
@@ -539,6 +575,9 @@ export const AshistaBlogManagerView: React.FC = () => {
                     <div className="text-[11px] text-slate-500 mt-1 truncate">
                       {art.category}
                     </div>
+                    <div className="text-[10px] font-mono text-slate-400 mt-0.5 truncate">
+                      /blog/{art.slug}/
+                    </div>
                   </button>
                 );
               })
@@ -554,7 +593,7 @@ export const AshistaBlogManagerView: React.FC = () => {
                 {isEditingExisting ? '記事を編集' : '新規記事を作成'}
               </h2>
               <p className="text-[11px] text-slate-500">
-                公開URLは保存時に記事タイトルから自動設定されます
+                公開URLには指定したスラッグ（英小文字・数字・ハイフン）がそのまま使われます
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -603,6 +642,39 @@ export const AshistaBlogManagerView: React.FC = () => {
                 placeholder="例：大垣市で病院付き添いを依頼する方法｜介護保険外サービスの活用ポイント"
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:border-orange-500"
               />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label htmlFor="ashista-article-slug" className="block text-xs font-semibold text-slate-700 mb-1">
+                スラッグ（公開URL末尾） <span className="text-rose-600">*</span>
+              </label>
+              <input
+                id="ashista-article-slug"
+                type="text"
+                value={form.slug}
+                onChange={(e) => setForm((p) => ({ ...p, slug: e.target.value }))}
+                placeholder="例：ogaki-seizen-seiri-family"
+                autoComplete="off"
+                spellCheck={false}
+                className={`w-full rounded-lg border px-3 py-2 text-xs font-mono focus:outline-none ${
+                  slugValidation.state === 'invalid' || slugValidation.state === 'duplicate'
+                    ? 'border-rose-400 bg-rose-50/40 focus:border-rose-500'
+                    : 'border-slate-300 focus:border-orange-500'
+                }`}
+              />
+              <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="text-slate-500">
+                  英小文字・数字・ハイフン（-）のみ。重複時は保存をエラーで停止します。
+                </span>
+                <span className="font-mono text-slate-600 break-all">
+                  https://ashista.mstcorp.info/blog/{form.slug.trim() || '（未入力）'}/
+                </span>
+              </div>
+              {slugValidation.message && (
+                <p className="mt-1 text-[11px] font-semibold text-rose-700">
+                  {slugValidation.message}
+                </p>
+              )}
             </div>
 
             <div>

@@ -3,6 +3,7 @@ import { promises as dnsPromises } from 'node:dns';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { buildReadableArticleSlug } from '../src/utils/articleSlug.js';
 import { splitKeywordList } from '../src/utils/articleSeoPolicy.js';
+import { validateAshistaSlug } from '../src/utils/ashistaBlogSeoCheck.js';
 import { prepareAshistaEmailPayload } from '../src/utils/ashistaEmailSignature.js';
 import {
   getRichMenuLayoutAreas,
@@ -56,10 +57,13 @@ export const ASHISTA_BUSINESS_RULES = {
   pricingSummary: {
     regularPer30Min: 1400,
     regularMin60Min: 2800,
+    regularCondition: '月2回以上の契約',
     regularWithTransportPer30Min: 1900,
-    spotPer30Min: 1900,
-    spotMin60Min: 3800,
-    spotWithTransportPer30Min: 2800,
+    regularWithTransportMin60Min: 3800,
+    spotPer30Min: 2400,
+    spotMin60Min: 4800,
+    spotWithTransportPer30Min: 2900,
+    spotWithTransportMin60Min: 5800,
     nightEarlyMultiplier: 1.25,
     nightEarlyHours: '18:00〜翌8:00',
     minimumDuration: '最低60分（以降30分単位・30分未満切り上げ）',
@@ -364,9 +368,10 @@ export function createDefaultAshistaGreetingMessage(): string {
     '介護保険では対応できない日常の困りごと（買い物代行・病院付き添い・家事・草刈り・生前整理・見守り等）を、大垣市・西濃全域（2市9町）でサポートしております。',
     '',
     '■ 料金目安（最低60分・以降30分単位）',
-    '・定期／お試し：1,400円（税込）/30分（最低60分 2,800円〜）',
-    '・スポット：1,900円（税込）/30分（最低60分 3,800円〜）',
-    '※大垣市内交通費無料／18:00〜翌8:00は＋25%／送迎発生時は別料金',
+    '・定期／お試し：1,400円（税込）/30分（最低60分 2,800円〜）※定期は月2回以上の契約',
+    '・スポット：2,400円（税込）/30分（最低60分 4,800円〜）',
+    '※送迎込み：定期 3,800円/60分（1,900円/30分）・スポット 5,800円/60分（2,900円/30分）',
+    '※大垣市内交通費無料／18:00〜翌8:00は＋25%',
     '',
     'ご相談内容・ご希望の日時・お住まいの地域をこのトークへそのままお送りください。',
     `お急ぎの場合はお電話（${ASHISTA_BUSINESS_RULES.phone}／${ASHISTA_BUSINESS_RULES.hours}）でも承ります。`,
@@ -381,8 +386,8 @@ export function createDefaultAshistaAfterHoursMessage(): string {
     'メッセージをお送りいただいた場合は、翌営業日（平日 9:00〜18:00）に順次確認の上ご返信いたします。',
     '',
     '【サービス概要（大垣市・西濃2市9町）】',
-    '・定期・お試し：1,400円/30分（最低60分 2,800円〜）',
-    '・スポット：1,900円/30分（最低60分 3,800円〜）',
+    '・定期・お試し：1,400円/30分（最低60分 2,800円〜）※定期は月2回以上の契約',
+    '・スポット：2,400円/30分（最低60分 4,800円〜）',
     `・料金詳細：${ASHISTA_SITE_URL}/pricing/`,
     `・お電話受付：${ASHISTA_BUSINESS_RULES.phone}（${ASHISTA_BUSINESS_RULES.hours}）`,
   ].join('\n');
@@ -397,10 +402,10 @@ export function createDefaultAshistaKeywordRules(): AshistaLineKeywordRule[] {
       enabled: true,
       replyMessage: [
         '【アシスタ大垣 料金のご案内（税込・最低60分〜）】',
-        '・定期サービス：1,400円/30分（60分 2,800円〜）※月2回以上',
+        '・定期サービス：1,400円/30分（60分 2,800円〜）※月2回以上の契約',
         '・お試し（初回）：1,400円/30分（60分 2,800円〜）',
-        '・スポット：1,900円/30分（60分 3,800円〜）',
-        '※送迎発生時は定期1,900円/30分・スポット2,800円/30分となります。',
+        '・スポット：2,400円/30分（60分 4,800円〜）',
+        '※送迎込みは定期3,800円/60分（1,900円/30分）・スポット5,800円/60分（2,900円/30分）となります。',
         '※18:00〜翌8:00は×1.25（＋25%）、30分未満切り上げ、大垣市内交通費無料。',
         '※お支払い：翌月20日までの銀行振込、または自宅集金（手数料600円）。',
         `詳しくはこちら：${ASHISTA_SITE_URL}/pricing/`,
@@ -875,14 +880,61 @@ export async function upsertAshistaArticle(params: {
   const publish = isAshistaPublishedStatus(statusInput, statusInput);
   const normalizedStatus: '公開' | '下書き' = publish ? '公開' : '下書き';
 
-  const cleanSlug = buildReadableArticleSlug({
-    title,
-    slug: typeof input.slug === 'string' && input.slug.trim() ? input.slug.trim() : existingPayload.slug,
-    existingId: articleId,
-    keyword,
-    keywords,
-    category,
-  });
+  const explicitSlugInput = typeof input.slug === 'string' ? input.slug.trim() : '';
+  const existingSlug = typeof existingPayload.slug === 'string' ? existingPayload.slug.trim() : '';
+  const requireExplicitSlug = input.requireExplicitSlug === true;
+
+  let cleanSlug = '';
+  if (explicitSlugInput) {
+    const validated = validateAshistaSlug(explicitSlugInput);
+    if (validated.ok === false) {
+      const slugErr = new Error(validated.error) as Error & { statusCode?: number; code?: string };
+      slugErr.statusCode = 400;
+      slugErr.code = 'INVALID_SLUG';
+      throw slugErr;
+    }
+    cleanSlug = validated.slug;
+  } else if (existingSlug && !requireExplicitSlug) {
+    cleanSlug = existingSlug;
+  } else if (requireExplicitSlug) {
+    const slugErr = new Error('スラッグは必須です（英小文字・数字・ハイフンのみ）。') as Error & {
+      statusCode?: number;
+      code?: string;
+    };
+    slugErr.statusCode = 400;
+    slugErr.code = 'INVALID_SLUG';
+    throw slugErr;
+  } else {
+    cleanSlug = buildReadableArticleSlug({
+      title,
+      existingId: articleId,
+      keyword,
+      keywords,
+      category,
+    });
+  }
+
+  // Strict duplicate slug check: never silently rename a colliding slug
+  const { data: peerRows, error: peerErr } = await db
+    .from('mst_ai_acquisition_records')
+    .select('id, title, payload')
+    .eq('user_id', ownerId)
+    .eq('record_type', ASHISTA_ARTICLE_RECORD_TYPE)
+    .limit(500);
+  if (peerErr) throw peerErr;
+  const duplicatePeer = (Array.isArray(peerRows) ? peerRows : []).find(
+    (row: any) =>
+      String(row?.id || '') !== articleId &&
+      String(row?.payload?.slug || '').trim().toLowerCase() === cleanSlug.toLowerCase(),
+  );
+  if (duplicatePeer) {
+    const dupErr = new Error(
+      `スラッグ「${cleanSlug}」は既に別記事「${duplicatePeer.title || duplicatePeer.id}」で使用されています。別のスラッグを指定してください。`,
+    ) as Error & { statusCode?: number; code?: string };
+    dupErr.statusCode = 409;
+    dupErr.code = 'DUPLICATE_SLUG';
+    throw dupErr;
+  }
 
   const nowIso = new Date().toISOString();
   const publishedDate = String(

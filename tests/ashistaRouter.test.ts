@@ -1763,4 +1763,169 @@ describe('Ashista Ogaki OS Router, Webhook, Inquiries & Strict Isolation', () =>
       assert.ok(headerAstroSource.includes('>アシスタ大垣</span>') || headerAstroSource.includes('アシスタ大垣\n'));
     }
   });
+
+  it('enforces strict slug validation, blocks duplicate slugs, preserves exact slugs across draft->approve, and ships /kaji-daiko/ with unified spot pricing', async () => {
+    const db = createInMemorySupabase({
+      mst_ai_acquisition_records: [
+        {
+          user_id: OWNER_ID,
+          id: 'ashista-existing-fumi-6',
+          record_type: ASHISTA_ARTICLE_RECORD_TYPE,
+          title: 'フミ第6話連携記事',
+          status: '公開',
+          payload: {
+            slug: 'ogaki-seizen-seiri-family',
+            publishStatus: '公開',
+            bodyHtml: '<p>既存本文</p>',
+          },
+          created_at: '2026-12-19T00:00:00Z',
+          updated_at: '2026-12-19T00:00:00Z',
+        },
+      ],
+      mst_ai_approvals: [],
+      mst_ai_activity_logs: [],
+    });
+
+    const WRITE_KEY = 'muse-ashista-slug-write-key';
+    const apiRouter = createAshistaApiRouter({
+      supabase: db,
+      requireAuth: (req, _res, next) => {
+        (req as any).user = { id: OWNER_ID };
+        next();
+      },
+      resolveSystemOwnerId: async () => OWNER_ID,
+    });
+    const museRouter = createMuseApiRouter({
+      supabase: db,
+      env: { MUSE_API_TOKEN: WRITE_KEY },
+      requireAuth: (req, _res, next) => {
+        (req as any).user = { id: OWNER_ID };
+        next();
+      },
+      resolveSystemOwnerId: async () => OWNER_ID,
+    });
+
+    await withTestApp(
+      (app) => {
+        app.use(express.json());
+        app.use(apiRouter);
+        app.use(museRouter);
+      },
+      async (baseUrl) => {
+        // 1. Missing explicit slug blocked (400)
+        const missingSlugRes = await fetch(`${baseUrl}/api/ashista/articles`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: 'スラッグ未入力記事',
+            slug: '',
+            requireExplicitSlug: true,
+            bodyHtml: '<p>本文</p>',
+          }),
+        });
+        assert.equal(missingSlugRes.status, 400);
+        assert.equal((await missingSlugRes.json()).code, 'INVALID_SLUG');
+
+        // 2. Invalid slug format blocked (400, never silently rewritten)
+        const invalidSlugRes = await fetch(`${baseUrl}/api/ashista/articles`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: '不正スラッグ記事',
+            slug: 'Invalid_Slug_2026',
+            requireExplicitSlug: true,
+            bodyHtml: '<p>本文</p>',
+          }),
+        });
+        assert.equal(invalidSlugRes.status, 400);
+        assert.equal((await invalidSlugRes.json()).code, 'INVALID_SLUG');
+
+        // 3. Duplicate slug blocked (409, never silently renamed)
+        const dupSlugRes = await fetch(`${baseUrl}/api/ashista/articles`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: '重複スラッグ記事',
+            slug: 'ogaki-seizen-seiri-family',
+            requireExplicitSlug: true,
+            bodyHtml: '<p>本文</p>',
+          }),
+        });
+        assert.equal(dupSlugRes.status, 409);
+        assert.equal((await dupSlugRes.json()).code, 'DUPLICATE_SLUG');
+
+        // 4. Muse draft -> approve preserves exact slug verbatim
+        const draftRes = await fetch(`${baseUrl}/api/muse/ashista/drafts/article`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Muse-Api-Key': WRITE_KEY,
+          },
+          body: JSON.stringify({
+            title: 'フミ第10話連携記事',
+            slug: 'ogaki-ninchisho-yobo-14nin',
+            category: '大垣・西濃の暮らし情報',
+            bodyHtml: '<p>認知症予防に関する記事です。</p>',
+          }),
+        });
+        assert.equal(draftRes.status, 201);
+        const draftJson: any = await draftRes.json();
+        assert.equal(draftJson.article.slug, 'ogaki-ninchisho-yobo-14nin');
+
+        const approveRes = await fetch(`${baseUrl}/api/muse/actions/${draftJson.approvalId}/approve`, {
+          method: 'POST',
+        });
+        assert.equal(approveRes.status, 200);
+        const approveJson: any = await approveRes.json();
+        assert.equal(
+          approveJson.publishedUrl,
+          'https://ashista.mstcorp.info/blog/ogaki-ninchisho-yobo-14nin/',
+        );
+
+        // 5. Updating same article with its own slug succeeds (not treated as duplicate)
+        const selfUpdateRes = await fetch(`${baseUrl}/api/ashista/articles`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: 'ashista-existing-fumi-6',
+            title: 'フミ第6話連携記事',
+            slug: 'ogaki-seizen-seiri-family',
+            requireExplicitSlug: true,
+            bodyHtml: '<p>既存本文</p>',
+            status: '公開',
+            triggerDeploy: false,
+          }),
+        });
+        assert.equal(selfUpdateRes.status, 200);
+        assert.equal((await selfUpdateRes.json()).article.slug, 'ogaki-seizen-seiri-family');
+      },
+    );
+
+    // 6. Verify 301 redirects for legacy auto-generated slugs
+    const redirectsContent = readFileSync(path.resolve(process.cwd(), 'ashista/public/_redirects'), 'utf8');
+    assert.ok(redirectsContent.includes('/blog/column-guide-pypo/ /blog/ogaki-seizen-seiri-family/ 301'));
+    assert.ok(redirectsContent.includes('/blog/column-guide-5icx/ /blog/ogaki-ninchisho-yobo-14nin/ 301'));
+
+    // 7. Verify /kaji-daiko/ page, unified spot pricing, and regular definition
+    const kajiSource = readFileSync(path.resolve(process.cwd(), 'ashista/src/pages/kaji-daiko.astro'), 'utf8');
+    assert.ok(kajiSource.includes('大垣市の家事代行｜60分2,800円〜・高齢者から共働き世帯まで'));
+    assert.ok(kajiSource.includes('親・高齢者'));
+    assert.ok(kajiSource.includes('共働き・子育て世帯'));
+    assert.ok(kajiSource.includes('2,800円'));
+    assert.ok(kajiSource.includes('3,800円'));
+    assert.ok(kajiSource.includes('4,800円'));
+    assert.ok(kajiSource.includes('5,800円'));
+    assert.ok(kajiSource.includes('介護保険ヘルパーとの違い'));
+    assert.ok(kajiSource.includes('FAQPage'));
+    assert.ok(kajiSource.includes("'@type': 'Service'"));
+
+    const indexSource = readFileSync(path.resolve(process.cwd(), 'ashista/src/pages/index.astro'), 'utf8');
+    const footerSource = readFileSync(path.resolve(process.cwd(), 'ashista/src/components/Footer.astro'), 'utf8');
+    const siteSource = readFileSync(path.resolve(process.cwd(), 'ashista/src/data/site.ts'), 'utf8');
+    assert.ok(indexSource.includes('href="/kaji-daiko/"'));
+    assert.ok(footerSource.includes('href="/kaji-daiko/"'));
+    assert.ok(siteSource.includes("regularCondition: '月2回以上の契約'"));
+    assert.ok(siteSource.includes("spot: '2,400円（税込）/ 30分'"));
+    assert.ok(siteSource.includes("spotWithTransport: '2,900円（税込）/ 30分'"));
+  });
 });

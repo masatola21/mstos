@@ -179,12 +179,19 @@ const latestPosts = (await getLatestPosts(3)).map((post) => {
         ))}
       </div>
 
-      <div class="text-center mt-8">
+      <div class="text-center mt-8 flex flex-wrap items-center justify-center gap-3">
         <a
           href="/services/"
           class="inline-flex items-center gap-2 px-7 py-4 rounded-2xl bg-warm-900 hover:bg-warm-800 text-white font-bold text-base shadow-sm transition-colors"
         >
           <span>依頼一覧（約55項目）をすべて見る</span>
+          <span aria-hidden="true">→</span>
+        </a>
+        <a
+          href="/kaji-daiko/"
+          class="inline-flex items-center gap-2 px-7 py-4 rounded-2xl border-2 border-ashista-500 bg-white hover:bg-ashista-50 text-ashista-700 font-bold text-base shadow-sm transition-colors"
+        >
+          <span>家事代行（高齢者・共働き世帯）を見る</span>
           <span aria-hidden="true">→</span>
         </a>
       </div>
@@ -435,10 +442,10 @@ const latestPosts = (await getLatestPosts(3)).map((post) => {
             <p class="text-xs font-extrabold text-warm-700 mb-1">単発利用｜必要な時だけ</p>
             <h3 class="text-xl font-extrabold text-warm-900 mb-3">スポット（都度）</h3>
             <p class="text-4xl font-extrabold text-warm-900 mb-1 tabular-nums">
-              3,800<span class="text-lg font-bold">円〜</span>
+              4,800<span class="text-lg font-bold">円〜</span>
             </p>
             <p class="text-xs font-bold text-warm-800 mb-1">最低60分（1時間）あたり・税込</p>
-            <p class="text-xs text-warm-700 mb-4 tabular-nums">※30分あたり 1,900円（以降30分単位）</p>
+            <p class="text-xs text-warm-700 mb-4 tabular-nums">※30分あたり 2,400円（以降30分単位）</p>
             <p class="text-sm text-warm-800 leading-relaxed">
               定期契約なしで、急な通院や片付けなど必要な時だけ単発でご依頼いただけます。
             </p>
@@ -455,7 +462,7 @@ const latestPosts = (await getLatestPosts(3)).map((post) => {
           ※深夜・早朝（{SITE.pricing.nightHours}）は、定期・お試し・スポットすべて共通で基本料金＋25%（×1.25）となります。
         </p>
         <p>
-          ※送迎が発生する場合は料金が異なります（定期 1,900円/30分〜、スポット 2,800円/30分〜）。
+          ※送迎込み料金：定期 3,800円/60分（1,900円/30分）・スポット 5,800円/60分（2,900円/30分）。
         </p>
       </div>
 

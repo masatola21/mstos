@@ -329,11 +329,13 @@ export function createAshistaApiRouter(options: AshistaRouterOptions = {}): expr
       return res.json({ success: true, ...result });
     } catch (err: any) {
       const msg = err?.message || '記事の保存に失敗しました。';
-      const isBadRequest = msg.includes('必須');
+      const errStatus = Number(err?.statusCode || 0);
+      const isBadRequest = msg.includes('必須') || errStatus === 400 || errStatus === 409;
       if (!isBadRequest) {
         console.error('[Ashista API] POST /api/ashista/articles error:', err);
       }
-      return res.status(isBadRequest ? 400 : 500).json({ error: msg });
+      const status = errStatus === 409 ? 409 : isBadRequest ? 400 : 500;
+      return res.status(status).json({ error: msg, ...(err?.code ? { code: err.code } : {}) });
     }
   });
 

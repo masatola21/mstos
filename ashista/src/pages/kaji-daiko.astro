@@ -1,0 +1,494 @@
+---
+import Layout from '../layouts/Layout.astro';
+import CtaBanner from '../components/CtaBanner.astro';
+import { SITE } from '../data/site';
+
+const pageTitle = '大垣市の家事代行｜60分2,800円〜・高齢者から共働き世帯まで';
+const pageDescription =
+  '岐阜県大垣市・西濃エリア・瑞穂市の家事代行ならアシスタ大垣。親・高齢者の暮らし支援から共働き・子育て世帯の家事負担軽減まで共通プランで対応。定期（月2回以上の契約）60分2,800円・送迎込み3,800円、スポット60分4,800円・送迎込み5,800円（税込）。大垣市内交通費無料。';
+
+const kajiFaq = [
+  {
+    question: '共働き・子育て世帯でも利用できますか？',
+    answer:
+      'はい、ご利用いただけます。アシスタ大垣は高齢者ご本人・親御さんの支援だけでなく、共働き世帯や子育て中のご家庭の家事代行にも対応しています。頼める内容と料金は全世帯共通です。',
+  },
+  {
+    question: '「定期」契約の定義・条件は何ですか？',
+    answer:
+      '月2回以上の契約（1回最低60分〜）で定期料金が適用されます。定期料金は60分2,800円（税込・1,400円/30分）、送迎込みは60分3,800円（税込・1,900円/30分）です。できる限り同じ曜日・時間帯で優先的に枠を確保いたします。',
+  },
+  {
+    question: '定期とスポットの料金（送迎込み含む）を教えてください。',
+    answer:
+      'すべて税込・最低60分〜（以降30分単位）です。定期（月2回以上の契約）は基本60分2,800円（1,400円/30分）・送迎込み60分3,800円（1,900円/30分）。スポット（単発）は基本60分4,800円（2,400円/30分）・送迎込み60分5,800円（2,900円/30分）です。18:00〜8:00は全プラン＋25%（×1.25）となります。',
+  },
+  {
+    question: '介護保険のヘルパーと併用できますか？',
+    answer:
+      'はい、併用できます。入浴・排せつなどの身体介護や本人分の必要最低限の援助は介護保険を利用し、同居家族分の家事・庭仕事・大掃除・長時間の付き添いなど保険外の領域をアシスタ大垣で補う使い方がおすすめです。',
+  },
+  {
+    question: '初回だけお試しで頼むことはできますか？',
+    answer:
+      'はい、定期利用をご検討の方に限り、初回1回のみ「お試し」として定期と同じ60分2,800円（1,400円/30分・税込）でご体験いただけます。単発のみのご利用はスポット料金となります。',
+  },
+  {
+    question: '親の家だけへ訪問してもらい、家族へ報告してもらえますか？',
+    answer:
+      'はい、追加料金なしでご希望に応じて訪問後の様子をメール等でご報告しています。離れて暮らす親御さんの掃除・片付け・食事づくりとあわせて安否確認としてもご活用いただけます。',
+  },
+  {
+    question: '大垣市外（西濃エリア・瑞穂市）でも交通費は無料ですか？',
+    answer:
+      '大垣市内の訪問交通費は無料です。海津市・養老町・垂井町・関ケ原町・神戸町・輪之内町・安八町・揖斐川町・大野町・池田町・瑞穂市などの市外・遠方エリアは、距離に応じて事前にご相談のうえご案内いたします。',
+  },
+];
+
+const kajiServiceSchema = {
+  '@context': 'https://schema.org',
+  '@type': 'Service',
+  name: 'アシスタ大垣 家事代行サービス',
+  serviceType: '家事代行・生活支援サービス',
+  description: pageDescription,
+  url: `${SITE.url}/kaji-daiko/`,
+  provider: {
+    '@id': `${SITE.url}/#localbusiness`,
+  },
+  audience: [
+    { '@type': 'PeopleAudience', audienceType: '高齢者・離れて暮らす親を持つご家族' },
+    { '@type': 'PeopleAudience', audienceType: '共働き世帯・子育て世帯' },
+  ],
+  areaServed: SITE.areas.map((name) => ({
+    '@type': name.endsWith('市') ? 'City' : 'AdministrativeArea',
+    name: `岐阜県${name}`,
+  })),
+  offers: [
+    {
+      '@type': 'Offer',
+      name: '定期プラン（月2回以上の契約・60分）',
+      priceCurrency: 'JPY',
+      price: '2800',
+      description: '60分 2,800円（税込）／以降30分ごとに1,400円（月2回以上の契約）',
+    },
+    {
+      '@type': 'Offer',
+      name: '定期プラン・送迎込み（月2回以上の契約・60分）',
+      priceCurrency: 'JPY',
+      price: '3800',
+      description: '60分 3,800円（税込）／以降30分ごとに1,900円（月2回以上の契約・送迎込み）',
+    },
+    {
+      '@type': 'Offer',
+      name: 'スポットプラン（単発利用・60分）',
+      priceCurrency: 'JPY',
+      price: '4800',
+      description: '60分 4,800円（税込）／以降30分ごとに2,400円（定期契約なし）',
+    },
+    {
+      '@type': 'Offer',
+      name: 'スポットプラン・送迎込み（単発利用・60分）',
+      priceCurrency: 'JPY',
+      price: '5800',
+      description: '60分 5,800円（税込）／以降30分ごとに2,900円（定期契約なし・送迎込み）',
+    },
+  ],
+};
+
+const kajiFaqSchema = {
+  '@context': 'https://schema.org',
+  '@type': 'FAQPage',
+  mainEntity: kajiFaq.map((item) => ({
+    '@type': 'Question',
+    name: item.question,
+    acceptedAnswer: {
+      '@type': 'Answer',
+      text: item.answer,
+    },
+  })),
+};
+
+const commonTasks = [
+  {
+    title: '掃除・水回り・片付け',
+    image: '/images/services/housework.jpg',
+    items: ['リビング・寝室の掃除機がけ・拭き掃除', 'キッチン・お風呂・トイレ・洗面台の掃除', '洗濯物干し・たたみ・シーツ交換', '窓拭き・ゴミ出し・お部屋の片付け'],
+  },
+  {
+    title: '料理・作り置き・買い物代行',
+    image: '/images/services/shopping.jpg',
+    items: ['普段の食事づくり・下ごしらえ・後片付け', '数日分の作り置きおかず', 'スーパー・ドラッグストアでの買い物代行', '重い日用品・飲料の購入と持ち帰り'],
+  },
+  {
+    title: 'ご家族分・暮らしの細かな作業',
+    image: '/images/services/organizing.jpg',
+    items: ['同居ご家族分の掃除・洗濯・食事準備', '衣替え・押し入れや荷物の整理サポート', '電球交換・高い所の出し入れ', 'お庭の草取り・落ち葉掃き・雪かき'],
+  },
+];
+
+const diffRows = [
+  {
+    label: '利用できる方',
+    helper: '要支援・要介護認定を受けたご本人様のみ',
+    ashista: '認定不要。親・高齢者から共働き・子育て世帯までどなたでもOK',
+  },
+  {
+    label: '同居家族分の家事',
+    helper: '原則不可（ご本人分の必要最低限の生活援助のみ）',
+    ashista: 'OK（同居ご家族分の料理・洗濯・共用部の掃除も対応）',
+  },
+  {
+    label: '依頼できる内容',
+    helper: '日常の最低限の家事・身体介護（大掃除・草取り・買い物の自由度制限あり）',
+    ashista: '掃除・料理・買い物・窓拭き・草取り・整理・見守りなど幅広く対応',
+  },
+  {
+    label: '開始までの手続き',
+    helper: '要介護認定・ケアプラン作成が必要',
+    ashista: '認定・プラン不要。LINE・電話ですぐ相談可能',
+  },
+  {
+    label: '料金目安（税込）',
+    helper: '原則1〜3割負担（制度上限・ルール内）',
+    ashista: '定期（月2回以上の契約）60分2,800円〜／スポット60分4,800円〜',
+  },
+  {
+    label: '併用について',
+    helper: '身体介護など専門ケアは介護保険を優先',
+    ashista: '介護保険と自由に併用OK（不足する家事・生活支援を補完）',
+  },
+];
+---
+
+<Layout
+  title={pageTitle}
+  description={pageDescription}
+  keywords="大垣 家事代行,大垣市 家事代行 料金,西濃 家事代行,共働き 家事代行 大垣,高齢者 家事代行 大垣,介護保険外 家事代行,アシスタ大垣"
+  ogImage={`${SITE.url}/images/services/housework.jpg`}
+  breadcrumbs={[
+    { name: 'トップ', url: '/' },
+    { name: '家事代行（高齢者・共働き世帯）', url: '/kaji-daiko/' },
+  ]}
+  jsonLd={[kajiServiceSchema, kajiFaqSchema]}
+>
+  <!-- ヒーロー -->
+  <section class="relative bg-gradient-to-br from-ashista-50 via-white to-warm-100 border-b border-warm-200 overflow-hidden">
+    <div class="max-w-6xl mx-auto px-4 py-8 sm:py-14">
+      <nav class="text-xs sm:text-sm text-warm-600 mb-4" aria-label="パンくずリスト">
+        <a href="/" class="hover:underline">HOME</a>
+        <span class="mx-2">|</span>
+        <span class="font-bold text-warm-900">家事代行</span>
+      </nav>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+        <div class="lg:col-span-7 space-y-4">
+          <p class="text-xs sm:text-sm font-extrabold text-ashista-700">
+            アシスタ大垣 家事代行サービス｜{SITE.areaShort}
+          </p>
+          <h1 class="text-[26px] sm:text-4xl lg:text-[2.6rem] font-extrabold text-warm-900 leading-tight tracking-tight">
+            大垣市の家事代行
+            <span class="block text-ashista-600 mt-1 tabular-nums">60分 2,800円〜</span>
+            <span class="block text-lg sm:text-2xl text-warm-800 mt-1.5 font-extrabold">
+              親・高齢者から共働き・子育て世帯まで
+            </span>
+          </h1>
+          <p class="text-base sm:text-lg text-warm-700 leading-relaxed">
+            介護保険の認定はいりません。掃除・料理・洗濯・買い物代行から同居家族分の家事まで、同じ内容・同じ明朗料金で柔軟にお手伝いします。
+          </p>
+          <div class="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm font-bold text-warm-800 tabular-nums">
+            <span class="text-ashista-700">✓ 定期（月2回以上の契約）2,800円/60分</span>
+            <span class="text-ashista-700">✓ スポット 4,800円/60分</span>
+            <span class="text-ashista-700">✓ 大垣市内 交通費無料</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-3 pt-1">
+            <a
+              href={SITE.line.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center justify-center px-6 py-3.5 rounded-2xl bg-line-500 hover:bg-line-600 text-white font-extrabold text-sm sm:text-base shadow-sm transition-colors"
+            >
+              LINEで気軽に相談する
+            </a>
+            <a
+              href="#pricing"
+              class="inline-flex items-center justify-center px-6 py-3.5 rounded-2xl border-2 border-ashista-500 text-ashista-700 hover:bg-ashista-50 font-bold text-sm sm:text-base transition-colors"
+            >
+              料金表を見る ↓
+            </a>
+          </div>
+        </div>
+
+        <div class="lg:col-span-5">
+          <div class="rounded-3xl overflow-hidden shadow-xl border-4 border-white bg-warm-100 aspect-[4/3]">
+            <img
+              src="/images/services/housework.jpg"
+              alt="大垣市の家事代行（掃除・料理・洗濯サポート）"
+              class="w-full h-full object-cover"
+              width="800"
+              height="600"
+            />
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 入口2枚（親・高齢者 / 共働き・子育て世帯） -->
+  <section id="who" class="py-12 sm:py-16 bg-warm-100 border-b border-warm-200">
+    <div class="max-w-6xl mx-auto px-4">
+      <div class="text-center max-w-2xl mx-auto mb-9">
+        <p class="text-xs sm:text-sm font-bold text-ashista-700">ご家庭に合わせてご相談いただけます</p>
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900 mt-1 mb-2">
+          どちらのご家庭にも、同じ料金・同じ内容で
+        </h2>
+        <p class="text-sm sm:text-base text-warm-700">
+          頼めることと料金表は共通です。現在の暮らしに当てはまる方からご覧ください。
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <!-- 入口1：親・高齢者 -->
+        <a
+          href="#services"
+          class="group bg-white rounded-3xl p-7 sm:p-8 border-2 border-warm-200 hover:border-ashista-400 shadow-sm hover:shadow-md transition-all flex flex-col justify-between"
+        >
+          <div>
+            <p class="text-xs font-extrabold text-ashista-700 mb-2">入口 01｜離れて暮らす親御さん・ご本人様</p>
+            <h3 class="text-xl sm:text-2xl font-extrabold text-warm-900 mb-3 group-hover:text-ashista-700 transition-colors">
+              親・高齢者のご家庭向け
+            </h3>
+            <p class="text-sm sm:text-base text-warm-700 leading-relaxed mb-4">
+              「介護保険では頼めない家族分の家事もまとめて頼みたい」「仕事で実家の掃除や買い物を手伝えない」そんなお悩みを支えます。
+            </p>
+            <ul class="space-y-2 text-sm text-warm-800">
+              <li class="flex items-start gap-2"><span class="text-ashista-500 font-bold">✓</span><span>普段の掃除・水回り・洗濯・シーツ交換</span></li>
+              <li class="flex items-start gap-2"><span class="text-ashista-500 font-bold">✓</span><span>買い物代行・作り置き・ゴミ捨て</span></li>
+              <li class="flex items-start gap-2"><span class="text-ashista-500 font-bold">✓</span><span>ご希望により訪問後の様子をご家族へご報告</span></li>
+            </ul>
+          </div>
+          <div class="mt-6 pt-4 border-t border-warm-200 text-sm font-bold text-ashista-700 flex items-center justify-between">
+            <span>共通の依頼内容・料金を見る</span>
+            <span aria-hidden="true">↓</span>
+          </div>
+        </a>
+
+        <!-- 入口2：共働き・子育て世帯 -->
+        <a
+          href="#services"
+          class="group bg-white rounded-3xl p-7 sm:p-8 border-2 border-warm-200 hover:border-ashista-400 shadow-sm hover:shadow-md transition-all flex flex-col justify-between"
+        >
+          <div>
+            <p class="text-xs font-extrabold text-ashista-700 mb-2">入口 02｜忙しい毎日・産前産後・子育て中</p>
+            <h3 class="text-xl sm:text-2xl font-extrabold text-warm-900 mb-3 group-hover:text-ashista-700 transition-colors">
+              共働き・子育て世帯向け
+            </h3>
+            <p class="text-sm sm:text-base text-warm-700 leading-relaxed mb-4">
+              「平日の夕飯や掃除が回らない」「週末は家族の時間を増やしたい」など、仕事と育児の両立を地域のサポートメンバーが支えます。
+            </p>
+            <ul class="space-y-2 text-sm text-warm-800">
+              <li class="flex items-start gap-2"><span class="text-ashista-500 font-bold">✓</span><span>キッチン・お風呂・トイレなど水回りの定期掃除</span></li>
+              <li class="flex items-start gap-2"><span class="text-ashista-500 font-bold">✓</span><span>ご家族全員分の作り置き料理・洗濯たたみ</span></li>
+              <li class="flex items-start gap-2"><span class="text-ashista-500 font-bold">✓</span><span>月2回〜の定期利用で負担を無理なく軽減</span></li>
+            </ul>
+          </div>
+          <div class="mt-6 pt-4 border-t border-warm-200 text-sm font-bold text-ashista-700 flex items-center justify-between">
+            <span>共通の依頼内容・料金を見る</span>
+            <span aria-hidden="true">↓</span>
+          </div>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- 頼めること（共通） -->
+  <section id="services" class="scroll-mt-24 py-14 sm:py-20 bg-white border-b border-warm-200">
+    <div class="max-w-6xl mx-auto px-4">
+      <div class="text-center max-w-2xl mx-auto mb-10">
+        <span class="text-xs sm:text-sm font-bold text-ashista-600 tracking-wider">SERVICES</span>
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900 mt-1 mb-3">
+          家事代行で頼めること（全世帯共通）
+        </h2>
+        <p class="text-base text-warm-700">
+          ご家庭ごとに「今日やってほしいこと」を組み合わせてお任せいただけます。
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+        {commonTasks.map((group) => (
+          <div class="bg-warm-50 rounded-3xl border border-warm-200 overflow-hidden shadow-sm flex flex-col">
+            <div class="aspect-[4/3] bg-warm-200 overflow-hidden">
+              <img
+                src={group.image}
+                alt={group.title}
+                class="w-full h-full object-cover"
+                loading="lazy"
+              />
+            </div>
+            <div class="p-6 flex-1">
+              <h3 class="text-lg font-extrabold text-warm-900 mb-3">{group.title}</h3>
+              <ul class="space-y-2 text-sm text-warm-800">
+                {group.items.map((item) => (
+                  <li class="flex items-start gap-2">
+                    <span class="text-ashista-500 font-bold">•</span>
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div class="rounded-2xl border border-warm-200 bg-warm-50 p-5 sm:p-6 text-sm text-warm-700 space-y-1.5">
+        <p class="font-bold text-warm-900">ご依頼前にご確認ください（対応できない内容）</p>
+        <p>
+          医療行為、専門機材によるエアコン分解洗浄・ハウスクリーニング、危険を伴う高所作業、重量物の解体などは対象外となります。また、介護保険の身体介護（専門的な入浴・排せつ介助等）は介護保険事業者のご利用をおすすめしております。
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 料金表（共通） -->
+  <section id="pricing" class="scroll-mt-24 py-14 sm:py-20 bg-warm-100 border-b border-warm-200">
+    <div class="max-w-5xl mx-auto px-4">
+      <div class="text-center max-w-2xl mx-auto mb-10">
+        <span class="text-xs sm:text-sm font-bold text-ashista-600 tracking-wider">PRICING</span>
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900 mt-1 mb-3">
+          料金表（親・高齢者／共働き・子育て世帯 共通）
+        </h2>
+        <p class="text-base text-warm-700">
+          すべてのプランで最低利用時間は60分（以降30分単位）。定期は<strong>「{SITE.pricing.regularCondition}」</strong>と定義しています。
+        </p>
+      </div>
+
+      <div class="overflow-x-auto rounded-3xl border border-warm-200 bg-white shadow-sm mb-6">
+        <table class="w-full text-left border-collapse min-w-[560px]">
+          <thead>
+            <tr class="bg-ashista-600 text-white text-sm sm:text-base">
+              <th class="py-4 px-5 font-extrabold">プラン</th>
+              <th class="py-4 px-5 font-extrabold">基本料金（60分／税込）</th>
+              <th class="py-4 px-5 font-extrabold">送迎込み（60分／税込）</th>
+              <th class="py-4 px-5 font-extrabold">条件</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-warm-200 text-sm sm:text-base">
+            <tr class="bg-ashista-50/50">
+              <td class="py-5 px-5 font-extrabold text-warm-900">
+                定期（おすすめ）
+                <div class="text-xs font-normal text-warm-600 mt-0.5">※初回お試しも同額</div>
+              </td>
+              <td class="py-5 px-5 tabular-nums">
+                <div class="text-2xl font-extrabold text-ashista-600">2,800円</div>
+                <div class="text-xs text-warm-600">1,400円 / 30分（据え置き）</div>
+              </td>
+              <td class="py-5 px-5 tabular-nums">
+                <div class="text-2xl font-extrabold text-ashista-700">3,800円</div>
+                <div class="text-xs text-warm-600">1,900円 / 30分（据え置き）</div>
+              </td>
+              <td class="py-5 px-5 text-sm font-bold text-warm-800">
+                {SITE.pricing.regularCondition}
+                <div class="text-xs font-normal text-warm-600 mt-0.5">1回最低60分〜・優先枠確保</div>
+              </td>
+            </tr>
+            <tr>
+              <td class="py-5 px-5 font-extrabold text-warm-900">
+                スポット（都度）
+                <div class="text-xs font-normal text-warm-600 mt-0.5">必要な時だけ単発</div>
+              </td>
+              <td class="py-5 px-5 tabular-nums">
+                <div class="text-2xl font-extrabold text-warm-900">4,800円</div>
+                <div class="text-xs text-warm-600">2,400円 / 30分</div>
+              </td>
+              <td class="py-5 px-5 tabular-nums">
+                <div class="text-2xl font-extrabold text-warm-900">5,800円</div>
+                <div class="text-xs text-warm-600">2,900円 / 30分</div>
+              </td>
+              <td class="py-5 px-5 text-sm text-warm-700">
+                定期契約なしの単発利用
+                <div class="text-xs text-warm-600 mt-0.5">1回最低60分〜</div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="rounded-2xl bg-white border border-warm-200 px-5 py-4 text-xs sm:text-sm text-warm-800 space-y-1.5">
+        <p class="font-bold text-warm-900">※定期サービスの定義：{SITE.pricing.regularCondition}（1回最低60分〜）</p>
+        <p>※お試し条件：初回1回のみ・定期検討の方限定（同じ60分2,800円・1,400円/30分で体験できます）。</p>
+        <p>※深夜・早朝（{SITE.pricing.nightHours}）は全プラン共通で基本料金＋25%（×1.25）となります。</p>
+        <p>
+          ※大垣市内の訪問交通費は無料です（市外・遠方は要相談）。お支払い方法・キャンセル規定の詳細は
+          <a href="/pricing/" class="font-bold text-ashista-700 underline hover:text-ashista-800">料金表・キャンセル規定ページ</a>
+          をご覧ください。
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 介護保険ヘルパーとの違い -->
+  <section id="difference" class="scroll-mt-24 py-14 sm:py-20 bg-white border-b border-warm-200">
+    <div class="max-w-5xl mx-auto px-4">
+      <div class="text-center max-w-2xl mx-auto mb-10">
+        <span class="text-xs sm:text-sm font-bold text-ashista-600 tracking-wider">COMPARISON</span>
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900 mt-1 mb-3">
+          介護保険ヘルパーとの違い
+        </h2>
+        <p class="text-base text-warm-700">
+          介護保険の生活援助では対応できない範囲を、アシスタ大垣の家事代行で柔軟にカバーできます。併用も可能です。
+        </p>
+      </div>
+
+      <div class="overflow-x-auto rounded-3xl border border-warm-200 shadow-sm">
+        <table class="w-full text-left border-collapse min-w-[560px]">
+          <thead>
+            <tr class="text-sm sm:text-base">
+              <th class="py-4 px-5 bg-warm-100 text-warm-900 font-extrabold w-1/4">比較項目</th>
+              <th class="py-4 px-5 bg-warm-100 text-warm-700 font-extrabold w-[37.5%]">介護保険ヘルパー</th>
+              <th class="py-4 px-5 bg-ashista-600 text-white font-extrabold w-[37.5%]">アシスタ大垣（家事代行）</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-warm-200 bg-white text-sm sm:text-base">
+            {diffRows.map((row) => (
+              <tr>
+                <td class="py-4 px-5 font-bold text-warm-900 align-top bg-warm-50/50">{row.label}</td>
+                <td class="py-4 px-5 text-warm-700 align-top">{row.helper}</td>
+                <td class="py-4 px-5 text-warm-900 font-semibold align-top bg-ashista-50/40">{row.ashista}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- FAQ -->
+  <section id="faq" class="scroll-mt-24 py-14 sm:py-20 bg-warm-100 border-b border-warm-200">
+    <div class="max-w-4xl mx-auto px-4">
+      <div class="text-center mb-10">
+        <span class="text-xs sm:text-sm font-bold text-ashista-600 tracking-wider">FAQ</span>
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-warm-900 mt-1">
+          家事代行のよくあるご質問
+        </h2>
+      </div>
+
+      <div class="space-y-4">
+        {kajiFaq.map((item) => (
+          <details class="group bg-white rounded-2xl border border-warm-200 p-5 sm:p-6 shadow-sm">
+            <summary class="cursor-pointer list-none flex items-start justify-between gap-4 font-extrabold text-warm-900 text-base sm:text-lg">
+              <span class="flex items-start gap-2.5">
+                <span class="text-ashista-600 font-extrabold shrink-0">Q.</span>
+                <span>{item.question}</span>
+              </span>
+              <span class="text-ashista-600 font-bold shrink-0 group-open:rotate-45 transition-transform text-xl leading-none">+</span>
+            </summary>
+            <p class="mt-3 pt-3 border-t border-warm-100 text-sm sm:text-base text-warm-700 leading-relaxed pl-6">
+              {item.answer}
+            </p>
+          </details>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <CtaBanner />
+</Layout>
