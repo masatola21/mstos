@@ -1932,7 +1932,7 @@ describe('Ashista Ogaki OS Router, Webhook, Inquiries & Strict Isolation', () =>
     assert.ok(indexSource.includes('href="/kaji-daiko/"'));
     assert.ok(indexSource.includes('介護保険では届かない'));
     assert.ok(footerSource.includes('href="/kaji-daiko/"'));
-    assert.ok(pricingSource.includes('初回お試し・送迎が発生する場合'));
+    assert.ok(pricingSource.includes('送迎が発生する場合（定期と同額・{SITE.pricing.transportSurcharge}）'));
     assert.ok(pricingSource.includes('1時間あたり2,000円お得'));
     assert.ok(pricingSource.includes('月5,600'));
     assert.ok(pricingSource.includes('月22,400'));

@@ -41,82 +41,100 @@ import { SITE } from '../data/site';
         </p>
       </div>
 
-      <!-- 基本料金表（税込・最低60分、以降30分単位） -->
+      <!-- 基本料金メニュー（税込・最低60分、以降30分単位） -->
       <div class="space-y-3">
-        <div class="overflow-x-auto rounded-3xl border border-warm-200 shadow-sm">
-          <table class="w-full text-left border-collapse min-w-[540px]">
-            <thead>
-              <tr class="bg-ashista-600 text-white text-sm sm:text-base">
-                <th class="py-4 px-5 font-extrabold">区分（税込・最低60分、以降30分単位）</th>
-                <th class="py-4 px-5 font-extrabold text-right whitespace-nowrap">30分</th>
-                <th class="py-4 px-5 font-extrabold text-right whitespace-nowrap">60分</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-warm-200 bg-white text-sm sm:text-base">
-              <tr class="bg-ashista-50/40">
-                <td class="py-4 px-5">
-                  <div class="font-extrabold text-warm-900">初回お試し</div>
-                  <div class="text-xs text-warm-700 mt-0.5">{SITE.pricing.trialCondition}</div>
-                </td>
-                <td class="py-4 px-5 text-right font-extrabold text-ashista-700 tabular-nums whitespace-nowrap">1,400円</td>
-                <td class="py-4 px-5 text-right font-extrabold text-ashista-600 text-lg tabular-nums whitespace-nowrap">2,800円</td>
-              </tr>
-              <tr class="bg-ashista-50/20">
-                <td class="py-4 px-5">
-                  <div class="font-bold text-warm-900">初回お試し・送迎が発生する場合</div>
-                  <div class="text-xs text-ashista-700 font-bold mt-0.5">定期と同額・基本料金 +500円/30分（+1,000円/時）</div>
-                </td>
-                <td class="py-4 px-5 text-right font-bold text-warm-900 tabular-nums whitespace-nowrap">1,900円</td>
-                <td class="py-4 px-5 text-right font-bold text-warm-900 text-lg tabular-nums whitespace-nowrap">3,800円</td>
-              </tr>
-              <tr class="bg-ashista-50/40">
-                <td class="py-4 px-5">
-                  <div class="font-extrabold text-warm-900">定期サービス</div>
-                  <div class="text-xs text-warm-700 mt-0.5">{SITE.pricing.regularCondition}（優先枠確保）</div>
-                </td>
-                <td class="py-4 px-5 text-right font-extrabold text-ashista-700 tabular-nums whitespace-nowrap">1,400円</td>
-                <td class="py-4 px-5 text-right font-extrabold text-ashista-600 text-lg tabular-nums whitespace-nowrap">2,800円</td>
-              </tr>
-              <tr class="bg-ashista-50/20">
-                <td class="py-4 px-5">
-                  <div class="font-bold text-warm-900">定期・送迎が発生する場合</div>
-                  <div class="text-xs text-ashista-700 font-bold mt-0.5">基本料金 +500円/30分（+1,000円/時）</div>
-                </td>
-                <td class="py-4 px-5 text-right font-bold text-warm-900 tabular-nums whitespace-nowrap">1,900円</td>
-                <td class="py-4 px-5 text-right font-bold text-warm-900 text-lg tabular-nums whitespace-nowrap">3,800円</td>
-              </tr>
-              <tr>
-                <td class="py-4 px-5">
-                  <div class="font-extrabold text-warm-900">スポット</div>
-                  <div class="text-xs text-warm-700 mt-0.5">定期契約なしの都度利用</div>
-                </td>
-                <td class="py-4 px-5 text-right font-extrabold text-warm-900 tabular-nums whitespace-nowrap">2,400円</td>
-                <td class="py-4 px-5 text-right font-extrabold text-warm-900 text-lg tabular-nums whitespace-nowrap">4,800円</td>
-              </tr>
-              <tr>
-                <td class="py-4 px-5">
-                  <div class="font-bold text-warm-900">スポット・送迎が発生する場合</div>
-                  <div class="text-xs text-warm-700 font-bold mt-0.5">基本料金 +500円/30分（+1,000円/時）</div>
-                </td>
-                <td class="py-4 px-5 text-right font-bold text-warm-900 tabular-nums whitespace-nowrap">2,900円</td>
-                <td class="py-4 px-5 text-right font-bold text-warm-900 text-lg tabular-nums whitespace-nowrap">5,800円</td>
-              </tr>
-              <tr class="bg-warm-50">
-                <td class="py-4 px-5">
-                  <div class="font-bold text-warm-900">深夜・早朝（{SITE.pricing.nightHours}）</div>
-                  <div class="text-xs text-warm-600 mt-0.5">定期・お試し・スポット全プラン共通</div>
-                </td>
-                <td class="py-4 px-5 text-right font-bold text-warm-800 whitespace-nowrap" colspan="2">上記 +25%（×1.25）</td>
-              </tr>
-              <tr class="bg-warm-50">
-                <td class="py-4 px-5">
-                  <div class="font-bold text-warm-900">交通費（大垣市内）</div>
-                  <div class="text-xs text-warm-600 mt-0.5">市外・遠方は事前にご相談ください</div>
-                </td>
-                <td class="py-4 px-5 text-right font-extrabold text-emerald-700 whitespace-nowrap" colspan="2">無料</td>
-              </tr>
-            </tbody>
-          </table>
+        <div class="rounded-3xl border border-warm-200 bg-white shadow-sm overflow-hidden">
+          <!-- ヘッダー -->
+          <div class="bg-ashista-600 text-white px-5 sm:px-7 py-3.5 flex items-end justify-between gap-4">
+            <span class="text-sm sm:text-base font-extrabold">料金メニュー（税込・最低60分〜）</span>
+            <div class="flex items-center gap-4 sm:gap-8 text-xs sm:text-sm font-bold shrink-0">
+              <span class="w-16 sm:w-20 text-right">30分</span>
+              <span class="w-20 sm:w-24 text-right">60分</span>
+            </div>
+          </div>
+
+          <!-- 1. 初回お試し -->
+          <div class="px-5 sm:px-7 py-5 sm:py-6 border-b border-warm-200 bg-ashista-50/35">
+            <div class="flex items-baseline justify-between gap-4">
+              <div class="min-w-0">
+                <h2 class="text-xl sm:text-2xl font-extrabold text-warm-900">初回お試し</h2>
+                <p class="text-xs sm:text-sm text-warm-700 mt-1">{SITE.pricing.trialCondition}</p>
+              </div>
+              <div class="flex items-baseline gap-4 sm:gap-8 shrink-0 tabular-nums">
+                <span class="w-16 sm:w-20 text-right text-base sm:text-lg font-extrabold text-ashista-700 whitespace-nowrap">1,400円</span>
+                <span class="w-20 sm:w-24 text-right text-2xl sm:text-3xl font-extrabold text-ashista-600 whitespace-nowrap">2,800円</span>
+              </div>
+            </div>
+            <div class="mt-3 pt-2.5 border-t border-dashed border-ashista-200 flex items-baseline justify-between gap-4 pl-3 text-xs sm:text-sm text-warm-700">
+              <span>└ 送迎が発生する場合（定期と同額・{SITE.pricing.transportSurcharge}）</span>
+              <div class="flex items-baseline gap-4 sm:gap-8 shrink-0 tabular-nums">
+                <span class="w-16 sm:w-20 text-right font-bold text-warm-800 whitespace-nowrap">1,900円</span>
+                <span class="w-20 sm:w-24 text-right font-bold text-warm-900 whitespace-nowrap">3,800円</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. 定期サービス -->
+          <div class="px-5 sm:px-7 py-5 sm:py-6 border-b border-warm-200 bg-ashista-50/35">
+            <div class="flex items-baseline justify-between gap-4">
+              <div class="min-w-0">
+                <h2 class="text-xl sm:text-2xl font-extrabold text-warm-900">
+                  定期 <span class="text-xs sm:text-sm font-bold text-ashista-700 ml-1">おすすめ</span>
+                </h2>
+                <p class="text-xs sm:text-sm text-warm-700 mt-1">{SITE.pricing.regularCondition}（優先枠確保）</p>
+              </div>
+              <div class="flex items-baseline gap-4 sm:gap-8 shrink-0 tabular-nums">
+                <span class="w-16 sm:w-20 text-right text-base sm:text-lg font-extrabold text-ashista-700 whitespace-nowrap">1,400円</span>
+                <span class="w-20 sm:w-24 text-right text-2xl sm:text-3xl font-extrabold text-ashista-600 whitespace-nowrap">2,800円</span>
+              </div>
+            </div>
+            <div class="mt-3 pt-2.5 border-t border-dashed border-ashista-200 flex items-baseline justify-between gap-4 pl-3 text-xs sm:text-sm text-warm-700">
+              <span>└ 送迎が発生する場合（{SITE.pricing.transportSurcharge}）</span>
+              <div class="flex items-baseline gap-4 sm:gap-8 shrink-0 tabular-nums">
+                <span class="w-16 sm:w-20 text-right font-bold text-warm-800 whitespace-nowrap">1,900円</span>
+                <span class="w-20 sm:w-24 text-right font-bold text-warm-900 whitespace-nowrap">3,800円</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. スポット -->
+          <div class="px-5 sm:px-7 py-5 sm:py-6 border-b border-warm-200 bg-white">
+            <div class="flex items-baseline justify-between gap-4">
+              <div class="min-w-0">
+                <h2 class="text-xl sm:text-2xl font-extrabold text-warm-900">スポット</h2>
+                <p class="text-xs sm:text-sm text-warm-700 mt-1">定期契約なしの都度利用</p>
+              </div>
+              <div class="flex items-baseline gap-4 sm:gap-8 shrink-0 tabular-nums">
+                <span class="w-16 sm:w-20 text-right text-base sm:text-lg font-extrabold text-warm-800 whitespace-nowrap">2,400円</span>
+                <span class="w-20 sm:w-24 text-right text-2xl sm:text-3xl font-extrabold text-warm-900 whitespace-nowrap">4,800円</span>
+              </div>
+            </div>
+            <div class="mt-3 pt-2.5 border-t border-dashed border-warm-200 flex items-baseline justify-between gap-4 pl-3 text-xs sm:text-sm text-warm-700">
+              <span>└ 送迎が発生する場合（{SITE.pricing.transportSurcharge}）</span>
+              <div class="flex items-baseline gap-4 sm:gap-8 shrink-0 tabular-nums">
+                <span class="w-16 sm:w-20 text-right font-bold text-warm-800 whitespace-nowrap">2,900円</span>
+                <span class="w-20 sm:w-24 text-right font-bold text-warm-900 whitespace-nowrap">5,800円</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 共通オプション（深夜・早朝／交通費） -->
+          <div class="px-5 sm:px-7 py-4 bg-warm-50 divide-y divide-warm-200 text-sm sm:text-base">
+            <div class="flex items-baseline justify-between gap-4 pb-2.5">
+              <div>
+                <span class="font-bold text-warm-900">深夜・早朝（{SITE.pricing.nightHours}）</span>
+                <span class="block sm:inline text-xs text-warm-600 sm:ml-2">全プラン共通</span>
+              </div>
+              <span class="font-bold text-warm-800 whitespace-nowrap">上記 +25%（×1.25）</span>
+            </div>
+            <div class="flex items-baseline justify-between gap-4 pt-2.5">
+              <div>
+                <span class="font-bold text-warm-900">交通費（大垣市内）</span>
+                <span class="block sm:inline text-xs text-warm-600 sm:ml-2">市外・遠方は事前にご相談ください</span>
+              </div>
+              <span class="font-extrabold text-emerald-700 whitespace-nowrap">無料</span>
+            </div>
+          </div>
         </div>
         <p class="text-xs text-warm-600 px-1">
           ※{SITE.pricing.existingSpotNote}
