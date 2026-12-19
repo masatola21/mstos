@@ -61,6 +61,14 @@ import { SITE } from '../data/site';
                 <td class="py-4 px-5 text-right font-extrabold text-ashista-700 tabular-nums whitespace-nowrap">1,400円</td>
                 <td class="py-4 px-5 text-right font-extrabold text-ashista-600 text-lg tabular-nums whitespace-nowrap">2,800円</td>
               </tr>
+              <tr class="bg-ashista-50/20">
+                <td class="py-4 px-5">
+                  <div class="font-bold text-warm-900">初回お試し・送迎が発生する場合</div>
+                  <div class="text-xs text-ashista-700 font-bold mt-0.5">定期と同額・基本料金 +500円/30分（+1,000円/時）</div>
+                </td>
+                <td class="py-4 px-5 text-right font-bold text-warm-900 tabular-nums whitespace-nowrap">1,900円</td>
+                <td class="py-4 px-5 text-right font-bold text-warm-900 text-lg tabular-nums whitespace-nowrap">3,800円</td>
+              </tr>
               <tr class="bg-ashista-50/40">
                 <td class="py-4 px-5">
                   <div class="font-extrabold text-warm-900">定期サービス</div>
@@ -162,11 +170,11 @@ import { SITE } from '../data/site';
         <ul class="space-y-2.5 text-base text-warm-800">
           <li class="flex items-start gap-2.5">
             <span class="text-ashista-500 font-bold">•</span>
-            <span><strong>お試し条件：</strong>{SITE.pricing.trialCondition}（基本 1,400円/30分・60分 2,800円）。</span>
+            <span><strong>お試し条件：</strong>{SITE.pricing.trialCondition}（基本 1,400円/30分・60分 2,800円／送迎が発生する場合は定期と同じ 1,900円/30分・60分 3,800円）。</span>
           </li>
           <li class="flex items-start gap-2.5">
             <span class="text-ashista-500 font-bold">•</span>
-            <span><strong>送迎の上乗せ：</strong>定期・スポットともに <strong>{SITE.pricing.transportSurcharge}</strong> で共通です。</span>
+            <span><strong>送迎の上乗せ：</strong>初回お試し・定期・スポットすべて <strong>{SITE.pricing.transportSurcharge}</strong> で共通です。</span>
           </li>
           <li class="flex items-start gap-2.5">
             <span class="text-ashista-500 font-bold">•</span>

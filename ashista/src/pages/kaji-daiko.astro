@@ -73,6 +73,13 @@ const kajiServiceSchema = {
     },
     {
       '@type': 'Offer',
+      name: '初回お試し・送迎が発生する場合（60分）',
+      priceCurrency: 'JPY',
+      price: '3800',
+      description: `30分 1,900円／60分 3,800円（税込・定期と同額・送迎+500円/30分）`,
+    },
+    {
+      '@type': 'Offer',
       name: '定期サービス（月2回以上の継続契約・60分）',
       priceCurrency: 'JPY',
       price: '2800',
@@ -406,6 +413,14 @@ const flowSteps = [
                 </td>
                 <td class="py-4 px-5 text-right font-extrabold text-ashista-700 tabular-nums whitespace-nowrap">1,400円</td>
                 <td class="py-4 px-5 text-right font-extrabold text-ashista-600 text-lg tabular-nums whitespace-nowrap">2,800円</td>
+              </tr>
+              <tr class="bg-ashista-50/20">
+                <td class="py-4 px-5">
+                  <div class="font-bold text-warm-900">初回お試し・送迎が発生する場合</div>
+                  <div class="text-xs text-ashista-700 font-bold mt-0.5">定期と同額・+500円/30分（+1,000円/時）</div>
+                </td>
+                <td class="py-4 px-5 text-right font-bold text-warm-900 tabular-nums whitespace-nowrap">1,900円</td>
+                <td class="py-4 px-5 text-right font-bold text-warm-900 text-lg tabular-nums whitespace-nowrap">3,800円</td>
               </tr>
               <tr class="bg-ashista-50/40">
                 <td class="py-4 px-5">
