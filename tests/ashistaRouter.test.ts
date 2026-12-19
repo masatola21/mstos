@@ -1909,8 +1909,13 @@ describe('Ashista Ogaki OS Router, Webhook, Inquiries & Strict Isolation', () =>
     // 7. Verify /kaji-daiko/ page, unified spot pricing, and regular definition
     const kajiSource = readFileSync(path.resolve(process.cwd(), 'ashista/src/pages/kaji-daiko.astro'), 'utf8');
     assert.ok(kajiSource.includes('大垣市の家事代行｜60分2,800円〜・高齢者から共働き世帯まで'));
-    assert.ok(kajiSource.includes('親・高齢者'));
-    assert.ok(kajiSource.includes('共働き・子育て世帯'));
+    assert.ok(kajiSource.includes('60分から・大垣市内は交通費無料'));
+    assert.ok(kajiSource.includes('親・高齢者の家事'));
+    assert.ok(kajiSource.includes('共働き・子育て世帯の家事'));
+    assert.ok(kajiSource.includes('1時間あたり2,000円お得'));
+    assert.ok(kajiSource.includes('月5,600円〜'));
+    assert.ok(kajiSource.includes('月22,400円〜'));
+    assert.ok(kajiSource.includes('作業前に確認し、終わった場所を報告します'));
     assert.ok(kajiSource.includes('2,800円'));
     assert.ok(kajiSource.includes('3,800円'));
     assert.ok(kajiSource.includes('4,800円'));
@@ -1920,12 +1925,20 @@ describe('Ashista Ogaki OS Router, Webhook, Inquiries & Strict Isolation', () =>
     assert.ok(kajiSource.includes("'@type': 'Service'"));
 
     const indexSource = readFileSync(path.resolve(process.cwd(), 'ashista/src/pages/index.astro'), 'utf8');
+    const pricingSource = readFileSync(path.resolve(process.cwd(), 'ashista/src/pages/pricing.astro'), 'utf8');
     const footerSource = readFileSync(path.resolve(process.cwd(), 'ashista/src/components/Footer.astro'), 'utf8');
     const siteSource = readFileSync(path.resolve(process.cwd(), 'ashista/src/data/site.ts'), 'utf8');
     assert.ok(indexSource.includes('href="/kaji-daiko/"'));
+    assert.ok(indexSource.includes('介護保険では届かない'));
     assert.ok(footerSource.includes('href="/kaji-daiko/"'));
-    assert.ok(siteSource.includes("regularCondition: '月2回以上の契約'"));
+    assert.ok(pricingSource.includes('1時間あたり2,000円お得'));
+    assert.ok(pricingSource.includes('月5,600'));
+    assert.ok(pricingSource.includes('月22,400'));
+    assert.ok(pricingSource.includes('作業前に優先箇所を確認し、終わった場所を丁寧にご報告します'));
+    assert.ok(siteSource.includes("regularCondition: '月2回以上の継続契約'"));
+    assert.ok(siteSource.includes("trialCondition: '初回1回のみ・初回後1週間以内の定期申込で継続OK'"));
     assert.ok(siteSource.includes("spot: '2,400円（税込）/ 30分'"));
     assert.ok(siteSource.includes("spotWithTransport: '2,900円（税込）/ 30分'"));
+    assert.ok(siteSource.includes('既にスポットで予約済み・見積もり済みの案件は、旧料金にて対応いたします。'));
   });
 });

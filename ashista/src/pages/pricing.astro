@@ -6,7 +6,7 @@ import { SITE } from '../data/site';
 
 <Layout
   title="料金表・キャンセル規定｜アシスタ大垣｜大垣市・西濃エリア"
-  description="アシスタ大垣の料金表。定期サービス（月2回以上の契約）・お試し（初回）1,400円（税込）/30分（60分2,800円〜）、スポット2,400円（税込）/30分（60分4,800円〜）。送迎込み料金・大垣市内交通費無料・キャンセル規定も明記しています。"
+  description="アシスタ大垣の料金表。定期サービス（月2回以上の継続契約）・初回お試し（初回1回のみ・初回後1週間以内の定期申込で継続OK）1,400円（税込）/30分（60分2,800円〜）、スポット2,400円（税込）/30分（60分4,800円〜）。送迎込み・大垣市内交通費無料・月額例・キャンセル規定も明記。"
   breadcrumbs={[
     { name: 'トップ', url: '/' },
     { name: '料金表', url: '/pricing/' },
@@ -30,61 +30,125 @@ import { SITE } from '../data/site';
 
   <section class="py-12 sm:py-16 bg-white">
     <div class="max-w-4xl mx-auto px-4 space-y-10">
-      <!-- 基本料金表 -->
-      <div class="overflow-x-auto rounded-3xl border border-warm-200 shadow-sm">
-        <table class="w-full text-left border-collapse">
-          <thead>
-            <tr class="bg-ashista-600 text-white">
-              <th class="py-4 px-5 text-sm sm:text-base font-extrabold w-1/3">区分</th>
-              <th class="py-4 px-5 text-sm sm:text-base font-extrabold">料金（最低60分〜／30分単位）</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-warm-200 bg-white text-sm sm:text-base">
-            <tr class="bg-ashista-50/40">
-              <td class="py-5 px-5 font-extrabold text-warm-900 align-top">
-                定期・お試し（初回）
-              </td>
-              <td class="py-5 px-5">
-                <div class="text-xl sm:text-2xl font-extrabold text-ashista-600 tabular-nums">
-                  最低60分：2,800円（税込）〜
-                </div>
-                <p class="text-sm font-bold text-warm-800 mt-0.5 tabular-nums">基本料金：{SITE.pricing.regular}（以降30分単位）</p>
-                <p class="text-sm text-ashista-700 font-bold mt-1">※送迎込み：1,900円（税込）/ 30分（60分 3,800円〜）</p>
-                <p class="text-sm text-warm-700 mt-1">※定期利用は{SITE.pricing.regularCondition}で適用（1回最低60分〜）</p>
-                <p class="text-xs text-warm-600 mt-1.5">
-                  ※お試し条件：初回1回のみ・定期検討の方限定。初回後1週間以内の定期申込で継続OK（同じ1,400円/30分）。
-                </p>
-              </td>
-            </tr>
-            <tr>
-              <td class="py-5 px-5 font-extrabold text-warm-900 align-top">
-                スポット（都度）
-              </td>
-              <td class="py-5 px-5">
-                <div class="text-xl sm:text-2xl font-extrabold text-warm-900 tabular-nums">
-                  最低60分：4,800円（税込）〜
-                </div>
-                <p class="text-sm font-bold text-warm-800 mt-0.5 tabular-nums">基本料金：{SITE.pricing.spot}（以降30分単位）</p>
-                <p class="text-sm text-ashista-700 font-bold mt-1">※送迎込み：2,900円（税込）/ 30分（60分 5,800円〜）</p>
-                <p class="text-sm text-warm-700 mt-1">※定期契約なしの単発利用の方</p>
-              </td>
-            </tr>
-            <tr>
-              <td class="py-5 px-5 font-extrabold text-warm-900 align-top">
-                深夜・早朝（{SITE.pricing.nightHours}）<br />
-                <span class="text-xs font-bold text-ashista-700">全プラン共通</span>
-              </td>
-              <td class="py-5 px-5">
-                <div class="text-lg sm:text-xl font-extrabold text-warm-900 tabular-nums">
-                  上記料金 {SITE.pricing.nightSurcharge}
-                </div>
-                <p class="text-sm text-warm-700 mt-1">
-                  18:00〜8:00 の時間帯は、<strong>定期・お試し・スポットすべて共通</strong>で基本料金の25%割増（×1.25）となります。
-                </p>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+      <!-- お得度ポイント（定期 vs スポット） -->
+      <div class="rounded-3xl bg-ashista-50 border-2 border-ashista-300 px-6 py-5 text-center space-y-1.5">
+        <p class="text-xs sm:text-sm font-bold text-ashista-700">定期とスポットの比較（基本料金・送迎なし）</p>
+        <p class="text-lg sm:text-2xl font-extrabold text-warm-900 tabular-nums">
+          月2回以上なら、定期が<span class="text-ashista-600">1時間あたり2,000円お得</span>
+        </p>
+        <p class="text-xs sm:text-sm text-warm-700 tabular-nums">
+          定期 60分 <strong>2,800円</strong> ／ スポット 60分 <strong>4,800円</strong>（送迎の上乗せはどちらも <strong>{SITE.pricing.transportSurcharge}</strong>）
+        </p>
+      </div>
+
+      <!-- 基本料金表（税込・最低60分、以降30分単位） -->
+      <div class="space-y-3">
+        <div class="overflow-x-auto rounded-3xl border border-warm-200 shadow-sm">
+          <table class="w-full text-left border-collapse min-w-[540px]">
+            <thead>
+              <tr class="bg-ashista-600 text-white text-sm sm:text-base">
+                <th class="py-4 px-5 font-extrabold">区分（税込・最低60分、以降30分単位）</th>
+                <th class="py-4 px-5 font-extrabold text-right whitespace-nowrap">30分</th>
+                <th class="py-4 px-5 font-extrabold text-right whitespace-nowrap">60分</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-warm-200 bg-white text-sm sm:text-base">
+              <tr class="bg-ashista-50/40">
+                <td class="py-4 px-5">
+                  <div class="font-extrabold text-warm-900">初回お試し</div>
+                  <div class="text-xs text-warm-700 mt-0.5">{SITE.pricing.trialCondition}</div>
+                </td>
+                <td class="py-4 px-5 text-right font-extrabold text-ashista-700 tabular-nums whitespace-nowrap">1,400円</td>
+                <td class="py-4 px-5 text-right font-extrabold text-ashista-600 text-lg tabular-nums whitespace-nowrap">2,800円</td>
+              </tr>
+              <tr class="bg-ashista-50/40">
+                <td class="py-4 px-5">
+                  <div class="font-extrabold text-warm-900">定期サービス</div>
+                  <div class="text-xs text-warm-700 mt-0.5">{SITE.pricing.regularCondition}（優先枠確保）</div>
+                </td>
+                <td class="py-4 px-5 text-right font-extrabold text-ashista-700 tabular-nums whitespace-nowrap">1,400円</td>
+                <td class="py-4 px-5 text-right font-extrabold text-ashista-600 text-lg tabular-nums whitespace-nowrap">2,800円</td>
+              </tr>
+              <tr class="bg-ashista-50/20">
+                <td class="py-4 px-5">
+                  <div class="font-bold text-warm-900">定期・送迎が発生する場合</div>
+                  <div class="text-xs text-ashista-700 font-bold mt-0.5">基本料金 +500円/30分（+1,000円/時）</div>
+                </td>
+                <td class="py-4 px-5 text-right font-bold text-warm-900 tabular-nums whitespace-nowrap">1,900円</td>
+                <td class="py-4 px-5 text-right font-bold text-warm-900 text-lg tabular-nums whitespace-nowrap">3,800円</td>
+              </tr>
+              <tr>
+                <td class="py-4 px-5">
+                  <div class="font-extrabold text-warm-900">スポット</div>
+                  <div class="text-xs text-warm-700 mt-0.5">定期契約なしの都度利用</div>
+                </td>
+                <td class="py-4 px-5 text-right font-extrabold text-warm-900 tabular-nums whitespace-nowrap">2,400円</td>
+                <td class="py-4 px-5 text-right font-extrabold text-warm-900 text-lg tabular-nums whitespace-nowrap">4,800円</td>
+              </tr>
+              <tr>
+                <td class="py-4 px-5">
+                  <div class="font-bold text-warm-900">スポット・送迎が発生する場合</div>
+                  <div class="text-xs text-warm-700 font-bold mt-0.5">基本料金 +500円/30分（+1,000円/時）</div>
+                </td>
+                <td class="py-4 px-5 text-right font-bold text-warm-900 tabular-nums whitespace-nowrap">2,900円</td>
+                <td class="py-4 px-5 text-right font-bold text-warm-900 text-lg tabular-nums whitespace-nowrap">5,800円</td>
+              </tr>
+              <tr class="bg-warm-50">
+                <td class="py-4 px-5">
+                  <div class="font-bold text-warm-900">深夜・早朝（{SITE.pricing.nightHours}）</div>
+                  <div class="text-xs text-warm-600 mt-0.5">定期・お試し・スポット全プラン共通</div>
+                </td>
+                <td class="py-4 px-5 text-right font-bold text-warm-800 whitespace-nowrap" colspan="2">上記 +25%（×1.25）</td>
+              </tr>
+              <tr class="bg-warm-50">
+                <td class="py-4 px-5">
+                  <div class="font-bold text-warm-900">交通費（大垣市内）</div>
+                  <div class="text-xs text-warm-600 mt-0.5">市外・遠方は事前にご相談ください</div>
+                </td>
+                <td class="py-4 px-5 text-right font-extrabold text-emerald-700 whitespace-nowrap" colspan="2">無料</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="text-xs text-warm-600 px-1">
+          ※{SITE.pricing.existingSpotNote}
+        </p>
+      </div>
+
+      <!-- 月額例（定期・送迎なし） -->
+      <div class="rounded-3xl bg-warm-50 border border-warm-200 p-6 sm:p-8 space-y-4">
+        <div>
+          <h2 class="text-xl font-extrabold text-warm-900">【月額の目安（定期・送迎なしの場合）】</h2>
+          <p class="text-xs sm:text-sm text-warm-600 mt-1">月4週間・税込の目安です。時間や回数はご家庭に合わせて自由に組み合わせいただけます。</p>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="bg-white rounded-2xl border border-warm-200 p-5 flex items-baseline justify-between gap-4">
+            <div>
+              <div class="text-xs font-bold text-ashista-700 mb-0.5">無理なく続けたい方に</div>
+              <div class="text-base font-extrabold text-warm-900">隔週60分（月2回）</div>
+            </div>
+            <div class="text-2xl font-extrabold text-ashista-600 tabular-nums whitespace-nowrap">
+              月5,600<span class="text-sm font-bold">円〜</span>
+            </div>
+          </div>
+          <div class="bg-white rounded-2xl border border-warm-200 p-5 flex items-baseline justify-between gap-4">
+            <div>
+              <div class="text-xs font-bold text-ashista-700 mb-0.5">家事・見守りをしっかり任せたい方に</div>
+              <div class="text-base font-extrabold text-warm-900">週1回2時間（月4回）</div>
+            </div>
+            <div class="text-2xl font-extrabold text-ashista-600 tabular-nums whitespace-nowrap">
+              月22,400<span class="text-sm font-bold">円〜</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 品質の置き方（正直なご案内） -->
+      <div class="rounded-3xl bg-white border border-warm-200 p-6 sm:p-8 space-y-3 shadow-sm">
+        <h2 class="text-xl font-extrabold text-warm-900">【家事・お掃除の品質について】</h2>
+        <p class="text-sm sm:text-base text-warm-700 leading-relaxed">
+          アシスタ大垣は専門機材を使うハウスクリーニングではなく、地域の普通の主婦・スタッフが<strong>日常の家事をお手伝いする水準</strong>のサービスです。その代わり、ご家庭ごとに「<strong>作業前に優先箇所を確認し、終わった場所を丁寧にご報告します</strong>」。ご希望の方には訪問後の様子をメール等でお知らせいたします。
+        </p>
       </div>
 
       <!-- 補足 -->
@@ -98,7 +162,15 @@ import { SITE } from '../data/site';
         <ul class="space-y-2.5 text-base text-warm-800">
           <li class="flex items-start gap-2.5">
             <span class="text-ashista-500 font-bold">•</span>
-            <span><strong>深夜・早朝割増（18:00〜8:00）：</strong>定期・お試し・スポットすべてに＋25%（×1.25）が適用されます。</span>
+            <span><strong>お試し条件：</strong>{SITE.pricing.trialCondition}（基本 1,400円/30分・60分 2,800円）。</span>
+          </li>
+          <li class="flex items-start gap-2.5">
+            <span class="text-ashista-500 font-bold">•</span>
+            <span><strong>送迎の上乗せ：</strong>定期・スポットともに <strong>{SITE.pricing.transportSurcharge}</strong> で共通です。</span>
+          </li>
+          <li class="flex items-start gap-2.5">
+            <span class="text-ashista-500 font-bold">•</span>
+            <span><strong>深夜・早朝割増（{SITE.pricing.nightHours}）：</strong>定期・お試し・スポットすべてに＋25%（×1.25）が適用されます。</span>
           </li>
           <li class="flex items-start gap-2.5">
             <span class="text-ashista-500 font-bold">•</span>
@@ -123,7 +195,7 @@ import { SITE } from '../data/site';
       <div class="rounded-3xl bg-white border border-warm-200 p-6 sm:p-8 space-y-3 shadow-sm">
         <h2 class="text-xl font-extrabold text-warm-900">【定期サービスとは】</h2>
         <p class="text-base text-warm-700 leading-relaxed">
-          {SITE.pricing.regularCondition}（1回最低60分〜）で定期料金（1,400円/30分）が適用されます。曜日固定・日付固定・通院後の次回予約など、ご都合に合わせた形で継続いただければ定期扱いとなります。定期サービスは、できる限り同じ曜日・時間帯でのご利用をお願いしております（枠の確保のため）。
+          <strong>{SITE.pricing.regularCondition}</strong>で定期料金（1,400円/30分・60分2,800円）が適用されます。曜日固定・日付固定・通院予約に合わせた継続予約のいずれかでご継続いただければ定期扱いとなります。スポットは「定期契約なしの都度利用」です。
         </p>
         <p class="text-sm font-bold text-ashista-700">
           ※定期サービスは、優先的にご予約枠を確保いたします。

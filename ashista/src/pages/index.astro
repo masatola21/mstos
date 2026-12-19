@@ -416,6 +416,10 @@ const latestPosts = (await getLatestPosts(3)).map((post) => {
         </p>
       </div>
 
+      <div class="max-w-4xl mx-auto mb-5 rounded-2xl bg-ashista-50 border border-ashista-300 px-5 py-3 text-center text-sm sm:text-base font-extrabold text-warm-900 tabular-nums">
+        月2回以上なら、定期が<span class="text-ashista-600">1時間あたり2,000円お得</span>（定期 2,800円 vs スポット 4,800円）
+      </div>
+
       <div class="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl mx-auto mb-6">
         <!-- 1. 定期・お試し -->
         <div class="rounded-3xl border-2 border-ashista-400 bg-ashista-50/50 p-6 sm:p-8 text-center shadow-sm flex flex-col justify-between">
@@ -428,18 +432,18 @@ const latestPosts = (await getLatestPosts(3)).map((post) => {
             <p class="text-xs font-bold text-warm-800 mb-1">最低60分（1時間）あたり・税込</p>
             <p class="text-xs text-warm-700 mb-4 tabular-nums">※30分あたり 1,400円（以降30分単位）</p>
             <p class="text-sm text-warm-800 leading-relaxed">
-              {SITE.pricing.regularCondition}（1回最低60分〜）で適用。定期利用は優先的にご予約枠を確保します。
+              {SITE.pricing.regularCondition}で適用。定期利用は優先的にご予約枠を確保します。
             </p>
           </div>
           <p class="mt-4 pt-3 border-t border-ashista-200 text-xs text-warm-700 leading-relaxed">
-            ※お試し条件：初回1回・定期検討の方限定。初回後1週間以内の定期申込で継続OK（同じ1,400円/30分で体験できます）。
+            ※お試し条件：{SITE.pricing.trialCondition}（1,400円/30分・60分2,800円）。
           </p>
         </div>
 
         <!-- 2. スポット -->
         <div class="rounded-3xl border border-warm-200 bg-warm-50 p-6 sm:p-8 text-center shadow-sm flex flex-col justify-between">
           <div>
-            <p class="text-xs font-extrabold text-warm-700 mb-1">単発利用｜必要な時だけ</p>
+            <p class="text-xs font-extrabold text-warm-700 mb-1">定期契約なしの都度利用</p>
             <h3 class="text-xl font-extrabold text-warm-900 mb-3">スポット（都度）</h3>
             <p class="text-4xl font-extrabold text-warm-900 mb-1 tabular-nums">
               4,800<span class="text-lg font-bold">円〜</span>
@@ -456,13 +460,28 @@ const latestPosts = (await getLatestPosts(3)).map((post) => {
         </div>
       </div>
 
-      <!-- 共通注記（深夜・早朝＋25%は定期・お試し・スポット共通） -->
+      <!-- 月額例（定期・送迎なし） -->
+      <div class="max-w-4xl mx-auto grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5">
+        <div class="rounded-2xl bg-warm-50 border border-warm-200 px-5 py-3.5 flex items-baseline justify-between gap-3">
+          <span class="text-xs sm:text-sm font-bold text-warm-800">月額例：隔週60分（定期・送迎なし）</span>
+          <span class="text-lg font-extrabold text-ashista-600 tabular-nums whitespace-nowrap">月5,600円〜</span>
+        </div>
+        <div class="rounded-2xl bg-warm-50 border border-warm-200 px-5 py-3.5 flex items-baseline justify-between gap-3">
+          <span class="text-xs sm:text-sm font-bold text-warm-800">月額例：週1回2時間（定期・送迎なし）</span>
+          <span class="text-lg font-extrabold text-ashista-600 tabular-nums whitespace-nowrap">月22,400円〜</span>
+        </div>
+      </div>
+
+      <!-- 共通注記（深夜・早朝＋25%・送迎上乗せ・既存予約経過措置） -->
       <div class="max-w-4xl mx-auto rounded-2xl bg-warm-50 border border-warm-200 px-5 py-4 text-xs sm:text-sm text-warm-800 space-y-1.5 mb-7">
         <p class="font-bold text-warm-900">
           ※深夜・早朝（{SITE.pricing.nightHours}）は、定期・お試し・スポットすべて共通で基本料金＋25%（×1.25）となります。
         </p>
         <p>
-          ※送迎込み料金：定期 3,800円/60分（1,900円/30分）・スポット 5,800円/60分（2,900円/30分）。
+          ※送迎が発生する場合（{SITE.pricing.transportSurcharge}）：定期 3,800円/60分（1,900円/30分）・スポット 5,800円/60分（2,900円/30分）。
+        </p>
+        <p class="text-[11px] sm:text-xs text-warm-600">
+          ※{SITE.pricing.existingSpotNote}
         </p>
       </div>
 
