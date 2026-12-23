@@ -6,7 +6,7 @@ import { SITE } from '../data/site';
 
 <Layout
   title="料金表・キャンセル規定｜アシスタ大垣｜大垣市・西濃エリア"
-  description="アシスタ大垣の料金表。定期サービス（月2回以上の継続契約）・初回お試し（初回1回のみ・初回後1週間以内の定期申込で継続OK）1,400円（税込）/30分（60分2,800円〜）、スポット2,400円（税込）/30分（60分4,800円〜）。送迎込み・大垣市内交通費無料・月額例・キャンセル規定も明記。"
+  description="アシスタ大垣の料金表。定期サービス（月2回以上の継続契約）・初回お試し（初回1回のみ・1週間以内の定期申込で定期料金適用）1,400円（税込）/30分（60分2,800円〜）、スポット2,400円（税込）/30分（60分4,800円〜）。送迎込み・大垣市内交通費無料・月額例・キャンセル規定も明記。"
   breadcrumbs={[
     { name: 'トップ', url: '/' },
     { name: '料金表', url: '/pricing/' },
@@ -31,13 +31,9 @@ import { SITE } from '../data/site';
   <section class="py-12 sm:py-16 bg-white">
     <div class="max-w-4xl mx-auto px-4 space-y-10">
       <!-- お得度ポイント（定期 vs スポット） -->
-      <div class="rounded-3xl bg-ashista-50 border-2 border-ashista-300 px-6 py-5 text-center space-y-1.5">
-        <p class="text-xs sm:text-sm font-bold text-ashista-700">定期とスポットの比較（基本料金・送迎なし）</p>
+      <div class="rounded-3xl bg-ashista-50 border-2 border-ashista-300 px-6 py-5 text-center">
         <p class="text-lg sm:text-2xl font-extrabold text-warm-900 tabular-nums">
-          月2回以上なら、定期が<span class="text-ashista-600">1時間あたり2,000円お得</span>
-        </p>
-        <p class="text-xs sm:text-sm text-warm-700 tabular-nums">
-          定期 60分 <strong>2,800円</strong> ／ スポット 60分 <strong>4,800円</strong>（送迎の上乗せはどちらも <strong>{SITE.pricing.transportSurcharge}</strong>）
+          月に2回以上なら<span class="text-ashista-600">1時間あたり2,000円お得</span>
         </p>
       </div>
 
@@ -66,7 +62,7 @@ import { SITE } from '../data/site';
               </div>
             </div>
             <div class="mt-2 pt-2 border-t border-dashed border-ashista-200 flex items-baseline justify-between gap-4 pl-3 text-xs sm:text-sm text-warm-700">
-              <span>└ 送迎が発生する場合（定期と同額・{SITE.pricing.transportSurcharge}）</span>
+              <span>└ 送迎が発生する場合</span>
               <div class="flex items-baseline gap-4 sm:gap-8 shrink-0 tabular-nums">
                 <span class="w-20 sm:w-24 text-right font-bold text-warm-800 whitespace-nowrap">1,900円</span>
                 <span class="w-20 sm:w-24 text-right font-bold text-warm-900 whitespace-nowrap">3,800円</span>
@@ -89,7 +85,7 @@ import { SITE } from '../data/site';
               </div>
             </div>
             <div class="mt-2 pt-2 border-t border-dashed border-ashista-200 flex items-baseline justify-between gap-4 pl-3 text-xs sm:text-sm text-warm-700">
-              <span>└ 送迎が発生する場合（{SITE.pricing.transportSurcharge}）</span>
+              <span>└ 送迎が発生する場合</span>
               <div class="flex items-baseline gap-4 sm:gap-8 shrink-0 tabular-nums">
                 <span class="w-20 sm:w-24 text-right font-bold text-warm-800 whitespace-nowrap">1,900円</span>
                 <span class="w-20 sm:w-24 text-right font-bold text-warm-900 whitespace-nowrap">3,800円</span>
@@ -110,7 +106,7 @@ import { SITE } from '../data/site';
               </div>
             </div>
             <div class="mt-2 pt-2 border-t border-dashed border-warm-200 flex items-baseline justify-between gap-4 pl-3 text-xs sm:text-sm text-warm-700">
-              <span>└ 送迎が発生する場合（{SITE.pricing.transportSurcharge}）</span>
+              <span>└ 送迎が発生する場合</span>
               <div class="flex items-baseline gap-4 sm:gap-8 shrink-0 tabular-nums">
                 <span class="w-20 sm:w-24 text-right font-bold text-warm-800 whitespace-nowrap">2,900円</span>
                 <span class="w-20 sm:w-24 text-right font-bold text-warm-900 whitespace-nowrap">5,800円</span>
@@ -173,7 +169,7 @@ import { SITE } from '../data/site';
       <div class="rounded-3xl bg-white border border-warm-200 p-6 sm:p-8 space-y-3 shadow-sm">
         <h2 class="text-xl font-extrabold text-warm-900">【家事・お掃除の品質について】</h2>
         <p class="text-sm sm:text-base text-warm-700 leading-relaxed">
-          アシスタ大垣は専門機材を使うハウスクリーニングではなく、地域の普通の主婦・スタッフが<strong>日常の家事をお手伝いする水準</strong>のサービスです。その代わり、ご家庭ごとに「<strong>作業前に優先箇所を確認し、終わった場所を丁寧にご報告します</strong>」。ご希望の方には訪問後の様子をメール等でお知らせいたします。
+          アシスタ大垣は専門機材を使うハウスクリーニングではなく、地域の普通の主婦・スタッフが<strong>日常の家事をお手伝いする水準</strong>のサービスです。その代わり、ご家庭ごとに「<strong>作業前に優先箇所を確認し、終わった場所を丁寧にご報告します</strong>」。
         </p>
       </div>
 

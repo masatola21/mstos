@@ -1,27 +1,43 @@
+function loadWithRetry<T>(loader: () => Promise<T>): Promise<T> {
+  return loader().catch((err) => {
+    const message = err instanceof Error ? err.message : String(err || '');
+    const isDynamicImportError =
+      /Failed to fetch dynamically imported module|error loading dynamically imported module|Loading chunk|Importing a module script failed/i.test(
+        message
+      );
+    if (!isDynamicImportError) throw err;
+    return new Promise<T>((resolve, reject) => {
+      setTimeout(() => {
+        loader().then(resolve, reject);
+      }, 300);
+    });
+  });
+}
+
 export const tabLoaders = {
-  Dashboard: () => import('../components/Dashboard'),
-  TableManager: () => import('../components/TableManager'),
-  DiagnosisManager: () => import('../components/DiagnosisManager'),
-  ChatView: () => import('../components/ai-president/ChatView'),
-  KnowledgeHubView: () => import('../components/ai-president/KnowledgeHubView'),
-  TasksView: () => import('../components/ai-president/TasksView'),
-  ApprovalsView: () => import('../components/ai-president/ApprovalsView'),
-  SalesOperationsWorkspace: () => import('../components/SalesOperationsWorkspace'),
-  CommunicationSendCenter: () => import('../components/CommunicationSendCenter'),
-  AutomationView: () => import('../components/matrix/AutomationView'),
-  DocumentTemplateView: () => import('../components/matrix/DocumentTemplateView'),
-  MarketingAutomationPrototypeView: () => import('../components/marketing/MarketingAutomationPrototypeView'),
-  AIAcquisitionOperationsView: () => import('../components/marketing/AIAcquisitionOperationsView'),
-  MarketingLeadListHub: () => import('../components/marketing/MarketingLeadListHub'),
-  SalesPipelineHub: () => import('../components/sales/SalesPipelineHub'),
-  ProductProjectHub: () => import('../components/matrix/ProductProjectHub'),
-  MaterialsUnifiedHub: () => import('../components/marketing/MaterialsUnifiedHub'),
-  IntegratedCalendarWorkspace: () => import('../components/calendar/IntegratedCalendarWorkspace'),
-  UnifiedInboxView: () => import('../components/inbox/UnifiedInboxView'),
-  MuseIntegrationView: () => import('../components/muse/MuseIntegrationView'),
-  AshistaInboxView: () => import('../components/ashista/AshistaInboxView'),
-  AshistaBlogManagerView: () => import('../components/ashista/AshistaBlogManagerView'),
-  AshistaLineManagerView: () => import('../components/ashista/AshistaLineManagerView'),
+  Dashboard: () => loadWithRetry(() => import('../components/Dashboard')),
+  TableManager: () => loadWithRetry(() => import('../components/TableManager')),
+  DiagnosisManager: () => loadWithRetry(() => import('../components/DiagnosisManager')),
+  ChatView: () => loadWithRetry(() => import('../components/ai-president/ChatView')),
+  KnowledgeHubView: () => loadWithRetry(() => import('../components/ai-president/KnowledgeHubView')),
+  TasksView: () => loadWithRetry(() => import('../components/ai-president/TasksView')),
+  ApprovalsView: () => loadWithRetry(() => import('../components/ai-president/ApprovalsView')),
+  SalesOperationsWorkspace: () => loadWithRetry(() => import('../components/SalesOperationsWorkspace')),
+  CommunicationSendCenter: () => loadWithRetry(() => import('../components/CommunicationSendCenter')),
+  AutomationView: () => loadWithRetry(() => import('../components/matrix/AutomationView')),
+  DocumentTemplateView: () => loadWithRetry(() => import('../components/matrix/DocumentTemplateView')),
+  MarketingAutomationPrototypeView: () => loadWithRetry(() => import('../components/marketing/MarketingAutomationPrototypeView')),
+  AIAcquisitionOperationsView: () => loadWithRetry(() => import('../components/marketing/AIAcquisitionOperationsView')),
+  MarketingLeadListHub: () => loadWithRetry(() => import('../components/marketing/MarketingLeadListHub')),
+  SalesPipelineHub: () => loadWithRetry(() => import('../components/sales/SalesPipelineHub')),
+  ProductProjectHub: () => loadWithRetry(() => import('../components/matrix/ProductProjectHub')),
+  MaterialsUnifiedHub: () => loadWithRetry(() => import('../components/marketing/MaterialsUnifiedHub')),
+  IntegratedCalendarWorkspace: () => loadWithRetry(() => import('../components/calendar/IntegratedCalendarWorkspace')),
+  UnifiedInboxView: () => loadWithRetry(() => import('../components/inbox/UnifiedInboxView')),
+  MuseIntegrationView: () => loadWithRetry(() => import('../components/muse/MuseIntegrationView')),
+  AshistaInboxView: () => loadWithRetry(() => import('../components/ashista/AshistaInboxView')),
+  AshistaBlogManagerView: () => loadWithRetry(() => import('../components/ashista/AshistaBlogManagerView')),
+  AshistaLineManagerView: () => loadWithRetry(() => import('../components/ashista/AshistaLineManagerView')),
 };
 
 const TAB_TO_LOADER: Record<string, () => Promise<unknown>> = {

@@ -1932,13 +1932,15 @@ describe('Ashista Ogaki OS Router, Webhook, Inquiries & Strict Isolation', () =>
     assert.ok(indexSource.includes('href="/kaji-daiko/"'));
     assert.ok(indexSource.includes('介護保険では届かない'));
     assert.ok(footerSource.includes('href="/kaji-daiko/"'));
-    assert.ok(pricingSource.includes('送迎が発生する場合（定期と同額・{SITE.pricing.transportSurcharge}）'));
-    assert.ok(pricingSource.includes('1時間あたり2,000円お得'));
+    assert.ok(pricingSource.includes('<span>└ 送迎が発生する場合</span>'));
+    assert.ok(!pricingSource.includes('定期と同額・{SITE.pricing.transportSurcharge}'));
+    assert.ok(!pricingSource.includes('ご希望の方には訪問後の様子をメール等でお知らせいたします。'));
+    assert.ok(pricingSource.includes('月に2回以上なら<span class="text-ashista-600">1時間あたり2,000円お得</span>'));
     assert.ok(pricingSource.includes('月5,600'));
     assert.ok(pricingSource.includes('月22,400'));
     assert.ok(pricingSource.includes('作業前に優先箇所を確認し、終わった場所を丁寧にご報告します'));
     assert.ok(siteSource.includes("regularCondition: '月2回以上の継続契約'"));
-    assert.ok(siteSource.includes("trialCondition: '初回1回のみ・初回後1週間以内の定期申込で継続OK'"));
+    assert.ok(siteSource.includes("trialCondition: '初回1回のみ・1週間以内の定期申込で定期料金適用'"));
     assert.ok(siteSource.includes("trialWithTransport: '1,900円（税込）/ 30分'"));
     assert.ok(siteSource.includes("trialWithTransport60: '3,800円（税込）'"));
     assert.ok(siteSource.includes("spot: '2,400円（税込）/ 30分'"));

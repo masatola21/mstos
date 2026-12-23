@@ -48,7 +48,7 @@ export const SITE = {
     trial60: '2,800円（税込）',
     trialWithTransport: '1,900円（税込）/ 30分',
     trialWithTransport60: '3,800円（税込）',
-    trialCondition: '初回1回のみ・初回後1週間以内の定期申込で継続OK',
+    trialCondition: '初回1回のみ・1週間以内の定期申込で定期料金適用',
     spot: '2,400円（税込）/ 30分',
     spot60: '4,800円（税込）',
     spotWithTransport: '2,900円（税込）/ 30分',
