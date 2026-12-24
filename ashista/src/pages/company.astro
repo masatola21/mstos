@@ -207,7 +207,7 @@ const MANGA_SLIDES = [
             <figure
               id={`manga-slide-${idx}`}
               data-manga-card
-              class="w-[88%] sm:w-[380px] lg:w-[500px] shrink-0 snap-start rounded-2xl border border-warm-200 bg-white overflow-hidden shadow-sm flex flex-col"
+              class="w-[82%] sm:w-[320px] lg:w-[360px] shrink-0 snap-start rounded-2xl border border-warm-200 bg-white overflow-hidden shadow-sm flex flex-col"
             >
               <button
                 type="button"
@@ -258,13 +258,13 @@ const MANGA_SLIDES = [
               ×
             </button>
           </div>
-          <div id="manga-lightbox-scroll" class="flex-1 overflow-y-auto bg-warm-100 flex items-start justify-center p-2 sm:p-4">
+          <div id="manga-lightbox-scroll" class="flex-1 overflow-auto bg-warm-100 flex items-center justify-center p-2 sm:p-4">
             <img
               id="manga-lightbox-img"
               src=""
               alt=""
               referrerpolicy="no-referrer"
-              class="w-full max-w-[720px] h-auto block rounded-lg shadow"
+              class="max-h-[76vh] w-auto max-w-full h-auto block rounded-lg shadow"
             />
           </div>
           <div class="flex items-center justify-between gap-3 px-4 py-3 border-t border-warm-200 bg-white">
@@ -311,7 +311,7 @@ const MANGA_SLIDES = [
 
           function scrollStep(direction) {
             var card = track.querySelector('[data-manga-card]');
-            var step = card ? card.getBoundingClientRect().width + 20 : 520;
+            var step = card ? card.getBoundingClientRect().width + 20 : 380;
             track.scrollBy({ left: direction * step, behavior: 'smooth' });
           }
 
@@ -342,23 +342,23 @@ const MANGA_SLIDES = [
               toggleBtn.setAttribute('aria-pressed', isGrid ? 'true' : 'false');
               var cards = track.querySelectorAll('[data-manga-card]');
               if (isGrid) {
-                track.className = 'grid grid-cols-1 md:grid-cols-2 gap-6 max-w-5xl mx-auto';
+                track.className = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5';
                 cards.forEach(function (c) {
                   c.className = 'w-full rounded-2xl border border-warm-200 bg-white overflow-hidden shadow-sm flex flex-col';
                 });
                 toggleBtn.textContent = 'カルーセル表示に戻す';
                 if (prevBtn) prevBtn.classList.add('hidden');
                 if (nextBtn) nextBtn.classList.add('hidden');
-                if (hintEl) hintEl.textContent = '全10枚を縦並び（PCは2列の大きいサイズ）で表示しています。各画像をクリックするとさらに大きく表示されます。';
+                if (hintEl) hintEl.textContent = '全10枚を縦並びで表示しています。各画像をクリックすると拡大表示されます。';
               } else {
                 track.className = 'flex gap-5 overflow-x-auto snap-x snap-mandatory scroll-smooth pb-3';
                 cards.forEach(function (c) {
-                  c.className = 'w-[88%] sm:w-[380px] lg:w-[500px] shrink-0 snap-start rounded-2xl border border-warm-200 bg-white overflow-hidden shadow-sm flex flex-col';
+                  c.className = 'w-[82%] sm:w-[320px] lg:w-[360px] shrink-0 snap-start rounded-2xl border border-warm-200 bg-white overflow-hidden shadow-sm flex flex-col';
                 });
                 toggleBtn.textContent = '全10枚を縦並びで見る';
                 if (prevBtn) prevBtn.classList.remove('hidden');
                 if (nextBtn) nextBtn.classList.remove('hidden');
-                if (hintEl) hintEl.textContent = '横にスクロール・スワイプするか、「全10枚を縦並びで見る」ボタンで全ページを一覧できます。各画像をクリックするとさらに大きく表示されます。';
+                if (hintEl) hintEl.textContent = '横にスクロール・スワイプするか、「全10枚を縦並びで見る」ボタンで全ページを一覧できます。各画像をクリックすると拡大表示されます。';
               }
             });
           }
