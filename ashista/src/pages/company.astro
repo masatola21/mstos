@@ -201,34 +201,93 @@ const MANGA_SLIDES = [
         <!-- 全10枚の漫画画像トラック（初期は横カルーセル、ボタンで縦並びグリッドに切替） -->
         <div
           id="manga-track"
-          class="flex gap-4 overflow-x-auto snap-x snap-mandatory scroll-smooth pb-3"
+          class="flex gap-5 overflow-x-auto snap-x snap-mandatory scroll-smooth pb-3"
         >
           {MANGA_SLIDES.map((slide, idx) => (
             <figure
               id={`manga-slide-${idx}`}
               data-manga-card
-              class="w-[78%] sm:w-[270px] lg:w-[290px] shrink-0 snap-start rounded-2xl border border-warm-200 bg-white overflow-hidden shadow-sm flex flex-col"
+              class="w-[88%] sm:w-[380px] lg:w-[460px] shrink-0 snap-start rounded-2xl border border-warm-200 bg-white overflow-hidden shadow-sm flex flex-col"
             >
-              <img
-                src={slide.src}
-                alt={slide.alt}
-                referrerpolicy="no-referrer"
-                class="w-full h-auto block"
-              />
-              <figcaption class="px-3 py-2.5 text-xs font-bold text-warm-800 bg-white border-t border-warm-200 leading-snug">
-                <span class="text-ashista-700 mr-1">{slide.label}</span>
-                {slide.title}
+              <button
+                type="button"
+                data-manga-zoom={idx}
+                aria-label={`${slide.label}「${slide.title}」を拡大して読む`}
+                class="block w-full text-left cursor-zoom-in focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ashista-500"
+              >
+                <img
+                  src={slide.src}
+                  alt={slide.alt}
+                  referrerpolicy="no-referrer"
+                  class="w-full h-auto block"
+                />
+              </button>
+              <figcaption class="px-4 py-3 text-sm font-bold text-warm-800 bg-white border-t border-warm-200 leading-snug flex items-center justify-between gap-2">
+                <span>
+                  <span class="text-ashista-700 mr-1.5">{slide.label}</span>
+                  {slide.title}
+                </span>
+                <span class="text-xs font-medium text-warm-500 shrink-0 hidden sm:inline">クリックで拡大</span>
               </figcaption>
             </figure>
           ))}
         </div>
 
         <p id="manga-hint" class="text-xs text-warm-600 text-center">
-          横にスクロール・スワイプするか、「全10枚を縦並びで見る」ボタンで全ページを一覧できます。
+          横にスクロール・スワイプするか、「全10枚を縦並びで見る」ボタンで全ページを一覧できます。各画像をクリックするとさらに大きく表示されます。
         </p>
       </div>
 
-      <script is:inline>
+      <!-- 拡大表示モーダル -->
+      <div
+        id="manga-lightbox"
+        role="dialog"
+        aria-modal="true"
+        aria-label="漫画の拡大表示"
+        class="hidden fixed inset-0 z-50 bg-black/80 p-3 sm:p-6 flex items-center justify-center"
+      >
+        <div class="relative w-full max-w-2xl max-h-[92vh] bg-white rounded-2xl overflow-hidden shadow-2xl flex flex-col">
+          <div class="flex items-center justify-between gap-3 px-4 py-3 border-b border-warm-200 bg-warm-50">
+            <p id="manga-lightbox-caption" class="text-sm font-extrabold text-warm-900 truncate"></p>
+            <button
+              type="button"
+              id="manga-lightbox-close"
+              aria-label="拡大表示を閉じる"
+              class="min-w-[40px] min-h-[40px] rounded-xl border border-warm-300 bg-white hover:bg-warm-100 text-warm-900 font-bold text-base shrink-0"
+            >
+              ×
+            </button>
+          </div>
+          <div class="flex-1 overflow-auto bg-warm-100 flex items-center justify-center p-2 sm:p-4">
+            <img
+              id="manga-lightbox-img"
+              src=""
+              alt=""
+              referrerpolicy="no-referrer"
+              class="w-full max-w-[600px] h-auto block rounded-lg shadow"
+            />
+          </div>
+          <div class="flex items-center justify-between gap-3 px-4 py-3 border-t border-warm-200 bg-white">
+            <button
+              type="button"
+              id="manga-lightbox-prev"
+              class="min-h-[40px] px-4 rounded-xl border border-warm-300 bg-white hover:bg-warm-100 text-warm-900 font-bold text-sm"
+            >
+              ← 前の話
+            </button>
+            <span id="manga-lightbox-counter" class="text-xs font-bold text-warm-600 tabular-nums"></span>
+            <button
+              type="button"
+              id="manga-lightbox-next"
+              class="min-h-[40px] px-4 rounded-xl border border-warm-300 bg-white hover:bg-warm-100 text-warm-900 font-bold text-sm"
+            >
+              次の話 →
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <script is:inline define:vars={{ slidesData: MANGA_SLIDES }}>
         (function () {
           var track = document.getElementById('manga-track');
           var prevBtn = document.getElementById('manga-prev');
@@ -236,13 +295,22 @@ const MANGA_SLIDES = [
           var toggleBtn = document.getElementById('manga-toggle-layout');
           var hintEl = document.getElementById('manga-hint');
           var jumpBtns = document.querySelectorAll('[data-manga-jump]');
+          var zoomBtns = document.querySelectorAll('[data-manga-zoom]');
+          var lightbox = document.getElementById('manga-lightbox');
+          var lbImg = document.getElementById('manga-lightbox-img');
+          var lbCaption = document.getElementById('manga-lightbox-caption');
+          var lbCounter = document.getElementById('manga-lightbox-counter');
+          var lbClose = document.getElementById('manga-lightbox-close');
+          var lbPrev = document.getElementById('manga-lightbox-prev');
+          var lbNext = document.getElementById('manga-lightbox-next');
           if (!track) return;
 
           var isGrid = false;
+          var activeIdx = 0;
 
           function scrollStep(direction) {
             var card = track.querySelector('[data-manga-card]');
-            var step = card ? card.getBoundingClientRect().width + 16 : 300;
+            var step = card ? card.getBoundingClientRect().width + 20 : 480;
             track.scrollBy({ left: direction * step, behavior: 'smooth' });
           }
 
@@ -273,26 +341,71 @@ const MANGA_SLIDES = [
               toggleBtn.setAttribute('aria-pressed', isGrid ? 'true' : 'false');
               var cards = track.querySelectorAll('[data-manga-card]');
               if (isGrid) {
-                track.className = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4';
+                track.className = 'grid grid-cols-1 md:grid-cols-2 gap-6 max-w-5xl mx-auto';
                 cards.forEach(function (c) {
                   c.className = 'w-full rounded-2xl border border-warm-200 bg-white overflow-hidden shadow-sm flex flex-col';
                 });
                 toggleBtn.textContent = 'カルーセル表示に戻す';
                 if (prevBtn) prevBtn.classList.add('hidden');
                 if (nextBtn) nextBtn.classList.add('hidden');
-                if (hintEl) hintEl.textContent = '全10枚を縦並びで表示しています。';
+                if (hintEl) hintEl.textContent = '全10枚を縦並び（PCは2列の大きいサイズ）で表示しています。各画像をクリックするとさらに大きく表示されます。';
               } else {
-                track.className = 'flex gap-4 overflow-x-auto snap-x snap-mandatory scroll-smooth pb-3';
+                track.className = 'flex gap-5 overflow-x-auto snap-x snap-mandatory scroll-smooth pb-3';
                 cards.forEach(function (c) {
-                  c.className = 'w-[78%] sm:w-[270px] lg:w-[290px] shrink-0 snap-start rounded-2xl border border-warm-200 bg-white overflow-hidden shadow-sm flex flex-col';
+                  c.className = 'w-[88%] sm:w-[380px] lg:w-[460px] shrink-0 snap-start rounded-2xl border border-warm-200 bg-white overflow-hidden shadow-sm flex flex-col';
                 });
                 toggleBtn.textContent = '全10枚を縦並びで見る';
                 if (prevBtn) prevBtn.classList.remove('hidden');
                 if (nextBtn) nextBtn.classList.remove('hidden');
-                if (hintEl) hintEl.textContent = '横にスクロール・スワイプするか、「全10枚を縦並びで見る」ボタンで全ページを一覧できます。';
+                if (hintEl) hintEl.textContent = '横にスクロール・スワイプするか、「全10枚を縦並びで見る」ボタンで全ページを一覧できます。各画像をクリックするとさらに大きく表示されます。';
               }
             });
           }
+
+          function renderLightbox(idx) {
+            if (!lightbox || !lbImg || !lbCaption || !lbCounter || !Array.isArray(slidesData)) return;
+            activeIdx = (idx + slidesData.length) % slidesData.length;
+            var s = slidesData[activeIdx];
+            lbImg.src = s.src;
+            lbImg.alt = s.alt;
+            lbCaption.textContent = s.label + '　' + s.title;
+            lbCounter.textContent = (activeIdx + 1) + ' / ' + slidesData.length;
+          }
+
+          function openLightbox(idx) {
+            if (!lightbox) return;
+            renderLightbox(idx);
+            lightbox.classList.remove('hidden');
+            document.body.style.overflow = 'hidden';
+          }
+
+          function closeLightbox() {
+            if (!lightbox) return;
+            lightbox.classList.add('hidden');
+            document.body.style.overflow = '';
+          }
+
+          zoomBtns.forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              var idx = parseInt(btn.getAttribute('data-manga-zoom') || '0', 10);
+              openLightbox(isNaN(idx) ? 0 : idx);
+            });
+          });
+
+          if (lbClose) lbClose.addEventListener('click', closeLightbox);
+          if (lbPrev) lbPrev.addEventListener('click', function () { renderLightbox(activeIdx - 1); });
+          if (lbNext) lbNext.addEventListener('click', function () { renderLightbox(activeIdx + 1); });
+          if (lightbox) {
+            lightbox.addEventListener('click', function (e) {
+              if (e.target === lightbox) closeLightbox();
+            });
+          }
+          document.addEventListener('keydown', function (e) {
+            if (!lightbox || lightbox.classList.contains('hidden')) return;
+            if (e.key === 'Escape') closeLightbox();
+            else if (e.key === 'ArrowLeft') renderLightbox(activeIdx - 1);
+            else if (e.key === 'ArrowRight') renderLightbox(activeIdx + 1);
+          });
         })();
       </script>
     </div>

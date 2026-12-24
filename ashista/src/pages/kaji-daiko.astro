@@ -415,13 +415,6 @@ const flowSteps = [
                 <span class="w-20 sm:w-24 text-right text-lg sm:text-xl font-extrabold text-ashista-600 whitespace-nowrap">2,800円</span>
               </div>
             </div>
-            <div class="mt-2 pt-2 border-t border-dashed border-ashista-200 flex items-baseline justify-between gap-4 pl-3 text-xs sm:text-sm text-warm-700">
-              <span>└ 送迎が発生する場合</span>
-              <div class="flex items-baseline gap-4 sm:gap-8 shrink-0 tabular-nums">
-                <span class="w-20 sm:w-24 text-right font-bold text-warm-800 whitespace-nowrap">1,900円</span>
-                <span class="w-20 sm:w-24 text-right font-bold text-warm-900 whitespace-nowrap">3,800円</span>
-              </div>
-            </div>
           </div>
 
           <!-- 2. 定期 -->
@@ -438,13 +431,6 @@ const flowSteps = [
                 <span class="w-20 sm:w-24 text-right text-lg sm:text-xl font-extrabold text-ashista-600 whitespace-nowrap">2,800円</span>
               </div>
             </div>
-            <div class="mt-2 pt-2 border-t border-dashed border-ashista-200 flex items-baseline justify-between gap-4 pl-3 text-xs sm:text-sm text-warm-700">
-              <span>└ 送迎が発生する場合</span>
-              <div class="flex items-baseline gap-4 sm:gap-8 shrink-0 tabular-nums">
-                <span class="w-20 sm:w-24 text-right font-bold text-warm-800 whitespace-nowrap">1,900円</span>
-                <span class="w-20 sm:w-24 text-right font-bold text-warm-900 whitespace-nowrap">3,800円</span>
-              </div>
-            </div>
           </div>
 
           <!-- 3. スポット -->
@@ -459,18 +445,15 @@ const flowSteps = [
                 <span class="w-20 sm:w-24 text-right text-lg sm:text-xl font-extrabold text-warm-900 whitespace-nowrap">4,800円</span>
               </div>
             </div>
-            <div class="mt-2 pt-2 border-t border-dashed border-warm-200 flex items-baseline justify-between gap-4 pl-3 text-xs sm:text-sm text-warm-700">
-              <span>└ 送迎が発生する場合</span>
-              <div class="flex items-baseline gap-4 sm:gap-8 shrink-0 tabular-nums">
-                <span class="w-20 sm:w-24 text-right font-bold text-warm-800 whitespace-nowrap">2,900円</span>
-                <span class="w-20 sm:w-24 text-right font-bold text-warm-900 whitespace-nowrap">5,800円</span>
-              </div>
-            </div>
           </div>
 
           <!-- 共通オプション -->
           <div class="px-5 sm:px-7 py-4 bg-warm-50 divide-y divide-warm-200 text-sm sm:text-base">
             <div class="flex items-baseline justify-between gap-4 pb-2.5">
+              <span class="font-bold text-warm-900">送迎</span>
+              <span class="font-bold text-warm-800 whitespace-nowrap">送迎ありは+1,000円/時</span>
+            </div>
+            <div class="flex items-baseline justify-between gap-4 py-2.5">
               <span class="font-bold text-warm-900">深夜・早朝（{SITE.pricing.nightHours}）</span>
               <span class="font-bold text-warm-800 whitespace-nowrap">上記 +25%</span>
             </div>
@@ -480,9 +463,6 @@ const flowSteps = [
             </div>
           </div>
         </div>
-        <p class="text-xs text-warm-600 px-1">
-          ※{SITE.pricing.existingSpotNote}
-        </p>
       </div>
 
       <!-- 月額の目安 -->
