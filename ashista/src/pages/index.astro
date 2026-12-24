@@ -130,7 +130,7 @@ const latestPosts = (await getLatestPosts(3)).map((post) => {
           こんなお手伝いができます
         </h2>
         <p class="text-base text-warm-700">
-          アシスタ大垣では、買い物・病院付き添い・家事・庭仕事・生前整理・見守りなどの日常生活サポートを中心に、約55項目以上に対応しています。大垣市・西濃エリアのほか、隣接する瑞穂市（旧穂積町）からもお気軽にご相談いただけます。
+          アシスタ大垣では、買い物・病院付き添い・家事・庭仕事・生前整理・見守りなどの日常生活サポートを中心に、約55項目以上に対応しています。大垣市・西濃エリア・瑞穂市に対応。
         </p>
       </div>
 
@@ -314,7 +314,7 @@ const latestPosts = (await getLatestPosts(3)).map((post) => {
             <ul class="space-y-1.5 text-sm sm:text-base text-warm-800">
               <li class="flex items-start gap-2">
                 <span class="text-ashista-500 font-bold" aria-hidden="true">✓</span>
-                <span>大垣市・西濃エリア（2市9町）・瑞穂市（旧穂積町）に対応</span>
+                <span>大垣市・西濃エリア・瑞穂市に対応</span>
               </li>
               <li class="flex items-start gap-2">
                 <span class="text-ashista-500 font-bold" aria-hidden="true">✓</span>
@@ -435,7 +435,7 @@ const latestPosts = (await getLatestPosts(3)).map((post) => {
             </p>
           </div>
           <p class="mt-4 pt-3 border-t border-ashista-200 text-xs text-warm-700 leading-relaxed">
-            ※お試し条件：{SITE.pricing.trialCondition}（1,400円/30分・60分2,800円）。
+            ※お試し条件：{SITE.pricing.trialCondition}
           </p>
         </div>
 
@@ -459,28 +459,13 @@ const latestPosts = (await getLatestPosts(3)).map((post) => {
         </div>
       </div>
 
-      <!-- 月額の目安 -->
-      <div class="max-w-4xl mx-auto grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5">
-        <div class="rounded-2xl bg-warm-50 border border-warm-200 px-5 py-3.5 flex items-baseline justify-between gap-3">
-          <span class="text-xs sm:text-sm font-bold text-warm-800">月額の目安：隔週60分</span>
-          <span class="text-lg font-extrabold text-ashista-600 tabular-nums whitespace-nowrap">月5,600円〜</span>
-        </div>
-        <div class="rounded-2xl bg-warm-50 border border-warm-200 px-5 py-3.5 flex items-baseline justify-between gap-3">
-          <span class="text-xs sm:text-sm font-bold text-warm-800">月額の目安：週1回2時間</span>
-          <span class="text-lg font-extrabold text-ashista-600 tabular-nums whitespace-nowrap">月22,400円〜</span>
-        </div>
-      </div>
-
-      <!-- 共通注記（深夜・早朝＋25%・送迎上乗せ・既存予約経過措置） -->
+      <!-- 共通注記（深夜・早朝＋25%・送迎上乗せ） -->
       <div class="max-w-4xl mx-auto rounded-2xl bg-warm-50 border border-warm-200 px-5 py-4 text-xs sm:text-sm text-warm-800 space-y-1.5 mb-7">
         <p class="font-bold text-warm-900">
           ※深夜・早朝（{SITE.pricing.nightHours}）は、定期・お試し・スポットすべて共通で基本料金＋25%（×1.25）となります。
         </p>
         <p>
-          ※送迎が発生する場合（{SITE.pricing.transportSurcharge}）：初回お試し・定期 3,800円/60分（1,900円/30分）・スポット 5,800円/60分（2,900円/30分）。
-        </p>
-        <p class="text-[11px] sm:text-xs text-warm-600">
-          ※{SITE.pricing.existingSpotNote}
+          ※送迎ありは+1,000円/時
         </p>
       </div>
 
