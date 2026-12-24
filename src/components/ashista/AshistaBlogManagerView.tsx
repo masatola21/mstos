@@ -16,7 +16,9 @@ import {
 } from 'lucide-react';
 import { getAuthHeaders } from '../../lib/supabaseClient';
 import {
+  ASHISTA_BLOG_AREA_TAGS,
   ASHISTA_SLUG_PATTERN,
+  applyAshistaBlogTitleAreaTag,
   evaluateAshistaBlogSeo,
   validateAshistaSlug,
 } from '../../utils/ashistaBlogSeoCheck';
@@ -639,9 +641,46 @@ export const AshistaBlogManagerView: React.FC = () => {
                 type="text"
                 value={form.title}
                 onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))}
-                placeholder="例：大垣市で病院付き添いを依頼する方法｜介護保険外サービスの活用ポイント"
+                placeholder="例：病院付き添いを依頼する方法｜介護保険外サービスの活用ポイント【大垣市】"
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:border-orange-500"
               />
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="text-slate-500">末尾の地域表記：</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setForm((p) => ({
+                      ...p,
+                      title: applyAshistaBlogTitleAreaTag(p.title, ASHISTA_BLOG_AREA_TAGS.default),
+                    }))
+                  }
+                  disabled={!form.title.trim()}
+                  className={`px-2 py-0.5 rounded border font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                    form.title.trim().endsWith(ASHISTA_BLOG_AREA_TAGS.default)
+                      ? 'border-orange-400 bg-orange-50 text-orange-800'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  {ASHISTA_BLOG_AREA_TAGS.default}（基本）
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setForm((p) => ({
+                      ...p,
+                      title: applyAshistaBlogTitleAreaTag(p.title, ASHISTA_BLOG_AREA_TAGS.mizuhoHozumi),
+                    }))
+                  }
+                  disabled={!form.title.trim()}
+                  className={`px-2 py-0.5 rounded border font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                    form.title.trim().endsWith(ASHISTA_BLOG_AREA_TAGS.mizuhoHozumi)
+                      ? 'border-orange-400 bg-orange-50 text-orange-800'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  {ASHISTA_BLOG_AREA_TAGS.mizuhoHozumi}（たまに）
+                </button>
+              </div>
             </div>
 
             <div className="sm:col-span-2">
@@ -700,7 +739,7 @@ export const AshistaBlogManagerView: React.FC = () => {
                 type="text"
                 value={form.keywordsText}
                 onChange={(e) => setForm((p) => ({ ...p, keywordsText: e.target.value }))}
-                placeholder="大垣 病院付き添い, 西濃 介護保険外"
+                placeholder="大垣 病院付き添い, 西濃 介護保険外, 瑞穂市"
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:border-orange-500"
               />
             </div>

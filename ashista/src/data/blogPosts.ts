@@ -12,10 +12,27 @@ export interface BlogPost {
   bodyHtml: string;
 }
 
+export const ASHISTA_BLOG_AREA_TAGS = {
+  default: '【大垣市】',
+  mizuhoHozumi: '【瑞穂市・穂積】',
+} as const;
+
+export type AshistaBlogAreaTag = (typeof ASHISTA_BLOG_AREA_TAGS)[keyof typeof ASHISTA_BLOG_AREA_TAGS];
+
+export function applyBlogTitleAreaTag(
+  rawTitle: string,
+  areaTag: AshistaBlogAreaTag = ASHISTA_BLOG_AREA_TAGS.default,
+): string {
+  const trimmed = String(rawTitle || '').trim();
+  if (!trimmed) return '';
+  const withoutExisting = trimmed.replace(/(?:【(?:大垣市|瑞穂市・穂積)】)+$/g, '').trim();
+  return `${withoutExisting}${areaTag}`;
+}
+
 export const BLOG_POSTS: BlogPost[] = [
   {
     slug: 'ogaki-seino-seizenseiri-guide',
-    title: '大垣市・西濃エリアでの生前整理・実家の片付け｜親と家族が無理なく進めるコツと支援活用',
+    title: '生前整理・実家の片付け｜親と家族が無理なく進めるコツと支援活用【大垣市】',
     description:
       '大垣市・西濃エリアで増えている「生前整理・実家の片付け」のご相談。親子で揉めずに進める3ステップと、介護保険外サービス（アシスタ大垣）の活用方法をフミばあちゃん第6話とあわせて解説します。',
     category: '生前整理・実家の片付け',
@@ -46,7 +63,7 @@ export const BLOG_POSTS: BlogPost[] = [
       <p>ご家族同士だと遠慮がなくなって言い合いになりやすい場面でも、アシスタメンバーのような第三者が間に入ることで、お話を伺いながら穏やかに作業が進むケースが多くあります。また、高い所の荷物出しや家具の移動など力仕事も安全にお任せいただけます。</p>
 
       <h2>3. 大垣市・西濃エリアでのアシスタ大垣のサポート内容</h2>
-      <p>アシスタ大垣では、大垣市・海津市・養老町・垂井町・関ケ原町・神戸町・輪之内町・安八町・揖斐川町・大野町・池田町の西濃全域で、以下のような生前整理・片付け支援を行っています。</p>
+      <p>アシスタ大垣では、大垣市・海津市・養老町・垂井町・関ケ原町・神戸町・輪之内町・安八町・揖斐川町・大野町・池田町の西濃全域と、瑞穂市（旧穂積町）で、以下のような生前整理・片付け支援を行っています。</p>
       <ul>
         <li>ご本人・ご家族と相談しながらの<strong>荷物整理・仕分け補助</strong></li>
         <li>使わなくなった<strong>家具の移動・模様替え</strong></li>
@@ -60,7 +77,7 @@ export const BLOG_POSTS: BlogPost[] = [
   {
     slug: 'kaigo-hokengai-types',
     legacyFilename: '2025-06-09.html',
-    title: '介護保険外サービスの種類とアシスタの位置づけ',
+    title: '介護保険外サービスの種類とアシスタの位置づけ【大垣市】',
     description:
       '介護保険でカバーされない生活支援を補う「介護保険外サービス」の4つの種類と、その中でアシスタ大垣が担う役割・メリットを分かりやすく解説します。',
     category: '介護保険外サービスの基礎',
@@ -106,7 +123,7 @@ export const BLOG_POSTS: BlogPost[] = [
   {
     slug: 'kaigo-hokengai-merit-cases',
     legacyFilename: 'dummy03.html',
-    title: '介護保険外サービスのメリットと利用事例〜高齢者と家族が知っておきたいポイント',
+    title: '介護保険外サービスのメリットと利用事例〜高齢者と家族が知っておきたいポイント【大垣市】',
     description:
       '必要な時にすぐ使える介護保険外サービスの3つのメリットと、一人暮らしの見守り・買い物代行・旅行付き添い・緊急時の家事代行など4つの利用事例をご紹介します。',
     category: '利用事例・活用法',
@@ -142,7 +159,7 @@ export const BLOG_POSTS: BlogPost[] = [
   {
     slug: 'kaigo-hoken-can-and-cannot',
     legacyFilename: 'dummy02.html',
-    title: '介護保険で「できること」と「できないこと」',
+    title: '介護保険で「できること」と「できないこと」【大垣市】',
     description:
       '公的介護保険の代表的なサービス内容と、制度上「できないこと（家族分の家事・草むしり・ペットの散歩・長時間の見守り等）」を整理して解説します。',
     category: '制度解説',
@@ -178,7 +195,7 @@ export const BLOG_POSTS: BlogPost[] = [
   {
     slug: 'why-kaigo-hokengai-needed',
     legacyFilename: 'dummy01.html',
-    title: '介護保険制度からみる介護保険外サービスの必要性',
+    title: '介護保険制度からみる介護保険外サービスの必要性【大垣市】',
     description:
       '介護保険と介護保険外サービスの違い、料金や利用タイミングの考え方、そして国が介護保険外サービスの活用を推奨している背景を詳しく解説します。',
     category: '制度解説',

@@ -51,6 +51,24 @@ export interface AshistaSeoCheckResult {
 export const ASHISTA_TITLE_MAX_LENGTH = 60;
 export const ASHISTA_DESCRIPTION_MAX_LENGTH = 160;
 
+export const ASHISTA_BLOG_AREA_TAGS = {
+  default: '【大垣市】',
+  mizuhoHozumi: '【瑞穂市・穂積】',
+} as const;
+
+export type AshistaBlogAreaTag =
+  (typeof ASHISTA_BLOG_AREA_TAGS)[keyof typeof ASHISTA_BLOG_AREA_TAGS];
+
+export function applyAshistaBlogTitleAreaTag(
+  rawTitle: string,
+  areaTag: AshistaBlogAreaTag = ASHISTA_BLOG_AREA_TAGS.default,
+): string {
+  const trimmed = String(rawTitle || '').trim();
+  if (!trimmed) return '';
+  const withoutExisting = trimmed.replace(/(?:【(?:大垣市|瑞穂市・穂積)】)+$/g, '').trim();
+  return `${withoutExisting}${areaTag}`;
+}
+
 export function evaluateAshistaBlogSeo(input: AshistaSeoCheckInput): AshistaSeoCheckResult {
   const warnings: AshistaSeoCheckWarning[] = [];
   const title = String(input.title || '').trim();

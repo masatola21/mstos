@@ -3,7 +3,7 @@ import Layout from '../layouts/Layout.astro';
 import CtaBanner from '../components/CtaBanner.astro';
 import { SITE } from '../data/site';
 
-const pageTitle = '大垣市の家事代行｜60分2,800円〜・高齢者から共働き世帯まで';
+const pageTitle = '大垣市・瑞穂市の家事代行｜60分2,800円〜・高齢者から共働き世帯まで';
 const pageDescription =
   '岐阜県大垣市・西濃エリア・瑞穂市の家事代行ならアシスタ大垣。親・高齢者の家事から共働き・子育て世帯の家事まで、頼めることと料金は共通。定期（月2回以上の継続契約）60分2,800円・送迎込み3,800円、スポット60分4,800円・送迎込み5,800円（税込）。大垣市内は交通費無料。';
 
@@ -171,7 +171,7 @@ const flowSteps = [
 <Layout
   title={pageTitle}
   description={pageDescription}
-  keywords="大垣 家事代行,大垣市 家事代行 料金,西濃 家事代行,共働き 家事代行 大垣,高齢者 家事代行 大垣,介護保険外 家事代行,アシスタ大垣"
+  keywords="大垣 家事代行,大垣市 家事代行 料金,西濃 家事代行,瑞穂市 家事代行,共働き 家事代行 大垣,高齢者 家事代行 大垣,介護保険外 家事代行,アシスタ大垣"
   ogImage={`${SITE.url}/images/services/housework.jpg`}
   breadcrumbs={[
     { name: 'トップ', url: '/' },
@@ -200,7 +200,7 @@ const flowSteps = [
             </span>
           </h1>
           <p class="text-base sm:text-lg text-warm-700 leading-relaxed">
-            親・高齢者のご家庭にも、共働き・子育て世帯にも。頼めることと料金は共通、定期60分2,800円〜で日常の家事をお手伝いします。
+            親・高齢者のご家庭にも、共働き・子育て世帯にも。頼めることと料金は共通、定期60分2,800円〜で日常の家事をお手伝いします。大垣市・西濃エリアのほか、瑞穂市（旧穂積町）からもお気軽にご相談ください。
           </p>
           <div class="flex flex-wrap items-center gap-3 pt-1">
             <a
@@ -537,7 +537,7 @@ const flowSteps = [
       <div class="rounded-3xl bg-warm-50 border border-warm-200 p-6 sm:p-8 text-center space-y-2.5">
         <h3 class="text-lg sm:text-xl font-extrabold text-warm-900">対応エリア（{SITE.areaShort}）</h3>
         <p class="text-sm sm:text-base text-warm-700">
-          {SITE.areas.join('・')}
+          {SITE.areasDisplayText}
         </p>
         <p class="text-xs sm:text-sm text-emerald-700 font-bold">
           大垣市内は訪問交通費無料（市外・遠方は事前にご相談ください）

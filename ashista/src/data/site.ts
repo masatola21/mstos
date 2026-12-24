@@ -1,3 +1,18 @@
+const AREA_LIST = [
+  '大垣市',
+  '海津市',
+  '養老町',
+  '垂井町',
+  '関ケ原町',
+  '神戸町',
+  '輪之内町',
+  '安八町',
+  '揖斐川町',
+  '大野町',
+  '池田町',
+  '瑞穂市',
+] as const;
+
 export const SITE = {
   name: 'アシスタ大垣',
   fullName: 'アシスタ大垣｜高齢者生活支援サービス',
@@ -12,20 +27,10 @@ export const SITE = {
   hours: '平日 9:00〜18:00',
   email: 'ashista@mstcorp.info',
   areaShort: '大垣市・西濃エリア・瑞穂市',
-  areas: [
-    '大垣市',
-    '海津市',
-    '養老町',
-    '垂井町',
-    '関ケ原町',
-    '神戸町',
-    '輪之内町',
-    '安八町',
-    '揖斐川町',
-    '大野町',
-    '池田町',
-    '瑞穂市',
-  ],
+  areas: AREA_LIST,
+  areasDisplayText: AREA_LIST.map((name) =>
+    name === '瑞穂市' ? '瑞穂市（旧穂積町）' : name,
+  ).join('・'),
   line: {
     id: '@436zbvpf',
     url: 'https://line.me/R/ti/p/%40436zbvpf',
