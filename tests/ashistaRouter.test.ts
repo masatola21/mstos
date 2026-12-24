@@ -1908,7 +1908,7 @@ describe('Ashista Ogaki OS Router, Webhook, Inquiries & Strict Isolation', () =>
 
     // 7. Verify /kaji-daiko/ page, unified spot pricing, and regular definition
     const kajiSource = readFileSync(path.resolve(process.cwd(), 'ashista/src/pages/kaji-daiko.astro'), 'utf8');
-    assert.ok(kajiSource.includes('大垣市の家事代行｜60分2,800円〜・高齢者から共働き世帯まで'));
+    assert.ok(kajiSource.includes('大垣市・瑞穂市の家事代行｜60分2,800円〜・高齢者から共働き世帯まで'));
     assert.ok(kajiSource.includes('60分から・大垣市内は交通費無料'));
     assert.ok(kajiSource.includes('親・高齢者の家事'));
     assert.ok(kajiSource.includes('共働き・子育て世帯の家事'));
